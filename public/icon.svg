@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <!-- Deep maritime astronomical ink canvas -->
+    <linearGradient id="bgGrad" x1="56" y1="32" x2="456" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#173452"/>
+      <stop offset="52%" stop-color="#0E2238"/>
+      <stop offset="100%" stop-color="#071321"/>
+    </linearGradient>
+
+    <!-- Atmospheric teal meridian bloom (lower-left) -->
+    <radialGradient id="tealGlow" cx="164" cy="348" r="245" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14B8A6" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#0F766E" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#0F766E" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Warm amber waypoint illumination (upper-right) -->
+    <radialGradient id="amberHalo" cx="357.8" cy="154.2" r="144" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.34"/>
+      <stop offset="45%" stop-color="#F59E0B" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Satin warm-paper ivory gradient for primary O trajectory -->
+    <linearGradient id="ivoryArc" x1="112" y1="112" x2="396" y2="396" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF8"/>
+      <stop offset="55%" stop-color="#F5EFE3"/>
+      <stop offset="100%" stop-color="#DFD4C0"/>
+    </linearGradient>
+
+    <!-- Luminous field-atlas teal sweep for inner meridian -->
+    <linearGradient id="tealSweep" x1="186" y1="319" x2="276" y2="164" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D9488" stop-opacity="0.35"/>
+      <stop offset="45%" stop-color="#14B8A6" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#5EEAD4" stop-opacity="1"/>
+    </linearGradient>
+
+    <!-- Sculpted illuminated amber waypoint jewel -->
+    <radialGradient id="amberSphere" cx="348" cy="144" r="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF3C7"/>
+      <stop offset="30%" stop-color="#FBBF24"/>
+      <stop offset="72%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </radialGradient>
+
+    <!-- Crisp subtle elevation shadow for primary glyph -->
+    <filter id="glyphShadow" x="64" y="64" width="396" height="396" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#030911" flood-opacity="0.52"/>
+    </filter>
+
+    <filter id="waypointShadow" x="296" y="96" width="128" height="128" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#040B14" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+
+  <!-- Rounded squircle tile for browser favicon & SVG usage -->
+  <rect width="512" height="512" rx="116" fill="url(#bgGrad)"/>
+  <rect width="512" height="512" rx="116" fill="url(#tealGlow)"/>
+  <rect width="512" height="512" rx="116" fill="url(#amberHalo)"/>
+  <rect x="2" y="2" width="508" height="508" rx="114" stroke="#F6F2E9" stroke-opacity="0.1" stroke-width="4"/>
+
+  <!-- Engraved astrolabe degree ring & cardinal ticks -->
+  <g stroke="#F6F2E9" stroke-linecap="round">
+    <circle cx="256" cy="256" r="196" stroke-opacity="0.11" stroke-width="2"/>
+    <!-- Cardinal ticks (N, E, S, W) -->
+    <line x1="256" y1="48" x2="256" y2="68" stroke-opacity="0.32" stroke-width="3"/>
+    <line x1="464" y1="256" x2="444" y2="256" stroke-opacity="0.32" stroke-width="3"/>
+    <line x1="256" y1="464" x2="256" y2="444" stroke-opacity="0.32" stroke-width="3"/>
+    <line x1="48" y1="256" x2="68" y2="256" stroke-opacity="0.32" stroke-width="3"/>
+    <!-- Intercardinal subtle ticks (NW, SW, SE — NE kept open for waypoint) -->
+    <line x1="117.4" y1="117.4" x2="128.7" y2="128.7" stroke-opacity="0.18" stroke-width="2.5"/>
+    <line x1="117.4" y1="394.6" x2="128.7" y2="383.3" stroke-opacity="0.18" stroke-width="2.5"/>
+    <line x1="394.6" y1="394.6" x2="383.3" y2="383.3" stroke-opacity="0.18" stroke-width="2.5"/>
+  </g>
+
+  <!-- Subtle inner orbital reticle & compass origin -->
+  <circle cx="256" cy="256" r="94" stroke="#F6F2E9" stroke-opacity="0.07" stroke-width="1.5"/>
+  <path d="M 285.94 115.15 A 144 144 0 0 1 396.85 226.06" stroke="#2DD4BF" stroke-opacity="0.32" stroke-width="2.5" stroke-dasharray="3 11" stroke-linecap="round"/>
+
+  <!-- Subtle NE surveyor bearing line from center toward waypoint -->
+  <line x1="274" y1="238" x2="318" y2="194" stroke="#F59E0B" stroke-opacity="0.3" stroke-width="2" stroke-linecap="round"/>
+  <g stroke="#F6F2E9" stroke-opacity="0.16" stroke-width="2" stroke-linecap="round">
+    <line x1="256" y1="242" x2="256" y2="270"/>
+    <line x1="242" y1="256" x2="270" y2="256"/>
+  </g>
+  <circle cx="256" cy="256" r="4" fill="#2DD4BF" fill-opacity="0.55"/>
+
+  <!-- Inner luminous teal meridian sweep (aligned to -78 deg radial bearing) -->
+  <path
+    d="M 186.14 318.90 A 94 94 0 0 1 275.54 164.05"
+    stroke="url(#tealSweep)"
+    stroke-width="18"
+    stroke-linecap="round"
+  />
+  <!-- Delicate lower-right counter-arc aligned to -12 deg radial bearing -->
+  <path
+    d="M 347.95 236.46 A 94 94 0 0 1 275.54 347.95"
+    stroke="#2DD4BF"
+    stroke-opacity="0.28"
+    stroke-width="3"
+    stroke-linecap="round"
+  />
+
+  <!-- Hero sculpted warm-paper O expedition path (294 deg sweep, symmetric 66 deg NE portal) -->
+  <g filter="url(#glyphShadow)">
+    <path
+      d="M 396.85 226.06 A 144 144 0 1 1 285.94 115.15"
+      stroke="url(#ivoryArc)"
+      stroke-width="38"
+      stroke-linecap="round"
+    />
+  </g>
+
+  <!-- Single luminous amber waypoint positioned cleanly in the -45 deg portal -->
+  <circle cx="357.82" cy="154.18" r="42" stroke="#F59E0B" stroke-opacity="0.38" stroke-width="2"/>
+  <g filter="url(#waypointShadow)">
+    <circle cx="357.82" cy="154.18" r="29" fill="url(#amberSphere)"/>
+  </g>
+  <circle cx="348.5" cy="144.8" r="6.5" fill="#FFFBEB" fill-opacity="0.58"/>
+</svg>

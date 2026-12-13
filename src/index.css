@@ -1,0 +1,1274 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", ui-serif, Georgia, Cambria, serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  /* Palette derived directly from the Odyssey Arctic tern & sage ring mascot */
+  --odyssey-paper: #F4ECE0;
+  --odyssey-surface: #FBF7F0;
+  --odyssey-surface-subtle: #EAE0CE;
+  --odyssey-ink: #16364E;
+  --odyssey-ink-muted: #476072;
+  --odyssey-border: #CBBCA4;
+  --odyssey-border-subtle: #E1D6C3;
+  --odyssey-teal: #225D58;
+  --odyssey-teal-hover: #194A46;
+  --odyssey-teal-soft: #E4EFEA;
+  --odyssey-sage: #8CA591;
+  --odyssey-sage-soft: #E5EEE7;
+  --odyssey-amber: #D95826;
+  --odyssey-amber-text: #B84316;
+  --odyssey-amber-soft: #FBECE5;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100dvh;
+    width: 100%;
+    overflow: clip;
+    overscroll-behavior: none;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--odyssey-paper);
+    color: var(--odyssey-ink);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+    font-variation-settings: "SOFT" 25, "WONK" 0;
+  }
+
+  button:not(:disabled),
+  a[href],
+  input[type="range"] {
+    cursor: pointer;
+  }
+
+  /* High-contrast visible keyboard focus across every interactive element */
+  :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2.5px solid var(--odyssey-teal);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+}
+
+/* Tactile range slider styling (supports both odyssey-slider and legacy axiom-slider class) */
+input[type="range"].odyssey-slider,
+input[type="range"].axiom-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--odyssey-border);
+  outline: none;
+}
+
+input[type="range"].odyssey-slider::-webkit-slider-thumb,
+input[type="range"].axiom-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--slider-accent, var(--odyssey-teal));
+  border: 2px solid var(--odyssey-surface);
+  box-shadow: 0 1px 4px rgba(22, 54, 78, 0.25);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].odyssey-slider::-webkit-slider-thumb:hover,
+input[type="range"].axiom-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+input[type="range"].odyssey-slider::-moz-range-thumb,
+input[type="range"].axiom-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--slider-accent, var(--odyssey-teal));
+  border: 2px solid var(--odyssey-surface);
+  box-shadow: 0 1px 4px rgba(22, 54, 78, 0.25);
+}
+
+/* Safe-area helpers for standalone iOS/Android PWA home screen mode */
+.pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Silky compositor-only slide transitions */
+@keyframes odysseyStageForward {
+  0% {
+    opacity: 0;
+    transform: translate3d(8px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes odysseyStageBackward {
+  0% {
+    opacity: 0;
+    transform: translate3d(-8px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.odyssey-stage-forward {
+  will-change: opacity, transform;
+  animation: odysseyStageForward 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.odyssey-stage-backward {
+  will-change: opacity, transform;
+  animation: odysseyStageBackward 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes odysseyCardArrive {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.odyssey-card-arrive {
+  will-change: opacity, transform;
+  animation: odysseyCardArrive 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ── Immersive VR-Inspired Living Spatial Card Canopy ── */
+.odyssey-spatial-room {
+  background-image:
+    radial-gradient(
+      ellipse 88% 72% at 50% 44%,
+      rgba(255, 253, 248, 0.62) 0%,
+      rgba(244, 236, 224, 0) 64%,
+      rgba(205, 190, 166, 0.34) 100%
+    );
+}
+
+.odyssey-spatial-canopy {
+  perspective: 960px;
+  perspective-origin: 50% 48%;
+  --gaze-x: 0;
+  --gaze-y: 0;
+  --sheen-x: 50%;
+  --sheen-y: 24%;
+}
+
+@keyframes odysseyVrFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -1.8px, 3px);
+  }
+}
+
+.odyssey-vr-hit {
+  position: relative;
+  transform-style: preserve-3d;
+}
+
+.odyssey-vr-float-layer {
+  transform-style: preserve-3d;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  animation: odysseyVrFloat 6.4s ease-in-out var(--card-float-delay, 0s) infinite;
+}
+
+.odyssey-vr-card {
+  position: relative;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  --vr-hover-z: 0px;
+  --vr-hover-y: 0px;
+  background-image: linear-gradient(
+    158deg,
+    rgba(255, 253, 249, 0.98) 0%,
+    rgba(251, 247, 240, 0.94) 56%,
+    rgba(245, 237, 224, 0.96) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(176, 156, 128, 0.24),
+    0 10px 22px -11px rgba(22, 54, 78, 0.22),
+    0 3px 9px -3px rgba(22, 54, 78, 0.1);
+  transform:
+    translate3d(0, var(--vr-hover-y), calc(var(--card-depth-z, 0px) + var(--vr-hover-z)))
+    rotateY(calc(var(--card-cant-y, 0deg) + var(--gaze-x, 0) * 4.5deg))
+    rotateX(calc(var(--card-cant-x, 0deg) - var(--gaze-y, 0) * 3.8deg));
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease;
+}
+
+.odyssey-vr-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    220px circle at var(--sheen-x, 50%) var(--sheen-y, 24%),
+    rgba(255, 254, 250, 0.8) 0%,
+    rgba(217, 88, 38, 0.06) 44%,
+    rgba(255, 253, 248, 0) 74%
+  );
+  opacity: 0.72;
+  transition: opacity 220ms ease;
+}
+
+.odyssey-vr-hit:hover .odyssey-vr-card,
+.odyssey-vr-hit:focus-visible .odyssey-vr-card {
+  --vr-hover-z: 10px;
+  --vr-hover-y: -1px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(34, 93, 88, 0.22),
+    0 16px 28px -12px rgba(22, 54, 78, 0.28),
+    0 6px 14px -4px rgba(34, 93, 88, 0.14);
+}
+
+.odyssey-vr-hit:hover .odyssey-vr-card::before,
+.odyssey-vr-hit:focus-visible .odyssey-vr-card::before {
+  opacity: 1;
+}
+
+.odyssey-vr-hit:active .odyssey-vr-card {
+  --vr-hover-z: -4px;
+  --vr-hover-y: 1px;
+}
+
+.odyssey-vr-card-active {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(217, 88, 38, 0.24),
+    0 12px 24px -10px rgba(217, 88, 38, 0.24),
+    0 4px 10px -2px rgba(22, 54, 78, 0.12);
+}
+
+.odyssey-vr-card-depth {
+  transform: translateZ(8px);
+}
+
+/* ── Always-Alive Odie Perch Articulation (Compositor-Only SVG Transforms) ── */
+.odie-emblem .odie-bird-root,
+.odie-emblem .odie-body,
+.odie-emblem .odie-head,
+.odie-emblem .odie-eye,
+.odie-emblem .odie-wing-upper,
+.odie-emblem .odie-wing-lower,
+.odie-emblem .odie-tail {
+  transform-box: view-box;
+  will-change: transform, opacity;
+}
+
+.odie-emblem .odie-bird-root {
+  transform-origin: 50px 52px;
+  transition: opacity 150ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.odie-emblem .odie-body {
+  transform-origin: 50px 52px;
+}
+
+.odie-emblem .odie-head {
+  transform-origin: 55px 44px;
+}
+
+.odie-emblem .odie-eye {
+  transform-origin: 67.2px 31.5px;
+}
+
+.odie-emblem .odie-wing-upper {
+  transform-origin: 46px 46px;
+}
+
+.odie-emblem .odie-wing-lower {
+  transform-origin: 53px 53px;
+}
+
+.odie-emblem .odie-tail {
+  transform-origin: 42px 60px;
+}
+
+/* Airborne state: Odie cleanly vacates the sage ring perch */
+.odie-airborne .odie-bird-root {
+  opacity: 0;
+  transform: translate3d(2px, -4px, 0) scale(0.92);
+}
+
+/* Idle Life: organic breathing, curious head tilts, natural blinks & gentle wing/tail balance */
+@keyframes odieBreathe {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) scale(1, 1);
+  }
+  50% {
+    transform: translate3d(0, -1.15px, 0) scale(1.016, 0.988);
+  }
+}
+
+@keyframes odieHeadTilt {
+  0%,
+  36%,
+  100% {
+    transform: rotate(0deg);
+  }
+  44% {
+    transform: rotate(-7.5deg);
+  }
+  55% {
+    transform: rotate(-6.2deg);
+  }
+  63% {
+    transform: rotate(3.8deg);
+  }
+  72% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes odieHeadTiltQuiet {
+  0%,
+  46%,
+  100% {
+    transform: rotate(0deg);
+  }
+  56% {
+    transform: rotate(-4deg);
+  }
+  66% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes odieBlink {
+  0%,
+  44%,
+  48%,
+  88%,
+  92%,
+  95%,
+  100% {
+    transform: scaleY(1);
+  }
+  46%,
+  90%,
+  93.5% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes odieWingUpperIdle {
+  0%,
+  64%,
+  100% {
+    transform: rotate(0deg);
+  }
+  70% {
+    transform: rotate(3.8deg);
+  }
+  75% {
+    transform: rotate(-1.6deg);
+  }
+  81% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes odieWingLowerIdle {
+  0%,
+  64%,
+  100% {
+    transform: rotate(0deg);
+  }
+  70% {
+    transform: rotate(-3.2deg);
+  }
+  75% {
+    transform: rotate(1.4deg);
+  }
+  81% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes odieTailIdle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(2.6deg);
+  }
+}
+
+.odie-idle .odie-body {
+  animation: odieBreathe 3.8s ease-in-out infinite;
+}
+
+.odie-idle .odie-head {
+  animation: odieHeadTilt 7.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.odie-idle.odie-quiet .odie-head {
+  animation: odieHeadTiltQuiet 10.5s ease-in-out infinite;
+}
+
+.odie-idle .odie-eye {
+  animation: odieBlink 5.4s ease-in-out infinite;
+}
+
+.odie-idle .odie-wing-upper {
+  animation: odieWingUpperIdle 8.6s ease-in-out infinite;
+}
+
+.odie-idle .odie-wing-lower {
+  animation: odieWingLowerIdle 8.6s ease-in-out infinite;
+}
+
+.odie-idle .odie-tail {
+  animation: odieTailIdle 4.6s ease-in-out infinite;
+}
+
+/* Post-Touchdown Cushioned Braking Settle (~720ms) right after landing handover */
+@keyframes odieSettleBody {
+  0% {
+    transform: translate3d(-1.5px, -3px, 0) scale(1.04, 0.96) rotate(-5deg);
+  }
+  26% {
+    transform: translate3d(0.5px, 3.6px, 0) scale(1.04, 0.93) rotate(2.5deg);
+  }
+  56% {
+    transform: translate3d(0, -1.2px, 0) scale(0.99, 1.02) rotate(-1deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
+  }
+}
+
+@keyframes odieSettleWingUpper {
+  0% {
+    transform: rotate(-16deg) scale(1.04);
+  }
+  34% {
+    transform: rotate(7deg) scale(0.98);
+  }
+  64% {
+    transform: rotate(-3.5deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes odieSettleWingLower {
+  0% {
+    transform: rotate(15deg) scale(1.04);
+  }
+  34% {
+    transform: rotate(-6.5deg) scale(0.98);
+  }
+  64% {
+    transform: rotate(3deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes odieSettleTail {
+  0% {
+    transform: rotate(-11deg) scale(1.08);
+  }
+  42% {
+    transform: rotate(5deg) scale(1.02);
+  }
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+.odie-settling .odie-body {
+  animation: odieSettleBody 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.odie-settling .odie-wing-upper {
+  animation: odieSettleWingUpper 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.odie-settling .odie-wing-lower {
+  animation: odieSettleWingLower 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.odie-settling .odie-tail {
+  animation: odieSettleTail 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Home Perch Happy Greeting Flutter (~680ms) */
+@keyframes odieFlutterBody {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  20% {
+    transform: translate3d(0, -4.5px, 0) rotate(-4deg);
+  }
+  42% {
+    transform: translate3d(0, -1px, 0) rotate(2.5deg);
+  }
+  65% {
+    transform: translate3d(0, -3.5px, 0) rotate(-2.5deg);
+  }
+  84% {
+    transform: translate3d(0, 1px, 0) rotate(1deg);
+  }
+}
+
+@keyframes odieFlutterWingUpper {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  18% {
+    transform: rotate(-18deg);
+  }
+  36% {
+    transform: rotate(8deg);
+  }
+  54% {
+    transform: rotate(-16deg);
+  }
+  72% {
+    transform: rotate(6deg);
+  }
+  88% {
+    transform: rotate(-5deg);
+  }
+}
+
+@keyframes odieFlutterWingLower {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  18% {
+    transform: rotate(17deg);
+  }
+  36% {
+    transform: rotate(-8deg);
+  }
+  54% {
+    transform: rotate(15deg);
+  }
+  72% {
+    transform: rotate(-6deg);
+  }
+  88% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes odieFlutterHead {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  28% {
+    transform: rotate(-10deg);
+  }
+  60% {
+    transform: rotate(-7deg);
+  }
+}
+
+@keyframes odieFlutterEye {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  22%,
+  66% {
+    transform: scaleY(0.32);
+  }
+}
+
+.odie-flutter .odie-body {
+  animation: odieFlutterBody 660ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.odie-flutter .odie-wing-upper {
+  animation: odieFlutterWingUpper 660ms ease-in-out both;
+}
+
+.odie-flutter .odie-wing-lower {
+  animation: odieFlutterWingLower 660ms ease-in-out both;
+}
+
+.odie-flutter .odie-head {
+  animation: odieFlutterHead 660ms ease-in-out both;
+}
+
+.odie-flutter .odie-eye {
+  animation: odieFlutterEye 660ms ease-in-out both;
+}
+
+/* ── Subtle Living Scientific Field-Atlas Subject Plates (GPU-Composited Only) ── */
+.odyssey-living-plate .plate-beacon-halo,
+.odyssey-living-plate .plate-orbit-spin,
+.odyssey-living-plate .plate-tangent-rock,
+.odyssey-living-plate .plate-epoch-pulse,
+.odyssey-living-plate .plate-wave-primary,
+.odyssey-living-plate .plate-wave-secondary,
+.odyssey-living-plate .plate-helix-a,
+.odyssey-living-plate .plate-helix-b {
+  transform-box: view-box;
+  will-change: transform, opacity;
+}
+
+@keyframes plateBeaconPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.22;
+  }
+  50% {
+    transform: scale(1.36);
+    opacity: 0.44;
+  }
+}
+
+@keyframes plateWaveBreath {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) scaleY(1);
+  }
+  50% {
+    transform: translate3d(0, -1.2px, 0) scaleY(1.06);
+  }
+}
+
+@keyframes plateOrbitSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes plateTangentRock {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-3.2deg);
+  }
+}
+
+@keyframes plateSignalShimmer {
+  0%,
+  100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes plateEpochPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+}
+
+@keyframes plateHelixBreath {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -1.4px, 0);
+  }
+}
+
+.odyssey-living-plate .plate-beacon-halo {
+  animation: plateBeaconPulse 4.2s ease-in-out infinite;
+}
+
+.odyssey-living-plate .plate-wave-primary {
+  transform-origin: 120px 54px;
+  animation: plateWaveBreath 5.2s ease-in-out infinite;
+}
+
+.odyssey-living-plate .plate-wave-secondary {
+  transform-origin: 120px 54px;
+  animation: plateWaveBreath 5.2s ease-in-out -2.6s infinite;
+}
+
+.odyssey-living-plate .plate-orbit-spin {
+  animation: plateOrbitSpin 28s linear infinite;
+}
+
+.odyssey-living-plate .plate-tangent-rock {
+  animation: plateTangentRock 5.6s ease-in-out infinite;
+}
+
+.odyssey-living-plate .plate-signal-shimmer {
+  animation: plateSignalShimmer 3.6s ease-in-out infinite;
+}
+
+.odyssey-living-plate .plate-epoch-pulse {
+  animation: plateEpochPulse 6.2s ease-in-out infinite;
+}
+
+.odyssey-living-plate .plate-helix-a {
+  animation: plateHelixBreath 4.8s ease-in-out infinite;
+}
+
+.odyssey-living-plate .plate-helix-b {
+  animation: plateHelixBreath 4.8s ease-in-out -2.4s infinite;
+}
+
+/* Subtle energy boost when learner hovers or focuses a subject card */
+.odyssey-vr-hit:hover .odyssey-living-plate .plate-beacon-halo,
+.odyssey-vr-hit:focus-visible .odyssey-living-plate .plate-beacon-halo {
+  animation-duration: 2.1s;
+}
+
+.odyssey-vr-hit:hover .odyssey-living-plate .plate-orbit-spin,
+.odyssey-vr-hit:focus-visible .odyssey-living-plate .plate-orbit-spin {
+  animation-duration: 14s;
+}
+
+/* ── Mobile 3D VR Spatial Room: True Volumetric 3D Extruded Glass-Stone Monoliths ── */
+.odyssey-spatial-card-btn {
+  transform-style: preserve-3d;
+  transform-origin: 50% 50% 0px;
+  --card-accent: #2DD4BF;
+  --card-secondary: #F3C979;
+  --core-glow: #2DD4BF;
+  --core-glow-soft: rgba(45, 212, 191, 0.42);
+  --core-metal-dark: #071423;
+  --parallax-x: 0px;
+  --parallax-y: 0px;
+  --depth-veil: 0;
+  --spin-sheen-deg: 132deg;
+  --spin-energy: 0;
+  --overdrive-alpha: 0;
+}
+
+/* Status-coded volumetric mineral core (Confirmed: Gold for Done, Coral for Up next, Teal for Active) */
+.odyssey-spatial-card-btn[data-card-status="done"] {
+  --core-glow: #F3C979;
+  --core-glow-soft: rgba(243, 201, 121, 0.56);
+  --core-metal-dark: #1B150A;
+}
+
+.odyssey-spatial-card-btn[data-card-status="up-next"] {
+  --core-glow: #F07143;
+  --core-glow-soft: rgba(240, 113, 67, 0.58);
+  --core-metal-dark: #1F0F0B;
+}
+
+.odyssey-spatial-card-btn[data-card-status="active"] {
+  --core-glow: #2DD4BF;
+  --core-glow-soft: rgba(45, 212, 191, 0.54);
+  --core-metal-dark: #071A1E;
+}
+
+/* Strictly parallel laminated rounded Z-slices spanning Z = -6px .. +6px between -8px rear & +8px front:
+   - Zero 3D plane intersections -> zero Chromium/WebKit BSP polygon splitting -> locked 60/120fps!
+   - <= 2px slice pitch with 16px border-radius -> 100% solid continuous 16px slab around every curved corner & edge! */
+.odyssey-monolith-slice {
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  pointer-events: none;
+  backface-visibility: visible;
+}
+
+.odyssey-monolith-slice-z-n6 {
+  transform: translateZ(-6px);
+}
+
+.odyssey-monolith-slice-z-n4 {
+  transform: translateZ(-4px);
+}
+
+.odyssey-monolith-slice-z-n2 {
+  transform: translateZ(-2px);
+}
+
+.odyssey-monolith-slice-z-0 {
+  transform: translateZ(0px);
+}
+
+.odyssey-monolith-slice-z-p2 {
+  transform: translateZ(2px);
+}
+
+.odyssey-monolith-slice-z-p4 {
+  transform: translateZ(4px);
+}
+
+.odyssey-monolith-slice-z-p6 {
+  transform: translateZ(6px);
+}
+
+.odyssey-monolith-slice-outer {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 250, 236, 0.30) 0%,
+    rgba(12, 26, 44, 0.98) 32%,
+    rgba(5, 11, 22, 0.99) 78%,
+    color-mix(in srgb, var(--core-glow) 38%, #06101E) 100%
+  );
+  border: 1.5px solid color-mix(in srgb, var(--core-glow) 42%, rgba(255, 248, 232, 0.28));
+}
+
+.odyssey-monolith-slice-core {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--core-glow) 74%, #FFFDF6) 0%,
+    color-mix(in srgb, var(--core-glow) 54%, var(--core-metal-dark)) 52%,
+    color-mix(in srgb, var(--core-glow) 38%, #050C18) 100%
+  );
+  border: 2px solid color-mix(in srgb, var(--core-glow) 88%, #FFFDF8);
+}
+
+/* At rest: render 3 parallel planes (+8px front, 0px glowing core, -6px rear bevel).
+   While grabbed or spinning: activate intermediate 2px-pitch lamination slices & rear engraved tablet! */
+.odyssey-monolith-spin-detail {
+  display: none;
+}
+
+.odyssey-spatial-card-btn[data-grabbed="true"] .odyssey-monolith-spin-detail,
+.odyssey-spatial-card-btn[data-spin-active="true"] .odyssey-monolith-spin-detail {
+  display: block;
+}
+
+.odyssey-spatial-card-btn[data-grabbed="true"] .odyssey-monolith-rear,
+.odyssey-spatial-card-btn[data-spin-active="true"] .odyssey-monolith-rear,
+.odyssey-spatial-card-btn[data-rear-visible="true"] .odyssey-monolith-rear {
+  display: flex;
+}
+
+.odyssey-spatial-card-btn[data-rear-visible="true"] .odyssey-monolith-rear {
+  pointer-events: auto;
+}
+
+/* High-speed kugel overdrive prismatic halo (zero box-shadow blur & opacity:1 so preserve-3d never stalls!) */
+.odyssey-monolith-overdrive-halo {
+  display: none;
+  position: absolute;
+  inset: -18px;
+  border-radius: 30px;
+  pointer-events: none;
+  transform: translateZ(-1px);
+  backface-visibility: visible;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    rgba(255, 250, 232, calc(var(--overdrive-alpha, 0) * 0.68)) 0%,
+    color-mix(in srgb, var(--core-glow) 78%, #F3C979) 34%,
+    rgba(45, 212, 191, calc(var(--overdrive-alpha, 0) * 0.34)) 56%,
+    rgba(243, 201, 121, calc(var(--overdrive-alpha, 0) * 0.14)) 72%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+.odyssey-spatial-card-btn[data-overdrive="true"] .odyssey-monolith-overdrive-halo {
+  display: block;
+}
+
+/* Z = +8px: Translucent smoked dark spatial glass front face with lit bevel borders */
+.odyssey-spatial-glass {
+  position: relative;
+  transform: translateZ(8px);
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background: linear-gradient(
+    154deg,
+    rgba(17, 33, 55, 0.92) 0%,
+    rgba(8, 19, 34, 0.91) 54%,
+    rgba(4, 11, 22, 0.95) 100%
+  );
+  border-top: 1.5px solid rgba(255, 249, 235, 0.46);
+  border-left: 1.35px solid rgba(243, 201, 121, 0.40);
+  border-right: 1.15px solid rgba(45, 212, 191, 0.30);
+  border-bottom: 1.5px solid rgba(45, 212, 191, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 244, 0.32),
+    inset 1px 0 0 rgba(243, 201, 121, 0.22),
+    inset 0 -1px 0 rgba(45, 212, 191, 0.26),
+    0 14px 26px -8px rgba(0, 0, 0, 0.78);
+  transition: border-color 180ms ease;
+}
+
+/* Dynamic velocity-coupled specular light band sweeping across front glass */
+.odyssey-spatial-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background: linear-gradient(
+    var(--spin-sheen-deg, 132deg),
+    rgba(255, 252, 244, calc(0.20 + var(--spin-energy) * 0.26)) 0%,
+    color-mix(in srgb, var(--core-glow) 22%, transparent) 32%,
+    rgba(0, 0, 0, 0) 62%,
+    rgba(255, 248, 226, calc(var(--overdrive-alpha) * 0.24)) 100%
+  );
+  opacity: 0.92;
+}
+
+/* Subtle atmospheric room-depth mist veil seating deeper Z-plane cards naturally inside the hall */
+.odyssey-spatial-glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background: linear-gradient(
+    180deg,
+    rgba(6, 13, 26, 0.9) 0%,
+    color-mix(in srgb, var(--card-accent) 18%, rgba(5, 11, 22, 0.92)) 100%
+  );
+  opacity: var(--depth-veil, 0);
+}
+
+/* Z = -8px (rotated 180°): Engraved Non-Mirrored Rear Monument Tablet Face */
+.odyssey-monolith-rear {
+  display: none;
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  pointer-events: none;
+  transform: rotateY(180deg) translateZ(8px);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background: linear-gradient(
+    158deg,
+    rgba(13, 27, 46, 0.96) 0%,
+    rgba(6, 15, 28, 0.97) 56%,
+    color-mix(in srgb, var(--core-metal-dark) 78%, #040A14) 100%
+  );
+  border-top: 1.5px solid color-mix(in srgb, var(--core-glow) 62%, rgba(255, 249, 235, 0.42));
+  border-left: 1.35px solid color-mix(in srgb, var(--core-glow) 52%, rgba(243, 201, 121, 0.34));
+  border-right: 1.2px solid rgba(45, 212, 191, 0.32);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--core-glow) 56%, rgba(45, 212, 191, 0.34));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 236, 0.26),
+    inset 0 0 22px rgba(2, 6, 15, 0.78),
+    0 14px 26px -8px rgba(0, 0, 0, 0.78);
+}
+
+.odyssey-monolith-rear > * {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.odyssey-monolith-rear::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background: linear-gradient(
+    calc(360deg - var(--spin-sheen-deg, 132deg)),
+    rgba(255, 251, 240, calc(0.14 + var(--spin-energy) * 0.24)) 0%,
+    color-mix(in srgb, var(--core-glow) 18%, transparent) 38%,
+    rgba(0, 0, 0, 0) 68%
+  );
+}
+
+/* Encased editorial typography & glyph layer: backface-hidden & tight 1.5px crystal depth so text never pokes past edge-on walls! */
+.odyssey-spatial-parallax-copy {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translate3d(calc(var(--parallax-x) * 0.45), calc(var(--parallax-y) * 0.45), 1.5px);
+}
+
+/* During dark-vortex warp approach: give tiny distant cards warm golden-teal edge luminosity! */
+.odyssey-spatial-card-btn[data-warping="true"] .odyssey-spatial-glass {
+  border-top-color: rgba(255, 248, 224, 0.84);
+  border-left-color: rgba(243, 201, 121, 0.82);
+  border-right-color: rgba(45, 212, 191, 0.72);
+  border-bottom-color: rgba(45, 212, 191, 0.76);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 232, 0.52),
+    0 0 22px -2px rgba(243, 201, 121, 0.54),
+    0 0 34px -4px rgba(45, 212, 191, 0.36);
+}
+
+.odyssey-spatial-card-btn[data-focused="true"] .odyssey-spatial-glass {
+  border-top-color: rgba(255, 248, 224, 0.62);
+  border-left-color: rgba(243, 201, 121, 0.56);
+  border-right-color: rgba(45, 212, 191, 0.48);
+  border-bottom-color: rgba(45, 212, 191, 0.54);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 232, 0.38),
+    inset 0 -1px 0 rgba(45, 212, 191, 0.38),
+    0 14px 26px -8px rgba(0, 0, 0, 0.78),
+    0 0 18px -4px rgba(243, 201, 121, 0.30);
+}
+
+.odyssey-spatial-card-btn[data-up-next="true"] .odyssey-spatial-glass {
+  border-top-color: rgba(255, 232, 208, 0.68);
+  border-left-color: rgba(240, 113, 67, 0.72);
+  border-right-color: rgba(243, 201, 121, 0.56);
+  border-bottom-color: rgba(240, 113, 67, 0.62);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 242, 228, 0.36),
+    inset 0 -1px 0 rgba(240, 113, 67, 0.38),
+    0 14px 26px -8px rgba(0, 0, 0, 0.8),
+    0 0 22px -4px rgba(240, 113, 67, 0.40);
+}
+
+.odyssey-spatial-card-btn[data-grabbed="true"] .odyssey-spatial-glass,
+.odyssey-spatial-card-btn[data-spin-active="true"] .odyssey-spatial-glass,
+.odyssey-spatial-card-btn:focus-visible .odyssey-spatial-glass {
+  border-top-color: rgba(255, 255, 255, 0.82);
+  border-left-color: color-mix(in srgb, var(--core-glow) 84%, #FFFFFF);
+  border-right-color: rgba(243, 201, 121, 0.76);
+  border-bottom-color: color-mix(in srgb, var(--core-glow) 80%, #2DD4BF);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -1px 0 rgba(243, 201, 121, 0.50),
+    0 18px 34px -8px rgba(0, 0, 0, 0.86),
+    0 0 26px -3px var(--core-glow-soft);
+}
+
+.odyssey-spatial-card-btn[data-launch-state="target"] .odyssey-spatial-glass {
+  border-top-color: rgba(255, 250, 232, 0.96);
+  border-left-color: rgba(243, 201, 121, 0.96);
+  border-right-color: rgba(45, 212, 191, 0.90);
+  border-bottom-color: rgba(243, 201, 121, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 244, 0.65),
+    0 0 34px 2px rgba(243, 201, 121, 0.64),
+    0 0 54px 4px rgba(45, 212, 191, 0.42);
+}
+
+/* Phenomenon Preview Live SVG Micro-Animations (GPU-composited only) */
+@keyframes phenomOrbitCw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes phenomOrbitCcw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes phenomPulse {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+@keyframes phenomFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+@keyframes phenomWave {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) scaleY(1);
+  }
+  50% {
+    transform: translate3d(0, -1.6px, 0) scaleY(1.06);
+  }
+}
+
+@keyframes phenomRock {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-5deg);
+  }
+}
+
+.odyssey-phenom-well .phenom-orbit-cw,
+.odyssey-phenom-well .phenom-orbit-ccw,
+.odyssey-phenom-well .phenom-pulse,
+.odyssey-phenom-well .phenom-float,
+.odyssey-phenom-well .phenom-wave,
+.odyssey-phenom-well .phenom-rock {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+.odyssey-phenom-well .phenom-orbit-cw {
+  animation: phenomOrbitCw 18s linear infinite;
+}
+
+.odyssey-phenom-well .phenom-orbit-ccw {
+  animation: phenomOrbitCcw 13s linear infinite;
+}
+
+.odyssey-phenom-well .phenom-pulse {
+  animation: phenomPulse 3.4s ease-in-out infinite;
+}
+
+.odyssey-phenom-well .phenom-float {
+  animation: phenomFloat 4.8s ease-in-out infinite;
+}
+
+.odyssey-phenom-well .phenom-wave {
+  animation: phenomWave 4.2s ease-in-out infinite;
+}
+
+.odyssey-phenom-well .phenom-rock {
+  animation: phenomRock 5.2s ease-in-out infinite;
+}
+
+.odyssey-phenom-energized .phenom-orbit-cw {
+  animation-duration: 9.5s;
+}
+
+.odyssey-phenom-energized .phenom-orbit-ccw {
+  animation-duration: 7.2s;
+}
+
+.odyssey-phenom-energized .phenom-pulse {
+  animation-duration: 1.9s;
+}
+
+/* ── Cosmic Galaxy Interior: Full 16px Volumetric 3D Extruded Monoliths & 3D Cousin Tablets ── */
+/* Only 5–9 cards mount inside the entered galaxy, so keep all 7 parallel 2px-pitch laminated
+   Z-slices (-6px..+6px) active at rest so inward-canted 3D side bevels gleam from every angle! */
+.odyssey-spatial-card-btn[data-cosmic-monolith="true"] .odyssey-monolith-spin-detail {
+  display: block;
+}
+
+.odyssey-cousin-monolith {
+  transform-style: preserve-3d;
+  transform-origin: 50% 50% 0px;
+}
+
+.odyssey-cousin-monolith-slice-back {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  pointer-events: none;
+  transform: translateZ(-5px);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 249, 232, 0.24) 0%,
+    rgba(8, 19, 35, 0.98) 45%,
+    rgba(4, 10, 20, 0.99) 100%
+  );
+  border: 1.5px solid color-mix(in srgb, var(--cousin-accent, #F3C979) 48%, rgba(255, 248, 230, 0.26));
+}
+
+.odyssey-cousin-monolith-slice-mid {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  pointer-events: none;
+  transform: translateZ(-2px);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--cousin-accent, #F3C979) 64%, #FFFDF6) 0%,
+    color-mix(in srgb, var(--cousin-accent, #F3C979) 34%, #071426) 100%
+  );
+  border: 1.5px solid color-mix(in srgb, var(--cousin-accent, #F3C979) 80%, #FFFDF6);
+}
+
+.odyssey-cousin-monolith-front {
+  position: relative;
+  transform: translateZ(3px);
+  border-radius: 14px;
+  background: linear-gradient(
+    154deg,
+    rgba(16, 32, 54, 0.95) 0%,
+    rgba(8, 18, 34, 0.95) 58%,
+    rgba(4, 10, 22, 0.97) 100%
+  );
+  border-top: 1.5px solid rgba(255, 249, 235, 0.48);
+  border-left: 1.35px solid color-mix(in srgb, var(--cousin-accent, #F3C979) 62%, rgba(243, 201, 121, 0.42));
+  border-right: 1.15px solid color-mix(in srgb, var(--cousin-accent, #2DD4BF) 48%, transparent);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--cousin-accent, #2DD4BF) 56%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 244, 0.28),
+    0 14px 28px -8px rgba(0, 0, 0, 0.84);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *:not(.odyssey-card-arrive),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .odyssey-vr-card {
+    transform: none !important;
+  }
+}

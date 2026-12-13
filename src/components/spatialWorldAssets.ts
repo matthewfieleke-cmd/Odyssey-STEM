@@ -1,0 +1,134 @@
+/**
+ * Client-only static Vite asset imports for Odyssey's Great Hall PBR masonry/oak textures,
+ * the 8 cinema-matched `0:55` Portal World Vistas (Level 2 — Subtopic 3D Subject Chambers),
+ * and Intimate Inner Wonderlands (Level 3 — Lessons, entered after Odysseus transforms into Odie).
+ *
+ * Kept separate from pure `src/engine/*` modules so Node unit tests never import `.jpg` binaries.
+ */
+import type { SubjectId } from '../types/curriculum';
+import hallLimestoneFlagstonesImg from '../assets/images/hall_limestone_flagstones_1797172413368.jpg';
+import hallGothicAshlarStoneImg from '../assets/images/hall_gothic_ashlar_stone_1797172411983.jpg';
+import hallWeatheredOakWoodImg from '../assets/images/hall_weathered_oak_wood_1797172414723.jpg';
+import vistaBigHistoryPyramidsImg from '../assets/images/vista_bighistory_pyramids_1797182962930.jpg';
+import vistaChemistryCrystalsImg from '../assets/images/vista_chemistry_crystals_1797182963322.jpg';
+import vistaEeLightningPeaksImg from '../assets/images/vista_ee_lightning_peaks_1797182965383.jpg';
+import vistaBiologyWaterfallsImg from '../assets/images/vista_biology_waterfalls_1797182966852.jpg';
+import vistaPhysicsPlanetGalaxyImg from '../assets/images/vista_physics_planet_galaxy_1797182969923.jpg';
+import vistaCeCircuitMetropolisImg from '../assets/images/vista_ce_circuit_metropolis_1797182967915.jpg';
+import cosmosDeepNebulaSkyboxImg from '../assets/images/cosmos_deep_nebula_skybox_1796939264490.jpg';
+import macroAuroraFjordImg from '../assets/images/macro_aurora_fjord_1796410409470.jpg';
+import macroStarlitCanyonImg from '../assets/images/macro_starlit_canyon_1796410410267.jpg';
+import innerKelpSunbeamsImg from '../assets/images/inner_kelp_sunbeams_1796410413137.jpg';
+import innerGeodeCavernImg from '../assets/images/inner_geode_cavern_1796410413811.jpg';
+import innerNebulaLagoonImg from '../assets/images/inner_nebula_lagoon_1796410415187.jpg';
+
+export type SpatialWorldVariant = 'subtopics' | 'lessons';
+
+export interface GreatHallTextureUrls {
+  limestoneFlagstones: string;
+  gothicAshlarStone: string;
+  weatheredOakWood: string;
+  farStainedGlassApse: string;
+}
+
+/** Photorealistic seamless PBR masonry, antique English oak, and exact `0:55` tri-lancet stained-glass apse. */
+export const GREAT_HALL_TEXTURE_URLS: GreatHallTextureUrls = {
+  limestoneFlagstones: hallLimestoneFlagstonesImg,
+  gothicAshlarStone: hallGothicAshlarStoneImg,
+  weatheredOakWood: hallWeatheredOakWoodImg,
+  farStainedGlassApse: '/assets/hall_055_apse.jpg',
+};
+
+/**
+ * Level 2 (Subtopics): 8 Photorealistic Portal World Vistas matching `0:55` of `Odyssey-Intro-55s.mp4`:
+ *   • Left Bay 0 (`bighistory`): Sunset Egyptian pyramids beneath a cosmic spiral galaxy
+ *   • Left Bay 1 (`chemistry`): Bioluminescent emerald-cyan crystal cavern
+ *   • Left Bay 2 (`ee`): Violet-indigo storm clouds & branching lightning over mountain peaks
+ *   • Left Bay 3 (`cs`): Deep sapphire cosmos enhanced with cyan wireframe mountain topology
+ *   • Right Bay 0 (`biology`): Lush prehistoric rainforest waterfalls with sauropod dinosaurs
+ *   • Right Bay 1 (`physics`): Giant planet rim & luminous violet-gold spiral galaxy
+ *   • Right Bay 2 (`ce`): Golden circuit-board highway flowing into a futuristic metropolis
+ *   • Right Bay 3 (`math`): Deep sapphire-cyan aurora vista enhanced with 3D geodesic surface grids
+ */
+export const SUBJECT_WORLD_IMAGE_URLS: Record<SubjectId, string> = {
+  bighistory: vistaBigHistoryPyramidsImg,
+  chemistry: vistaChemistryCrystalsImg,
+  ee: vistaEeLightningPeaksImg,
+  cs: cosmosDeepNebulaSkyboxImg,
+  biology: vistaBiologyWaterfallsImg,
+  physics: vistaPhysicsPlanetGalaxyImg,
+  ce: vistaCeCircuitMetropolisImg,
+  math: macroAuroraFjordImg,
+};
+
+/** Level 3 (Lessons): Intimate Inner Wonderlands Odie flies into (strictly disjoint from parent Subject Vistas). */
+export const LESSON_WORLD_IMAGE_URLS: Record<SubjectId, string> = {
+  physics: innerNebulaLagoonImg,
+  cs: innerNebulaLagoonImg,
+  biology: innerKelpSunbeamsImg,
+  chemistry: innerKelpSunbeamsImg,
+  math: innerKelpSunbeamsImg,
+  ce: innerGeodeCavernImg,
+  ee: innerGeodeCavernImg,
+  bighistory: macroStarlitCanyonImg,
+};
+
+/**
+ * Resolves the 3D world panorama for a given subject & hierarchy depth,
+ * guaranteeing that Subject Chambers and Subtopic Lesson Worlds NEVER share the same destination image.
+ */
+export function getSpatialWorldImageUrl(
+  subjectId: SubjectId,
+  variant: SpatialWorldVariant
+): string {
+  return variant === 'lessons'
+    ? LESSON_WORLD_IMAGE_URLS[subjectId]
+    : SUBJECT_WORLD_IMAGE_URLS[subjectId];
+}
+
+/**
+ * Returns horizontal scale (1) — every one of the 8 Subject Chambers has its own dedicated world plate.
+ */
+export function getSpatialWorldMirrorX(
+  _subjectId: SubjectId,
+  _variant: SpatialWorldVariant
+): 1 | -1 {
+  return 1;
+}
+
+const decodedWorldCache = new Map<string, HTMLImageElement>();
+
+/**
+ * Preloads and caches a 3D world panorama with graceful fallback.
+ */
+export function loadSubjectWorldImage(
+  subjectId: SubjectId,
+  variant: SpatialWorldVariant = 'subtopics',
+  onReady?: (img: HTMLImageElement) => void
+): HTMLImageElement | null {
+  if (typeof window === 'undefined') return null;
+  const url = getSpatialWorldImageUrl(subjectId, variant);
+  const cached = decodedWorldCache.get(url);
+  if (cached) {
+    if (cached.complete && cached.naturalWidth > 0) {
+      return cached;
+    }
+    if (onReady) {
+      cached.addEventListener('load', () => onReady(cached), { once: true });
+    }
+    return null;
+  }
+
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = url;
+  decodedWorldCache.set(url, img);
+
+  if (img.complete && img.naturalWidth > 0) {
+    return img;
+  }
+  if (onReady) {
+    img.addEventListener('load', () => onReady(img), { once: true });
+  }
+  return null;
+}

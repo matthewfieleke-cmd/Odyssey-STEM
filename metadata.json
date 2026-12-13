@@ -1,0 +1,6 @@
+{
+  "name": "Axiom",
+  "description": "Interactive high school STEM and Big History discovery platform across 8 interconnected subjects with live simulations, diagnostic feedback, and offline PWA support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

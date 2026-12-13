@@ -1,0 +1,284 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CAMERA_MAX_PITCH_RAD,
+  CAMERA_MIN_PITCH_RAD,
+  TOTK_JOG_MPS,
+  TOTK_SPRINT_MPS,
+} from './greatHallMath';
+import {
+  CHAMBER_CARD_ARC_CENTER_Z,
+  CHAMBER_CARD_ARC_RADIUS_M,
+  CHAMBER_RETURN_ARCH_Z,
+  CHAMBER_SIGIL_Z,
+  CHAMBER_SPAWN_Z,
+  IN_WORLD_3D_DIVE_DURATION_SEC,
+  IN_WORLD_3D_RETURN_DURATION_SEC,
+  applyChamberLookDelta,
+  applyChamberScrollThrust,
+  buildChamberCardArcLayout,
+  computeChamberCardPerspectiveScale,
+  computeGlimmerScreenWidthFraction,
+  createSubjectChamberNavigationState,
+  sampleInWorld3DDiveTimeline,
+  sampleInWorld3DReturnTimeline,
+  setChamberCardInteractionLock,
+  setChamberCursorSteer,
+  stepSubjectChamberState,
+} from './subjectChamberMath';
+
+test('Subject Chamber places card shrine ~19.7m ahead at ~1/10th screen size', () => {
+  const st = createSubjectChamberNavigationState();
+  const res = stepSubjectChamberState(st, 0.016);
+
+  assert.equal(st.conjureState, 'glimmer');
+  assert.ok(
+    res.distanceToCardShrineM >= 18.5 && res.distanceToCardShrineM <= 21.0,
+    `expected card shrine 18.5-21.0m ahead, got ${res.distanceToCardShrineM}`
+  );
+
+  const camDist = res.camera.camZ - (CHAMBER_CARD_ARC_CENTER_Z - CHAMBER_CARD_ARC_RADIUS_M);
+  const screenWidthFrac = computeGlimmerScreenWidthFraction(camDist, 53, 1440 / 900);
+  assert.ok(
+    screenWidthFrac >= 0.085 && screenWidthFrac <= 0.12,
+    `expected distant glimmer to occupy ~1/10th of screen (8.5%-12%), got ${(screenWidthFrac * 100).toFixed(1)}%`
+  );
+});
+
+test('Brisk jog forward onto the Central Floor Sigil triggers Odysseus staff-wave card conjuring', () => {
+  const st = createSubjectChamberNavigationState();
+  let triggered = false;
+  let peakStaffRaise = 0;
+
+  for (let i = 0; i < 120; i++) {
+    if (i % 7 === 0 && st.wizardZ > CHAMBER_SIGIL_Z) {
+      applyChamberScrollThrust(st, 1.6);
+    }
+    const res = stepSubjectChamberState(st, 0.05);
+    if (res.justTriggeredConjure) triggered = true;
+    if (res.staffRaise01 > peakStaffRaise) peakStaffRaise = res.staffRaise01;
+  }
+
+  assert.equal(triggered, true, 'stepping onto Central Floor Sigil should trigger conjuring');
+  assert.ok(peakStaffRaise > 0.75, `Odysseus should wave his sun-staff high during conjuring, got ${peakStaffRaise}`);
+  assert.equal(st.conjureState, 'conjured', 'conjuring should complete cleanly into conjured state');
+});
+
+test('Brisk Tears of the Kingdom jog (4.4 m/s) and Sprint Boost (7.2 m/s) emit alternating stone footsteps', () => {
+  const st = createSubjectChamberNavigationState();
+  applyChamberScrollThrust(st, 3.0);
+
+  const steps: Array<'left' | 'right'> = [];
+  let peakJog = 0;
+  for (let i = 0; i < 45; i++) {
+    const prevX = st.wizardX;
+    const prevZ = st.wizardZ;
+    const res = stepSubjectChamberState(st, 0.05);
+    const instSpeed = Math.hypot(st.wizardX - prevX, st.wizardZ - prevZ) / 0.05;
+    if (instSpeed > peakJog) peakJog = instSpeed;
+    assert.ok(
+      instSpeed <= TOTK_JOG_MPS + 1e-3,
+      `jog speed ${instSpeed} exceeded TOTK_JOG_MPS ${TOTK_JOG_MPS}`
+    );
+    if (res.footstepSide) steps.push(res.footstepSide);
+  }
+
+  assert.ok(peakJog > 3.2, `Expected brisk jog speed > 3.2 m/s, got ${peakJog}`);
+  assert.ok(steps.length >= 4, 'jogging should emit multiple stone footsteps');
+  for (let i = 1; i < steps.length; i++) {
+    assert.notEqual(steps[i], steps[i - 1], 'stone footsteps must alternate left and right');
+  }
+
+  // Rapid consecutive scroll rolls / Shift sprint boost
+  let peakSprint = 0;
+  for (let i = 0; i < 20; i++) {
+    if (i % 2 === 0) applyChamberScrollThrust(st, 2.4, { sprintHeld: true });
+    const prevX = st.wizardX;
+    const prevZ = st.wizardZ;
+    stepSubjectChamberState(st, 0.04);
+    const instSpeed = Math.hypot(st.wizardX - prevX, st.wizardZ - prevZ) / 0.04;
+    if (instSpeed > peakSprint) peakSprint = instSpeed;
+    assert.ok(instSpeed <= TOTK_SPRINT_MPS + 1e-3);
+  }
+  assert.ok(peakSprint > TOTK_JOG_MPS + 0.8, `Expected sprint speed > ${TOTK_JOG_MPS + 0.8}, got ${peakSprint}`);
+});
+
+test('Unbounded 360° orbit, decoupled idle body facing, full sky-dome vertical pitch, and close-card hover turn-lock work seamlessly', () => {
+  const st = createSubjectChamberNavigationState({ initiallyConjured: true });
+
+  // 1. Orbit 180° around idle Odysseus -> wizardBodyYaw remains 0 while camera orbits in front of him
+  applyChamberLookDelta(st, Math.PI, 0);
+  for (let i = 0; i < 35; i++) {
+    stepSubjectChamberState(st, 0.04);
+  }
+  assert.ok(st.headingYaw > 3.05);
+  assert.equal(st.wizardBodyYaw, 0, 'Idle 3D Odysseus keeps independent facing during 360° camera orbit');
+
+  // 2. Pitch steeply up (+72°) into the 3D biome sky dome and down (-58°) onto floor flagstones
+  applyChamberLookDelta(st, 0, CAMERA_MAX_PITCH_RAD);
+  let upRes = stepSubjectChamberState(st, 0.04);
+  for (let i = 0; i < 30; i++) {
+    upRes = stepSubjectChamberState(st, 0.04);
+  }
+  assert.ok(upRes.camera.camY >= 0.36, 'Sky-dome upward look stays floor-safe');
+  assert.ok(upRes.camera.lookY > 14.0, 'Sky-dome upward look aims overhead into the 3D hemispherical dome');
+
+  applyChamberLookDelta(st, 0, CAMERA_MIN_PITCH_RAD - CAMERA_MAX_PITCH_RAD);
+  let downRes = stepSubjectChamberState(st, 0.04);
+  for (let i = 0; i < 30; i++) {
+    downRes = stepSubjectChamberState(st, 0.04);
+  }
+  assert.ok(downRes.camera.camY > 4.1, 'Downward floor look orbits smoothly overhead');
+
+  // 3. Continuous 360° cursor steering + close-card hover pause
+  setChamberCursorSteer(st, -0.85, 0);
+  for (let i = 0; i < 120; i++) {
+    stepSubjectChamberState(st, 0.05);
+  }
+  assert.ok(
+    st.headingYaw > Math.PI * 2,
+    `cursor should turn continuously past full 360° (2π = 6.283), got ${st.headingYaw}`
+  );
+
+  setChamberCardInteractionLock(st, true);
+  const lockedHeading = st.headingYaw;
+  for (let i = 0; i < 20; i++) {
+    stepSubjectChamberState(st, 0.05);
+  }
+  assert.ok(
+    Math.abs(st.headingYaw - lockedHeading) < 1e-4,
+    'hovering a close card must pause cursor room-turning so pointer drag spins the 3D card'
+  );
+});
+
+test('Walking back through the Return Gothic Archway behind spawn triggers exit to the Great Hall', () => {
+  const st = createSubjectChamberNavigationState();
+  assert.equal(st.wizardZ, CHAMBER_SPAWN_Z);
+
+  for (let i = 0; i < 40; i++) {
+    if (i % 6 === 0) applyChamberScrollThrust(st, -1.6);
+    stepSubjectChamberState(st, 0.05);
+  }
+
+  assert.ok(st.wizardZ >= CHAMBER_RETURN_ARCH_Z - 1.05);
+  assert.equal(st.shouldExitToHall, true);
+});
+
+test('Single-stage in-world 3D Odysseus <-> Odie volumetric transformation guarantees STRICT ZERO POP-BACK and smooth 3D card flight', () => {
+  assert.equal(IN_WORLD_3D_DIVE_DURATION_SEC, 2.95);
+  assert.equal(IN_WORLD_3D_RETURN_DURATION_SEC, 1.85);
+
+  const arc = buildChamberCardArcLayout(5);
+  const targetCard = arc[3];
+  const st = createSubjectChamberNavigationState({ initiallyConjured: true });
+  const baseStep = stepSubjectChamberState(st, 0.016);
+
+  // Forward Dive: Odysseus -> 3D Golden-Turquoise Vortex -> 3D Odie flying straight into targetCard
+  const s0 = sampleInWorld3DDiveTimeline(
+    0,
+    {
+      wizardX: st.wizardX,
+      wizardZ: st.wizardZ,
+      wizardBodyYaw: st.wizardBodyYaw,
+      startCamera: baseStep.camera,
+    },
+    targetCard
+  );
+  assert.equal(s0.wizardVisible, true);
+  assert.equal(s0.wizardDissolve01, 0);
+  assert.equal(s0.odieVisible, false);
+
+  const sMid = sampleInWorld3DDiveTimeline(
+    0.35,
+    {
+      wizardX: st.wizardX,
+      wizardZ: st.wizardZ,
+      wizardBodyYaw: st.wizardBodyYaw,
+      startCamera: baseStep.camera,
+    },
+    targetCard
+  );
+  assert.equal(sMid.vortexActive, true, '3D helical ribbon vortex is active mid-morph');
+  assert.ok(sMid.vortexIntensity01 > 0.85);
+  assert.equal(sMid.odieVisible, true, '3D Odie materializes inside the vortex before Odysseus finishes dissolving');
+
+  // STRICT ZERO POP-BACK INVARIANT across every frame from t01 = 0.47 through 1.00!
+  for (let i = 47; i <= 100; i++) {
+    const sample = sampleInWorld3DDiveTimeline(
+      i / 100,
+      {
+        wizardX: st.wizardX,
+        wizardZ: st.wizardZ,
+        wizardBodyYaw: st.wizardBodyYaw,
+        startCamera: baseStep.camera,
+      },
+      targetCard
+    );
+    assert.equal(
+      sample.wizardVisible,
+      false,
+      `Odysseus must NEVER pop back up once dissolved into Odie (failed at t01=${i / 100})`
+    );
+    assert.equal(sample.wizardDissolve01, 1);
+    assert.equal(sample.odieVisible, true);
+  }
+
+  const sEnd = sampleInWorld3DDiveTimeline(
+    1,
+    {
+      wizardX: st.wizardX,
+      wizardZ: st.wizardZ,
+      wizardBodyYaw: st.wizardBodyYaw,
+      startCamera: baseStep.camera,
+    },
+    targetCard
+  );
+  assert.ok(Math.abs(sEnd.odiePos.x - targetCard.worldX) < 1e-4, '3D Odie arrives directly at target card X');
+  assert.ok(Math.abs(sEnd.odiePos.y - targetCard.worldY) < 1e-4, '3D Odie arrives directly at target card Y');
+  assert.ok(Math.abs(sEnd.odiePos.z - targetCard.worldZ) < 1e-4, '3D Odie arrives directly at target card Z');
+  assert.equal(sEnd.portalVeilAlpha, 1);
+
+  // Reverse Return: 3D Odie bursts out of originCard -> 3D Golden-Turquoise Vortex -> 3D Odysseus reforms
+  const r0 = sampleInWorld3DReturnTimeline(0, targetCard, {
+    wizardX: st.wizardX,
+    wizardZ: st.wizardZ,
+    wizardBodyYaw: st.wizardBodyYaw,
+    endCamera: baseStep.camera,
+  });
+  assert.equal(r0.odieVisible, true);
+  assert.equal(r0.wizardVisible, false);
+
+  const rVortex = sampleInWorld3DReturnTimeline(0.55, targetCard, {
+    wizardX: st.wizardX,
+    wizardZ: st.wizardZ,
+    wizardBodyYaw: st.wizardBodyYaw,
+    endCamera: baseStep.camera,
+  });
+  assert.equal(rVortex.vortexActive, true);
+  assert.equal(rVortex.wizardVisible, true);
+  assert.ok(rVortex.wizardDissolve01 > 0.1 && rVortex.wizardDissolve01 < 0.9);
+
+  const rEnd = sampleInWorld3DReturnTimeline(1, targetCard, {
+    wizardX: st.wizardX,
+    wizardZ: st.wizardZ,
+    wizardBodyYaw: st.wizardBodyYaw,
+    endCamera: baseStep.camera,
+  });
+  assert.equal(rEnd.odieVisible, false, '3D Odie has completely transformed back into 3D Odysseus');
+  assert.equal(rEnd.wizardVisible, true);
+  assert.equal(rEnd.wizardDissolve01, 0);
+  assert.equal(rEnd.portalVeilAlpha, 0);
+});
+
+test('Wide curved 3D card arc layout and perspective scaling span cleanly across the room', () => {
+  const arc = buildChamberCardArcLayout(7);
+  assert.equal(arc.length, 7);
+  assert.ok(arc[0].worldX < -4.0, 'leftmost card should sweep wide to the left');
+  assert.ok(arc[6].worldX > 4.0, 'rightmost card should sweep wide to the right');
+  assert.ok(arc[3].worldZ < arc[0].worldZ, 'center card should curve deeper along the 3D arc');
+
+  const farScale = computeChamberCardPerspectiveScale(22.5);
+  const closeScale = computeChamberCardPerspectiveScale(4.6);
+  assert.ok(farScale < 0.25);
+  assert.ok(closeScale > 0.95);
+});

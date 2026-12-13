@@ -1,0 +1,882 @@
+/**
+ * Pure deterministic 3D spatial layout, Tears of the Kingdom-grade 360° + floor-to-sky-dome
+ * spherical camera kinematics, brisk jog & sprint traversal, Central Floor Sigil card-conjuring
+ * state machine, distant ~1/10th-screen glimmer perspective math, Return Archway threshold detection,
+ * and single-stage continuous 3D volumetric Odysseus <-> Odie transformation & card-flight timelines
+ * for Odyssey's 8 Subject Chambers.
+ *
+ * Kept 100% DOM- and WebGL-free so every calculation is unit-tested via `node:test`.
+ */
+
+import {
+  CAMERA_MAX_PITCH_RAD,
+  CAMERA_MIN_PITCH_RAD,
+  TOTK_JOG_MPS,
+  TOTK_SPRINT_MPS,
+  clampHall,
+  computeDesktopCursorPitchTarget,
+  computeDesktopCursorTurnRate,
+  computeTotkSphericalCamera,
+  dampAngle,
+  dampHall,
+  lerpHall,
+  shortestAngleDelta,
+  smoothstepHall01,
+} from './greatHallMath';
+
+/** Spawn position inside the Subject Chamber (`+10.5m`, facing `0` rad = `-Z` across the vast room). */
+export const CHAMBER_SPAWN_X = 0;
+export const CHAMBER_SPAWN_Z = 10.5;
+
+/** Glowing Return Gothic Archway directly behind spawn (`+12.9m`). */
+export const CHAMBER_RETURN_ARCH_X = 0;
+export const CHAMBER_RETURN_ARCH_Z = 12.9;
+export const CHAMBER_RETURN_TRIGGER_RADIUS_M = 1.85;
+
+/** Central Floor Sigil (`+2.0m`) where Odysseus waves his sun-staff to conjure the 3D Subtopic cards. */
+export const CHAMBER_SIGIL_X = 0;
+export const CHAMBER_SIGIL_Z = 2.0;
+export const CHAMBER_SIGIL_TRIGGER_RADIUS_M = 2.55;
+export const CHAMBER_CONJURE_DURATION_SEC = 1.25;
+
+/** Single-stage in-world 3D volumetric transfiguration durations (seconds). */
+export const IN_WORLD_3D_DIVE_DURATION_SEC = 2.95;
+export const IN_WORLD_3D_RETURN_DURATION_SEC = 1.85;
+
+/**
+ * Wide curved 3D arc of hovering Subtopic cards (`~19.7m` ahead of spawn):
+ *   • Arc center `(0, 1.82m, -3.2m)` with `arcRadiusM = 6.0m` puts the center card at `z = -9.2m`
+ *     (`19.7m` from spawn, `23.95m` from entrance camera -> distant glimmer occupies `~10%` = `1/10th` of screen!).
+ */
+export const CHAMBER_CARD_ARC_CENTER_X = 0;
+export const CHAMBER_CARD_ARC_CENTER_Y = 1.82;
+export const CHAMBER_CARD_ARC_CENTER_Z = -3.2;
+export const CHAMBER_CARD_ARC_RADIUS_M = 6.0;
+
+/** Circular navigable 3D room radius (`13.3m` -> `26.6m` diameter walkable floor inside `69m` 3D biome world). */
+export const CHAMBER_WALKABLE_RADIUS_M = 13.3;
+
+/** Close-range distance threshold (meters) within which hovering a conjured card pauses cursor room-turning so drag spins! */
+export const CHAMBER_CARD_SPIN_INTERACT_DIST_M = 9.2;
+
+export type ChamberConjureState = 'glimmer' | 'conjuring' | 'conjured';
+
+export interface ChamberCardWorldNode {
+  index: number;
+  worldX: number;
+  worldY: number;
+  worldZ: number;
+  /** Inward gallery facing yaw (radians, facing back toward the arc center / viewer). */
+  facingYawRad: number;
+  /** Subtle resting gallery cant angles (degrees) for `quatFromGalleryCantDeg`. */
+  cantRotXDeg: number;
+  cantRotYDeg: number;
+  cantRollZDeg: number;
+}
+
+export interface SubjectChamberNavigationState {
+  wizardX: number;
+  wizardZ: number;
+  /** Target world position driven by scroll-wheel / keyboard strides along `headingYaw`. */
+  targetWizardX: number;
+  targetWizardZ: number;
+  /** Unbounded 360-degree camera orbit yaw in radians (`0` = `-Z`, `+PI/2` = `-X` left, `PI` = `+Z` return arch). */
+  headingYaw: number;
+  targetHeadingYaw: number;
+  /** Odysseus's 3D body facing yaw in radians (decoupled from camera orbit when standing still!). */
+  wizardBodyYaw: number;
+  /** Smoothed lateral turn banking angle (radians) for responsive 3D character lean. */
+  turnLeanRad: number;
+  /** Subtle independent head yaw/pitch offsets (radians) when orbiting around idle Odysseus. */
+  headLookYawOffsetRad: number;
+  headLookPitchOffsetRad: number;
+  /** Full floor-to-sky-dome vertical gaze pitch in radians [-1.01 .. +1.26]. */
+  gazePitch: number;
+  targetGazePitch: number;
+  /** True while desktop cursor Y drives vertical pitch; cleared if drag/key pitch overrides. */
+  pitchDrivenByCursor: boolean;
+  /** Smoothed walking speed (m/s) across brisk jog (4.4 m/s) and sprint (7.2 m/s). */
+  walkSpeedMps: number;
+  sprintHeld: boolean;
+  sprintBoostTimerSec: number;
+  lastForwardScrollAgeSec: number;
+  sprintBlend01: number;
+  /** Cumulative stride phase (radians) locked to distance walked; emits footstep every PI radians. */
+  stridePhaseRad: number;
+  lastFootstepIndex: number;
+  nextFootstepSide: 'left' | 'right';
+  /** Normalized desktop cursor position (`null` when cursor leaves or on touch). */
+  cursorSteerX: number | null;
+  cursorSteerY: number | null;
+  /** True while hovering or dragging a close conjured 3D card — pauses horizontal cursor room-turning! */
+  cardInteractionLocked: boolean;
+  /** Card conjuring lifecycle (`'glimmer'` -> `'conjuring'` on Central Sigil -> `'conjured'`). */
+  conjureState: ChamberConjureState;
+  conjureProgress01: number;
+  /** Emits true on the exact step where Odysseus first activates the Central Floor Sigil. */
+  justTriggeredConjure: boolean;
+  /** Emits true when Odysseus walks back through the Return Gothic Archway. */
+  shouldExitToHall: boolean;
+  /** Elapsed time in seconds. */
+  timeSec: number;
+}
+
+export interface SubjectChamberCameraPose {
+  camX: number;
+  camY: number;
+  camZ: number;
+  lookX: number;
+  lookY: number;
+  lookZ: number;
+  fovDeg: number;
+}
+
+export interface SubjectChamberStepResult {
+  camera: SubjectChamberCameraPose;
+  footstepSide: 'left' | 'right' | null;
+  strideAmplitude01: number;
+  sprintBlend01: number;
+  /** Sun-staff conjuring wave elevation [0..1] when Odysseus steps onto the Central Floor Sigil. */
+  staffRaise01: number;
+  /** Distance from Odysseus to the Central Floor Sigil (meters). */
+  distanceToSigilM: number;
+  /** Distance from Odysseus to the center of the Subtopic card arc (meters). */
+  distanceToCardShrineM: number;
+  /** Normalized room depth progress [0 = entrance, 1 = up at the 3D card arc]. */
+  roomProgress01: number;
+  justTriggeredConjure: boolean;
+  shouldExitToHall: boolean;
+}
+
+/**
+ * Computes the wide curved 3D arc of floating Subtopic monolith cards (`~19.7m` from spawn).
+ */
+export function buildChamberCardArcLayout(count: number): ChamberCardWorldNode[] {
+  const n = Math.max(1, count);
+  const maxHalfSpanRad = clampHall(0.24 + (n - 1) * 0.105, 0.24, 1.02);
+  const nodes: ChamberCardWorldNode[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const u = n === 1 ? 0 : (i / (n - 1)) * 2 - 1; // -1 .. +1 left-to-right
+    const angleRad = u * maxHalfSpanRad;
+    const worldX = CHAMBER_CARD_ARC_CENTER_X + Math.sin(angleRad) * CHAMBER_CARD_ARC_RADIUS_M;
+    const worldZ = CHAMBER_CARD_ARC_CENTER_Z - Math.cos(angleRad) * CHAMBER_CARD_ARC_RADIUS_M;
+    const archLift = (1 - u * u) * 0.16;
+    const worldY = CHAMBER_CARD_ARC_CENTER_Y + archLift;
+
+    nodes.push({
+      index: i,
+      worldX,
+      worldY,
+      worldZ,
+      facingYawRad: -angleRad,
+      cantRotXDeg: -1.8,
+      cantRotYDeg: -u * 16,
+      cantRollZDeg: u * 1.4,
+    });
+  }
+
+  return nodes;
+}
+
+/**
+ * Computes the fraction of the horizontal viewport width occupied by the distant card glimmer
+ * shrine (`widthM = 3.8m`) from a given camera Z and horizontal aspect ratio.
+ */
+export function computeGlimmerScreenWidthFraction(
+  cameraDistToShrineM: number,
+  fovDeg = 53,
+  aspect = 16 / 10,
+  shrineSpanM = 3.8
+): number {
+  const dist = Math.max(1, cameraDistToShrineM);
+  const vHalfSpan = dist * Math.tan((fovDeg * 0.5 * Math.PI) / 180);
+  const hFullSpan = 2 * vHalfSpan * Math.max(0.5, aspect);
+  return shrineSpanM / hFullSpan;
+}
+
+/**
+ * Computes each card's perspective CSS scale from camera distance so cards appear small (`~0.24`)
+ * across the room and grow naturally to full readable monolith scale (`0.90 - 1.18`) as Odysseus walks close.
+ */
+export function computeChamberCardPerspectiveScale(
+  cameraDistM: number,
+  isCompactViewport = false
+): number {
+  const refDist = isCompactViewport ? 4.4 : 4.85;
+  const raw = refDist / Math.max(2.1, cameraDistM);
+  return clampHall(raw, 0.16, 1.22);
+}
+
+/**
+ * Creates initial Subject Chamber navigation state at the room entrance (`z = +10.5m`).
+ * Pass `initiallyConjured = true` when returning from a Subtopic's Lessons room so cards are already present!
+ */
+export function createSubjectChamberNavigationState(options?: {
+  initiallyConjured?: boolean;
+}): SubjectChamberNavigationState {
+  const conjured = Boolean(options?.initiallyConjured);
+  const startZ = conjured ? -2.2 : CHAMBER_SPAWN_Z;
+  return {
+    wizardX: CHAMBER_SPAWN_X,
+    wizardZ: startZ,
+    targetWizardX: CHAMBER_SPAWN_X,
+    targetWizardZ: startZ,
+    headingYaw: 0,
+    targetHeadingYaw: 0,
+    wizardBodyYaw: 0,
+    turnLeanRad: 0,
+    headLookYawOffsetRad: 0,
+    headLookPitchOffsetRad: 0,
+    gazePitch: 0.025,
+    targetGazePitch: 0.025,
+    pitchDrivenByCursor: false,
+    walkSpeedMps: 0,
+    sprintHeld: false,
+    sprintBoostTimerSec: 0,
+    lastForwardScrollAgeSec: 99,
+    sprintBlend01: 0,
+    stridePhaseRad: 0,
+    lastFootstepIndex: 0,
+    nextFootstepSide: 'left',
+    cursorSteerX: null,
+    cursorSteerY: null,
+    cardInteractionLocked: false,
+    conjureState: conjured ? 'conjured' : 'glimmer',
+    conjureProgress01: conjured ? 1 : 0,
+    justTriggeredConjure: false,
+    shouldExitToHall: false,
+    timeSec: 0,
+  };
+}
+
+function clampToChamberArena(x: number, z: number): { x: number; z: number } {
+  // Allow walking into the Return Archway alcove (`|x| <= 1.9, z <= 13.35`)
+  if (Math.abs(x) <= 1.9 && z > 10.0 && z <= 13.35) {
+    return { x, z };
+  }
+  const r = Math.hypot(x, z);
+  if (r <= CHAMBER_WALKABLE_RADIUS_M) {
+    return { x, z };
+  }
+  const s = CHAMBER_WALKABLE_RADIUS_M / r;
+  return { x: x * s, z: z * s };
+}
+
+/**
+ * Applies scroll-wheel or continuous directional thrust along the current 360° camera heading:
+ *   • `thrustUnits > 0` (`WheelEvent.deltaY < 0`, rolling wheel forward / away) propels briskly forward.
+ *   • `thrustUnits < 0` (`WheelEvent.deltaY > 0`, rolling wheel backward / toward user) moves toward camera.
+ *   • Rapid consecutive forward rolls (`<= 250ms`) or `options.sprintHeld` engage Sprint Boost (`7.2 m/s`).
+ */
+export function applyChamberScrollThrust(
+  state: SubjectChamberNavigationState,
+  thrustUnits: number,
+  options?: { sprintHeld?: boolean; isContinuousKey?: boolean }
+): void {
+  if (!Number.isFinite(thrustUnits) || Math.abs(thrustUnits) < 1e-4) return;
+
+  if (options?.sprintHeld !== undefined) {
+    state.sprintHeld = options.sprintHeld;
+  }
+
+  if (!options?.isContinuousKey && thrustUnits > 0.22) {
+    if (state.lastForwardScrollAgeSec <= 0.25) {
+      state.sprintBoostTimerSec = 0.65;
+    }
+    state.lastForwardScrollAgeSec = 0;
+  }
+
+  const isSprinting = state.sprintHeld || state.sprintBoostTimerSec > 0;
+  const metersPerThrustUnit = isSprinting ? 3.1 : 2.35;
+  const maxLeadMeters = isSprinting ? 9.2 : 6.8;
+
+  const forwardX = -Math.sin(state.headingYaw);
+  const forwardZ = -Math.cos(state.headingYaw);
+  const stepVecX = forwardX * thrustUnits * metersPerThrustUnit;
+  const stepVecZ = forwardZ * thrustUnits * metersPerThrustUnit;
+
+  const existingLeadX = state.targetWizardX - state.wizardX;
+  const existingLeadZ = state.targetWizardZ - state.wizardZ;
+  const isReversing = existingLeadX * stepVecX + existingLeadZ * stepVecZ < 0;
+  const anchorX = isReversing ? state.wizardX : state.targetWizardX;
+  const anchorZ = isReversing ? state.wizardZ : state.targetWizardZ;
+
+  const rawTargetX = anchorX + stepVecX;
+  const rawTargetZ = anchorZ + stepVecZ;
+
+  // Check if stepping into the Return Gothic Archway (`(0, +12.9m)`)!
+  if (
+    Math.abs(rawTargetX - CHAMBER_RETURN_ARCH_X) <= 2.1 &&
+    rawTargetZ >= CHAMBER_RETURN_ARCH_Z - 0.65 &&
+    state.wizardZ >= CHAMBER_SPAWN_Z - 2.2
+  ) {
+    state.targetWizardX = 0;
+    state.targetWizardZ = CHAMBER_RETURN_ARCH_Z + 0.25;
+    return;
+  }
+
+  const clamped = clampToChamberArena(rawTargetX, rawTargetZ);
+  const leadDx = clamped.x - state.wizardX;
+  const leadDz = clamped.z - state.wizardZ;
+  const leadDist = Math.hypot(leadDx, leadDz);
+  if (leadDist > maxLeadMeters) {
+    const scale = maxLeadMeters / leadDist;
+    state.targetWizardX = state.wizardX + leadDx * scale;
+    state.targetWizardZ = state.wizardZ + leadDz * scale;
+  } else {
+    state.targetWizardX = clamped.x;
+    state.targetWizardZ = clamped.z;
+  }
+}
+
+/**
+ * Applies explicit turn deltas (`dYawRad` is UNBOUNDED for full 360° orbit; `dPitchRad` spans -58°..+72°).
+ */
+export function applyChamberLookDelta(
+  state: SubjectChamberNavigationState,
+  dYawRad: number,
+  dPitchRad: number
+): void {
+  state.targetHeadingYaw += dYawRad;
+  if (Math.abs(dPitchRad) > 1e-6) {
+    state.pitchDrivenByCursor = false;
+    state.targetGazePitch = clampHall(
+      state.targetGazePitch + dPitchRad,
+      CAMERA_MIN_PITCH_RAD,
+      CAMERA_MAX_PITCH_RAD
+    );
+  }
+}
+
+/**
+ * Updates desktop cursor steering (`normX, normY in [-1..1]`, or `null` when cursor leaves).
+ */
+export function setChamberCursorSteer(
+  state: SubjectChamberNavigationState,
+  normX: number | null,
+  normY: number | null
+): void {
+  state.cursorSteerX = normX === null ? null : clampHall(normX, -1, 1);
+  state.cursorSteerY = normY === null ? null : clampHall(normY, -1, 1);
+  if (normY !== null) {
+    state.pitchDrivenByCursor = true;
+  }
+}
+
+/**
+ * Locks/pauses horizontal cursor room-turning whenever the learner hovers or drags a close 3D Subtopic card!
+ */
+export function setChamberCardInteractionLock(
+  state: SubjectChamberNavigationState,
+  locked: boolean
+): void {
+  state.cardInteractionLocked = locked;
+  if (locked) {
+    state.targetHeadingYaw = state.headingYaw;
+  }
+}
+
+/**
+ * Advances Odysseus's 360° Subject Chamber position, Tears of the Kingdom jog/sprint stride,
+ * decoupled 360° + floor-to-sky-dome camera, Central Floor Sigil card conjuring, and Return Archway exit.
+ */
+export function stepSubjectChamberState(
+  state: SubjectChamberNavigationState,
+  dtSec: number,
+  options?: { isPortraitMobile?: boolean; reducedMotion?: boolean }
+): SubjectChamberStepResult {
+  const dt = clampHall(dtSec, 0, 0.16);
+  const isPortrait = Boolean(options?.isPortraitMobile);
+  const reducedMotion = Boolean(options?.reducedMotion);
+  state.timeSec += dt;
+  state.justTriggeredConjure = false;
+  state.lastForwardScrollAgeSec = Math.min(99, state.lastForwardScrollAgeSec + dt);
+  state.sprintBoostTimerSec = Math.max(0, state.sprintBoostTimerSec - dt);
+
+  const prevX = state.wizardX;
+  const prevZ = state.wizardZ;
+  const prevBodyYaw = state.wizardBodyYaw;
+
+  // 1. Full 360° desktop cursor turning & floor-to-sky-dome vertical look (horizontal turning pauses when hovering a close card!)
+  if (!state.cardInteractionLocked && state.cursorSteerX !== null) {
+    const turnRate = computeDesktopCursorTurnRate(state.cursorSteerX, 0.1, 2.35);
+    if (Math.abs(turnRate) > 1e-4) {
+      state.targetHeadingYaw += turnRate * dt;
+    }
+  }
+  if (!state.cardInteractionLocked && state.pitchDrivenByCursor && state.cursorSteerY !== null) {
+    const desiredPitch = computeDesktopCursorPitchTarget(state.cursorSteerY, 0.025);
+    state.targetGazePitch = dampHall(state.targetGazePitch, desiredPitch, 7.5, dt);
+  }
+
+  state.targetGazePitch = clampHall(
+    state.targetGazePitch,
+    CAMERA_MIN_PITCH_RAD,
+    CAMERA_MAX_PITCH_RAD
+  );
+  state.headingYaw = dampHall(state.headingYaw, state.targetHeadingYaw, 10.5, dt);
+  state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 10.5, dt);
+
+  // 2. Brisk Tears of the Kingdom 2D traversal (`4.4 m/s` jog + `7.2 m/s` sprint) across the 360° arena
+  const sprintActive = state.sprintHeld || state.sprintBoostTimerSec > 0;
+  const remDx = state.targetWizardX - state.wizardX;
+  const remDz = state.targetWizardZ - state.wizardZ;
+  const remDist = Math.hypot(remDx, remDz);
+
+  state.sprintBlend01 = dampHall(
+    state.sprintBlend01,
+    sprintActive && remDist > 0.15 ? 1 : 0,
+    9.0,
+    dt
+  );
+  const maxSpeedMps = lerpHall(TOTK_JOG_MPS, TOTK_SPRINT_MPS, state.sprintBlend01);
+
+  if (remDist < 0.002) {
+    state.wizardX = state.targetWizardX;
+    state.wizardZ = state.targetWizardZ;
+  } else {
+    const dampedX = dampHall(state.wizardX, state.targetWizardX, 7.4, dt);
+    const dampedZ = dampHall(state.wizardZ, state.targetWizardZ, 7.4, dt);
+    const stepDx = dampedX - state.wizardX;
+    const stepDz = dampedZ - state.wizardZ;
+    const stepLen = Math.hypot(stepDx, stepDz);
+    const maxStep = maxSpeedMps * dt;
+    if (stepLen > maxStep && stepLen > 1e-6) {
+      const s = maxStep / stepLen;
+      state.wizardX += stepDx * s;
+      state.wizardZ += stepDz * s;
+    } else {
+      state.wizardX = dampedX;
+      state.wizardZ = dampedZ;
+    }
+  }
+
+  const clampedPos = clampToChamberArena(state.wizardX, state.wizardZ);
+  state.wizardX = clampedPos.x;
+  state.wizardZ = clampedPos.z;
+
+  // 3. Decoupled idle camera orbit vs shortest-arc travel facing + distance-locked stone footsteps
+  const moveDx = state.wizardX - prevX;
+  const moveDz = state.wizardZ - prevZ;
+  const movedDist = Math.hypot(moveDx, moveDz);
+  const instSpeed = dt > 1e-4 ? movedDist / dt : 0;
+  state.walkSpeedMps = dampHall(state.walkSpeedMps, instSpeed, 11.5, dt);
+
+  if (movedDist > 2e-4) {
+    const travelYaw = Math.atan2(-moveDx, -moveDz);
+    state.wizardBodyYaw = dampAngle(state.wizardBodyYaw, travelYaw, 13.5, dt);
+    state.headLookYawOffsetRad = dampHall(state.headLookYawOffsetRad, 0, 10, dt);
+    state.headLookPitchOffsetRad = dampHall(state.headLookPitchOffsetRad, 0, 10, dt);
+  } else {
+    const relGazeYaw = shortestAngleDelta(state.wizardBodyYaw, state.headingYaw);
+    const targetHeadYaw = Math.abs(relGazeYaw) < 2.2 ? clampHall(relGazeYaw * 0.35, -0.45, 0.45) : 0;
+    const targetHeadPitch = clampHall(state.gazePitch * 0.28, -0.25, 0.35);
+    state.headLookYawOffsetRad = dampHall(state.headLookYawOffsetRad, targetHeadYaw, 6.5, dt);
+    state.headLookPitchOffsetRad = dampHall(state.headLookPitchOffsetRad, targetHeadPitch, 6.5, dt);
+  }
+
+  const bodyYawVel = dt > 1e-4 ? shortestAngleDelta(prevBodyYaw, state.wizardBodyYaw) / dt : 0;
+  const targetLean = clampHall(-bodyYawVel * 0.045 * clampHall(state.walkSpeedMps / 3.0, 0, 1), -0.22, 0.22);
+  state.turnLeanRad = dampHall(state.turnLeanRad, targetLean, 10, dt);
+
+  let footstepSide: 'left' | 'right' | null = null;
+  if (movedDist > 1e-4) {
+    const stepMeters = lerpHall(1.18, 1.48, state.sprintBlend01);
+    state.stridePhaseRad += (movedDist / stepMeters) * Math.PI;
+    const stepIdx = Math.floor(state.stridePhaseRad / Math.PI);
+    if (stepIdx > state.lastFootstepIndex) {
+      state.lastFootstepIndex = stepIdx;
+      footstepSide = state.nextFootstepSide;
+      state.nextFootstepSide = state.nextFootstepSide === 'left' ? 'right' : 'left';
+    }
+  }
+
+  // 4. Central Floor Sigil Card-Conjuring Trigger (`(0, +2.0m)`)
+  const distanceToSigilM = Math.hypot(
+    state.wizardX - CHAMBER_SIGIL_X,
+    state.wizardZ - CHAMBER_SIGIL_Z
+  );
+  if (
+    state.conjureState === 'glimmer' &&
+    (distanceToSigilM <= CHAMBER_SIGIL_TRIGGER_RADIUS_M || state.wizardZ <= CHAMBER_SIGIL_Z + 0.35)
+  ) {
+    state.conjureState = 'conjuring';
+    state.conjureProgress01 = 0;
+    state.justTriggeredConjure = true;
+  }
+
+  if (state.conjureState === 'conjuring') {
+    const dur = reducedMotion ? 0.35 : CHAMBER_CONJURE_DURATION_SEC;
+    state.conjureProgress01 = clampHall(state.conjureProgress01 + dt / dur, 0, 1);
+    if (state.conjureProgress01 >= 1) {
+      state.conjureState = 'conjured';
+      state.conjureProgress01 = 1;
+    }
+  }
+
+  const staffRaise01 =
+    state.conjureState === 'conjuring'
+      ? Math.sin(smoothstepHall01(state.conjureProgress01) * Math.PI)
+      : 0;
+
+  // 5. Return Gothic Archway Exit Detection (`(0, +12.9m)`)
+  const distToReturnArch = Math.hypot(
+    state.wizardX - CHAMBER_RETURN_ARCH_X,
+    state.wizardZ - CHAMBER_RETURN_ARCH_Z
+  );
+  const movingTowardExit =
+    state.wizardZ - prevZ > 0.0005 || state.targetWizardZ > CHAMBER_RETURN_ARCH_Z - 0.5;
+  if (
+    !state.shouldExitToHall &&
+    movingTowardExit &&
+    state.wizardZ >= CHAMBER_RETURN_ARCH_Z - 1.1 &&
+    distToReturnArch <= CHAMBER_RETURN_TRIGGER_RADIUS_M
+  ) {
+    state.shouldExitToHall = true;
+  }
+
+  const strideAmplitude01 = reducedMotion
+    ? 0
+    : clampHall(state.walkSpeedMps / (TOTK_JOG_MPS * 0.72), 0, 1);
+
+  // 6. Tears of the Kingdom floor-safe spherical camera (unbounded 360° yaw + -58°..+72° sky-dome pitch)
+  const baseFollowDist = isPortrait ? 4.35 : 4.25;
+  const baseCamHeight = isPortrait ? 1.72 : 1.62;
+  const walkCamBob = reducedMotion
+    ? 0
+    : Math.abs(Math.sin(state.stridePhaseRad)) * (0.022 + state.sprintBlend01 * 0.014) * strideAmplitude01;
+
+  const sphericalCam = computeTotkSphericalCamera({
+    anchorX: state.wizardX,
+    anchorZ: state.wizardZ,
+    yawRad: state.headingYaw,
+    pitchRad: state.gazePitch,
+    baseFollowDist,
+    baseCamHeight,
+    walkCamBob,
+    clampCamXZ: (cx, cz) => {
+      const r = Math.hypot(cx, cz);
+      if (r <= 15.6) return { x: cx, z: cz };
+      const s = 15.6 / r;
+      return { x: cx * s, z: cz * s };
+    },
+  });
+
+  const baseFov = isPortrait ? 68 : 53;
+  const fovDeg =
+    baseFov + clampHall(state.walkSpeedMps * 0.55, 0, 3.2) + state.sprintBlend01 * 3.8;
+
+  const distanceToCardShrineM = Math.hypot(
+    state.wizardX - CHAMBER_CARD_ARC_CENTER_X,
+    state.wizardZ - (CHAMBER_CARD_ARC_CENTER_Z - CHAMBER_CARD_ARC_RADIUS_M)
+  );
+
+  const roomProgress01 = clampHall(
+    (CHAMBER_SPAWN_Z - state.wizardZ) / (CHAMBER_SPAWN_Z - (-4.2)),
+    0,
+    1
+  );
+
+  return {
+    camera: { ...sphericalCam, fovDeg },
+    footstepSide,
+    strideAmplitude01,
+    sprintBlend01: state.sprintBlend01,
+    staffRaise01,
+    distanceToSigilM,
+    distanceToCardShrineM,
+    roomProgress01,
+    justTriggeredConjure: state.justTriggeredConjure,
+    shouldExitToHall: state.shouldExitToHall,
+  };
+}
+
+// ============================================================================
+// SINGLE-STAGE CONTINUOUS IN-WORLD 3D VOLUMETRIC ODYSSEUS <-> ODIE TIMELINES
+// (Matching 0:01-0:04 of Odyssey-Intro-55s.mp4 with STRICT ZERO POP-BACK)
+// ============================================================================
+
+export interface InWorld3DTransfigurationSample {
+  t01: number;
+  /** Strictly false once Odysseus dissolves into Odie (`t01 >= 0.47`) — ZERO pop-back guarantee! */
+  wizardVisible: boolean;
+  wizardDissolve01: number;
+  wizardSpread01: number;
+  wizardStaffRaise01: number;
+  vortexActive: boolean;
+  vortexProgress01: number;
+  vortexIntensity01: number;
+  odieVisible: boolean;
+  odieDissolve01: number;
+  odiePos: { x: number; y: number; z: number };
+  odieYawRad: number;
+  odiePitchRad: number;
+  odieBankRollRad: number;
+  odieFlapPhaseRad: number;
+  odieFlapAmp01: number;
+  camera: SubjectChamberCameraPose;
+  /** Warm golden-cyan portal veil cross-dissolve [0..1] over the final instants into/from SubtopicLessonsView. */
+  portalVeilAlpha: number;
+}
+
+function evalCubicHermiteArc(
+  p0: { x: number; y: number; z: number },
+  p1: { x: number; y: number; z: number },
+  u01: number,
+  lateralSign: number
+): {
+  pos: { x: number; y: number; z: number };
+  tangent: { x: number; y: number; z: number };
+} {
+  const u = clampHall(u01, 0, 1);
+  const ease = smoothstepHall01(u);
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const dz = p1.z - p0.z;
+  const chord = Math.max(0.5, Math.hypot(dx, dz));
+
+  // Perpendicular horizontal vector for graceful sweeping tern bank
+  const perpX = (-dz / chord) * lateralSign;
+  const perpZ = (dx / chord) * lateralSign;
+  const lateralAmp = Math.min(2.2, chord * 0.16);
+  const liftAmp = Math.min(1.45, 0.45 + chord * 0.08);
+
+  const sinPi = Math.sin(ease * Math.PI);
+  const x = lerpHall(p0.x, p1.x, ease) + perpX * lateralAmp * sinPi;
+  const y = lerpHall(p0.y, p1.y, ease) + liftAmp * sinPi;
+  const z = lerpHall(p0.z, p1.z, ease) + perpZ * lateralAmp * sinPi;
+
+  // Analytical finite difference tangent for rock-solid yaw/pitch orientation
+  const eps = 0.012;
+  const uA = clampHall(u - eps, 0, 1);
+  const uB = clampHall(u + eps, 0, 1);
+  const eA = smoothstepHall01(uA);
+  const eB = smoothstepHall01(uB);
+  const sA = Math.sin(eA * Math.PI);
+  const sB = Math.sin(eB * Math.PI);
+
+  const tx = lerpHall(p0.x, p1.x, eB) + perpX * lateralAmp * sB - (lerpHall(p0.x, p1.x, eA) + perpX * lateralAmp * sA);
+  const ty = lerpHall(p0.y, p1.y, eB) + liftAmp * sB - (lerpHall(p0.y, p1.y, eA) + liftAmp * sA);
+  const tz = lerpHall(p0.z, p1.z, eB) + perpZ * lateralAmp * sB - (lerpHall(p0.z, p1.z, eA) + perpZ * lateralAmp * sA);
+
+  return {
+    pos: { x, y, z },
+    tangent: { x: tx, y: ty, z: tz },
+  };
+}
+
+/**
+ * Forward Single-Stage In-World 3D Transformation & Flight:
+ *   Odysseus spreads cloak & sun-staff -> twin 3D golden-turquoise helical ribbons ignite ->
+ *   GLSL noise-edge dissolve into 3D Odie at full wingspan -> 3D Odie banks and flies straight
+ *   into `targetCard` (with 3D Odysseus strictly invisible from `t01 >= 0.47` onward: ZERO pop-back!).
+ */
+export function sampleInWorld3DDiveTimeline(
+  rawT01: number,
+  origin: {
+    wizardX: number;
+    wizardZ: number;
+    wizardBodyYaw: number;
+    startCamera: SubjectChamberCameraPose;
+  },
+  targetCard: ChamberCardWorldNode
+): InWorld3DTransfigurationSample {
+  const t = clampHall(rawT01, 0, 1);
+
+  // 1. Odysseus invocation & GLSL dissolve (strictly hidden for 100% of [0.47 .. 1.00]!)
+  const wizardSpread01 = smoothstepHall01(clampHall(t / 0.28, 0, 1));
+  const wizardStaffRaise01 = smoothstepHall01(clampHall(t / 0.22, 0, 1));
+  const wizardDissolve01 =
+    t >= 0.47 ? 1 : smoothstepHall01(clampHall((t - 0.16) / 0.31, 0, 1));
+  const wizardVisible = t < 0.47;
+
+  // 2. Twin 3D volumetric golden-turquoise helical ribbons & feather vortex
+  const vortexActive = t >= 0.01 && t <= 0.82;
+  const vortexProgress01 = clampHall((t - 0.01) / 0.75, 0, 1);
+  const vortexIntensity01 =
+    smoothstepHall01(clampHall((t - 0.01) / 0.15, 0, 1)) *
+    (1 - smoothstepHall01(clampHall((t - 0.56) / 0.25, 0, 1)));
+
+  // 3. 3D Odie materializes inside the vortex at Odysseus's exact shoulder height, then flies into targetCard!
+  const odieVisible = t >= 0.23;
+  const odieDissolve01 =
+    t < 0.23 ? 1 : 1 - smoothstepHall01(clampHall((t - 0.23) / 0.25, 0, 1));
+
+  const vortexCrest = {
+    x: origin.wizardX,
+    y: 1.44,
+    z: origin.wizardZ,
+  };
+  const cardDest = {
+    x: targetCard.worldX,
+    y: targetCard.worldY,
+    z: targetCard.worldZ,
+  };
+
+  const flightU = clampHall((t - 0.42) / 0.58, 0, 1);
+  const lateralSign = cardDest.x >= vortexCrest.x ? -1 : 1;
+  const arc = evalCubicHermiteArc(vortexCrest, cardDest, flightU, lateralSign);
+
+  const horizLen = Math.hypot(arc.tangent.x, arc.tangent.z);
+  const flightYaw =
+    horizLen > 1e-5 ? Math.atan2(-arc.tangent.x, -arc.tangent.z) : origin.wizardBodyYaw;
+  const odieYawRad =
+    flightU <= 0.02
+      ? dampAngle(origin.wizardBodyYaw, flightYaw, 18, t)
+      : flightYaw;
+  const odiePitchRad =
+    horizLen > 1e-5 ? clampHall(Math.atan2(arc.tangent.y, horizLen), -0.65, 0.65) : 0.12;
+  const odieBankRollRad =
+    lateralSign * 0.42 * Math.sin(smoothstepHall01(flightU) * Math.PI);
+
+  const odieFlapPhaseRad = t * Math.PI * 11.5;
+  const odieFlapAmp01 = 1 - 0.35 * smoothstepHall01(clampHall((flightU - 0.65) / 0.35, 0, 1));
+
+  // 4. Continuous cinematic 3D chase camera gliding from gameplay view behind Odie straight into the card!
+  const camBlend = smoothstepHall01(clampHall((t - 0.14) / 0.86, 0, 1));
+  const chaseBackDist = lerpHall(3.6, 1.35, smoothstepHall01(flightU));
+  const chaseSin = Math.sin(odieYawRad);
+  const chaseCos = Math.cos(odieYawRad);
+
+  const idealChaseCamX = arc.pos.x + chaseSin * chaseBackDist;
+  const idealChaseCamY = Math.max(0.55, arc.pos.y + lerpHall(0.45, 0.16, smoothstepHall01(flightU)));
+  const idealChaseCamZ = arc.pos.z + chaseCos * chaseBackDist;
+
+  const camX = lerpHall(origin.startCamera.camX, idealChaseCamX, camBlend);
+  const camY = lerpHall(origin.startCamera.camY, idealChaseCamY, camBlend);
+  const camZ = lerpHall(origin.startCamera.camZ, idealChaseCamZ, camBlend);
+
+  const lookTargetX = lerpHall(arc.pos.x, cardDest.x, smoothstepHall01(flightU) * 0.55);
+  const lookTargetY = lerpHall(arc.pos.y + 0.06, cardDest.y, smoothstepHall01(flightU) * 0.55);
+  const lookTargetZ = lerpHall(arc.pos.z, cardDest.z, smoothstepHall01(flightU) * 0.55);
+
+  const lookX = lerpHall(origin.startCamera.lookX, lookTargetX, smoothstepHall01(clampHall(t / 0.45, 0, 1)));
+  const lookY = lerpHall(origin.startCamera.lookY, lookTargetY, smoothstepHall01(clampHall(t / 0.45, 0, 1)));
+  const lookZ = lerpHall(origin.startCamera.lookZ, lookTargetZ, smoothstepHall01(clampHall(t / 0.45, 0, 1)));
+  const fovDeg =
+    origin.startCamera.fovDeg + 7.5 * smoothstepHall01(clampHall((t - 0.45) / 0.55, 0, 1));
+
+  const portalVeilAlpha = smoothstepHall01(clampHall((t - 0.78) / 0.22, 0, 1));
+
+  return {
+    t01: t,
+    wizardVisible,
+    wizardDissolve01,
+    wizardSpread01,
+    wizardStaffRaise01,
+    vortexActive,
+    vortexProgress01,
+    vortexIntensity01,
+    odieVisible,
+    odieDissolve01,
+    odiePos: arc.pos,
+    odieYawRad,
+    odiePitchRad,
+    odieBankRollRad,
+    odieFlapPhaseRad,
+    odieFlapAmp01,
+    camera: { camX, camY, camZ, lookX, lookY, lookZ, fovDeg },
+    portalVeilAlpha,
+  };
+}
+
+/**
+ * Reverse In-World 3D Transformation (`0:01 -> 0:04` of the intro film):
+ *   3D Odie emerges from `originCard` -> swoops to Odysseus's floor spot -> twin 3D golden-turquoise
+ *   helical ribbons wrap Odie -> reverse GLSL dissolve reforms 3D Odysseus's outstretched emerald cloak
+ *   & sun-staff -> settles seamlessly into third-person gameplay camera!
+ */
+export function sampleInWorld3DReturnTimeline(
+  rawT01: number,
+  originCard: ChamberCardWorldNode,
+  settle: {
+    wizardX: number;
+    wizardZ: number;
+    wizardBodyYaw: number;
+    endCamera: SubjectChamberCameraPose;
+  }
+): InWorld3DTransfigurationSample {
+  const t = clampHall(rawT01, 0, 1);
+
+  const cardStart = {
+    x: originCard.worldX,
+    y: originCard.worldY,
+    z: originCard.worldZ,
+  };
+  const vortexLanding = {
+    x: settle.wizardX,
+    y: 1.42,
+    z: settle.wizardZ,
+  };
+
+  const swoopU = clampHall(t / 0.52, 0, 1);
+  const lateralSign = vortexLanding.x >= cardStart.x ? 1 : -1;
+  const arc = evalCubicHermiteArc(cardStart, vortexLanding, swoopU, lateralSign);
+
+  const horizLen = Math.hypot(arc.tangent.x, arc.tangent.z);
+  const odieYawRad =
+    horizLen > 1e-5 ? Math.atan2(-arc.tangent.x, -arc.tangent.z) : settle.wizardBodyYaw;
+  const odiePitchRad =
+    horizLen > 1e-5 ? clampHall(Math.atan2(arc.tangent.y, horizLen), -0.6, 0.55) : -0.1;
+  const odieBankRollRad =
+    lateralSign * 0.36 * Math.sin(smoothstepHall01(swoopU) * Math.PI);
+
+  // Odie stays crisp during swoop (0..0.44), then dissolves inside the golden-teal vortex (0.44..0.72)
+  const odieVisible = t < 0.73;
+  const odieDissolve01 =
+    t >= 0.73 ? 1 : smoothstepHall01(clampHall((t - 0.44) / 0.28, 0, 1));
+
+  // Twin 3D volumetric ribbons coil around the landing spot (0.28 .. 0.88)
+  const vortexActive = t >= 0.28 && t <= 0.9;
+  const vortexProgress01 = clampHall((t - 0.28) / 0.58, 0, 1);
+  const vortexIntensity01 =
+    smoothstepHall01(clampHall((t - 0.28) / 0.16, 0, 1)) *
+    (1 - smoothstepHall01(clampHall((t - 0.68) / 0.22, 0, 1)));
+
+  // 3D Odysseus reforms from golden-turquoise light (0.44 .. 0.78) and lowers his cloak/staff (0.70 .. 1.00)
+  const wizardVisible = t >= 0.44;
+  const wizardDissolve01 =
+    t < 0.44 ? 1 : 1 - smoothstepHall01(clampHall((t - 0.44) / 0.33, 0, 1));
+  const settleArms = smoothstepHall01(clampHall((t - 0.68) / 0.32, 0, 1));
+  const wizardSpread01 = 1 - settleArms;
+  const wizardStaffRaise01 = 1 - settleArms;
+
+  // Camera glides smoothly from watching Odie burst out of the card back to Odysseus's gameplay shoulder rig
+  const camSettle = smoothstepHall01(clampHall((t - 0.12) / 0.88, 0, 1));
+  const startCamX = settle.wizardX + (cardStart.x - settle.wizardX) * 0.22;
+  const startCamY = 2.05;
+  const startCamZ = settle.wizardZ + 3.85;
+
+  const camX = lerpHall(startCamX, settle.endCamera.camX, camSettle);
+  const camY = lerpHall(startCamY, settle.endCamera.camY, camSettle);
+  const camZ = lerpHall(startCamZ, settle.endCamera.camZ, camSettle);
+
+  const lookX = lerpHall(arc.pos.x, settle.endCamera.lookX, smoothstepHall01(clampHall((t - 0.35) / 0.65, 0, 1)));
+  const lookY = lerpHall(arc.pos.y, settle.endCamera.lookY, smoothstepHall01(clampHall((t - 0.35) / 0.65, 0, 1)));
+  const lookZ = lerpHall(arc.pos.z, settle.endCamera.lookZ, smoothstepHall01(clampHall((t - 0.35) / 0.65, 0, 1)));
+  const fovDeg = lerpHall(settle.endCamera.fovDeg + 4.0, settle.endCamera.fovDeg, camSettle);
+
+  const portalVeilAlpha = 1 - smoothstepHall01(clampHall(t / 0.22, 0, 1));
+
+  return {
+    t01: t,
+    wizardVisible,
+    wizardDissolve01,
+    wizardSpread01,
+    wizardStaffRaise01,
+    vortexActive,
+    vortexProgress01,
+    vortexIntensity01,
+    odieVisible,
+    odieDissolve01,
+    odiePos: arc.pos,
+    odieYawRad,
+    odiePitchRad,
+    odieBankRollRad,
+    odieFlapPhaseRad: t * Math.PI * 9.5,
+    odieFlapAmp01: 1 - smoothstepHall01(clampHall((t - 0.45) / 0.25, 0, 1)) * 0.5,
+    camera: { camX, camY, camZ, lookX, lookY, lookZ, fovDeg },
+    portalVeilAlpha,
+  };
+}

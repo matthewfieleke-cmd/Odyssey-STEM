@@ -1,0 +1,1219 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  Play,
+  SkipForward,
+} from 'lucide-react';
+import { getSubjectById } from '../data/subjects';
+import {
+  getSubjectAllLessons,
+  getSubjectSubtopics,
+} from '../data/subjectCatalog';
+import {
+  GREAT_HALL_ARCHWAYS,
+  clampHall,
+  getArchwayBySubjectId,
+  type GreatHallArchwaySpec,
+} from '../engine/greatHallMath';
+import { GreatHallSoundscapeController } from '../engine/greatHallAudio';
+import {
+  mountGreatHallWebglStage,
+  type GreatHallFrameTelemetry,
+  type GreatHallWebglStageHandle,
+} from '../engine/greatHallWebglStage';
+import { SpatialCardTactileController } from '../engine/spatialCardHaptics';
+import type { SubjectId, UserProgress } from '../types/curriculum';
+import { FlightSoundToggle } from './OdysseyBrand';
+import {
+  GREAT_HALL_TEXTURE_URLS,
+  SUBJECT_WORLD_IMAGE_URLS,
+  getSpatialWorldMirrorX,
+} from './spatialWorldAssets';
+import { VirtualHapticScrollWheel } from './VirtualHapticScrollWheel';
+
+export interface GreatHallViewProps {
+  progress: UserProgress;
+  returningFromSubjectId?: SubjectId | null;
+  onEnterSubjectChamber: (subjectId: SubjectId) => void;
+  soundMuted: boolean;
+  onToggleSound: () => void;
+}
+
+interface SubjectPortalStats {
+  subjectId: SubjectId;
+  name: string;
+  shortName: string;
+  topicCount: number;
+  lessonCount: number;
+  completedCount: number;
+  spec: GreatHallArchwaySpec;
+}
+
+type HallIntroStage = 'curtain' | 'playing' | 'dissolving' | 'done';
+
+const INTRO_VIDEO_LOCAL_SRC = '/assets/odyssey_intro_55s.mp4';
+const INTRO_VIDEO_CLOUD_SRC =
+  'https://res.cloudinary.com/vol6lszh/video/upload/v1797181206/Odyssey-Intro-55s.mp4';
+
+function shouldAutoSkipIntro(returningFromSubjectId?: SubjectId | null): boolean {
+  if (typeof window === 'undefined') return true;
+  if (returningFromSubjectId) return true;
+
+  const search = window.location.search || '';
+  const hash = window.location.hash || '';
+  if (search.includes('autostart=1') || hash.includes('autostart=1')) {
+    return true;
+  }
+
+  return false;
+}
+
+export const GreatHallView: React.FC<GreatHallViewProps> = ({
+  progress,
+  returningFromSubjectId = null,
+  onEnterSubjectChamber,
+  soundMuted,
+  onToggleSound,
+}) => {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const canvasMountRef = useRef<HTMLDivElement | null>(null);
+  const stageHandleRef = useRef<GreatHallWebglStageHandle | null>(null);
+  const portalButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const portalLabelWrapRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const thresholdFadeRef = useRef<HTMLDivElement | null>(null);
+  const introVideoRef = useRef<HTMLVideoElement | null>(null);
+  const skipHideTimerRef = useRef<number>(0);
+
+  const soundscapeRef = useRef<GreatHallSoundscapeController | null>(null);
+  if (!soundscapeRef.current) {
+    soundscapeRef.current = new GreatHallSoundscapeController();
+  }
+
+  const tactileRef = useRef<SpatialCardTactileController | null>(null);
+  if (!tactileRef.current) {
+    tactileRef.current = new SpatialCardTactileController();
+  }
+
+  const soundMutedRef = useRef(soundMuted);
+  soundMutedRef.current = soundMuted;
+
+  const onEnterChamberRef = useRef(onEnterSubjectChamber);
+  onEnterChamberRef.current = onEnterSubjectChamber;
+  const entryDispatchedRef = useRef(false);
+
+  const [introState, setIntroState] = useState<HallIntroStage>(() =>
+    shouldAutoSkipIntro(returningFromSubjectId) ? 'done' : 'curtain'
+  );
+  const introStateRef = useRef<HallIntroStage>(introState);
+  introStateRef.current = introState;
+
+  const [skipControlVisible, setSkipControlVisible] = useState(false);
+  const [posterLoadFailed, setPosterLoadFailed] = useState(false);
+
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [aimedSubjectId, setAimedSubjectId] = useState<SubjectId | null>(
+    returningFromSubjectId
+  );
+  const aimedSubjectIdRef = useRef<SubjectId | null>(returningFromSubjectId);
+  aimedSubjectIdRef.current = aimedSubjectId;
+
+  const [readyForScrollEntry, setReadyForScrollEntry] = useState(false);
+  const [activeBayIndex, setActiveBayIndex] = useState<0 | 1 | 2 | 3>(() =>
+    returningFromSubjectId ? getArchwayBySubjectId(returningFromSubjectId).bayIndex : 0
+  );
+  const [aisleProgress01, setAisleProgress01] = useState(0);
+
+  // Mirror state machine to `document.body.dataset.state` (`'title'` on curtain, `'playing'` once started)
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.body.dataset.state = introState === 'curtain' ? 'title' : 'playing';
+    }
+  }, [introState]);
+
+  const portalStats: SubjectPortalStats[] = useMemo(() => {
+    return GREAT_HALL_ARCHWAYS.map((spec) => {
+      const subj = getSubjectById(spec.subjectId)!;
+      const topics = getSubjectSubtopics(spec.subjectId);
+      const lessons = getSubjectAllLessons(spec.subjectId);
+      const done = lessons.filter((l) => Boolean(progress.lessons[l.id]?.completed)).length;
+      return {
+        subjectId: spec.subjectId,
+        name: subj.name,
+        shortName: subj.shortName,
+        topicCount: topics.length,
+        lessonCount: lessons.length,
+        completedCount: done,
+        spec,
+      };
+    });
+  }, [progress.lessons]);
+
+  const skipHoverPinnedRef = useRef(false);
+
+  const revealSkipControlTemporarily = useCallback(() => {
+    if (introStateRef.current !== 'playing') return;
+    setSkipControlVisible(true);
+    if (skipHideTimerRef.current) {
+      window.clearTimeout(skipHideTimerRef.current);
+    }
+    skipHideTimerRef.current = window.setTimeout(() => {
+      if (!skipHoverPinnedRef.current) {
+        setSkipControlVisible(false);
+      }
+    }, 3200);
+  }, []);
+
+  const finishIntro = useCallback(() => {
+    if (introStateRef.current !== 'playing' && introStateRef.current !== 'curtain') return;
+    if (skipHideTimerRef.current) {
+      window.clearTimeout(skipHideTimerRef.current);
+      skipHideTimerRef.current = 0;
+    }
+    setSkipControlVisible(false);
+    if (typeof document !== 'undefined') {
+      document.body.dataset.state = 'playing';
+    }
+    introStateRef.current = 'dissolving';
+    setIntroState('dissolving');
+    stageHandleRef.current?.resetToIntroFraming();
+    window.setTimeout(() => {
+      introVideoRef.current?.pause();
+      introStateRef.current = 'done';
+      setIntroState('done');
+      if (!soundMutedRef.current) {
+        soundscapeRef.current?.startAmbient(false, true);
+      }
+      stageHandleRef.current?.requestRender();
+    }, 520);
+  }, []);
+
+  const handleBeginOdyssey = useCallback(() => {
+    if (introStateRef.current !== 'curtain') return;
+    if (typeof document !== 'undefined') {
+      document.body.dataset.state = 'playing';
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    }
+    soundscapeRef.current?.markUserUnlocked();
+    setSkipControlVisible(false);
+    introStateRef.current = 'playing';
+    setIntroState('playing');
+
+    const vid = introVideoRef.current;
+    if (vid) {
+      vid.currentTime = 0;
+      vid.muted = soundMutedRef.current;
+      void vid.play().catch(() => {
+        vid.muted = true;
+        void vid.play().catch(() => finishIntro());
+      });
+    }
+  }, [finishIntro]);
+
+  const handleReplayIntro = useCallback(() => {
+    if (skipHideTimerRef.current) {
+      window.clearTimeout(skipHideTimerRef.current);
+      skipHideTimerRef.current = 0;
+    }
+    soundscapeRef.current?.stopAmbient();
+    soundscapeRef.current?.markUserUnlocked();
+    stageHandleRef.current?.setCursorSteer(null, null);
+    setSkipControlVisible(false);
+    if (typeof document !== 'undefined') {
+      document.body.dataset.state = 'title';
+    }
+    introStateRef.current = 'curtain';
+    setIntroState('curtain');
+  }, []);
+
+  // Whenever the Begin Odyssey curtain mounts (initial load or Replay Film), rewind the preloaded <video> to 0:00
+  useEffect(() => {
+    const vid = introVideoRef.current;
+    if (vid) {
+      vid.muted = soundMuted;
+      if (introState === 'curtain') {
+        vid.pause();
+        try {
+          vid.currentTime = 0;
+        } catch {
+          // Ignore if metadata hasn't finished loading yet
+        }
+      }
+    }
+    soundscapeRef.current?.syncMute(soundMuted || introState !== 'done');
+  }, [soundMuted, introState]);
+
+  useEffect(() => {
+    return () => {
+      if (skipHideTimerRef.current) {
+        window.clearTimeout(skipHideTimerRef.current);
+      }
+      soundscapeRef.current?.stopAmbient();
+    };
+  }, []);
+
+  const unlockHallSoundscape = useCallback(() => {
+    soundscapeRef.current?.markUserUnlocked();
+    if (!soundMutedRef.current && introStateRef.current === 'done') {
+      soundscapeRef.current?.startAmbient(false, true);
+    }
+  }, []);
+
+  // Mount Three.js WebGL Great Hall Stage ONCE (`useEffect(..., [])`)
+  useEffect(() => {
+    const mountEl = canvasMountRef.current;
+    if (!mountEl) return;
+
+    const reducedMotion = Boolean(
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    );
+    entryDispatchedRef.current = false;
+
+    const mirrorMap: Partial<Record<SubjectId, 1 | -1>> = {};
+    for (const a of GREAT_HALL_ARCHWAYS) {
+      mirrorMap[a.subjectId] = getSpatialWorldMirrorX(a.subjectId, 'subtopics');
+    }
+
+    let lastHudSyncMs = 0;
+    let lastAimedId: SubjectId | null = returningFromSubjectId;
+    let lastReady = false;
+    let lastBay: 0 | 1 | 2 | 3 = returningFromSubjectId
+      ? getArchwayBySubjectId(returningFromSubjectId).bayIndex
+      : 0;
+
+    const handleFrame = (tel: GreatHallFrameTelemetry) => {
+      if (rootRef.current) {
+        rootRef.current.dataset.playerX = tel.wizardX.toFixed(2);
+        rootRef.current.dataset.playerZ = tel.wizardZ.toFixed(2);
+        rootRef.current.dataset.gazeYaw = tel.gazeYaw.toFixed(3);
+        rootRef.current.dataset.gazePitch = tel.gazePitch.toFixed(3);
+        rootRef.current.dataset.bodyYaw = tel.wizardBodyYaw.toFixed(3);
+        rootRef.current.dataset.sprintBlend = tel.sprintBlend01.toFixed(2);
+      }
+
+      // 1. Cathedral-echoed stone footsteps synced to Odysseus's left/right boot strikes
+      if (tel.footstepSide && introStateRef.current === 'done') {
+        soundscapeRef.current?.playStoneFootstep(
+          tel.footstepSide,
+          tel.strideAmplitude01,
+          soundMutedRef.current,
+          tel.sprintBlend01
+        );
+      }
+
+      // 2. Silky warm golden portal light bloom when gliding through an open Gothic portal
+      if (thresholdFadeRef.current) {
+        thresholdFadeRef.current.style.opacity = tel.crossingBloom01.toFixed(3);
+      }
+
+      // 3. Dispatch room entry once Odysseus crosses the open Gothic portal threshold
+      if (tel.completedEntrySubjectId && !entryDispatchedRef.current) {
+        entryDispatchedRef.current = true;
+        onEnterChamberRef.current(tel.completedEntrySubjectId);
+        return;
+      }
+
+      // 4. Position 8 semantic accessible portal `<button>` hit targets in 3D screen space.
+      // Per `0:55`, portals show PURE glowing cyan neon icons at rest; subject title reveals ONLY when aimed!
+      const vw = mountEl.clientWidth || window.innerWidth;
+      const vh = mountEl.clientHeight || window.innerHeight;
+      const isNarrowMobile = vw <= 640;
+
+      for (let i = 0; i < tel.portals.length; i++) {
+        const p = tel.portals[i];
+        const btn = portalButtonRefs.current[p.subjectId];
+        if (!btn) continue;
+
+        const withinRange = p.visible && p.distanceM <= (isNarrowMobile ? 30 : 44);
+        const showPortal =
+          withinRange &&
+          !tel.crossingSubjectId &&
+          introStateRef.current !== 'playing' &&
+          introStateRef.current !== 'curtain';
+
+        if (!showPortal) {
+          if (btn.style.opacity !== '0') {
+            btn.style.opacity = '0';
+            btn.style.pointerEvents = 'none';
+          }
+          continue;
+        }
+
+        const isAimed = p.focus01 > 0.34;
+        const clampedX = clampHall(
+          p.sx,
+          isNarrowMobile ? 76 : 108,
+          vw - (isNarrowMobile ? 104 : 108)
+        );
+        const clampedY = clampHall(p.sy, 64, vh - 96);
+
+        btn.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        btn.style.opacity = '1';
+        btn.style.pointerEvents = 'auto';
+        btn.dataset.aimed = isAimed ? 'true' : 'false';
+        btn.dataset.scrollReady = p.readyForScrollEntry ? 'true' : 'false';
+
+        const labelWrap = portalLabelWrapRefs.current[p.subjectId];
+        if (labelWrap) {
+          const revealAlpha = isAimed ? clampHall((p.focus01 - 0.30) / 0.32, 0, 1) : 0;
+          labelWrap.style.opacity = revealAlpha.toFixed(3);
+          labelWrap.style.transform = `translateY(${((1 - revealAlpha) * 4).toFixed(1)}px)`;
+        }
+      }
+
+      // 5. Throttled React HUD state sync (<= 10Hz or on discrete aimed doorway change)
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const nextAimedId = tel.aimed?.archway.subjectId ?? null;
+      const nextReady = Boolean(tel.aimed?.readyForScrollEntry);
+      const nearestBay = (
+        tel.wizardZ > -20.5
+          ? 0
+          : tel.wizardZ > -34.5
+            ? 1
+            : tel.wizardZ > -48.5
+              ? 2
+              : 3
+      ) as 0 | 1 | 2 | 3;
+
+      if (
+        nextAimedId !== lastAimedId ||
+        nextReady !== lastReady ||
+        nearestBay !== lastBay ||
+        now - lastHudSyncMs > 160
+      ) {
+        lastHudSyncMs = now;
+        if (nextAimedId !== lastAimedId) {
+          lastAimedId = nextAimedId;
+          setAimedSubjectId(nextAimedId);
+        }
+        if (nextReady !== lastReady) {
+          lastReady = nextReady;
+          setReadyForScrollEntry(nextReady);
+        }
+        if (nearestBay !== lastBay) {
+          lastBay = nearestBay;
+          setActiveBayIndex(nearestBay);
+        }
+        setAisleProgress01((prev) =>
+          Math.abs(prev - tel.aisleProgress01) > 0.015 ? tel.aisleProgress01 : prev
+        );
+      }
+    };
+
+    const handle = mountGreatHallWebglStage({
+      container: mountEl,
+      hallTextureUrls: GREAT_HALL_TEXTURE_URLS,
+      chamberImageUrls: SUBJECT_WORLD_IMAGE_URLS,
+      chamberMirrorX: mirrorMap,
+      returningFromSubjectId,
+      reducedMotion,
+      onFrame: handleFrame,
+    });
+    stageHandleRef.current = handle;
+
+    return () => {
+      stageHandleRef.current = null;
+      handle.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleEnterSubject = useCallback(
+    (subjectId: SubjectId) => {
+      if (entryDispatchedRef.current) return;
+      unlockHallSoundscape();
+      soundscapeRef.current?.playArchwayThresholdChime(soundMutedRef.current);
+
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReduced || !stageHandleRef.current) {
+        entryDispatchedRef.current = true;
+        onEnterChamberRef.current(subjectId);
+        return;
+      }
+      stageHandleRef.current.enterArchway(subjectId);
+    },
+    [unlockHallSoundscape]
+  );
+
+  // Scroll-wheel thrust handler shared by desktop mousewheel/trackpad & mobile VirtualHapticScrollWheel
+  const handleScrollThrust = useCallback(
+    (
+      thrustUnits: number,
+      thrustOpts?: { sprintHeld?: boolean; isContinuousKey?: boolean }
+    ) => {
+      if (introStateRef.current !== 'done' && introStateRef.current !== 'dissolving') return;
+      unlockHallSoundscape();
+      const prevCrossing = stageHandleRef.current?.getState().crossingSubjectId;
+      stageHandleRef.current?.applyScrollThrust(thrustUnits, thrustOpts);
+      const nextCrossing = stageHandleRef.current?.getState().crossingSubjectId;
+      if (!prevCrossing && nextCrossing) {
+        soundscapeRef.current?.playArchwayThresholdChime(soundMutedRef.current);
+      }
+    },
+    [unlockHallSoundscape]
+  );
+
+  // Native non-passive wheel listener so rolling forward propels Odysseus briskly without page bounce
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      if (introStateRef.current !== 'done' && introStateRef.current !== 'dissolving') return;
+      e.preventDefault();
+      const rawAxis = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      const forwardDelta = -rawAxis;
+      const modeScale = e.deltaMode === 1 ? 28 : e.deltaMode === 2 ? 240 : 1;
+      const thrust = clampHall((forwardDelta * modeScale) / 92, -2.6, 2.6);
+      handleScrollThrust(thrust, { sprintHeld: e.shiftKey });
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, [handleScrollThrust]);
+
+  // Pointer drag (touch/tablet) + proportional desktop cursor turning (without clicking!)
+  const dragRef = useRef<{
+    pointerId: number | null;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+  }>({ pointerId: null, lastX: 0, lastY: 0, moved: false });
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (introStateRef.current === 'playing') {
+      revealSkipControlTemporarily();
+      return;
+    }
+    if (introStateRef.current === 'curtain') return;
+    if ((e.target as HTMLElement).closest('[data-hall-hud="true"]')) return;
+    unlockHallSoundscape();
+    stageHandleRef.current?.setCursorSteer(null, null);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      moved: false,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (introStateRef.current === 'playing') {
+      revealSkipControlTemporarily();
+      return;
+    }
+    if (introStateRef.current === 'curtain') return;
+
+    const d = dragRef.current;
+    if (d.pointerId !== e.pointerId) {
+      if (e.pointerType === 'mouse') {
+        const targetEl = e.target as HTMLElement | null;
+        if (targetEl?.closest('header, footer, aside')) {
+          stageHandleRef.current?.setCursorSteer(null, null);
+          return;
+        }
+        const vw = Math.max(1, window.innerWidth);
+        const vh = Math.max(1, window.innerHeight);
+        const normX = (e.clientX / vw) * 2 - 1;
+        const normY = (e.clientY / vh) * 2 - 1;
+        stageHandleRef.current?.setCursorSteer(normX, normY);
+        stageHandleRef.current?.setParallax(normX * 0.35, -normY * 0.28);
+      }
+      return;
+    }
+
+    const dx = e.clientX - d.lastX;
+    const dy = e.clientY - d.lastY;
+    d.lastX = e.clientX;
+    d.lastY = e.clientY;
+    if (Math.hypot(dx, dy) > 2) d.moved = true;
+
+    const vw = Math.max(320, window.innerWidth);
+    const vh = Math.max(480, window.innerHeight);
+    const dYaw = -(dx / vw) * 3.1;
+    const dPitch = -(dy / vh) * 2.1;
+    stageHandleRef.current?.applyLookDelta(dYaw, dPitch);
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragRef.current.pointerId === e.pointerId) {
+      dragRef.current.pointerId = null;
+    }
+  };
+
+  const handlePointerLeave = () => {
+    stageHandleRef.current?.setCursorSteer(null, null);
+  };
+
+  // Handheld phone tilt parallax
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return;
+    let baseGamma: number | null = null;
+    let baseBeta: number | null = null;
+    const onOrient = (e: DeviceOrientationEvent) => {
+      if (typeof e.gamma !== 'number' || typeof e.beta !== 'number') return;
+      if (baseGamma === null) baseGamma = e.gamma;
+      if (baseBeta === null) baseBeta = e.beta;
+      const gx = clampHall((e.gamma - baseGamma) / 22, -1, 1);
+      const gy = clampHall((e.beta - baseBeta) / 22, -1, 1);
+      stageHandleRef.current?.setParallax(gx, -gy);
+    };
+    window.addEventListener('deviceorientation', onOrient, { passive: true });
+    return () => window.removeEventListener('deviceorientation', onOrient);
+  }, []);
+
+  // Smooth Tears of the Kingdom held-key loop (`WASD`/Arrows + `Shift` sprint + `Q`/`E`/`PageUp`/`PageDown` vertical look)
+  useEffect(() => {
+    const keysDown = new Set<string>();
+    let keyRafId = 0;
+    let lastKeyMs = 0;
+
+    const stepHeldKeys = (nowMs: number) => {
+      const dt = lastKeyMs > 0 ? Math.min(0.1, (nowMs - lastKeyMs) / 1000) : 0.016;
+      lastKeyMs = nowMs;
+
+      if (introStateRef.current === 'done' || introStateRef.current === 'dissolving') {
+        const fwd =
+          (keysDown.has('KeyW') || keysDown.has('ArrowUp') ? 1 : 0) -
+          (keysDown.has('KeyS') || keysDown.has('ArrowDown') ? 1 : 0);
+        const turn =
+          (keysDown.has('KeyA') || keysDown.has('ArrowLeft') ? 1 : 0) -
+          (keysDown.has('KeyD') || keysDown.has('ArrowRight') ? 1 : 0);
+        const pitch =
+          (keysDown.has('KeyQ') || keysDown.has('PageUp') ? 1 : 0) -
+          (keysDown.has('KeyE') || keysDown.has('PageDown') ? 1 : 0);
+        const sprintHeld = keysDown.has('ShiftLeft') || keysDown.has('ShiftRight');
+
+        if (fwd !== 0) {
+          handleScrollThrust(fwd * dt * 3.4, { sprintHeld, isContinuousKey: true });
+        }
+        if (turn !== 0 || pitch !== 0) {
+          stageHandleRef.current?.setCursorSteer(null, null);
+          stageHandleRef.current?.applyLookDelta(turn * dt * 2.25, pitch * dt * 1.65);
+        }
+      }
+
+      if (keysDown.size > 0) {
+        keyRafId = window.requestAnimationFrame(stepHeldKeys);
+      } else {
+        keyRafId = 0;
+        lastKeyMs = 0;
+      }
+    };
+
+    const clearKeys = () => {
+      keysDown.clear();
+      if (keyRafId) {
+        window.cancelAnimationFrame(keyRafId);
+        keyRafId = 0;
+      }
+      lastKeyMs = 0;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return;
+      }
+      if (introStateRef.current === 'curtain') {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleBeginOdyssey();
+        }
+        return;
+      }
+      if (introStateRef.current === 'playing') {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          finishIntro();
+        } else {
+          revealSkipControlTemporarily();
+        }
+        return;
+      }
+
+      const moveCodes = [
+        'KeyW',
+        'KeyS',
+        'KeyA',
+        'KeyD',
+        'KeyQ',
+        'KeyE',
+        'ArrowUp',
+        'ArrowDown',
+        'ArrowLeft',
+        'ArrowRight',
+        'PageUp',
+        'PageDown',
+        'ShiftLeft',
+        'ShiftRight',
+      ];
+      if (moveCodes.includes(e.code)) {
+        e.preventDefault();
+        unlockHallSoundscape();
+        keysDown.add(e.code);
+        if (!keyRafId) {
+          lastKeyMs = performance.now();
+          keyRafId = window.requestAnimationFrame(stepHeldKeys);
+        }
+        return;
+      }
+
+      if (e.key === 'h' || e.key === 'H') {
+        setDockCollapsed((prev) => !prev);
+      } else if (e.key === 'Enter' && aimedSubjectIdRef.current) {
+        if (!(document.activeElement instanceof HTMLButtonElement)) {
+          e.preventDefault();
+          handleEnterSubject(aimedSubjectIdRef.current);
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysDown.delete(e.code);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearKeys);
+    document.addEventListener('visibilitychange', clearKeys);
+    return () => {
+      clearKeys();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearKeys);
+      document.removeEventListener('visibilitychange', clearKeys);
+    };
+  }, [
+    finishIntro,
+    handleBeginOdyssey,
+    handleEnterSubject,
+    handleScrollThrust,
+    revealSkipControlTemporarily,
+    unlockHallSoundscape,
+  ]);
+
+  // Amazon Fire TV / Luna Gamepad Controller Support (Left Stick / D-Pad walk, Right Stick turn, A Button start/enter)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return;
+    }
+    let prevAButton = false;
+    const pollTimer = window.setInterval(() => {
+      const pads = navigator.getGamepads?.();
+      if (!pads) return;
+      let activePad: Gamepad | null = null;
+      for (let i = 0; i < pads.length; i++) {
+        if (pads[i] && pads[i]!.connected) {
+          activePad = pads[i];
+          break;
+        }
+      }
+      if (!activePad) return;
+
+      const aPressed = Boolean(activePad.buttons[0]?.pressed);
+      const aJustPressed = aPressed && !prevAButton;
+      prevAButton = aPressed;
+
+      if (introStateRef.current === 'curtain') {
+        if (aJustPressed) handleBeginOdyssey();
+        return;
+      }
+      if (introStateRef.current === 'playing') {
+        if (aJustPressed || Boolean(activePad.buttons[1]?.pressed)) {
+          revealSkipControlTemporarily();
+        }
+        return;
+      }
+
+      const dpadUp = activePad.buttons[12]?.pressed ? 1 : 0;
+      const dpadDown = activePad.buttons[13]?.pressed ? 1 : 0;
+      const dpadLeft = activePad.buttons[14]?.pressed ? 1 : 0;
+      const dpadRight = activePad.buttons[15]?.pressed ? 1 : 0;
+
+      const stickWalk = -(activePad.axes[1] ?? 0);
+      const walkAxis = Math.abs(stickWalk) > 0.18 ? stickWalk : dpadUp - dpadDown;
+      if (Math.abs(walkAxis) > 0.15) {
+        handleScrollThrust(walkAxis * 0.55);
+      }
+
+      const rightStickX = activePad.axes[2] ?? 0;
+      const leftStickX = activePad.axes[0] ?? 0;
+      const turnAxis =
+        Math.abs(rightStickX) > 0.18
+          ? rightStickX
+          : Math.abs(leftStickX) > 0.24
+            ? leftStickX
+            : dpadRight - dpadLeft;
+      if (Math.abs(turnAxis) > 0.15) {
+        stageHandleRef.current?.setCursorSteer(null, null);
+        stageHandleRef.current?.applyLookDelta(-turnAxis * 0.12, 0);
+      }
+
+      if (aJustPressed && aimedSubjectIdRef.current) {
+        handleEnterSubject(aimedSubjectIdRef.current);
+      }
+    }, 85);
+
+    return () => window.clearInterval(pollTimer);
+  }, [
+    handleBeginOdyssey,
+    handleEnterSubject,
+    handleScrollThrust,
+    revealSkipControlTemporarily,
+  ]);
+
+  // Exact `0:55` 4-Bay Pairing Order (`Big History & Biology`, `Chemistry & Physics`, `EE & CE`, `CS & Math`)
+  const bayPairs = useMemo(
+    () => [
+      { bayIndex: 0 as const, label: 'Bay I', leftId: 'bighistory' as SubjectId, rightId: 'biology' as SubjectId },
+      { bayIndex: 1 as const, label: 'Bay II', leftId: 'chemistry' as SubjectId, rightId: 'physics' as SubjectId },
+      { bayIndex: 2 as const, label: 'Bay III', leftId: 'ee' as SubjectId, rightId: 'ce' as SubjectId },
+      { bayIndex: 3 as const, label: 'Bay IV', leftId: 'cs' as SubjectId, rightId: 'math' as SubjectId },
+    ],
+    []
+  );
+
+  const focusedStats = useMemo(() => {
+    if (aimedSubjectId) {
+      return portalStats.find((s) => s.subjectId === aimedSubjectId) ?? portalStats[0];
+    }
+    const pair = bayPairs[activeBayIndex] ?? bayPairs[0];
+    return portalStats.find((s) => s.subjectId === pair.leftId) ?? portalStats[0];
+  }, [aimedSubjectId, activeBayIndex, bayPairs, portalStats]);
+
+  const handleJumpToBay = (bayIndex: 0 | 1 | 2 | 3) => {
+    unlockHallSoundscape();
+    stageHandleRef.current?.setCursorSteer(null, null);
+    const pair = bayPairs[bayIndex];
+    if (!pair) return;
+    stageHandleRef.current?.aimAtArchway(pair.leftId);
+  };
+
+  const showInteractiveHud = introState === 'done' || introState === 'dissolving';
+
+  return (
+    <div
+      ref={rootRef}
+      data-testid="great-hall-view"
+      data-hall-stage={introState}
+      data-intro-state={introState}
+      data-active-bay={activeBayIndex}
+      data-aimed-subject={aimedSubjectId ?? 'none'}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onPointerLeave={handlePointerLeave}
+      className="relative h-dvh w-full select-none overflow-hidden bg-[#1C1712] text-[#F8F3E8] touch-none"
+    >
+      {/* Isolated WebGL Canvas Container (zero React children inside; zero backdrop-filter above) */}
+      <div
+        ref={canvasMountRef}
+        aria-hidden="true"
+        className="absolute inset-0 h-full w-full"
+      />
+
+      {/* Semantic Accessible 3D-Projected Portal Targets:
+          Pure glowing 3D cyan icons at rest like `0:55`, smoothly revealing unboxed title ONLY when aimed/hovered/focused! */}
+      <main
+        id="main-content"
+        aria-label="The Great Hall of Odysseus — Eight Subject Chambers"
+        className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+      >
+        {portalStats.map((item) => (
+          <button
+            key={item.subjectId}
+            ref={(el) => {
+              portalButtonRefs.current[item.subjectId] = el;
+              if (el && !el.dataset.portalInit) {
+                el.dataset.portalInit = '1';
+                el.style.left = '0px';
+                el.style.top = '0px';
+                el.style.opacity = '0';
+                el.style.pointerEvents = 'none';
+                el.style.willChange = 'transform, opacity';
+              }
+            }}
+            type="button"
+            data-hall-hud="true"
+            data-testid={`hall-archway-${item.subjectId}`}
+            data-aimed="false"
+            data-scroll-ready="false"
+            onClick={() => handleEnterSubject(item.subjectId)}
+            aria-label={`Enter ${item.name} chamber (${item.spec.chamberTitle}): ${item.topicCount} topics, ${item.completedCount} of ${item.lessonCount} labs completed`}
+            className="group absolute flex min-h-[64px] min-w-[92px] flex-col items-center justify-end px-2 py-1 text-center focus-visible:outline-none sm:min-h-[82px] sm:min-w-[148px]"
+          >
+            <span
+              ref={(el) => {
+                portalLabelWrapRefs.current[item.subjectId] = el;
+              }}
+              style={{ opacity: 0, transition: 'opacity 180ms cubic-bezier(0.16, 1, 0.3, 1)' }}
+              className="pointer-events-none mt-8 flex max-w-[164px] flex-col items-center rounded-xl border border-[#F3C979]/45 bg-[#0E0B08]/90 px-3 py-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.78)] group-hover:!opacity-100 group-focus-visible:!opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-[#F3C979] sm:max-w-[224px]"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <span className="truncate font-display text-[13px] font-bold tracking-wide text-[#FBF6EA] sm:text-[14.5px]">
+                  {item.name}
+                </span>
+                <ArrowRight
+                  className="h-3.5 w-3.5 shrink-0 text-[#F3C979]"
+                  aria-hidden="true"
+                />
+              </span>
+              <span className="mt-0.5 block truncate font-mono text-[10.5px] text-[#C8BFA8] tabular-nums">
+                {item.topicCount} topics ·{' '}
+                {item.completedCount > 0
+                  ? `${item.completedCount}/${item.lessonCount} done`
+                  : `${item.lessonCount} labs`}
+              </span>
+            </span>
+          </button>
+        ))}
+      </main>
+
+      {/* Clean 3-Zone Top Bar Contract (No backdrop-filter over WebGL; <= 14% mobile sticky cap combined with footer) */}
+      {showInteractiveHud && (
+        <header
+          data-hall-hud="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-8 px-3.5 pt-safe sm:px-6"
+        >
+          {/* Zone 1: Single-element Brand Wordmark */}
+          <a
+            href="#/"
+            onClick={(e) => {
+              e.preventDefault();
+              handleJumpToBay(0);
+            }}
+            className="pointer-events-auto py-1.5 font-display text-base font-bold tracking-tight whitespace-nowrap text-[#FBF6EA] drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] shrink-0 sm:py-2.5 sm:text-lg focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none"
+          >
+            Odyssey
+          </a>
+
+          {/* Zone 2: 4 Clean Single-Line Architectural Bay Links (`0:55` Order) */}
+          <nav
+            aria-label="Great Hall Bays"
+            className="pointer-events-auto hidden items-center gap-6 rounded-xl border border-white/10 bg-[#110D0A]/88 px-4 py-1.5 text-xs font-medium text-[#D6CEC0] md:flex"
+          >
+            {bayPairs.map((bp) => {
+              const isCurrent = activeBayIndex === bp.bayIndex;
+              const leftName = getSubjectById(bp.leftId)?.shortName ?? '';
+              const rightName = getSubjectById(bp.rightId)?.shortName ?? '';
+              return (
+                <button
+                  key={bp.bayIndex}
+                  type="button"
+                  onClick={() => handleJumpToBay(bp.bayIndex)}
+                  className={`whitespace-nowrap shrink-0 py-1 transition-colors hover:text-[#FBF6EA] hover:underline focus-visible:outline-none ${
+                    isCurrent
+                      ? 'font-semibold text-[#F3C979] underline decoration-[#F3C979]/70 underline-offset-4'
+                      : 'text-[#C8BFAEE6]'
+                  }`}
+                >
+                  {leftName} &amp; {rightName}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: 1 Primary Audio Toggle Action */}
+          <div className="pointer-events-auto flex items-center py-0.5 shrink-0 sm:py-2">
+            <FlightSoundToggle
+              muted={soundMuted}
+              onToggle={onToggleSound}
+              tone="dark"
+              className="min-h-[38px] min-w-[38px] rounded-xl bg-[#110D0A]/88 shadow-[0_8px_20px_rgba(0,0,0,0.6)] sm:min-h-[40px] sm:min-w-[40px]"
+            />
+          </div>
+        </header>
+      )}
+
+      {/* Right-Edge Mobile Machined 3D Knurled Haptic Scroll Wheel */}
+      <VirtualHapticScrollWheel
+        onThrust={handleScrollThrust}
+        tactileController={tactileRef.current}
+        soundMuted={soundMuted}
+        depthProgress01={aisleProgress01}
+        hidden={!showInteractiveHud}
+        ariaLabel="Great Hall scroll wheel: roll forward to walk deeper down the Great Hall, roll backward to step back"
+      />
+
+      {/* Unified Collapsible Bottom Control Dock (Zero Side-Panel Clutter; <= 14% Combined Mobile Sticky Height) */}
+      {showInteractiveHud && (
+        <footer
+          data-hall-hud="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-safe"
+        >
+          <div className="pointer-events-auto flex w-full max-w-[820px] flex-col items-center">
+            <button
+              type="button"
+              data-testid="hall-toggle-controls"
+              onClick={() => setDockCollapsed((prev) => !prev)}
+              aria-expanded={!dockCollapsed}
+              aria-label={dockCollapsed ? 'Show Great Hall controls' : 'Hide Great Hall controls'}
+              className={`${
+                dockCollapsed ? 'inline-flex mb-1' : 'hidden sm:inline-flex'
+              } h-6 items-center gap-1 rounded-t-lg border border-b-0 border-white/12 bg-[#110D0A]/90 px-3 text-[11px] font-medium whitespace-nowrap text-[#D6CEC0] transition-colors hover:text-[#FBF6EA]`}
+            >
+              {dockCollapsed ? (
+                <>
+                  <ChevronUp className="h-3 w-3 text-[#F3C979]" aria-hidden="true" />
+                  <span>Show Controls</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3 w-3 text-[#F3C979]" aria-hidden="true" />
+                  <span>Hide Controls</span>
+                </>
+              )}
+            </button>
+
+            {!dockCollapsed && (
+              <div className="mb-1.5 flex w-full items-center justify-between gap-2 rounded-xl border border-white/14 bg-[#110D0A]/92 px-2.5 py-1 shadow-[0_14px_34px_rgba(0,0,0,0.78)] sm:mb-2.5 sm:gap-2.5 sm:rounded-2xl sm:px-3.5 sm:py-2">
+                <button
+                  type="button"
+                  onClick={() => setDockCollapsed(true)}
+                  aria-label="Hide Great Hall controls"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#D6CEC0] transition-colors hover:bg-white/10 hover:text-[#FBF6EA] sm:hidden"
+                >
+                  <ChevronDown className="h-4 w-4 text-[#F3C979]" aria-hidden="true" />
+                </button>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-xs text-[#FBF6EA]">
+                    <span className="truncate font-display text-[12.5px] font-bold sm:text-[13.5px]">
+                      {focusedStats.name}
+                    </span>
+                    <span aria-hidden="true" className="hidden text-[#8C8273] sm:inline">
+                      ·
+                    </span>
+                    <span className="hidden truncate text-[#E2C792] sm:inline">
+                      {focusedStats.spec.chamberTitle}
+                    </span>
+                  </div>
+                  <p className="hidden truncate text-[11px] text-[#B8AFA0] sm:block">
+                    {readyForScrollEntry
+                      ? `Aimed at ${focusedStats.name} — scroll forward or press Enter to glide inside`
+                      : 'Move cursor for 360° & up/down look · Scroll forward to jog (Shift/rapid scroll to sprint)'}
+                  </p>
+                  <p className="truncate text-[10px] text-[#B8AFA0] sm:hidden">
+                    {readyForScrollEntry
+                      ? 'Scroll to enter'
+                      : 'Scroll · Drag 360°'}
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                  <button
+                    type="button"
+                    data-testid="hall-replay-intro"
+                    onClick={handleReplayIntro}
+                    aria-label="Replay 55-Second Odyssey Film"
+                    title="Replay 55-Second Odyssey Film"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-2.5 text-xs font-medium whitespace-nowrap text-[#E6DEC8] transition-colors hover:border-[#F3C979]/50 hover:bg-white/10 sm:min-h-[40px] sm:px-3"
+                  >
+                    <Play className="h-3.5 w-3.5 shrink-0 text-[#F3C979]" aria-hidden="true" />
+                    <span className="hidden sm:inline">Replay Film</span>
+                    <span className="sm:hidden">Film</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="hall-enter-focused-chamber"
+                    onClick={() => handleEnterSubject(focusedStats.subjectId)}
+                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#1A5653] px-3 text-xs font-semibold whitespace-nowrap text-[#FBF6EA] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors hover:bg-[#226B67] active:scale-95 sm:min-h-[40px] sm:px-3.5"
+                  >
+                    <span>Enter {focusedStats.shortName}</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#F3C979]" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </footer>
+      )}
+
+      {/* Exact 55-Second Cinema Intro Film (`Odyssey-Intro-55s.mp4`) + Single-Click `Begin Odyssey` Curtain */}
+      {introState !== 'done' && (
+        <div
+          data-testid="great-hall-intro-overlay"
+          onPointerMove={() => {
+            if (introStateRef.current === 'playing') {
+              revealSkipControlTemporarily();
+            }
+          }}
+          style={{
+            opacity: introState === 'dissolving' ? 0 : 1,
+            transition: 'opacity 520ms cubic-bezier(0.16, 1, 0.3, 1)',
+            pointerEvents: introState === 'dissolving' ? 'none' : 'auto',
+          }}
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#15110D]"
+        >
+          {/* Preloaded 1920x1080 55-Second Film Element */}
+          <video
+            ref={introVideoRef}
+            data-testid="odyssey-intro-55s-video"
+            poster="/assets/odyssey_intro_poster.jpg"
+            playsInline
+            preload="auto"
+            onEnded={finishIntro}
+            onError={finishIntro}
+            className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
+              introState === 'curtain' ? 'opacity-0' : 'opacity-100'
+            }`}
+          >
+            <source src={INTRO_VIDEO_LOCAL_SRC} type="video/mp4" />
+            <source src={INTRO_VIDEO_CLOUD_SRC} type="video/mp4" />
+          </video>
+
+          {/* Single-Click `Begin Odyssey` Cinema Curtain for Full Unmuted 55-Second Audio */}
+          {introState === 'curtain' && (
+            <div
+              data-testid="odyssey-title-curtain"
+              className="absolute inset-0 flex flex-col items-center justify-between bg-[radial-gradient(circle_at_50%_38%,#2E2419_0%,#120E0A_78%)] px-6 py-8 text-center"
+            >
+              {!posterLoadFailed && (
+                <img
+                  src="/assets/odyssey_intro_poster.jpg"
+                  alt="Odyssey courtyard opening frame"
+                  referrerPolicy="no-referrer"
+                  onError={() => setPosterLoadFailed(true)}
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-55"
+                />
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D0A07]/92 via-[#0D0A07]/52 to-[#0D0A07]/72"
+              />
+
+              {/* Top Audio Utility */}
+              <div className="relative z-10 flex w-full items-center justify-end">
+                <FlightSoundToggle
+                  muted={soundMuted}
+                  onToggle={onToggleSound}
+                  tone="dark"
+                  className="min-h-[40px] min-w-[40px] rounded-xl bg-[#110D0A]/88 shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
+                />
+              </div>
+
+              {/* Center Bespoke `<svg>` Solar-Star Crest Lockup + Single Primary Start CTA */}
+              <div className="relative z-10 flex max-w-lg flex-col items-center">
+                <svg
+                  viewBox="0 0 120 120"
+                  aria-hidden="true"
+                  className="mb-4 h-20 w-20 text-[#F3C979] drop-shadow-[0_6px_22px_rgba(243,201,121,0.35)] sm:h-24 sm:w-24"
+                >
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="48"
+                    fill="rgba(17, 13, 10, 0.72)"
+                    stroke="#F3C979"
+                    strokeWidth="1.8"
+                    strokeOpacity="0.68"
+                  />
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="37"
+                    fill="none"
+                    stroke="#67E8F9"
+                    strokeWidth="1.2"
+                    strokeOpacity="0.52"
+                  />
+                  {/* 12-point solar compass star */}
+                  <path
+                    d="M60 12 L65 48 L94 26 L72 55 L108 60 L72 65 L94 94 L65 72 L60 108 L55 72 L26 94 L48 65 L12 60 L48 55 L26 26 L55 48 Z"
+                    fill="#F3C979"
+                    fillOpacity="0.88"
+                    stroke="#FFF7DF"
+                    strokeWidth="1"
+                  />
+                  <circle cx="60" cy="60" r="8.5" fill="#FFF8E6" />
+                </svg>
+
+                <h1 className="font-display text-4xl font-bold tracking-tight text-balance text-[#FBF6EA] drop-shadow-[0_4px_18px_rgba(0,0,0,0.85)] sm:text-5xl">
+                  Odyssey
+                </h1>
+                <p className="mt-2 max-w-md text-sm text-[#DED5C3] text-balance sm:text-base">
+                  Step through the Great Hall into eight living worlds of science, engineering, and history.
+                </p>
+
+                <button
+                  type="button"
+                  data-start="true"
+                  data-testid="begin-odyssey-btn"
+                  onClick={handleBeginOdyssey}
+                  className="mt-7 inline-flex min-h-[48px] items-center gap-2.5 rounded-xl border border-[#F3C979]/70 bg-[#1A5653] px-7 py-3 text-sm font-semibold whitespace-nowrap text-[#FBF6EA] shadow-[0_14px_34px_rgba(0,0,0,0.72)] transition-all duration-150 hover:border-[#F3C979] hover:bg-[#226B67] focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none active:scale-95 sm:text-base"
+                >
+                  <Play className="h-4 w-4 fill-[#F3C979] text-[#F3C979]" aria-hidden="true" />
+                  <span>Begin Odyssey</span>
+                </button>
+              </div>
+
+              {/* Flat Borderless Control Hint in Bottom Safe Margin */}
+              <p className="relative z-10 text-xs text-[#C2B8A6]">
+                Scroll Forward to Walk · Move Cursor to Turn · Enter or Gamepad A to Step Inside
+              </p>
+            </div>
+          )}
+
+          {/* Subtle `Skip Intro` Control Appearing ONLY on Cursor / Pointer / Key Move During Film Playback */}
+          {introState === 'playing' && (
+            <div
+              data-testid="intro-hover-controls"
+              data-visible={skipControlVisible ? 'true' : 'false'}
+              onPointerEnter={() => {
+                skipHoverPinnedRef.current = true;
+                setSkipControlVisible(true);
+                if (skipHideTimerRef.current) {
+                  window.clearTimeout(skipHideTimerRef.current);
+                  skipHideTimerRef.current = 0;
+                }
+              }}
+              onPointerLeave={() => {
+                skipHoverPinnedRef.current = false;
+                revealSkipControlTemporarily();
+              }}
+              style={{
+                opacity: skipControlVisible ? 1 : 0,
+                pointerEvents: skipControlVisible ? 'auto' : 'none',
+                transition: 'opacity 200ms cubic-bezier(0.16, 1, 0.3, 1)',
+              }}
+              className="absolute inset-x-0 top-0 z-30 flex items-center justify-end gap-2 px-4 pt-safe py-3 sm:px-6"
+            >
+              <FlightSoundToggle
+                muted={soundMuted}
+                onToggle={onToggleSound}
+                tone="dark"
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-[#110D0A]/82"
+              />
+              <button
+                type="button"
+                data-testid="skip-hall-intro-btn"
+                onClick={finishIntro}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#F3C979]/40 bg-[#110D0A]/82 px-3.5 text-xs font-medium whitespace-nowrap text-[#FBF6EA] shadow-[0_8px_20px_rgba(0,0,0,0.65)] transition-colors hover:border-[#F3C979] hover:bg-[#1C1510]"
+              >
+                <span>Skip Intro</span>
+                <SkipForward className="h-3.5 w-3.5 text-[#F3C979]" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Warm Golden Archway Threshold Cross-Dissolve Veil */}
+      <div
+        ref={thresholdFadeRef}
+        aria-hidden="true"
+        style={{
+          opacity: 0,
+          background:
+            'radial-gradient(circle at 50% 48%, rgba(245, 206, 126, 0.55) 0%, rgba(12, 10, 9, 0.96) 75%)',
+        }}
+        className="pointer-events-none absolute inset-0 z-40"
+      />
+    </div>
+  );
+};

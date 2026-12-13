@@ -1,0 +1,223 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CAMERA_MAX_PITCH_RAD,
+  CAMERA_MIN_PITCH_RAD,
+  GREAT_HALL_ARCHWAYS,
+  HALL_MAX_Z,
+  HALL_MIN_Z,
+  HALL_NAVE_HALF_WIDTH_X,
+  PORTAL_GLIDE_DURATION_SEC,
+  TOTK_JOG_MPS,
+  TOTK_SPRINT_MPS,
+  applyGreatHallLookDelta,
+  applyGreatHallScrollThrust,
+  beginArchwayWalkThrough,
+  clampToGreatHallFloor,
+  computeDesktopCursorPitchTarget,
+  computeDesktopCursorTurnRate,
+  computeTotkSphericalCamera,
+  createGreatHallNavigationState,
+  resolveAimedArchway,
+  sampleTernToWizardFrame,
+  sampleWizardToTernFrame,
+  setGreatHallCursorSteer,
+  stepGreatHallState,
+} from './greatHallMath';
+
+test('Great Hall defines all 8 subjects in the exact 0:55 4-bay pairing with cyan holographic icon IDs', () => {
+  assert.equal(GREAT_HALL_ARCHWAYS.length, 8);
+  const ids = GREAT_HALL_ARCHWAYS.map((a) => `${a.bayIndex}:${a.side}:${a.subjectId}:${a.iconId}`);
+  assert.deepEqual(ids, [
+    '0:left:bighistory:hourglass',
+    '0:right:biology:dna',
+    '1:left:chemistry:flask',
+    '1:right:physics:atom',
+    '2:left:ee:lightning',
+    '2:right:ce:chip',
+    '3:left:cs:network',
+    '3:right:math:pi',
+  ]);
+
+  for (let bay = 0; bay < 4; bay++) {
+    const inBay = GREAT_HALL_ARCHWAYS.filter((a) => a.bayIndex === bay);
+    assert.equal(inBay.length, 2);
+    assert.equal(inBay[0].worldZ, inBay[1].worldZ);
+  }
+});
+
+test('Forward scroll thrust propels Odysseus at brisk Tears of the Kingdom jog (4.4 m/s) and rapid-scroll/Shift sprint (7.2 m/s) with alternating stone footsteps', () => {
+  const state = createGreatHallNavigationState();
+  const initialZ = state.wizardZ;
+
+  // 1. Brisk jog across the nave with spaced scroll impulses (> 0.25s apart)
+  const footsteps: Array<'left' | 'right'> = [];
+  let peakJogSpeed = 0;
+  for (let i = 0; i < 90; i++) {
+    if (i % 8 === 0) {
+      applyGreatHallScrollThrust(state, 1.8, null);
+    }
+    const res = stepGreatHallState(state, 0.05);
+    if (res.footstepSide) footsteps.push(res.footstepSide);
+    if (state.walkSpeedMps > peakJogSpeed) peakJogSpeed = state.walkSpeedMps;
+    assert.ok(res.camera.camZ > state.wizardZ, 'Third-person camera stays behind Odysseus when facing -Z');
+    assert.ok(
+      state.walkSpeedMps <= TOTK_JOG_MPS + 0.08,
+      `Jog speed should stay within TOTK_JOG_MPS (${TOTK_JOG_MPS}), got ${state.walkSpeedMps}`
+    );
+  }
+
+  assert.ok(peakJogSpeed > 3.2, `Expected brisk Tears of the Kingdom jog > 3.2 m/s, got ${peakJogSpeed}`);
+  assert.ok(state.wizardZ < initialZ - 14.0, 'Odysseus covered substantial ground briskly down the Great Hall');
+  assert.ok(footsteps.length >= 10, `Expected >= 10 alternating footsteps, got ${footsteps.length}`);
+  for (let i = 1; i < footsteps.length; i++) {
+    assert.notEqual(footsteps[i], footsteps[i - 1], 'Footsteps strictly alternate left/right');
+  }
+  assert.ok(state.wizardZ >= HALL_MIN_Z && state.wizardZ <= HALL_MAX_Z);
+
+  // 2. Rapid consecutive forward scroll rolls (<= 0.25s) or Shift engage Sprint Boost (> 4.8 m/s up to 7.2 m/s)
+  let peakSprintSpeed = 0;
+  for (let i = 0; i < 24; i++) {
+    if (i % 2 === 0) {
+      applyGreatHallScrollThrust(state, 2.2, null, { sprintHeld: true });
+    }
+    stepGreatHallState(state, 0.04);
+    if (state.walkSpeedMps > peakSprintSpeed) peakSprintSpeed = state.walkSpeedMps;
+    assert.ok(state.walkSpeedMps <= TOTK_SPRINT_MPS + 0.1);
+  }
+  assert.ok(
+    peakSprintSpeed > TOTK_JOG_MPS + 0.8,
+    `Expected sprint surge well above jog speed (${TOTK_JOG_MPS}), got ${peakSprintSpeed}`
+  );
+
+  // 3. Rolling wheel backward (thrust < 0) moves Odysseus toward entrance (+Z)
+  const zBeforeBack = state.wizardZ;
+  applyGreatHallScrollThrust(state, -2.2, null, { sprintHeld: false });
+  for (let i = 0; i < 30; i++) {
+    stepGreatHallState(state, 0.04);
+  }
+  assert.ok(state.wizardZ > zBeforeBack + 1.5, 'Negative thrust moves Odysseus backward');
+});
+
+test('Unbounded 360-degree camera orbit stays decoupled from idle Odysseus facing and aligns smoothly when walking in 2D', () => {
+  assert.equal(computeDesktopCursorTurnRate(0), 0);
+  assert.equal(computeDesktopCursorTurnRate(0.08), 0);
+  assert.equal(computeDesktopCursorTurnRate(-0.09), 0);
+  assert.ok(computeDesktopCursorTurnRate(-0.65) > 0, 'Cursor left turns gaze left (+yaw)');
+  assert.ok(computeDesktopCursorTurnRate(0.65) < 0, 'Cursor right turns gaze right (-yaw)');
+
+  const state = createGreatHallNavigationState();
+  // Orbit camera a full 180 degrees (PI rad) around idle Odysseus
+  applyGreatHallLookDelta(state, Math.PI, 0);
+  for (let i = 0; i < 40; i++) {
+    stepGreatHallState(state, 0.04);
+  }
+  assert.ok(state.gazeYaw > 3.05, `Camera orbited ~180° around idle Odysseus, got ${state.gazeYaw}`);
+  assert.equal(
+    state.wizardBodyYaw,
+    0,
+    'Idle Odysseus body facing remains decoupled so the viewer can inspect his front face & sun-staff!'
+  );
+
+  // Orbit continuously past 360 degrees (> 2*PI) via desktop cursor steering
+  setGreatHallCursorSteer(state, -0.92, 0);
+  for (let i = 0; i < 90; i++) {
+    stepGreatHallState(state, 0.04);
+  }
+  assert.ok(state.gazeYaw > Math.PI * 2, `Expected unbounded >360° orbit (> 6.283), got ${state.gazeYaw}`);
+  setGreatHallCursorSteer(state, null, null);
+
+  // Free 2D floor roaming: aim sideways across the 9.7m wide table-free nave and jog laterally
+  state.gazeYaw = -Math.PI * 0.42; // Aim toward +X right aisle
+  state.targetGazeYaw = state.gazeYaw;
+  applyGreatHallScrollThrust(state, 1.8, null);
+  for (let i = 0; i < 25; i++) {
+    stepGreatHallState(state, 0.04);
+  }
+  assert.ok(state.wizardX > 2.2 && state.wizardX <= HALL_NAVE_HALF_WIDTH_X, `Expected lateral 2D floor travel, got x=${state.wizardX}`);
+  assert.ok(state.wizardBodyYaw < -0.8, `Moving Odysseus rotated smoothly into travel heading, got ${state.wizardBodyYaw}`);
+
+  const clampedNave = clampToGreatHallFloor(9.0, -20.0);
+  assert.equal(clampedNave.x, HALL_NAVE_HALF_WIDTH_X, 'Walls between portal bays clamp cleanly to nave width');
+  const clampedPortal = clampToGreatHallFloor(6.4, -27.5);
+  assert.ok(clampedPortal.insidePortalArchway?.subjectId === 'physics', 'Stepping into an open Gothic portal bay triggers entry');
+});
+
+test('Full vertical look (-58° flagstones to +72° vaulted ceiling) keeps spherical camera floor-safe', () => {
+  assert.ok(computeDesktopCursorPitchTarget(-0.95) > 1.1, 'Cursor at top of screen looks steeply up toward vaults');
+  assert.ok(computeDesktopCursorPitchTarget(0.95) < -0.85, 'Cursor at bottom of screen looks steeply down at flagstones');
+
+  const upCam = computeTotkSphericalCamera({
+    anchorX: 0,
+    anchorZ: -18,
+    yawRad: 0,
+    pitchRad: CAMERA_MAX_PITCH_RAD,
+    baseFollowDist: 4.35,
+    baseCamHeight: 1.62,
+    walkCamBob: 0,
+  });
+  assert.ok(upCam.camY >= 0.36, `Looking +72° upward must never clip camera below floor (camY=${upCam.camY})`);
+  assert.ok(upCam.lookY > 14.0, `Looking +72° upward aims high into the Gothic vaulted ceiling (lookY=${upCam.lookY})`);
+
+  const downCam = computeTotkSphericalCamera({
+    anchorX: 0,
+    anchorZ: -18,
+    yawRad: 0,
+    pitchRad: CAMERA_MIN_PITCH_RAD,
+    baseFollowDist: 4.35,
+    baseCamHeight: 1.62,
+    walkCamBob: 0,
+  });
+  assert.ok(downCam.camY > 4.2, `Looking -58° downward orbits camera high overhead (camY=${downCam.camY})`);
+  assert.ok(downCam.lookY < 0, `Looking -58° downward aims onto the stone flagstones around Odysseus`);
+});
+
+test('Aiming gaze toward an open 0:55 Gothic portal and scrolling forward glides seamlessly into that Subject Chamber in ~0.65s', () => {
+  assert.equal(PORTAL_GLIDE_DURATION_SEC, 0.65);
+  const state = createGreatHallNavigationState();
+  state.wizardZ = -23.5;
+  state.targetWizardZ = -23.5;
+
+  applyGreatHallLookDelta(state, -0.92, 0);
+  for (let i = 0; i < 25; i++) {
+    stepGreatHallState(state, 0.032);
+  }
+
+  const aimed = resolveAimedArchway(state.wizardX, state.wizardZ, state.gazeYaw);
+  assert.ok(aimed, 'Expected Physics portal in gaze cone');
+  assert.equal(aimed.archway.subjectId, 'physics');
+  assert.equal(aimed.readyForScrollEntry, true);
+
+  applyGreatHallScrollThrust(state, 1.2, aimed);
+  assert.equal(state.crossingSubjectId, 'physics');
+
+  let entered: string | null = null;
+  let peakBloom = 0;
+  for (let i = 0; i < 30; i++) {
+    const res = stepGreatHallState(state, 0.032);
+    if (res.crossingBloom01 > peakBloom) peakBloom = res.crossingBloom01;
+    if (res.completedEntrySubjectId) {
+      entered = res.completedEntrySubjectId;
+      break;
+    }
+  }
+  assert.equal(entered, 'physics');
+  assert.ok(peakBloom > 0.85, 'Portal threshold glide builds a warm golden bloom before mounting the Subject World');
+
+  const returned = createGreatHallNavigationState('chemistry');
+  assert.ok(
+    Math.abs(returned.wizardZ - -27.5) < 4.5,
+    'Returning from Chemistry places Odysseus outside Bay 1 (-27.5m)'
+  );
+  assert.ok(returned.wizardX < -1.5, 'Returning from left-side Chemistry bay spawns on the left nave side');
+});
+
+test('Legacy transfiguration frame samplers enforce strict zero wizard pop-back', () => {
+  const targetCard = { left: 620, top: 320, width: 220, height: 160 };
+  for (let step = 48; step <= 100; step++) {
+    const f = sampleWizardToTernFrame(step / 100, 1440, 900, targetCard);
+    assert.equal(f.wizardAlpha, 0, `Wizard alpha must remain strictly 0 at t=${step / 100}`);
+  }
+  const fReturnEnd = sampleTernToWizardFrame(0.95, 1440, 900);
+  assert.ok(fReturnEnd.wizardAlpha > 0.95);
+});

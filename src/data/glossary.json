@@ -1,0 +1,506 @@
+{
+  "slope": {
+    "id": "slope",
+    "subjectId": "math",
+    "term": "Slope",
+    "definition": "A number measuring how steeply a line rises or falls, found by dividing vertical change (rise) by horizontal change (run).",
+    "analogy": "Like the grade of a hill: a 10% grade climbs 10 feet for every 100 feet forward."
+  },
+  "secant-line": {
+    "id": "secant-line",
+    "subjectId": "math",
+    "term": "Secant Line",
+    "definition": "A straight line connecting two separate points on a curve, whose slope equals the average rate of change between them.",
+    "analogy": "Like averaging your road-trip speed from start to finish without looking at individual highway bursts."
+  },
+  "tangent-line": {
+    "id": "tangent-line",
+    "subjectId": "math",
+    "term": "Tangent Line",
+    "definition": "A straight line that just kisses a smooth curve at a single point and matches the curve's exact direction at that spot.",
+    "analogy": "Like the beam of a car's headlights pointing straight ahead along a curving road at one frozen moment."
+  },
+  "limit": {
+    "id": "limit",
+    "subjectId": "math",
+    "term": "Limit",
+    "definition": "The exact target value a mathematical expression approaches as an input gets closer and closer to a chosen point, without ever having to divide by zero.",
+    "analogy": "Like zooming a digital map closer and closer to a curved highway until it looks completely straight."
+  },
+  "derivative": {
+    "id": "derivative",
+    "subjectId": "math",
+    "term": "Derivative",
+    "definition": "The exact instantaneous rate of change of a function at any chosen point—visually, the slope of the tangent line right there.",
+    "analogy": "Like a car's speedometer reading at one instant, rather than your average speed for the whole trip."
+  },
+  "algorithm": {
+    "id": "algorithm",
+    "subjectId": "cs",
+    "term": "Algorithm",
+    "definition": "A clear, step-by-step recipe of unambiguous rules that transforms an input into a guaranteed answer.",
+    "analogy": "Like a tested baking recipe where anyone following the exact steps gets the same loaf."
+  },
+  "sorted-array": {
+    "id": "sorted-array",
+    "subjectId": "cs",
+    "term": "Sorted Array",
+    "definition": "An indexed list of items arranged strictly in order from smallest to largest (or A to Z), allowing instant jumps to any position.",
+    "analogy": "Like numbered lockers lined up in order from 1 to 1,000 along a single hallway."
+  },
+  "binary-search": {
+    "id": "binary-search",
+    "subjectId": "cs",
+    "term": "Binary Search",
+    "definition": "A fast search strategy on a sorted list that checks the exact middle item and throws away whichever half cannot hold the target.",
+    "analogy": "Like opening a paper dictionary straight to the middle instead of flipping from page 1."
+  },
+  "logarithm": {
+    "id": "logarithm",
+    "subjectId": "cs",
+    "term": "Logarithm (log₂)",
+    "definition": "The number of times you must cut a number in half to shrink it down to 1 (or equivalently, how many doublings it takes to build it).",
+    "analogy": "Folding a giant stack of 1,024 cards in half takes only 10 splits to reach a single card."
+  },
+  "invariant": {
+    "id": "invariant",
+    "subjectId": "cs",
+    "term": "Loop Invariant",
+    "definition": "A rule that stays strictly true before and after every step of an algorithm, proving the algorithm cannot accidentally skip the answer.",
+    "analogy": "Like keeping a bookmark on both sides of the chapter you are searching so the page you want is always trapped between them."
+  },
+  "binary": {
+    "id": "binary",
+    "subjectId": "ce",
+    "term": "Binary (Base-2)",
+    "definition": "A number system built using only two digits—0 and 1—where each place value doubles (1, 2, 4, 8...) instead of multiplying by 10.",
+    "analogy": "Like counting with light switches that can only be OFF (0) or ON (1)."
+  },
+  "bit": {
+    "id": "bit",
+    "subjectId": "ce",
+    "term": "Bit",
+    "definition": "Short for 'binary digit'—the smallest unit of computer information, storing a single 0 or 1 as a low or high voltage.",
+    "analogy": "Like a single yes/no answer or a single flipped coin lying heads or tails."
+  },
+  "logic-gate": {
+    "id": "logic-gate",
+    "subjectId": "ce",
+    "term": "Logic Gate",
+    "definition": "A tiny electronic building block that takes one or two 0/1 voltage inputs and outputs a 0 or 1 according to a simple rule like AND, OR, or XOR.",
+    "analogy": "Like a turnstile with a strict rule: an AND turnstile only opens when BOTH keys are turned at once."
+  },
+  "xor-gate": {
+    "id": "xor-gate",
+    "subjectId": "ce",
+    "term": "XOR Gate (Exclusive OR)",
+    "definition": "A logic gate that outputs 1 only when its two inputs are different (one is 1 and the other is 0), and outputs 0 when both match.",
+    "analogy": "Like two stairwell light switches where flipping either one toggles the light, but flipping both brings it back off."
+  },
+  "half-adder": {
+    "id": "half-adder",
+    "subjectId": "ce",
+    "term": "Half-Adder",
+    "definition": "A two-gate circuit pairing an XOR gate (for the ones-place Sum) and an AND gate (for the twos-place Carry) to add two single bits.",
+    "analogy": "Like the first column of elementary-school addition where you write down the ones digit and carry a 1 when it overflows."
+  },
+  "voltage": {
+    "id": "voltage",
+    "subjectId": "ee",
+    "term": "Voltage (V)",
+    "definition": "The electrical potential energy difference per unit of charge between two points—the 'push' that motivates electric charges to move.",
+    "analogy": "Like the height difference of a hill that gives a bicycle the energy to roll downhill."
+  },
+  "current": {
+    "id": "current",
+    "subjectId": "ee",
+    "term": "Electric Current (I)",
+    "definition": "The rate at which electric charge flows past a point in a circuit, measured in Amperes (coulombs per second).",
+    "analogy": "Like counting how many bicycle chain links pass a painted mark on the frame every second."
+  },
+  "resistance": {
+    "id": "resistance",
+    "subjectId": "ee",
+    "term": "Resistance (R)",
+    "definition": "A material's opposition to steady charge flow, measured in Ohms (Ω), which converts some electrical energy into heat.",
+    "analogy": "Like gently squeezing a bicycle brake pad so the pedals require more push to keep the same speed."
+  },
+  "ohms-law": {
+    "id": "ohms-law",
+    "subjectId": "ee",
+    "term": "Ohm's Law",
+    "definition": "The core circuit rule I = V / R stating that current rises in direct proportion to voltage and drops when resistance increases.",
+    "analogy": "Double the pedal push and the chain moves twice as fast; double the brake friction and speed cuts in half."
+  },
+  "drift-velocity": {
+    "id": "drift-velocity",
+    "subjectId": "ee",
+    "term": "Drift Velocity",
+    "definition": "The surprisingly slow net speed (often under a millimeter per second) at which individual electrons creep along a wire while the electric field moves near light speed.",
+    "analogy": "Like pushing one link on a taut bicycle chain: the rear wheel responds instantly even though each link moves slowly."
+  },
+  "gravity": {
+    "id": "gravity",
+    "subjectId": "physics",
+    "term": "Gravity",
+    "definition": "The universal inward pull between any two objects with mass, growing stronger with more mass and weaker with the square of distance.",
+    "analogy": "Like an invisible tether connecting Earth to every falling apple, satellite, and the Moon."
+  },
+  "free-fall": {
+    "id": "free-fall",
+    "subjectId": "physics",
+    "term": "Free Fall",
+    "definition": "Motion where gravity is the only force acting on an object, causing it—and anything falling beside it—to feel weightless.",
+    "analogy": "Like the brief floating feeling in your stomach right at the top of a roller-coaster drop."
+  },
+  "orbit": {
+    "id": "orbit",
+    "subjectId": "physics",
+    "term": "Orbit",
+    "definition": "A closed curved path around a planet or star created when an object moves sideways fast enough that it falls continuously without hitting the ground.",
+    "analogy": "Like throwing a ball so fast horizontally that Earth curves downward underneath it at the exact same rate it falls."
+  },
+  "centripetal-acceleration": {
+    "id": "centripetal-acceleration",
+    "subjectId": "physics",
+    "term": "Centripetal Acceleration",
+    "definition": "The inward acceleration (v² / r) required to continuously bend an object's straight-line motion into a curved circle.",
+    "analogy": "Like the inward tug you feel through a string when spinning a tennis ball in a circle."
+  },
+  "escape-velocity": {
+    "id": "escape-velocity",
+    "subjectId": "physics",
+    "term": "Escape Velocity",
+    "definition": "The minimum launch speed needed to break completely free of a planet's gravitational pull without ever falling back (about 10.9 km/s from low Earth orbit).",
+    "analogy": "Like kicking a ball up a hill just hard enough that it crests the top and never rolls back down."
+  },
+  "valence-electron": {
+    "id": "valence-electron",
+    "subjectId": "chemistry",
+    "term": "Valence Electron",
+    "definition": "An electron in the outermost shell of an atom—the only electrons exposed to neighboring atoms during chemical bonding.",
+    "analogy": "Like the players on the outer edge of a huddle who can actually reach out and grab hands with another team."
+  },
+  "electronegativity": {
+    "id": "electronegativity",
+    "subjectId": "chemistry",
+    "term": "Electronegativity",
+    "definition": "A score (on the Pauling scale from ~0.7 to 3.98) measuring how strongly an atom's nucleus pulls on shared electrons in a chemical bond.",
+    "analogy": "Like an atom's grip strength in a game of tug-of-war over a pair of electrons."
+  },
+  "covalent-bond": {
+    "id": "covalent-bond",
+    "subjectId": "chemistry",
+    "term": "Covalent Bond",
+    "definition": "A chemical bond formed when two atoms share one or more pairs of valence electrons between their nuclei—either equally (nonpolar) or unequally (polar).",
+    "analogy": "Like two neighbors sharing a single sturdy fence post that locks both yards together."
+  },
+  "ionic-bond": {
+    "id": "ionic-bond",
+    "subjectId": "chemistry",
+    "term": "Ionic Bond",
+    "definition": "Strong electrostatic attraction created when a much more electronegative atom pulls a valence electron away from a weaker atom, forming oppositely charged ions.",
+    "analogy": "Like two strong magnets snapping tightly together once one picks up a negative charge and the other turns positive."
+  },
+  "dipole": {
+    "id": "dipole",
+    "subjectId": "chemistry",
+    "term": "Bond Dipole (δ+ / δ−)",
+    "definition": "A slight separation of electrical charge across a polar bond where the stronger atom becomes partially negative (δ−) and the weaker becomes partially positive (δ+).",
+    "analogy": "Like a tiny battery with a slightly positive end and a slightly negative end inside a single molecule."
+  },
+  "dna": {
+    "id": "dna",
+    "subjectId": "biology",
+    "term": "DNA",
+    "definition": "The double-stranded archive molecule inside cells that stores hereditary instructions using four chemical bases: A, T, C, and G.",
+    "analogy": "Like a master cookbook locked safely in the library so its original recipes are never damaged."
+  },
+  "mrna": {
+    "id": "mrna",
+    "subjectId": "biology",
+    "term": "mRNA (Messenger RNA)",
+    "definition": "A temporary single-stranded working copy of one DNA gene (using U instead of T) carried to a ribosome to build a protein.",
+    "analogy": "Like a single handwritten recipe card copied out of the master cookbook and taken into the kitchen."
+  },
+  "codon": {
+    "id": "codon",
+    "subjectId": "biology",
+    "term": "Codon",
+    "definition": "A sequence of three consecutive mRNA letters (such as AUG or GAA) that tells the ribosome which specific amino acid to add next—or when to STOP.",
+    "analogy": "Like a three-letter word in a sentence: read three letters at a time, each word names one ingredient."
+  },
+  "amino-acid": {
+    "id": "amino-acid",
+    "subjectId": "biology",
+    "term": "Amino Acid",
+    "definition": "One of 20 distinct chemical building blocks linked together in a chain by the ribosome to construct every protein in living organisms.",
+    "analogy": "Like 20 different shapes of snap-together beads, some loving water and some repelling it."
+  },
+  "hydrophobic": {
+    "id": "hydrophobic",
+    "subjectId": "biology",
+    "term": "Hydrophobic ('Water-Fearing')",
+    "definition": "A nonpolar chemical group that avoids surrounding water molecules, tucking itself inward and driving proteins to fold into 3D shapes.",
+    "analogy": "Like drops of olive oil clustering together away from water in a salad dressing bottle."
+  },
+  "big-bang": {
+    "id": "big-bang",
+    "subjectId": "bighistory",
+    "term": "The Big Bang",
+    "definition": "The rapid expansion of space, time, energy, and matter 13.8 billion years ago that cooled to create primordial Hydrogen and Helium.",
+    "analogy": "Like the opening chapter of cosmic history—creating the raw canvas and simplest two building blocks."
+  },
+  "goldilocks-conditions": {
+    "id": "goldilocks-conditions",
+    "subjectId": "bighistory",
+    "term": "Goldilocks Conditions",
+    "definition": "The 'just-right' combination of ingredients, temperature, and steady energy flow required for the universe to unlock a new level of complexity.",
+    "analogy": "Like baking bread: too cold and dough never rises, too hot and it burns—only the right window works."
+  },
+  "nuclear-fusion": {
+    "id": "nuclear-fusion",
+    "subjectId": "bighistory",
+    "term": "Nuclear Fusion",
+    "definition": "The process inside star cores where extreme heat and gravity slam light atomic nuclei together to forge heavier elements and release starlight.",
+    "analogy": "Like a cosmic blacksmith's furnace welding simple hydrogen atoms into helium, carbon, and oxygen."
+  },
+  "supernova": {
+    "id": "supernova",
+    "subjectId": "bighistory",
+    "term": "Supernova",
+    "definition": "The colossal explosion of a dying massive star that forges heavy elements like iron and gold and scatters them across space to seed new planets.",
+    "analogy": "Like a cosmic delivery truck blasting newly forged elements across the galaxy so rocky planets can form."
+  },
+  "collective-learning": {
+    "id": "collective-learning",
+    "subjectId": "bighistory",
+    "term": "Collective Learning",
+    "definition": "The uniquely human ability to share, store, and build upon knowledge across generations using symbolic language so each era starts further ahead.",
+    "analogy": "Like a relay race of ideas where every generation hands off a fuller notebook to the next."
+  },
+  "exponential-growth": {
+    "id": "exponential-growth",
+    "subjectId": "math",
+    "term": "Exponential Growth",
+    "definition": "Growth where a quantity multiplies by the same factor (like ×2) at every single step, starting quietly and then skyrocketing.",
+    "analogy": "Like folding a sheet of paper in half: doubling looks tiny at first, then explodes past Mount Everest."
+  },
+  "linear-growth": {
+    "id": "linear-growth",
+    "subjectId": "math",
+    "term": "Linear Growth",
+    "definition": "Steady growth where you add the exact same amount at every step, producing a straight line on a graph.",
+    "analogy": "Like saving $5 every week—predictable, steady, and never suddenly exploding."
+  },
+  "exponent": {
+    "id": "exponent",
+    "subjectId": "math",
+    "term": "Exponent",
+    "definition": "The small raised number (like the 42 in 2⁴²) telling you how many times to multiply a base number by itself.",
+    "analogy": "Like a repeat-button shortcut for multiplication: 2⁵ means 2 × 2 × 2 × 2 × 2."
+  },
+  "doubling-time": {
+    "id": "doubling-time",
+    "subjectId": "math",
+    "term": "Doubling Step",
+    "definition": "Each single step in a ×2 pattern that makes the total twice as big as everything before it combined.",
+    "analogy": "Like one single fold turning a half-moon stack into a full trip to the Moon."
+  },
+  "encryption": {
+    "id": "encryption",
+    "subjectId": "cs",
+    "term": "Encryption",
+    "definition": "Scrambling readable text into secret code using a mathematical rule so only someone with the key can read it.",
+    "analogy": "Like locking a postcard inside a puzzle box before dropping it in the mail."
+  },
+  "cipher": {
+    "id": "cipher",
+    "subjectId": "cs",
+    "term": "Cipher",
+    "definition": "A step-by-step recipe for swapping or shifting letters and bits to hide a message.",
+    "analogy": "Like a secret decoder ring that turns every letter into a shifted twin."
+  },
+  "key-shift": {
+    "id": "key-shift",
+    "subjectId": "cs",
+    "term": "Secret Key (Shift)",
+    "definition": "The secret number or password that tells a cipher exactly how far to scramble—and unscramble—the message.",
+    "analogy": "Like knowing how many clicks to turn a combination dial to unlock a locker."
+  },
+  "frequency-analysis": {
+    "id": "frequency-analysis",
+    "subjectId": "cs",
+    "term": "Pattern Recognition",
+    "definition": "Spotting clues like common letters ('E', 'T') or short words ('THE') to crack simple codes without guessing randomly.",
+    "analogy": "Like solving a crossword faster because you know which letters show up most in English."
+  },
+  "boolean-logic": {
+    "id": "boolean-logic",
+    "subjectId": "ce",
+    "term": "Boolean Logic",
+    "definition": "A branch of math where every signal is strictly TRUE (1 / ON) or FALSE (0 / OFF), forming the rules inside every microchip.",
+    "analogy": "Like a checklist of strict yes-or-no security rules that decide whether a vault door clicks open."
+  },
+  "and-gate": {
+    "id": "and-gate",
+    "subjectId": "ce",
+    "term": "AND Gate",
+    "definition": "A logic gate that outputs ON (1) only when EVERY single one of its inputs is ON.",
+    "analogy": "Like a submarine launch console that requires two officers to turn both keys at the exact same time."
+  },
+  "not-gate": {
+    "id": "not-gate",
+    "subjectId": "ce",
+    "term": "NOT Gate (Inverter)",
+    "definition": "A single-input logic gate that flips the signal to its opposite: ON becomes OFF, and OFF becomes ON.",
+    "analogy": "Like a 'laser beam clear' check that gives a green light ONLY when the alarm beam is turned OFF."
+  },
+  "or-gate": {
+    "id": "or-gate",
+    "subjectId": "ce",
+    "term": "OR Gate",
+    "definition": "A logic gate that outputs ON (1) whenever AT LEAST ONE of its inputs is ON.",
+    "analogy": "Like a house alarm that rings if either the front door OR the back window opens."
+  },
+  "led": {
+    "id": "led",
+    "subjectId": "ee",
+    "term": "LED (Light-Emitting Diode)",
+    "definition": "A tiny one-way semiconductor light that glows brightly on just a small current—and burns out fast if too much current rushes through.",
+    "analogy": "Like a delicate glowing valve that lets electricity flow one way and shines when fed the right amount."
+  },
+  "resistor": {
+    "id": "resistor",
+    "subjectId": "ee",
+    "term": "Resistor",
+    "definition": "A circuit part specifically built to limit electric current by adding controlled resistance (measured in Ohms, Ω).",
+    "analogy": "Like a narrow nozzle on a garden hose that keeps water pressure from blasting a delicate flower."
+  },
+  "series-circuit": {
+    "id": "series-circuit",
+    "subjectId": "ee",
+    "term": "Series Circuit",
+    "definition": "A single-loop path where electricity must travel through components one after another, so resistances add together.",
+    "analogy": "Like two tollbooths lined up on one narrow highway—every car must slow down for both."
+  },
+  "parallel-circuit": {
+    "id": "parallel-circuit",
+    "subjectId": "ee",
+    "term": "Parallel Circuit",
+    "definition": "A branching circuit with multiple side-by-side paths for current, which lowers total resistance and lets more total current flow.",
+    "analogy": "Like opening a second highway lane so twice as many cars can pass side by side."
+  },
+  "net-force": {
+    "id": "net-force",
+    "subjectId": "physics",
+    "term": "Net Force",
+    "definition": "The overall leftover push or pull on an object after adding all opposing forces together—it decides which way velocity changes.",
+    "analogy": "Like the winning pull in a game of tug-of-war: when both sides tie, net force is zero."
+  },
+  "thrust": {
+    "id": "thrust",
+    "subjectId": "physics",
+    "term": "Thrust",
+    "definition": "The upward reaction force created when a rocket blasts exhaust gas downward to push against gravity.",
+    "analogy": "Like letting go of an inflated balloon and watching rushing air shove it the opposite way."
+  },
+  "velocity": {
+    "id": "velocity",
+    "subjectId": "physics",
+    "term": "Velocity",
+    "definition": "How fast an object is moving AND in which direction (like 30 m/s downward toward Mars).",
+    "analogy": "Like a speedometer combined with a compass arrow showing which way you are headed."
+  },
+  "inertia": {
+    "id": "inertia",
+    "subjectId": "physics",
+    "term": "Inertia",
+    "definition": "An object's natural tendency to keep moving at the same speed and direction until a net force changes it.",
+    "analogy": "Like sliding forward on a bus when the driver taps the brakes—your motion wants to keep going."
+  },
+  "density": {
+    "id": "density",
+    "subjectId": "chemistry",
+    "term": "Density",
+    "definition": "How tightly mass is packed into a given volume (Density = Mass ÷ Volume); less-dense objects float on denser liquids.",
+    "analogy": "Like comparing a brick and a sponge of the exact same size: the sponge has air pockets so it weighs less and floats."
+  },
+  "hydrogen-bond": {
+    "id": "hydrogen-bond",
+    "subjectId": "chemistry",
+    "term": "Hydrogen Bond",
+    "definition": "A gentle magnetic-like attraction between the slightly positive H end of one water molecule and the slightly negative O end of its neighbor.",
+    "analogy": "Like tiny Velcro arms on water molecules that click together when things slow down in the cold."
+  },
+  "crystal-lattice": {
+    "id": "crystal-lattice",
+    "subjectId": "chemistry",
+    "term": "Crystal Lattice",
+    "definition": "A repeating, locked 3D geometric framework of molecules—in ice, open six-sided rings full of empty microscopic space.",
+    "analogy": "Like folding chairs stacked flat (liquid) versus opened up and locked in a wide circle (ice)."
+  },
+  "buoyancy": {
+    "id": "buoyancy",
+    "subjectId": "chemistry",
+    "term": "Buoyancy",
+    "definition": "The upward push a fluid exerts on an object; anything less dense than water gets pushed straight to the surface.",
+    "analogy": "Like trying to push an inflated beach ball underwater—the heavier water shoves it right back up."
+  },
+  "natural-selection": {
+    "id": "natural-selection",
+    "subjectId": "biology",
+    "term": "Natural Selection",
+    "definition": "The process where creatures with traits better suited to their environment survive more often and pass those helpful traits to offspring.",
+    "analogy": "Like nature's survival filter—not a conscious choice, just whichever designs cope best with the real climate."
+  },
+  "adaptation": {
+    "id": "adaptation",
+    "subjectId": "biology",
+    "term": "Adaptation",
+    "definition": "An inherited physical feature or behavior—like thick arctic fur or white winter coats—that boosts survival in a specific habitat.",
+    "analogy": "Like built-in cold-weather gear refined over thousands of generations."
+  },
+  "trait": {
+    "id": "trait",
+    "subjectId": "biology",
+    "term": "Trait",
+    "definition": "A specific, observable characteristic of an organism—such as fur thickness, body size, or coat color—guided by genes.",
+    "analogy": "Like one setting on a creature's biological character-creation sheet."
+  },
+  "camouflage": {
+    "id": "camouflage",
+    "subjectId": "biology",
+    "term": "Camouflage",
+    "definition": "Coloring or patterns that help an animal blend seamlessly into its surroundings to stay hidden from predators or prey.",
+    "analogy": "Like an arctic fox turning snow-white in winter so hungry wolves walk right past it."
+  },
+  "deep-time": {
+    "id": "deep-time",
+    "subjectId": "bighistory",
+    "term": "Deep Time",
+    "definition": "The unimaginably vast timeline of Earth and the universe, measured in millions and billions of years rather than human lifetimes.",
+    "analogy": "Like realizing a whole human century is shorter than a single blink on the universe's clock."
+  },
+  "cosmic-calendar": {
+    "id": "cosmic-calendar",
+    "subjectId": "bighistory",
+    "term": "Cosmic Calendar",
+    "definition": "A scale model popularized by Carl Sagan that squeezes all 13.8 billion years of cosmic history into one 365-day year.",
+    "analogy": "Like shrinking an entire 13.8-billion-year movie into a single year so every day equals 37.8 million years."
+  },
+  "extinction-event": {
+    "id": "extinction-event",
+    "subjectId": "bighistory",
+    "term": "Mass Extinction",
+    "definition": "A rapid global crisis—such as the asteroid impact 66 million years ago—that wipes out a huge share of species and opens room for new life.",
+    "analogy": "Like a dramatic plot twist on Dec 30 that ended the dinosaurs' reign and let tiny mammals take over."
+  },
+  "homo-sapiens": {
+    "id": "homo-sapiens",
+    "subjectId": "bighistory",
+    "term": "Homo sapiens",
+    "definition": "Our own human species, appearing roughly 300,000 years ago—just the final 11.4 minutes before midnight (~11:49 PM) on December 31 of the Cosmic Calendar.",
+    "analogy": "Like arriving at a year-long New Year's party right before the final countdown begins."
+  }
+}

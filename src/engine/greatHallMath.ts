@@ -1,0 +1,1151 @@
+/**
+ * Pure deterministic 3D spatial layout, Tears of the Kingdom-grade 360° + floor-to-vault
+ * spherical camera kinematics, brisk jog & sprint locomotion, free 2D stone floor roaming,
+ * seamless 0.65s portal momentum glide, and transfiguration timeline math for
+ * "The Great Hall of Odysseus".
+ *
+ * Kept 100% DOM- and WebGL-free so every calculation is fast and unit-testable via `node:test`.
+ */
+
+import type { SubjectId } from '../types/curriculum';
+import type { Point2D, RectBox, TernPose } from './birdFlightMath';
+
+export const WIZARD_TO_TERN_DURATION_MS = 3050;
+export const TERN_TO_WIZARD_DURATION_MS = 1950;
+
+/** Total walkable aisle Z range (Three.js right-handed coordinates: -Z is deeper down the nave). */
+export const HALL_START_Z = -3.4;
+export const HALL_MIN_Z = -61.5; // Far altar lancet dais
+export const HALL_MAX_Z = -1.8; // Grand entrance threshold
+export const HALL_NAVE_HALF_WIDTH_X = 4.85; // Full 9.7m table-free polished stone nave width
+export const HALL_ARCHWAY_X = 7.2; // Left (-7.2m) & Right (+7.2m) open Gothic portals
+
+/** Tears of the Kingdom brisk traversal speeds (m/s) + legacy constant for compatibility. */
+export const TOTK_JOG_MPS = 4.4;
+export const TOTK_SPRINT_MPS = 7.2;
+export const MAX_DIGNIFIED_WALK_MPS = TOTK_JOG_MPS;
+
+/** Full vertical look pitch range: -58° (wet stone flagstones) up to +72° (Gothic vaulted ribs / sky dome). */
+export const CAMERA_MIN_PITCH_RAD = -1.01;
+export const CAMERA_MAX_PITCH_RAD = 1.26;
+
+/** Silky continuous portal crossing glide duration (seconds). */
+export const PORTAL_GLIDE_DURATION_SEC = 0.65;
+
+export type HallSide = 'left' | 'right';
+
+export type PortalNeonIconId =
+  | 'hourglass'
+  | 'dna'
+  | 'flask'
+  | 'atom'
+  | 'lightning'
+  | 'chip'
+  | 'network'
+  | 'pi';
+
+export interface GreatHallArchwaySpec {
+  subjectId: SubjectId;
+  bayIndex: 0 | 1 | 2 | 3;
+  side: HallSide;
+  /** Pure cyan neon holographic icon matching `0:55` of `Odyssey-Intro-55s.mp4`. */
+  iconId: PortalNeonIconId;
+  /** World-space archway threshold center. */
+  worldX: number;
+  worldY: number;
+  worldZ: number;
+  /** Scholarly chamber title revealed when aimed. */
+  chamberTitle: string;
+  /** Short poetic chamber subtitle shown when aimed. */
+  chamberSubtitle: string;
+  /** Vivid world vista spill color reflected onto the wet-polished limestone floor at `0:55`. */
+  portalGlowHex: string;
+  /** Holographic cyan emblem hex. */
+  emblemHex: string;
+}
+
+/**
+ * Canonical 4-Bay / 8-Portal layout matching `0:55` (`f_54_8.jpg`) of `Odyssey-Intro-55s.mp4` 1-to-1:
+ *   Bay 0 (`z = -13.5`): Big History (Left, Hourglass)       · Biology (Right, DNA Helix)
+ *   Bay 1 (`z = -27.5`): Chemistry (Left, Erlenmeyer Flask)  · Physics (Right, Atom Orbitals)
+ *   Bay 2 (`z = -41.5`): Electrical Eng (Left, Lightning)    · Computer Eng (Right, Microchip)
+ *   Bay 3 (`z = -55.5`): Computer Science (Left, Network)    · Mathematics (Right, Pi π)
+ */
+export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
+  {
+    subjectId: 'bighistory',
+    bayIndex: 0,
+    side: 'left',
+    iconId: 'hourglass',
+    worldX: -HALL_ARCHWAY_X,
+    worldY: 2.8,
+    worldZ: -13.5,
+    chamberTitle: 'Deep-Time Horizon & Pyramid Sands',
+    chamberSubtitle: 'Cosmic epochs, ancient monoliths & spiral galaxies',
+    portalGlowHex: '#F59E0B',
+    emblemHex: '#67E8F9',
+  },
+  {
+    subjectId: 'biology',
+    bayIndex: 0,
+    side: 'right',
+    iconId: 'dna',
+    worldX: HALL_ARCHWAY_X,
+    worldY: 2.8,
+    worldZ: -13.5,
+    chamberTitle: 'Primordial Waterfall & Living Canopy',
+    chamberSubtitle: 'Evolutionary ecosystems, emerald cascades & double helices',
+    portalGlowHex: '#4ADE80',
+    emblemHex: '#67E8F9',
+  },
+  {
+    subjectId: 'chemistry',
+    bayIndex: 1,
+    side: 'left',
+    iconId: 'flask',
+    worldX: -HALL_ARCHWAY_X,
+    worldY: 2.8,
+    worldZ: -27.5,
+    chamberTitle: 'Bioluminescent Crystal Sanctuary',
+    chamberSubtitle: 'Emerald crystal lattices, molecular bonds & mineral pools',
+    portalGlowHex: '#2DD4BF',
+    emblemHex: '#67E8F9',
+  },
+  {
+    subjectId: 'physics',
+    bayIndex: 1,
+    side: 'right',
+    iconId: 'atom',
+    worldX: HALL_ARCHWAY_X,
+    worldY: 2.8,
+    worldZ: -27.5,
+    chamberTitle: 'Planetary Horizon & Orbital Expanse',
+    chamberSubtitle: 'Relativistic mechanics, planetary rings & deep-space galaxies',
+    portalGlowHex: '#C084FC',
+    emblemHex: '#67E8F9',
+  },
+  {
+    subjectId: 'ee',
+    bayIndex: 2,
+    side: 'left',
+    iconId: 'lightning',
+    worldX: -HALL_ARCHWAY_X,
+    worldY: 2.8,
+    worldZ: -41.5,
+    chamberTitle: 'Thunderhead Peaks & Faraday Ridge',
+    chamberSubtitle: 'High-voltage arcs, electromagnetic fields & resonant coils',
+    portalGlowHex: '#A855F7',
+    emblemHex: '#67E8F9',
+  },
+  {
+    subjectId: 'ce',
+    bayIndex: 2,
+    side: 'right',
+    iconId: 'chip',
+    worldX: HALL_ARCHWAY_X,
+    worldY: 2.8,
+    worldZ: -41.5,
+    chamberTitle: 'Golden Silicon Bus & Metropolis',
+    chamberSubtitle: 'Microprocessor pathways, logic buses & luminous towers',
+    portalGlowHex: '#FBBF24',
+    emblemHex: '#67E8F9',
+  },
+  {
+    subjectId: 'cs',
+    bayIndex: 3,
+    side: 'left',
+    iconId: 'network',
+    worldX: -HALL_ARCHWAY_X,
+    worldY: 2.8,
+    worldZ: -55.5,
+    chamberTitle: 'Sapphire Wireframe & Graph Frontier',
+    chamberSubtitle: 'Distributed networks, algorithmic topology & data peaks',
+    portalGlowHex: '#38BDF8',
+    emblemHex: '#67E8F9',
+  },
+  {
+    subjectId: 'math',
+    bayIndex: 3,
+    side: 'right',
+    iconId: 'pi',
+    worldX: HALL_ARCHWAY_X,
+    worldY: 2.8,
+    worldZ: -55.5,
+    chamberTitle: 'Geodesic Manifold & Infinite Horizon',
+    chamberSubtitle: 'Curved manifolds, harmonic surfaces & pure proofs',
+    portalGlowHex: '#60A5FA',
+    emblemHex: '#67E8F9',
+  },
+] as const;
+
+export function getArchwayBySubjectId(subjectId: SubjectId): GreatHallArchwaySpec {
+  return (
+    GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === subjectId) ??
+    GREAT_HALL_ARCHWAYS[0]
+  );
+}
+
+export function clampHall(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+export function lerpHall(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function dampHall(
+  current: number,
+  target: number,
+  lambda: number,
+  dtSec: number
+): number {
+  return lerpHall(current, target, 1 - Math.exp(-lambda * Math.max(0, dtSec)));
+}
+
+export function smoothstepHall01(t: number): number {
+  const c = clampHall(t, 0, 1);
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * Shortest signed angular difference `(to - from)` wrapped cleanly to `[-PI, +PI]`.
+ */
+export function shortestAngleDelta(fromRad: number, toRad: number): number {
+  const twoPi = Math.PI * 2;
+  const raw = (toRad - fromRad) % twoPi;
+  const wrapped = ((raw + Math.PI * 3) % twoPi) - Math.PI;
+  return wrapped;
+}
+
+/**
+ * Frame-rate-independent angular damping along shortest circular arc.
+ */
+export function dampAngle(
+  currentRad: number,
+  targetRad: number,
+  lambda: number,
+  dtSec: number
+): number {
+  const delta = shortestAngleDelta(currentRad, targetRad);
+  return currentRad + delta * (1 - Math.exp(-lambda * Math.max(0, dtSec)));
+}
+
+/**
+ * Computes a smooth proportional 360-degree yaw turn rate (rad/s) from normalized horizontal
+ * desktop cursor position `normX in [-1..1]` (`-1` = left edge -> `+yaw` left turn,
+ * `+1` = right edge -> `-yaw` right turn) with a calm center comfort zone (`±0.10`).
+ */
+export function computeDesktopCursorTurnRate(
+  normX: number,
+  deadzone = 0.1,
+  maxRateRadPerSec = 2.25
+): number {
+  if (!Number.isFinite(normX)) return 0;
+  const clamped = clampHall(normX, -1, 1);
+  const absX = Math.abs(clamped);
+  if (absX <= deadzone) return 0;
+  const mag = (absX - deadzone) / Math.max(1e-4, 1 - deadzone);
+  // Dual-zone progressive curve: calm precision near center, brisk 360° sweep near viewport edges
+  const shaped = mag * (0.34 + 0.66 * mag);
+  return -Math.sign(clamped) * shaped * maxRateRadPerSec;
+}
+
+/**
+ * Maps normalized vertical desktop cursor `normY in [-1..1]` (`-1` = top of screen -> look UP +70°
+ * into vaulted ceiling / sky dome; `+1` = bottom of screen -> look DOWN -56° at stone flagstones)
+ * with a gentle `±0.08` neutral center horizon band.
+ */
+export function computeDesktopCursorPitchTarget(
+  normY: number,
+  neutralPitchRad = 0.025,
+  deadzone = 0.08
+): number {
+  if (!Number.isFinite(normY)) return neutralPitchRad;
+  const y = clampHall(normY, -1, 1);
+  const absY = Math.abs(y);
+  if (absY <= deadzone) return neutralPitchRad;
+  const mag = (absY - deadzone) / Math.max(1e-4, 1 - deadzone);
+  const shaped = mag * (0.45 + 0.55 * mag);
+  if (y < 0) {
+    // Cursor moved up -> tilt camera gaze upward toward ceiling/sky (+1.22 rad ~ +70°)
+    return lerpHall(neutralPitchRad, 1.22, shaped);
+  }
+  // Cursor moved down -> tilt camera gaze downward toward flagstones (-0.98 rad ~ -56°)
+  return lerpHall(neutralPitchRad, -0.98, shaped);
+}
+
+export interface SphericalCameraInput {
+  anchorX: number;
+  anchorZ: number;
+  yawRad: number;
+  pitchRad: number;
+  baseFollowDist: number;
+  baseCamHeight: number;
+  walkCamBob: number;
+  parallaxX?: number;
+  parallaxY?: number;
+  clampCamXZ?: (camX: number, camZ: number) => { x: number; z: number };
+}
+
+/**
+ * Tears of the Kingdom floor-safe spherical third-person camera rig:
+ *   • At neutral pitch (`~+0.025 rad`), matches the exact `0:55` film third-person framing.
+ *   • Looking UP (`pitch -> +1.26 rad` / `+72°`): smoothly lowers camera to `y >= 0.36m` and pulls
+ *     closer (`~2.05m`) behind Odysseus so the vaulted ceiling / 3D sky dome fills the viewport
+ *     without ever clipping below the stone floor.
+ *   • Looking DOWN (`pitch -> -1.01 rad` / `-58°`): orbits smoothly overhead (`y ~ 4.8m`) looking
+ *     steeply down through Odysseus onto the wet-polished stone flagstones around his boots.
+ */
+export function computeTotkSphericalCamera(
+  input: SphericalCameraInput
+): Omit<GreatHallCameraPose, 'fovDeg'> {
+  const pitch = clampHall(input.pitchRad, CAMERA_MIN_PITCH_RAD, CAMERA_MAX_PITCH_RAD);
+  const sinY = Math.sin(input.yawRad);
+  const cosY = Math.cos(input.yawRad);
+
+  let horizDist = input.baseFollowDist;
+  let camY = input.baseCamHeight + input.walkCamBob + (input.parallaxY ?? 0) * 0.06;
+
+  if (pitch > 0.04) {
+    const upT = smoothstepHall01((pitch - 0.04) / (CAMERA_MAX_PITCH_RAD - 0.04));
+    horizDist = lerpHall(input.baseFollowDist, 2.02, upT * 0.88);
+    camY = Math.max(0.36, lerpHall(input.baseCamHeight, 0.38, upT) + input.walkCamBob * 0.5);
+  } else if (pitch < 0.0) {
+    const downT = smoothstepHall01((-pitch) / Math.abs(CAMERA_MIN_PITCH_RAD));
+    const orbitR = input.baseFollowDist * 0.94;
+    const elevAngle = downT * 1.06; // up to ~61° overhead
+    horizDist = lerpHall(input.baseFollowDist, Math.cos(elevAngle) * orbitR, downT);
+    camY =
+      lerpHall(input.baseCamHeight, 1.32 + Math.sin(elevAngle) * orbitR, downT) +
+      input.walkCamBob;
+  }
+
+  let camX = input.anchorX + sinY * horizDist + (input.parallaxX ?? 0) * 0.12;
+  let camZ = input.anchorZ + cosY * horizDist;
+
+  if (input.clampCamXZ) {
+    const clamped = input.clampCamXZ(camX, camZ);
+    camX = clamped.x;
+    camZ = clamped.z;
+  }
+
+  // At pitch = +0.025, effectiveRayPitch = -0.030 rad -> lookY = 1.145 at 11.5m ahead of Odysseus (exact 0:55 match!)
+  const effectiveRayPitch = pitch - 0.055;
+  const rayDist = 15.85;
+  const cosP = Math.cos(effectiveRayPitch);
+  const sinP = Math.sin(effectiveRayPitch);
+
+  const lookX = camX - sinY * cosP * rayDist;
+  const lookZ = camZ - cosY * cosP * rayDist;
+  const lookY = camY + sinP * rayDist;
+
+  return { camX, camY, camZ, lookX, lookY, lookZ };
+}
+
+/**
+ * Clamps a 2D `(x, z)` floor position to the Great Hall's walkable table-free stone floor,
+ * smoothly expanding into any of the 8 open Gothic portal bays (`|z - arch.worldZ| <= 2.3m`).
+ */
+export function clampToGreatHallFloor(
+  x: number,
+  z: number
+): { x: number; z: number; insidePortalArchway: GreatHallArchwaySpec | null } {
+  const clampedZ = clampHall(z, HALL_MIN_Z, HALL_MAX_Z);
+  let maxAbsX = HALL_NAVE_HALF_WIDTH_X;
+  let matchedBay: GreatHallArchwaySpec | null = null;
+
+  for (const arch of GREAT_HALL_ARCHWAYS) {
+    const dz = Math.abs(clampedZ - arch.worldZ);
+    if (dz <= 2.3) {
+      const bayBlend = smoothstepHall01(1 - dz / 2.3);
+      const bayAllowX = lerpHall(HALL_NAVE_HALF_WIDTH_X, HALL_ARCHWAY_X + 0.15, bayBlend);
+      if ((arch.side === 'left' && x < 0) || (arch.side === 'right' && x > 0)) {
+        if (bayAllowX > maxAbsX) {
+          maxAbsX = bayAllowX;
+          matchedBay = arch;
+        }
+      }
+    }
+  }
+
+  const clampedX = clampHall(x, -maxAbsX, maxAbsX);
+  const insidePortalArchway =
+    matchedBay && Math.abs(clampedX) >= 5.25 && Math.abs(clampedZ - matchedBay.worldZ) <= 2.05
+      ? matchedBay
+      : null;
+
+  return { x: clampedX, z: clampedZ, insidePortalArchway };
+}
+
+export interface GreatHallNavigationState {
+  /** Odysseus world X across the full 2D stone nave floor (and into ±7.2m portal alcoves). */
+  wizardX: number;
+  /** Odysseus world Z along the nave [-61.5 .. -1.8]. */
+  wizardZ: number;
+  /** Target world X driven by 360° scroll-wheel / keyboard movement. */
+  targetWizardX: number;
+  /** Target world Z driven by 360° scroll-wheel / keyboard movement. */
+  targetWizardZ: number;
+  /** Smoothed 2D walking speed (m/s). */
+  walkSpeedMps: number;
+  /** Whether Shift / Gamepad sprint button is currently held. */
+  sprintHeld: boolean;
+  /** Countdown timer (seconds) keeping sprint boost active during rapid scroll-wheel rolls. */
+  sprintBoostTimerSec: number;
+  /** Elapsed time (seconds) since the last forward scroll impulse, used to detect rapid scroll sprinting. */
+  lastForwardScrollAgeSec: number;
+  /** Smoothed [0..1] blend between brisk Tears of the Kingdom jog (4.4 m/s) and sprint (7.2 m/s). */
+  sprintBlend01: number;
+  /** Cumulative stride cycle angle (radians); emits a stone footstep every PI radians. */
+  stridePhaseRad: number;
+  /** Integer half-stride counter used to detect discrete left/right footfalls. */
+  lastFootstepIndex: number;
+  /** Strictly alternating footfall side so strides always alternate left/right. */
+  nextFootstepSide: 'left' | 'right';
+  /** UNBOUNDED 360° damped horizontal camera orbit yaw (radians; 0 = -Z down nave, + = left, - = right). */
+  gazeYaw: number;
+  targetGazeYaw: number;
+  /** Damped vertical gaze pitch in radians [-1.01 .. +1.26] (-58° floor to +72° vault ceiling). */
+  gazePitch: number;
+  targetGazePitch: number;
+  /** True while desktop mousemove controls vertical pitch; cleared if manual drag/key pitch overrides. */
+  pitchDrivenByCursor: boolean;
+  /** Subtle gyro / mouse parallax offset [-1..1]. */
+  parallaxX: number;
+  parallaxY: number;
+  /** Normalized desktop cursor position (`null` when cursor leaves or on touch). */
+  cursorSteerX: number | null;
+  cursorSteerY: number | null;
+  /** Odysseus 3D body facing yaw (radians; decoupled from camera orbit when standing still!). */
+  wizardBodyYaw: number;
+  /** Smoothed lateral turn banking angle (radians) for responsive 3D character lean. */
+  turnLeanRad: number;
+  /** Subtle independent head yaw/pitch offsets (radians) when orbiting around idle Odysseus. */
+  headLookYawOffsetRad: number;
+  headLookPitchOffsetRad: number;
+  /** Elapsed scene time (seconds) for candle flicker & subtle breathing. */
+  timeSec: number;
+  /** Active threshold crossing when gliding through an open Gothic portal. */
+  crossingSubjectId: SubjectId | null;
+  crossingProgress01: number;
+  crossingStartX: number;
+  crossingStartZ: number;
+  crossingStartYaw: number;
+}
+
+export interface GreatHallCameraPose {
+  camX: number;
+  camY: number;
+  camZ: number;
+  lookX: number;
+  lookY: number;
+  lookZ: number;
+  fovDeg: number;
+}
+
+export interface AimedArchwayMatch {
+  archway: GreatHallArchwaySpec;
+  /** Angular offset in radians between camera gaze ray and archway center. */
+  angleRad: number;
+  /** Euclidean horizontal distance from Odysseus to archway threshold (meters). */
+  distanceM: number;
+  /** Normalized focus intensity [0..1] for golden frame glow & title reveal. */
+  focusStrength01: number;
+  /** True when close & aimed enough that scrolling forward glides directly into the room. */
+  readyForScrollEntry: boolean;
+}
+
+export interface GreatHallStepResult {
+  camera: GreatHallCameraPose;
+  aimed: AimedArchwayMatch | null;
+  /** Normalized aisle progress [0 = entrance, 1 = far lancet dais] for accessibility & UI. */
+  aisleProgress01: number;
+  /** Emits 'left' | 'right' on exact stride frames so cathedral stone footsteps stay synced. */
+  footstepSide: 'left' | 'right' | null;
+  /** Normalized stride intensity [0..1] for 3D Odysseus walk/jog/sprint rig. */
+  strideAmplitude01: number;
+  /** Smoothed sprint blend [0..1] for FOV kick, cape billow, and brisk footstep timbre. */
+  sprintBlend01: number;
+  /** Warm golden portal bloom intensity [0..1] as Odysseus glides through a Subject archway. */
+  crossingBloom01: number;
+  /** Non-null once Odysseus completes gliding through an archway threshold (`crossingProgress01 >= 1`). */
+  completedEntrySubjectId: SubjectId | null;
+}
+
+/**
+ * Creates initial Great Hall navigation state. If `returningFromSubjectId` is supplied,
+ * spawns Odysseus right outside that chamber's bay gently angled into the hall.
+ */
+export function createGreatHallNavigationState(
+  returningFromSubjectId?: SubjectId | null
+): GreatHallNavigationState {
+  if (returningFromSubjectId) {
+    const arch = getArchwayBySubjectId(returningFromSubjectId);
+    const returnZ = clampHall(arch.worldZ + 2.4, HALL_MIN_Z, HALL_MAX_Z);
+    const returnX = arch.side === 'left' ? -2.2 : 2.2;
+    const gentleYaw = arch.side === 'left' ? -0.42 : 0.42;
+    return {
+      wizardX: returnX,
+      wizardZ: returnZ,
+      targetWizardX: returnX,
+      targetWizardZ: returnZ,
+      walkSpeedMps: 0,
+      sprintHeld: false,
+      sprintBoostTimerSec: 0,
+      lastForwardScrollAgeSec: 99,
+      sprintBlend01: 0,
+      stridePhaseRad: 0,
+      lastFootstepIndex: 0,
+      nextFootstepSide: 'left',
+      gazeYaw: gentleYaw,
+      targetGazeYaw: gentleYaw,
+      gazePitch: 0.025,
+      targetGazePitch: 0.025,
+      pitchDrivenByCursor: false,
+      parallaxX: 0,
+      parallaxY: 0,
+      cursorSteerX: null,
+      cursorSteerY: null,
+      wizardBodyYaw: gentleYaw,
+      turnLeanRad: 0,
+      headLookYawOffsetRad: 0,
+      headLookPitchOffsetRad: 0,
+      timeSec: 0,
+      crossingSubjectId: null,
+      crossingProgress01: 0,
+      crossingStartX: returnX,
+      crossingStartZ: returnZ,
+      crossingStartYaw: gentleYaw,
+    };
+  }
+
+  return {
+    wizardX: 0,
+    wizardZ: HALL_START_Z,
+    targetWizardX: 0,
+    targetWizardZ: HALL_START_Z,
+    walkSpeedMps: 0,
+    sprintHeld: false,
+    sprintBoostTimerSec: 0,
+    lastForwardScrollAgeSec: 99,
+    sprintBlend01: 0,
+    stridePhaseRad: 0,
+    lastFootstepIndex: 0,
+    nextFootstepSide: 'left',
+    gazeYaw: 0,
+    targetGazeYaw: 0,
+    gazePitch: 0.025,
+    targetGazePitch: 0.025,
+    pitchDrivenByCursor: false,
+    parallaxX: 0,
+    parallaxY: 0,
+    cursorSteerX: null,
+    cursorSteerY: null,
+    wizardBodyYaw: 0,
+    turnLeanRad: 0,
+    headLookYawOffsetRad: 0,
+    headLookPitchOffsetRad: 0,
+    timeSec: 0,
+    crossingSubjectId: null,
+    crossingProgress01: 0,
+    crossingStartX: 0,
+    crossingStartZ: HALL_START_Z,
+    crossingStartYaw: 0,
+  };
+}
+
+/**
+ * Begins a silky 0.65s continuous momentum glide into the specified Subject Chamber portal.
+ */
+export function beginArchwayWalkThrough(
+  state: GreatHallNavigationState,
+  subjectId: SubjectId
+): void {
+  if (state.crossingSubjectId === subjectId) return;
+  state.crossingSubjectId = subjectId;
+  state.crossingProgress01 = 0;
+  state.crossingStartX = state.wizardX;
+  state.crossingStartZ = state.wizardZ;
+  state.crossingStartYaw = state.gazeYaw;
+}
+
+/**
+ * Applies scroll-wheel or continuous directional thrust along the current 360° camera heading:
+ *   • `thrustUnits > 0` (rolling mouse wheel FORWARD / away from user, `deltaY < 0`)
+ *     propels Odysseus briskly along `(-sin(gazeYaw), -cos(gazeYaw))` across the full 2D floor.
+ *   • `thrustUnits < 0` (rolling mouse wheel BACKWARD / toward user, `deltaY > 0`)
+ *     moves Odysseus toward the camera.
+ *   • Rapid consecutive forward rolls (`< 250ms`) or `options.sprintHeld` engage Sprint Boost (`7.2 m/s`)!
+ */
+export function applyGreatHallScrollThrust(
+  state: GreatHallNavigationState,
+  thrustUnits: number,
+  aimedArchway: AimedArchwayMatch | null,
+  options?: { sprintHeld?: boolean; isContinuousKey?: boolean }
+): void {
+  if (!Number.isFinite(thrustUnits) || Math.abs(thrustUnits) < 1e-4) return;
+
+  if (options?.sprintHeld !== undefined) {
+    state.sprintHeld = options.sprintHeld;
+  }
+
+  if (state.crossingSubjectId) {
+    if (thrustUnits < -0.2 && state.crossingProgress01 < 0.55) {
+      state.crossingSubjectId = null;
+      state.crossingProgress01 = 0;
+      state.targetWizardX = clampHall(state.wizardX * 0.65, -HALL_NAVE_HALF_WIDTH_X, HALL_NAVE_HALF_WIDTH_X);
+      state.targetWizardZ = state.wizardZ;
+    } else if (thrustUnits > 0) {
+      state.crossingProgress01 = clampHall(
+        state.crossingProgress01 + thrustUnits * 0.08,
+        0,
+        1
+      );
+    }
+    return;
+  }
+
+  // Detect rapid scroll-wheel flicks to engage Tears of the Kingdom Sprint Boost!
+  if (!options?.isContinuousKey && thrustUnits > 0.22) {
+    if (state.lastForwardScrollAgeSec <= 0.25) {
+      state.sprintBoostTimerSec = 0.65;
+    }
+    state.lastForwardScrollAgeSec = 0;
+  }
+
+  // If close and aimed right into an open Gothic portal while scrolling forward, glide smoothly through!
+  if (
+    thrustUnits > 0.08 &&
+    aimedArchway &&
+    aimedArchway.readyForScrollEntry
+  ) {
+    beginArchwayWalkThrough(state, aimedArchway.archway.subjectId);
+    return;
+  }
+
+  const isSprinting = state.sprintHeld || state.sprintBoostTimerSec > 0;
+  const metersPerThrustUnit = isSprinting ? 3.1 : 2.35;
+  const maxLeadMeters = isSprinting ? 9.2 : 6.8;
+
+  const forwardX = -Math.sin(state.gazeYaw);
+  const forwardZ = -Math.cos(state.gazeYaw);
+  const stepVecX = forwardX * thrustUnits * metersPerThrustUnit;
+  const stepVecZ = forwardZ * thrustUnits * metersPerThrustUnit;
+
+  const existingLeadX = state.targetWizardX - state.wizardX;
+  const existingLeadZ = state.targetWizardZ - state.wizardZ;
+  const isReversing = existingLeadX * stepVecX + existingLeadZ * stepVecZ < 0;
+  const anchorX = isReversing ? state.wizardX : state.targetWizardX;
+  const anchorZ = isReversing ? state.wizardZ : state.targetWizardZ;
+
+  const rawTargetX = anchorX + stepVecX;
+  const rawTargetZ = anchorZ + stepVecZ;
+  const clamped = clampToGreatHallFloor(rawTargetX, rawTargetZ);
+
+  if (clamped.insidePortalArchway && thrustUnits > 0) {
+    beginArchwayWalkThrough(state, clamped.insidePortalArchway.subjectId);
+    return;
+  }
+
+  const leadDx = clamped.x - state.wizardX;
+  const leadDz = clamped.z - state.wizardZ;
+  const leadDist = Math.hypot(leadDx, leadDz);
+  if (leadDist > maxLeadMeters) {
+    const scale = maxLeadMeters / leadDist;
+    state.targetWizardX = state.wizardX + leadDx * scale;
+    state.targetWizardZ = state.wizardZ + leadDz * scale;
+  } else {
+    state.targetWizardX = clamped.x;
+    state.targetWizardZ = clamped.z;
+  }
+}
+
+/**
+ * Applies UNBOUNDED 360° horizontal orbit yaw and full floor-to-vault vertical pitch deltas.
+ */
+export function applyGreatHallLookDelta(
+  state: GreatHallNavigationState,
+  dYawRad: number,
+  dPitchRad: number
+): void {
+  if (state.crossingSubjectId) return;
+  state.targetGazeYaw += dYawRad;
+  if (Math.abs(dPitchRad) > 1e-6) {
+    state.pitchDrivenByCursor = false;
+    state.targetGazePitch = clampHall(
+      state.targetGazePitch + dPitchRad,
+      CAMERA_MIN_PITCH_RAD,
+      CAMERA_MAX_PITCH_RAD
+    );
+  }
+}
+
+/**
+ * Updates normalized desktop cursor steering target (`normX, normY in [-1..1]`, or `null` to stop).
+ */
+export function setGreatHallCursorSteer(
+  state: GreatHallNavigationState,
+  normX: number | null,
+  normY: number | null
+): void {
+  state.cursorSteerX = normX === null ? null : clampHall(normX, -1, 1);
+  state.cursorSteerY = normY === null ? null : clampHall(normY, -1, 1);
+  if (normY !== null) {
+    state.pitchDrivenByCursor = true;
+  }
+}
+
+/**
+ * Resolves which of the 8 open Gothic portals the viewer is currently looking toward
+ * across any 360-degree camera angle.
+ */
+export function resolveAimedArchway(
+  wizardX: number,
+  wizardZ: number,
+  gazeYaw: number
+): AimedArchwayMatch | null {
+  const lookDirX = -Math.sin(gazeYaw);
+  const lookDirZ = -Math.cos(gazeYaw);
+
+  let best: AimedArchwayMatch | null = null;
+  let bestScore = -Infinity;
+
+  for (const arch of GREAT_HALL_ARCHWAYS) {
+    const dx = arch.worldX - wizardX;
+    const dz = arch.worldZ - wizardZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.35 || dist > 24.0) continue;
+
+    const dot = clampHall((dx * lookDirX + dz * lookDirZ) / dist, -1, 1);
+    const angleRad = Math.acos(dot);
+    if (angleRad > 0.72) continue;
+
+    const angleFactor = 1 - angleRad / 0.72;
+    const distFactor = 1 - clampHall((dist - 4.0) / 19.0, 0, 1);
+    const focusStrength01 = clampHall(angleFactor * 0.72 + distFactor * 0.38, 0, 1);
+
+    const facingOutward =
+      (arch.side === 'left' && lookDirX < -0.26) ||
+      (arch.side === 'right' && lookDirX > 0.26);
+    const readyForScrollEntry =
+      facingOutward && dist <= 9.6 && angleRad <= 0.54;
+
+    const score = focusStrength01 + (readyForScrollEntry ? 0.35 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = {
+        archway: arch,
+        angleRad,
+        distanceM: dist,
+        focusStrength01,
+        readyForScrollEntry,
+      };
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Advances 3D Odysseus, unbounded 360° + floor-to-vault spherical camera, brisk Tears of the Kingdom
+ * jog/sprint across the 2D Great Hall floor, 0.65s portal momentum glide, and stone footsteps by `dtSec`.
+ */
+export function stepGreatHallState(
+  state: GreatHallNavigationState,
+  dtSec: number,
+  options?: { isPortraitMobile?: boolean; reducedMotion?: boolean }
+): GreatHallStepResult {
+  const dt = clampHall(dtSec, 0, 0.22);
+  const isPortrait = Boolean(options?.isPortraitMobile);
+  const reducedMotion = Boolean(options?.reducedMotion);
+  state.timeSec += dt;
+  state.lastForwardScrollAgeSec = Math.min(99, state.lastForwardScrollAgeSec + dt);
+  state.sprintBoostTimerSec = Math.max(0, state.sprintBoostTimerSec - dt);
+
+  const prevX = state.wizardX;
+  const prevZ = state.wizardZ;
+  const prevBodyYaw = state.wizardBodyYaw;
+  let completedEntrySubjectId: SubjectId | null = null;
+  let crossingBloom01 = 0;
+
+  if (state.crossingSubjectId) {
+    const arch = getArchwayBySubjectId(state.crossingSubjectId);
+    const crossDurationSec = reducedMotion ? 0.28 : PORTAL_GLIDE_DURATION_SEC;
+    state.crossingProgress01 = clampHall(
+      state.crossingProgress01 + dt / crossDurationSec,
+      0,
+      1
+    );
+    // Smooth momentum curve that maintains brisk entry speed right through the golden portal veil
+    const p = state.crossingProgress01;
+    const s = p * (0.45 + 0.55 * smoothstepHall01(p));
+
+    const destX = arch.side === 'left' ? arch.worldX - 0.35 : arch.worldX + 0.35;
+    const destZ = arch.worldZ;
+    const destYaw = arch.side === 'left' ? Math.PI * 0.5 : -Math.PI * 0.5;
+
+    state.wizardX = lerpHall(state.crossingStartX, destX, s);
+    const zCurve = smoothstepHall01(Math.min(1, p * 1.35));
+    state.wizardZ = lerpHall(state.crossingStartZ, destZ, zCurve);
+    state.targetWizardX = state.wizardX;
+    state.targetWizardZ = state.wizardZ;
+
+    state.gazeYaw = dampAngle(state.crossingStartYaw, destYaw, 14, p * crossDurationSec);
+    state.targetGazeYaw = state.gazeYaw;
+    state.gazePitch = dampHall(state.gazePitch, 0.04, 10, dt);
+    state.wizardBodyYaw = dampAngle(state.wizardBodyYaw, destYaw, 16, dt);
+
+    crossingBloom01 = smoothstepHall01(clampHall((p - 0.32) / 0.68, 0, 1));
+
+    if (state.crossingProgress01 >= 1) {
+      completedEntrySubjectId = state.crossingSubjectId;
+    }
+  } else {
+    // 1. Seamless unbounded 360° desktop cursor turning & full floor-to-vault vertical look
+    if (state.cursorSteerX !== null) {
+      const turnRate = computeDesktopCursorTurnRate(state.cursorSteerX);
+      if (Math.abs(turnRate) > 1e-4) {
+        state.targetGazeYaw += turnRate * dt;
+      }
+    }
+    if (state.pitchDrivenByCursor && state.cursorSteerY !== null) {
+      const desiredPitch = computeDesktopCursorPitchTarget(state.cursorSteerY, 0.025);
+      state.targetGazePitch = dampHall(state.targetGazePitch, desiredPitch, 7.5, dt);
+    }
+
+    state.targetGazePitch = clampHall(
+      state.targetGazePitch,
+      CAMERA_MIN_PITCH_RAD,
+      CAMERA_MAX_PITCH_RAD
+    );
+    state.gazeYaw = dampHall(state.gazeYaw, state.targetGazeYaw, 10.5, dt);
+    state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 10.5, dt);
+
+    // 2. Brisk Tears of the Kingdom 2D stone floor traversal (4.4 m/s jog -> 7.2 m/s sprint)
+    const sprintActive = state.sprintHeld || state.sprintBoostTimerSec > 0;
+    const remDx = state.targetWizardX - state.wizardX;
+    const remDz = state.targetWizardZ - state.wizardZ;
+    const remDist = Math.hypot(remDx, remDz);
+
+    state.sprintBlend01 = dampHall(
+      state.sprintBlend01,
+      sprintActive && remDist > 0.15 ? 1 : 0,
+      9.0,
+      dt
+    );
+    const maxSpeedMps = lerpHall(TOTK_JOG_MPS, TOTK_SPRINT_MPS, state.sprintBlend01);
+
+    if (remDist < 0.002) {
+      state.wizardX = state.targetWizardX;
+      state.wizardZ = state.targetWizardZ;
+    } else {
+      const dampedX = dampHall(state.wizardX, state.targetWizardX, 7.4, dt);
+      const dampedZ = dampHall(state.wizardZ, state.targetWizardZ, 7.4, dt);
+      const stepDx = dampedX - state.wizardX;
+      const stepDz = dampedZ - state.wizardZ;
+      const stepLen = Math.hypot(stepDx, stepDz);
+      const maxStep = maxSpeedMps * dt;
+      if (stepLen > maxStep && stepLen > 1e-6) {
+        const scale = maxStep / stepLen;
+        state.wizardX += stepDx * scale;
+        state.wizardZ += stepDz * scale;
+      } else {
+        state.wizardX = dampedX;
+        state.wizardZ = dampedZ;
+      }
+    }
+
+    const clampedFloor = clampToGreatHallFloor(state.wizardX, state.wizardZ);
+    state.wizardX = clampedFloor.x;
+    state.wizardZ = clampedFloor.z;
+    if (clampedFloor.insidePortalArchway) {
+      beginArchwayWalkThrough(state, clampedFloor.insidePortalArchway.subjectId);
+    }
+  }
+
+  const moveDx = state.wizardX - prevX;
+  const moveDz = state.wizardZ - prevZ;
+  const movedDist = Math.hypot(moveDx, moveDz);
+  const instSpeed = dt > 1e-4 ? movedDist / dt : 0;
+  state.walkSpeedMps = dampHall(state.walkSpeedMps, instSpeed, 11.5, dt);
+
+  // 3. Decoupled 360° Camera Orbit when Idle vs Shortest-Arc Travel Facing when Moving!
+  if (!state.crossingSubjectId) {
+    if (movedDist > 2e-4) {
+      const travelYaw = Math.atan2(-moveDx, -moveDz);
+      state.wizardBodyYaw = dampAngle(state.wizardBodyYaw, travelYaw, 13.5, dt);
+      state.headLookYawOffsetRad = dampHall(state.headLookYawOffsetRad, 0, 10, dt);
+      state.headLookPitchOffsetRad = dampHall(state.headLookPitchOffsetRad, 0, 10, dt);
+    } else {
+      // Idle: wizardBodyYaw stays independent so camera can orbit 360° around Odysseus's front & back!
+      const relGazeYaw = shortestAngleDelta(state.wizardBodyYaw, state.gazeYaw);
+      const targetHeadYaw = Math.abs(relGazeYaw) < 2.2 ? clampHall(relGazeYaw * 0.35, -0.45, 0.45) : 0;
+      const targetHeadPitch = clampHall(state.gazePitch * 0.28, -0.25, 0.35);
+      state.headLookYawOffsetRad = dampHall(state.headLookYawOffsetRad, targetHeadYaw, 6.5, dt);
+      state.headLookPitchOffsetRad = dampHall(state.headLookPitchOffsetRad, targetHeadPitch, 6.5, dt);
+    }
+  }
+
+  const bodyYawVel = dt > 1e-4 ? shortestAngleDelta(prevBodyYaw, state.wizardBodyYaw) / dt : 0;
+  const targetLean = clampHall(-bodyYawVel * 0.045 * clampHall(state.walkSpeedMps / 3.0, 0, 1), -0.22, 0.22);
+  state.turnLeanRad = dampHall(state.turnLeanRad, targetLean, 10, dt);
+
+  // 4. Distance-locked echoing stone footsteps (stride lengthens slightly during sprint)
+  let footstepSide: 'left' | 'right' | null = null;
+  if (movedDist > 1e-4) {
+    const stepMeters = lerpHall(1.18, 1.48, state.sprintBlend01);
+    state.stridePhaseRad += (movedDist / stepMeters) * Math.PI;
+    const stepIdx = Math.floor(state.stridePhaseRad / Math.PI);
+    if (stepIdx > state.lastFootstepIndex) {
+      state.lastFootstepIndex = stepIdx;
+      footstepSide = state.nextFootstepSide;
+      state.nextFootstepSide = state.nextFootstepSide === 'left' ? 'right' : 'left';
+    }
+  }
+
+  const strideAmplitude01 = reducedMotion
+    ? 0
+    : clampHall(state.walkSpeedMps / (TOTK_JOG_MPS * 0.72), 0, 1);
+
+  // 5. Tears of the Kingdom floor-safe spherical camera (unbounded 360° yaw + -58°..+72° pitch)
+  const baseFollowDist = isPortrait ? 4.45 : 4.35;
+  const baseCamHeight = isPortrait ? 1.72 : 1.62;
+  const walkCamBob = reducedMotion
+    ? 0
+    : Math.abs(Math.sin(state.stridePhaseRad)) * (0.022 + state.sprintBlend01 * 0.014) * strideAmplitude01;
+
+  const maxCamAbsX = state.crossingSubjectId ? 7.8 : 5.72;
+  const sphericalCam = computeTotkSphericalCamera({
+    anchorX: state.wizardX,
+    anchorZ: state.wizardZ,
+    yawRad: state.gazeYaw,
+    pitchRad: state.gazePitch,
+    baseFollowDist,
+    baseCamHeight,
+    walkCamBob,
+    parallaxX: state.parallaxX,
+    parallaxY: state.parallaxY,
+    clampCamXZ: (cx, cz) => ({
+      x: clampHall(cx, -maxCamAbsX, maxCamAbsX),
+      z: clampHall(cz, HALL_MIN_Z - 1.5, HALL_MAX_Z + 5.2),
+    }),
+  });
+
+  const baseFov = isPortrait ? 68 : 53;
+  const speedFovKick = clampHall(state.walkSpeedMps * 0.55, 0, 3.2) + state.sprintBlend01 * 3.8;
+  const glideFovKick = crossingBloom01 * 4.5;
+  const fovDeg = baseFov + speedFovKick + glideFovKick;
+
+  const aimed = state.crossingSubjectId
+    ? {
+        archway: getArchwayBySubjectId(state.crossingSubjectId),
+        angleRad: 0,
+        distanceM: 0.8,
+        focusStrength01: 1,
+        readyForScrollEntry: true,
+      }
+    : resolveAimedArchway(state.wizardX, state.wizardZ, state.gazeYaw);
+
+  const aisleProgress01 = clampHall(
+    (HALL_MAX_Z - state.wizardZ) / (HALL_MAX_Z - HALL_MIN_Z),
+    0,
+    1
+  );
+
+  return {
+    camera: { ...sphericalCam, fovDeg },
+    aimed,
+    aisleProgress01,
+    footstepSide,
+    strideAmplitude01,
+    sprintBlend01: state.sprintBlend01,
+    crossingBloom01,
+    completedEntrySubjectId,
+  };
+}
+
+// ============================================================================
+// LEGACY 2D TRANSFIGURATION TYPES (Retained for clean module compatibility;
+// live Subject <-> Subtopic transfiguration now runs in 3D via subjectChamberMath.ts)
+// ============================================================================
+
+export type TransfigurationDirection = 'wizard-to-tern' | 'tern-to-wizard';
+
+export type TransfigurationPhase =
+  | 'invocation'
+  | 'feather-swirl'
+  | 'tern-emergence'
+  | 'return-swoop'
+  | 'return-coalesce';
+
+export interface SwirlingFeatherSample {
+  x: number;
+  y: number;
+  scale: number;
+  rotationRad: number;
+  alpha: number;
+  tint: 'ivory' | 'spruce' | 'gold';
+}
+
+export interface HelicalRibbonPoint {
+  x: number;
+  y: number;
+  widthPx: number;
+  alpha: number;
+}
+
+export interface TransfigurationFrameState {
+  t01: number;
+  direction: TransfigurationDirection;
+  phase: TransfigurationPhase;
+  backdropVignetteAlpha: number;
+  chamberStageScale: number;
+  wizardCenter: Point2D;
+  wizardHeightPx: number;
+  wizardAlpha: number;
+  wizardDissolve01: number;
+  staffRaise01: number;
+  cloakBillow01: number;
+  runeCircleRadiusPx: number;
+  runeCircleAlpha: number;
+  runeRotationRad: number;
+  coreBurstCenter: Point2D;
+  coreBurstRadiusPx: number;
+  coreBurstAlpha: number;
+  tealRibbon: HelicalRibbonPoint[];
+  goldRibbon: HelicalRibbonPoint[];
+  feathers: SwirlingFeatherSample[];
+  odieMorphFrameFloat: number;
+  odieMorphAlpha: number;
+  odieMorphPos: Point2D;
+  odieMorphSizePx: number;
+  odieMorphRotationRad: number;
+  ternVisible: boolean;
+  ternPos: Point2D;
+  ternScale: number;
+  ternAlpha: number;
+  ternPose: TernPose;
+}
+
+const DEFAULT_TERN_POSE: TernPose = {
+  yaw: 0,
+  pitch: -0.25,
+  roll: 0,
+  flapAngle: 0,
+  midAngle: 0,
+  tipAngle: 0,
+  tailSpread: 0.6,
+  wingFold: 0,
+  legExtension: 0,
+  headYaw: 0,
+  headPitch: 0.1,
+  headRoll: 0,
+  blink: 0,
+  breathe: 0.2,
+};
+
+export function sampleWizardToTernFrame(
+  rawT01: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  targetCard?: RectBox | null
+): TransfigurationFrameState {
+  const t = clampHall(rawT01, 0, 1);
+  const vw = Math.max(320, viewportWidth);
+  const vh = Math.max(480, viewportHeight);
+  const wizX = vw * 0.5;
+  const wizFootY = vh * 0.86;
+  const wizardHeightPx = clampHall(vh * 0.52, 240, 500);
+  const cardCx = targetCard ? targetCard.left + targetCard.width * 0.5 : vw * 0.52;
+  const cardCy = targetCard ? targetCard.top + targetCard.height * 0.5 : vh * 0.46;
+  const diveT = smoothstepHall01(clampHall((t - 0.48) / 0.52, 0, 1));
+  const wizardDissolve01 = smoothstepHall01(clampHall((t - 0.16) / 0.31, 0, 1));
+  // Strict zero pop-back invariant: wizardAlpha stays 0 once dissolved (t >= 0.48)!
+  const wizardAlpha = t >= 0.48 ? 0 : 1 - wizardDissolve01;
+
+  return {
+    t01: t,
+    direction: 'wizard-to-tern',
+    phase: t < 0.24 ? 'invocation' : t < 0.54 ? 'feather-swirl' : 'tern-emergence',
+    backdropVignetteAlpha: 0.5 * Math.sin(t * Math.PI),
+    chamberStageScale: 1,
+    wizardCenter: { x: wizX, y: wizFootY },
+    wizardHeightPx,
+    wizardAlpha,
+    wizardDissolve01,
+    staffRaise01: smoothstepHall01(clampHall(t / 0.22, 0, 1)),
+    cloakBillow01: smoothstepHall01(clampHall(t / 0.28, 0, 1)),
+    runeCircleRadiusPx: wizardHeightPx * 0.42,
+    runeCircleAlpha: 0.8 * Math.sin(clampHall(t / 0.82, 0, 1) * Math.PI),
+    runeRotationRad: t * Math.PI * 1.6,
+    coreBurstCenter: { x: wizX, y: wizFootY - wizardHeightPx * 0.6 },
+    coreBurstRadiusPx: wizardHeightPx * 0.3,
+    coreBurstAlpha: Math.max(0, 1 - Math.abs(t - 0.46) / 0.16),
+    tealRibbon: [],
+    goldRibbon: [],
+    feathers: [],
+    odieMorphFrameFloat: clampHall((t - 0.16) / 0.72, 0, 1) * 9,
+    odieMorphAlpha: t >= 0.24 ? 1 : 0,
+    odieMorphPos: {
+      x: lerpHall(wizX, cardCx, diveT),
+      y: lerpHall(wizFootY - wizardHeightPx * 0.55, cardCy, diveT),
+    },
+    odieMorphSizePx: wizardHeightPx * lerpHall(1.0, 0.5, diveT),
+    odieMorphRotationRad: 0,
+    ternVisible: t >= 0.24,
+    ternPos: {
+      x: lerpHall(wizX, cardCx, diveT),
+      y: lerpHall(wizFootY - wizardHeightPx * 0.55, cardCy, diveT),
+    },
+    ternScale: 72,
+    ternAlpha: smoothstepHall01(clampHall((t - 0.24) / 0.22, 0, 1)),
+    ternPose: DEFAULT_TERN_POSE,
+  };
+}
+
+export function sampleTernToWizardFrame(
+  rawT01: number,
+  viewportWidth: number,
+  viewportHeight: number
+): TransfigurationFrameState {
+  const t = clampHall(rawT01, 0, 1);
+  const vw = Math.max(320, viewportWidth);
+  const vh = Math.max(480, viewportHeight);
+  const wizX = vw * 0.5;
+  const wizFootY = vh * 0.88;
+  const wizardHeightPx = clampHall(vh * 0.5, 230, 480);
+  const wizardDissolve01 = 1 - smoothstepHall01(clampHall((t - 0.44) / 0.32, 0, 1));
+
+  return {
+    t01: t,
+    direction: 'tern-to-wizard',
+    phase: t < 0.46 ? 'return-swoop' : 'return-coalesce',
+    backdropVignetteAlpha: 0.4 * Math.sin(t * Math.PI),
+    chamberStageScale: 1,
+    wizardCenter: { x: wizX, y: wizFootY },
+    wizardHeightPx,
+    wizardAlpha: t < 0.44 ? 0 : 1 - wizardDissolve01,
+    wizardDissolve01,
+    staffRaise01: 1 - smoothstepHall01(clampHall((t - 0.68) / 0.32, 0, 1)),
+    cloakBillow01: 1 - smoothstepHall01(clampHall((t - 0.68) / 0.32, 0, 1)),
+    runeCircleRadiusPx: wizardHeightPx * 0.36,
+    runeCircleAlpha: 0.7 * Math.sin(t * Math.PI),
+    runeRotationRad: -t * Math.PI,
+    coreBurstCenter: { x: wizX, y: wizFootY - wizardHeightPx * 0.6 },
+    coreBurstRadiusPx: wizardHeightPx * 0.28,
+    coreBurstAlpha: Math.max(0, 1 - Math.abs(t - 0.48) / 0.16),
+    tealRibbon: [],
+    goldRibbon: [],
+    feathers: [],
+    odieMorphFrameFloat: (1 - t) * 9,
+    odieMorphAlpha: t <= 0.7 ? 1 : 0,
+    odieMorphPos: { x: wizX, y: wizFootY - wizardHeightPx * 0.55 },
+    odieMorphSizePx: wizardHeightPx * 0.9,
+    odieMorphRotationRad: 0,
+    ternVisible: t <= 0.7,
+    ternPos: { x: wizX, y: wizFootY - wizardHeightPx * 0.55 },
+    ternScale: 68,
+    ternAlpha: 1 - smoothstepHall01(clampHall((t - 0.44) / 0.26, 0, 1)),
+    ternPose: DEFAULT_TERN_POSE,
+  };
+}

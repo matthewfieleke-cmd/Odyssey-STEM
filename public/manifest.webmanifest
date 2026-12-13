@@ -1,0 +1,33 @@
+{
+  "id": "./",
+  "name": "Odyssey",
+  "short_name": "Odyssey",
+  "description": "Explore mathematics, computer science, engineering, physics, chemistry, biology, and Big History through interactive no-scroll lessons.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F4ECE0",
+  "theme_color": "#F4ECE0",
+  "categories": ["education", "science"],
+  "icons": [
+    {
+      "src": "./pwa-192x192.png?v=3",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-512x512.png?v=3",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-maskable-512x512.png?v=3",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
