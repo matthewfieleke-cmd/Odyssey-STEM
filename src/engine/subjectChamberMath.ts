@@ -52,16 +52,17 @@ export const IN_WORLD_3D_DIVE_DURATION_SEC = 2.95;
 export const IN_WORLD_3D_RETURN_DURATION_SEC = 1.85;
 
 /**
- * Wide curved 3D arc of elevated Subtopic monoliths (`~19.2m` ahead of spawn):
- *   • Arc center `(0, 1.78m, -3.25m)` with `arcRadiusM = 8.35m` puts the center monolith at `z = -11.6m`
+ * Grand elevated curved 3D observatory arc of Subtopic monoliths (`~19.2m` ahead of spawn):
+ *   • Arc center `(0, 3.52m, -0.8m)` with `arcRadiusM = 10.8m` puts the center monolith at `z = -11.6m`
  *     (`19.2m` from spawn, `23.45m` from entrance camera -> distant glimmer occupies `~10.1%` = `1/10th` of screen!)
- *     and elevates each `1.30m x 1.68m` monolith to `y = 0.94m .. 2.70m` (`center y = 1.78m .. 1.86m`),
- *     so the phenomenon window and title rise cleanly above Odysseus's `1.56m` hat brim & shoulders when walking up!
+ *     and elevates each grand `1.96m x 2.54m` monolith to `y = 2.25m .. 4.91m` (`center y = 3.52m .. 3.64m`),
+ *     floating cleanly above Odysseus's `1.98m` hat tip & Sun-Staff crown and tilted `+11.5°` downward toward
+ *     Odysseus so he gazes upward naturally to read each card up close!
  */
 export const CHAMBER_CARD_ARC_CENTER_X = 0;
-export const CHAMBER_CARD_ARC_CENTER_Y = 1.78;
-export const CHAMBER_CARD_ARC_CENTER_Z = -3.25;
-export const CHAMBER_CARD_ARC_RADIUS_M = 8.35;
+export const CHAMBER_CARD_ARC_CENTER_Y = 3.52;
+export const CHAMBER_CARD_ARC_CENTER_Z = -0.8;
+export const CHAMBER_CARD_ARC_RADIUS_M = 10.8;
 
 /** Circular navigable 3D room radius (`23.5m` -> `47.0m` diameter walkable floor inside `96m` 360° dome). */
 export const CHAMBER_WALKABLE_RADIUS_M = 23.5;
@@ -159,12 +160,13 @@ export interface SubjectChamberStepResult {
 }
 
 /**
- * Computes the wide curved 3D arc of eye-level Subtopic monolith cards (`~19.2m` from spawn),
- * with spacious `> 2.2m` center-to-center spacing so Odysseus walks freely between, around, and behind them.
+ * Computes the grand curved 3D arc of elevated Subtopic monolith cards (`~19.2m` from spawn),
+ * with spacious `> 3.4m` center-to-center spacing for `1.96m x 2.54m` monoliths and a subtle `+11.5°`
+ * downward overhang tilt (`cantRotXDeg = +11.5`) toward Odysseus standing below!
  */
 export function buildChamberCardArcLayout(count: number): ChamberCardWorldNode[] {
   const n = Math.max(1, count);
-  const maxHalfSpanRad = clampHall(0.26 + (n - 1) * 0.118, 0.26, 1.12);
+  const maxHalfSpanRad = clampHall(0.28 + (n - 1) * 0.126, 0.28, 1.16);
   const nodes: ChamberCardWorldNode[] = [];
 
   for (let i = 0; i < n; i++) {
@@ -172,7 +174,7 @@ export function buildChamberCardArcLayout(count: number): ChamberCardWorldNode[]
     const angleRad = u * maxHalfSpanRad;
     const worldX = CHAMBER_CARD_ARC_CENTER_X + Math.sin(angleRad) * CHAMBER_CARD_ARC_RADIUS_M;
     const worldZ = CHAMBER_CARD_ARC_CENTER_Z - Math.cos(angleRad) * CHAMBER_CARD_ARC_RADIUS_M;
-    const archLift = (1 - u * u) * 0.08;
+    const archLift = (1 - u * u) * 0.12;
     const worldY = CHAMBER_CARD_ARC_CENTER_Y + archLift;
 
     nodes.push({
@@ -181,9 +183,9 @@ export function buildChamberCardArcLayout(count: number): ChamberCardWorldNode[]
       worldY,
       worldZ,
       facingYawRad: -angleRad,
-      cantRotXDeg: -1.4,
-      cantRotYDeg: -u * 8,
-      cantRollZDeg: u * 0.9,
+      cantRotXDeg: 11.5,
+      cantRotYDeg: -u * 7.5,
+      cantRollZDeg: u * 0.8,
     });
   }
 
@@ -213,9 +215,59 @@ export function computeChamberCardPerspectiveScale(
   cameraDistM: number,
   isCompactViewport = false
 ): number {
-  const refDist = isCompactViewport ? 4.65 : 5.1;
-  const raw = refDist / Math.max(2.1, cameraDistM);
-  return clampHall(raw, 0.16, 1.32);
+  const refDist = isCompactViewport ? 5.45 : 5.95;
+  const raw = refDist / Math.max(2.3, cameraDistM);
+  return clampHall(raw, 0.16, 1.45);
+}
+
+/**
+ * Computes Odysseus's natural upward head gaze and subtle camera pitch assist when standing or walking
+ * up close (`<= 7.5m`) in front of an elevated, downward-tilted 3D Subtopic monolith card.
+ */
+export function computeCloseCardUpwardGaze(
+  wizardX: number,
+  wizardZ: number,
+  viewYawRad: number,
+  conjureState: ChamberConjureState,
+  cardNodes?: readonly ChamberCardWorldNode[]
+): { headUpPitchRad: number; cameraUpAssistRad: number } {
+  if (conjureState !== 'conjured' || !cardNodes || cardNodes.length === 0) {
+    return { headUpPitchRad: 0, cameraUpAssistRad: 0 };
+  }
+
+  const fwdX = -Math.sin(viewYawRad);
+  const fwdZ = -Math.cos(viewYawRad);
+  let bestScore = 0;
+  let bestElevRad = 0;
+
+  for (let i = 0; i < cardNodes.length; i++) {
+    const c = cardNodes[i];
+    const dx = c.worldX - wizardX;
+    const dz = c.worldZ - wizardZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.8 || dist > 7.8) continue;
+
+    const alignDot = (dx * fwdX + dz * fwdZ) / dist;
+    if (alignDot <= 0.22) continue;
+
+    // Proximity ramps smoothly from 0 at 7.6m to 1.0 at <= 3.6m
+    const prox01 = smoothstepHall01(clampHall((7.6 - dist) / 4.0, 0, 1));
+    const align01 = smoothstepHall01(clampHall((alignDot - 0.22) / 0.58, 0, 1));
+    const weight = prox01 * align01;
+    if (weight > bestScore) {
+      bestScore = weight;
+      bestElevRad = Math.atan2(Math.max(0, c.worldY - 1.62), Math.max(1.6, dist));
+    }
+  }
+
+  if (bestScore <= 1e-4) {
+    return { headUpPitchRad: 0, cameraUpAssistRad: 0 };
+  }
+
+  return {
+    headUpPitchRad: clampHall(bestElevRad * 0.58 * bestScore, 0, 0.34),
+    cameraUpAssistRad: clampHall(bestElevRad * 0.38 * bestScore, 0, 0.21),
+  };
 }
 
 /**
@@ -585,15 +637,49 @@ export function stepSubjectChamberState(
   const instSpeed = dt > 1e-4 ? movedDist / dt : 0;
   state.walkSpeedMps = dampHall(state.walkSpeedMps, instSpeed, 11.5, dt);
 
+  // Compute natural upward gaze when Odysseus approaches an elevated Subtopic monolith up close!
+  const closeCardGaze = computeCloseCardUpwardGaze(
+    state.wizardX,
+    state.wizardZ,
+    state.headingYaw,
+    state.conjureState,
+    options?.cardNodes
+  );
+
+  // Gently tilt camera gaze upward as Odysseus walks close to an elevated card (while preserving full manual look freedom!)
+  if (
+    !state.pitchDrivenByCursor &&
+    closeCardGaze.cameraUpAssistRad > 0.01 &&
+    movedDist > 1e-4 &&
+    state.targetGazePitch > -0.12 &&
+    state.targetGazePitch < closeCardGaze.cameraUpAssistRad
+  ) {
+    state.targetGazePitch = dampHall(
+      state.targetGazePitch,
+      closeCardGaze.cameraUpAssistRad,
+      4.5,
+      dt
+    );
+  }
+
   if (movedDist > 2e-4) {
     const travelYaw = Math.atan2(-moveDx, -moveDz);
     state.wizardBodyYaw = dampAngle(state.wizardBodyYaw, travelYaw, 13.5, dt);
     state.headLookYawOffsetRad = dampHall(state.headLookYawOffsetRad, 0, 10, dt);
-    state.headLookPitchOffsetRad = dampHall(state.headLookPitchOffsetRad, 0, 10, dt);
+    state.headLookPitchOffsetRad = dampHall(
+      state.headLookPitchOffsetRad,
+      closeCardGaze.headUpPitchRad * 0.72,
+      8.5,
+      dt
+    );
   } else {
     const relGazeYaw = shortestAngleDelta(state.wizardBodyYaw, state.headingYaw);
     const targetHeadYaw = Math.abs(relGazeYaw) < 2.2 ? clampHall(relGazeYaw * 0.35, -0.45, 0.45) : 0;
-    const targetHeadPitch = clampHall(state.gazePitch * 0.28, -0.25, 0.35);
+    const targetHeadPitch = clampHall(
+      Math.max(state.gazePitch * 0.32, closeCardGaze.headUpPitchRad),
+      -0.25,
+      0.38
+    );
     state.headLookYawOffsetRad = dampHall(state.headLookYawOffsetRad, targetHeadYaw, 6.5, dt);
     state.headLookPitchOffsetRad = dampHall(state.headLookPitchOffsetRad, targetHeadPitch, 6.5, dt);
   }
@@ -809,7 +895,7 @@ export function sampleInWorld3DDiveTimeline(
 
   const vortexCrest = {
     x: origin.wizardX,
-    y: 1.48,
+    y: 1.54,
     z: origin.wizardZ,
   };
   const cardDest = {
@@ -825,28 +911,34 @@ export function sampleInWorld3DDiveTimeline(
   const perpX = (-dz / chord) * lateralSign;
   const perpZ = (dx / chord) * lateralSign;
 
-  // Compute the card's outward normal facing Odysseus (flips automatically if Odysseus walked behind the card!)
-  let cardNormX = Math.sin(targetCard.facingYawRad);
-  let cardNormZ = Math.cos(targetCard.facingYawRad);
-  if ((vortexCrest.x - cardDest.x) * cardNormX + (vortexCrest.z - cardDest.z) * cardNormZ < 0) {
-    cardNormX = -cardNormX;
-    cardNormZ = -cardNormZ;
+  // Compute the card's 3D outward normal facing Odysseus (including its `+11.5°` downward overhang tilt!)
+  let cardNormHorizX = Math.sin(targetCard.facingYawRad);
+  let cardNormHorizZ = Math.cos(targetCard.facingYawRad);
+  let tiltSign = 1;
+  if ((vortexCrest.x - cardDest.x) * cardNormHorizX + (vortexCrest.z - cardDest.z) * cardNormHorizZ < 0) {
+    cardNormHorizX = -cardNormHorizX;
+    cardNormHorizZ = -cardNormHorizZ;
+    tiltSign = -1;
   }
+  const cantTiltRad = (targetCard.cantRotXDeg * Math.PI) / 180;
+  const cosTilt = Math.cos(cantTiltRad);
+  const cardNormX = cardNormHorizX * cosTilt;
+  const cardNormY = -Math.sin(cantTiltRad) * tiltSign;
+  const cardNormZ = cardNormHorizZ * cosTilt;
 
-  const launchDist = clampHall(chord * 0.34, 0.75, 2.6);
-  const lateralSweep = Math.min(1.45, chord * 0.14);
-  const leadNormalDist = clampHall(chord * 0.44, 1.15, 2.85);
-  const peakArcY = Math.max(vortexCrest.y + 0.55, cardDest.y + Math.min(0.48, 0.16 + chord * 0.04));
+  const launchDist = clampHall(chord * 0.34, 0.85, 2.8);
+  const lateralSweep = Math.min(1.5, chord * 0.14);
+  const leadNormalDist = clampHall(chord * 0.48, 1.45, 3.15);
 
   const p1 = {
     x: vortexCrest.x + (dx / chord) * launchDist + perpX * lateralSweep,
-    y: peakArcY,
+    y: lerpHall(vortexCrest.y, cardDest.y, 0.58) + 0.28,
     z: vortexCrest.z + (dz / chord) * launchDist + perpZ * lateralSweep,
   };
-  // P2 sits directly out along the card's perpendicular face normal so Odie lines up straight into the card center!
+  // P2 sits directly out along the card's tilted 3D perpendicular face normal so Odie ascends cleanly into the tilted face!
   const p2 = {
     x: cardDest.x + cardNormX * leadNormalDist,
-    y: cardDest.y + 0.12,
+    y: cardDest.y + cardNormY * leadNormalDist,
     z: cardDest.z + cardNormZ * leadNormalDist,
   };
 
@@ -861,7 +953,7 @@ export function sampleInWorld3DDiveTimeline(
       ? dampAngle(origin.wizardBodyYaw, flightYaw, 18, t)
       : flightYaw;
   const odiePitchRad =
-    horizLen > 1e-5 ? clampHall(Math.atan2(arc.tangent.y, horizLen), -0.52, 0.55) : 0.08;
+    horizLen > 1e-5 ? clampHall(Math.atan2(arc.tangent.y, horizLen), -0.52, 0.68) : 0.18;
   const odieBankRollRad =
     lateralSign * 0.38 * Math.sin(smoothstepHall01(flightU) * Math.PI) * (1 - flightU * 0.45);
 
@@ -950,12 +1042,19 @@ export function sampleInWorld3DReturnTimeline(
     z: settle.wizardZ,
   };
 
-  let cardNormX = Math.sin(originCard.facingYawRad);
-  let cardNormZ = Math.cos(originCard.facingYawRad);
-  if ((vortexLanding.x - cardStart.x) * cardNormX + (vortexLanding.z - cardStart.z) * cardNormZ < 0) {
-    cardNormX = -cardNormX;
-    cardNormZ = -cardNormZ;
+  let cardNormHorizX = Math.sin(originCard.facingYawRad);
+  let cardNormHorizZ = Math.cos(originCard.facingYawRad);
+  let tiltSign = 1;
+  if ((vortexLanding.x - cardStart.x) * cardNormHorizX + (vortexLanding.z - cardStart.z) * cardNormHorizZ < 0) {
+    cardNormHorizX = -cardNormHorizX;
+    cardNormHorizZ = -cardNormHorizZ;
+    tiltSign = -1;
   }
+  const cantTiltRad = (originCard.cantRotXDeg * Math.PI) / 180;
+  const cosTilt = Math.cos(cantTiltRad);
+  const cardNormX = cardNormHorizX * cosTilt;
+  const cardNormY = -Math.sin(cantTiltRad) * tiltSign;
+  const cardNormZ = cardNormHorizZ * cosTilt;
 
   const dx = vortexLanding.x - cardStart.x;
   const dz = vortexLanding.z - cardStart.z;
@@ -963,16 +1062,17 @@ export function sampleInWorld3DReturnTimeline(
   const lateralSign = vortexLanding.x >= cardStart.x ? 1 : -1;
   const perpX = (-dz / chord) * lateralSign;
   const perpZ = (dx / chord) * lateralSign;
+  const emergeDist = clampHall(chord * 0.44, 1.35, 2.65);
 
   const p1 = {
-    x: cardStart.x + cardNormX * clampHall(chord * 0.42, 1.1, 2.2),
-    y: cardStart.y + 0.22,
-    z: cardStart.z + cardNormZ * clampHall(chord * 0.42, 1.1, 2.2),
+    x: cardStart.x + cardNormX * emergeDist,
+    y: cardStart.y + cardNormY * emergeDist,
+    z: cardStart.z + cardNormZ * emergeDist,
   };
   const p2 = {
-    x: lerpHall(cardStart.x, vortexLanding.x, 0.68) + perpX * Math.min(1.1, chord * 0.16),
-    y: Math.max(vortexLanding.y + 0.35, cardStart.y + 0.05),
-    z: lerpHall(cardStart.z, vortexLanding.z, 0.68) + perpZ * Math.min(1.1, chord * 0.16),
+    x: lerpHall(cardStart.x, vortexLanding.x, 0.68) + perpX * Math.min(1.2, chord * 0.16),
+    y: lerpHall(cardStart.y, vortexLanding.y, 0.56) + 0.18,
+    z: lerpHall(cardStart.z, vortexLanding.z, 0.68) + perpZ * Math.min(1.2, chord * 0.16),
   };
 
   const swoopU = clampHall(t / 0.52, 0, 1);
@@ -982,7 +1082,7 @@ export function sampleInWorld3DReturnTimeline(
   const odieYawRad =
     horizLen > 1e-5 ? Math.atan2(-arc.tangent.x, -arc.tangent.z) : settle.wizardBodyYaw;
   const odiePitchRad =
-    horizLen > 1e-5 ? clampHall(Math.atan2(arc.tangent.y, horizLen), -0.6, 0.55) : -0.1;
+    horizLen > 1e-5 ? clampHall(Math.atan2(arc.tangent.y, horizLen), -0.68, 0.55) : -0.18;
   const odieBankRollRad =
     lateralSign * 0.34 * Math.sin(smoothstepHall01(swoopU) * Math.PI);
 

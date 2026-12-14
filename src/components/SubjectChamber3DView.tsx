@@ -239,8 +239,8 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       return;
     }
 
-    const proxyW = Math.round(172 * proj.perspectiveScale);
-    const proxyH = Math.round(222 * proj.perspectiveScale);
+    const proxyW = Math.round(248 * proj.perspectiveScale);
+    const proxyH = Math.round(322 * proj.perspectiveScale);
     const tx = proj.sx - proxyW * 0.5;
     const ty = proj.sy - proxyH * 0.5;
 
@@ -908,8 +908,8 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         sess.movedDist += Math.hypot(dxPx, dyPx);
 
         const proj = projectedCardsRef.current[idx];
-        const estW = Math.max(96, 170 * (proj?.perspectiveScale ?? 0.85));
-        const estH = Math.max(120, 220 * (proj?.perspectiveScale ?? 0.85));
+        const estW = Math.max(116, 248 * (proj?.perspectiveScale ?? 0.85));
+        const estH = Math.max(148, 322 * (proj?.perspectiveScale ?? 0.85));
         const localNx = proj ? (e.clientX - proj.sx) / (estW * 0.5) : 0;
         const localNy = proj ? (e.clientY - proj.sy) / (estH * 0.5) : 0;
 

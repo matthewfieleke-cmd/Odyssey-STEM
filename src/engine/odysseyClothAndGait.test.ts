@@ -167,8 +167,53 @@ test('sculpted wavy wizard hair stays strictly below hat brim and beard never cl
     }
   }
 
+  // 4. Back hair mantle vs. upper cloak collar & Verlet shoulder seam clearance:
+  //    cowlHoodMesh sits <= 0.208m in chestBone +Z (and Verlet top collar sits <= 0.174m..0.195m at y = 1.21..1.28m).
+  //    Verify across idle, walking, sprinting, and upward card-gazing (`headPitch` up to +0.34 rad) that every
+  //    lower center-back hair vertex (`y < -0.18` in hairCascadeGroup space, `|x| <= 0.14m`) drapes strictly
+  //    outside (`chestZ >= 0.235m > cowlMaxZ 0.208m`) so hair never flickers or disappears inside the cloak collar!
+  const mantlePos = backMantle.getAttribute('position');
+  let lowerBackSampleCount = 0;
+  for (const headPitch of [-0.18, 0, 0.22, 0.34]) {
+    for (const speed01 of [0, 1.0]) {
+      for (let step = 0; step < 32; step++) {
+        const phase = (step / 32) * Math.PI * 2;
+        const upwardGazeHairGuard = Math.max(0, headPitch) * 0.72;
+        const hairBillow =
+          -speed01 * 0.095 -
+          Math.sin(phase * 2) * 0.016 * speed01 -
+          0.012 -
+          upwardGazeHairGuard;
+        const cosB = Math.cos(hairBillow);
+        const sinB = Math.sin(hairBillow);
+        const cosH = Math.cos(headPitch);
+        const sinH = Math.sin(headPitch);
+
+        for (let i = 0; i < mantlePos.count; i++) {
+          const hx = mantlePos.getX(i);
+          const hy = mantlePos.getY(i);
+          const hz = mantlePos.getZ(i);
+          if (hy > -0.18 || Math.abs(hx) > 0.14 || hz < 0.15) continue;
+          lowerBackSampleCount++;
+
+          // hairCascadeGroup (0, 0.158, 0.006) -> headPivot -> neckHeadBone (0, 0.40, -0.01) in chestBone space
+          const ry = 0.158 + (hy * cosB - hz * sinB);
+          const rz = 0.006 + (hy * sinB + hz * cosB);
+          const chestZ = -0.01 + (ry * sinH + rz * cosH);
+
+          assert.ok(
+            chestZ >= 0.235,
+            `Lower back hair vertex clipped toward cloak collar (chestZ=${chestZ.toFixed(4)}m <= 0.208m collar) at headPitch=${headPitch}, speed=${speed01}, phase=${phase.toFixed(2)}`
+          );
+        }
+      }
+    }
+  }
+  assert.ok(lowerBackSampleCount > 500, 'Verified hundreds of lower-back hair mantle vertices against cloak collar');
+
   backMantle.dispose();
   templeWaves.dispose();
   beardGeo.dispose();
 });
+
 

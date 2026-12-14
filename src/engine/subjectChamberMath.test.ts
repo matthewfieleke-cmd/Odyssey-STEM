@@ -20,6 +20,7 @@ import {
   applyChamberStickMove,
   buildChamberCardArcLayout,
   computeChamberCardPerspectiveScale,
+  computeCloseCardUpwardGaze,
   computeGlimmerScreenWidthFraction,
   createSubjectChamberNavigationState,
   didCrossPortalDoorway,
@@ -198,8 +199,8 @@ test('Odysseus walks between, around, and deep behind the conjured 3D Subtopic m
   const centerZ = CHAMBER_CARD_ARC_CENTER_Z - CHAMBER_CARD_ARC_RADIUS_M; // -11.6m
   const st = createSubjectChamberNavigationState({ initiallyConjured: true });
 
-  // Offset slightly into the gap between cards 3 and 4 so Odysseus walks cleanly between their plinths into z < -16m
-  const gapX = (nodes[3].worldX + nodes[4].worldX) * 0.5 + 1.15;
+  // Center of the wide gap between cards 3 and 4 so Odysseus walks cleanly between their plinths into z < -16m
+  const gapX = (nodes[3].worldX + nodes[4].worldX) * 0.5;
   st.wizardX = gapX;
   st.targetWizardX = gapX;
 
@@ -318,35 +319,69 @@ test('Single-stage in-world 3D Odysseus <-> Odie volumetric transformation guara
   assert.equal(rEnd.portalVeilAlpha, 0);
 });
 
-test('Wide curved 3D card arc layout, elevated hat-clearance height, and close-range perpendicular Odie dive align cleanly', () => {
+test('Elevated downward-tilted 3D Subtopic monolith arc, close-range upward gaze assist, and tilted-normal Odie dive align cleanly', () => {
   const arc = buildChamberCardArcLayout(7);
   assert.equal(arc.length, 7);
-  assert.ok(arc[0].worldX < -5.0, 'leftmost card should sweep wide to the left');
-  assert.ok(arc[6].worldX > 5.0, 'rightmost card should sweep wide to the right');
+  assert.ok(arc[0].worldX < -6.5, 'leftmost card should sweep wide to the left');
+  assert.ok(arc[6].worldX > 6.5, 'rightmost card should sweep wide to the right');
   assert.ok(arc[3].worldZ < arc[0].worldZ, 'center card should curve deeper along the 3D arc');
 
   for (let i = 0; i < arc.length; i++) {
     assert.ok(
-      arc[i].worldY >= 1.75,
-      `card ${i} center Y (${arc[i].worldY}) must sit >= 1.75m so enlarged 1.68m monolith rises cleanly above Odysseus's hat`
+      arc[i].worldY >= 3.50,
+      `card ${i} center Y (${arc[i].worldY}) must sit >= 3.50m so the 2.54m monolith bottom (>= 2.23m) floats cleanly above Odysseus's hat & Sun-Staff`
+    );
+    assert.ok(
+      arc[i].cantRotXDeg > 10 && arc[i].cantRotXDeg < 15,
+      `card ${i} must tilt subtly downward toward Odysseus (+11.5° local X cant), got ${arc[i].cantRotXDeg}`
     );
     if (i > 0) {
       const gapM = Math.hypot(arc[i].worldX - arc[i - 1].worldX, arc[i].worldZ - arc[i - 1].worldZ);
-      assert.ok(gapM > 2.1, `adjacent enlarged cards must maintain walkable >2.1m center spacing, got ${gapM}`);
+      assert.ok(gapM > 3.2, `adjacent enlarged 1.96m cards must maintain walkable >3.2m center spacing, got ${gapM}`);
     }
   }
 
-  // Verify Odie's dive when Odysseus stands close (~2.4m) in front of card 0 (matching mobile close-approach Explore)
+  // Close-range upward gaze assist: standing ~3.4m in front of card 3 looking toward it tilts Odysseus's head & gaze upward
+  const centerCard = arc[3];
+  const centerFaceNx = Math.sin(centerCard.facingYawRad);
+  const centerFaceNz = Math.cos(centerCard.facingYawRad);
+  const closeGaze = computeCloseCardUpwardGaze(
+    centerCard.worldX + centerFaceNx * 3.4,
+    centerCard.worldZ + centerFaceNz * 3.4,
+    centerCard.facingYawRad,
+    'conjured',
+    arc
+  );
+  assert.ok(
+    closeGaze.headUpPitchRad > 0.14,
+    `expected Odysseus to tilt his head upward (>0.14 rad) when standing 3.4m in front of elevated card, got ${closeGaze.headUpPitchRad}`
+  );
+  assert.ok(
+    closeGaze.cameraUpAssistRad > 0.09,
+    `expected gentle camera upward gaze assist (>0.09 rad) up close, got ${closeGaze.cameraUpAssistRad}`
+  );
+  const farGaze = computeCloseCardUpwardGaze(0, CHAMBER_SPAWN_Z, 0, 'conjured', arc);
+  assert.equal(farGaze.headUpPitchRad, 0, 'no upward gaze override when far from card arc');
+  const glimmerGaze = computeCloseCardUpwardGaze(
+    centerCard.worldX + centerFaceNx * 3.4,
+    centerCard.worldZ + centerFaceNz * 3.4,
+    centerCard.facingYawRad,
+    'glimmer',
+    arc
+  );
+  assert.equal(glimmerGaze.headUpPitchRad, 0, 'no upward gaze override before cards are conjured');
+
+  // Verify Odie's dive when Odysseus stands close (~3.2m) in front of card 0
   const target = arc[0];
   const faceNx = Math.sin(target.facingYawRad);
   const faceNz = Math.cos(target.facingYawRad);
   const closeSt = createSubjectChamberNavigationState({ initiallyConjured: true });
-  closeSt.wizardX = target.worldX + faceNx * 2.4;
-  closeSt.wizardZ = target.worldZ + faceNz * 2.4;
+  closeSt.wizardX = target.worldX + faceNx * 3.2;
+  closeSt.wizardZ = target.worldZ + faceNz * 3.2;
   closeSt.targetWizardX = closeSt.wizardX;
   closeSt.targetWizardZ = closeSt.wizardZ;
   closeSt.wizardBodyYaw = target.facingYawRad + Math.PI;
-  const closeCam = stepSubjectChamberState(closeSt, 0.016).camera;
+  const closeCam = stepSubjectChamberState(closeSt, 0.016, { cardNodes: arc }).camera;
 
   const preHit = sampleInWorld3DDiveTimeline(
     0.94,
@@ -368,22 +403,29 @@ test('Wide curved 3D card arc layout, elevated hat-clearance height, and close-r
     },
     target
   );
-  assert.ok(preHit.odiePos.y > 1.72, `Odie should climb smoothly to the elevated card center height, got y=${preHit.odiePos.y}`);
+  assert.ok(preHit.odiePos.y > 3.25, `Odie should swoop upward to the elevated card center height, got y=${preHit.odiePos.y}`);
   const vx = hit.odiePos.x - preHit.odiePos.x;
   const vy = hit.odiePos.y - preHit.odiePos.y;
   const vz = hit.odiePos.z - preHit.odiePos.z;
   const vLen = Math.hypot(vx, vy, vz);
   assert.ok(vLen > 1e-4);
-  // Inward card normal is (-faceNx, 0, -faceNz)
-  const normalAlignmentDot = (vx * -faceNx + vz * -faceNz) / vLen;
+
+  // Inward normal of the +11.5° downward-tilted front face points inward and upward:
+  // (-faceNx * cosTilt, +sinTilt, -faceNz * cosTilt)
+  const tiltRad = (target.cantRotXDeg * Math.PI) / 180;
+  const inwardNx = -faceNx * Math.cos(tiltRad);
+  const inwardNy = Math.sin(tiltRad);
+  const inwardNz = -faceNz * Math.cos(tiltRad);
+  const normalAlignmentDot = (vx * inwardNx + vy * inwardNy + vz * inwardNz) / vLen;
   assert.ok(
     normalAlignmentDot > 0.90,
-    `Odie should dive squarely perpendicular into the elevated card face (dot > 0.90), got ${normalAlignmentDot}`
+    `Odie should dive squarely perpendicular into the downward-tilted card face (dot > 0.90), got ${normalAlignmentDot}`
   );
 
   const farScale = computeChamberCardPerspectiveScale(22.5);
   const closeScale = computeChamberCardPerspectiveScale(4.6);
-  assert.ok(farScale < 0.25);
+  assert.ok(farScale < 0.30);
   assert.ok(closeScale > 0.90);
 });
+
 

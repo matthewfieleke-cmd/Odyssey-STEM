@@ -181,9 +181,9 @@ export function evaluateNaturalHumanGait(
   const leftElbowFlexRad =
     0.22 + (0.14 + sprint * 0.24) * amp + Math.max(0, leftArmSwing) * 0.25;
 
-  // Right arm holds the gnarled Golden Sun-Staff nobly forward (`+0.36 rad` toward `-Z`) with damped stride cadence
-  const rightShoulderPitchRad = 0.36 + rightArmSwing;
-  const rightElbowFlexRad = 0.28 + Math.max(0, rightArmSwing) * 0.18;
+  // Right arm carries the gnarled Golden Sun-Staff forward with damped stride cadence
+  const rightShoulderPitchRad = 0.38 + rightArmSwing;
+  const rightElbowFlexRad = 0.56 + Math.max(0, rightArmSwing) * 0.18;
 
   return {
     leftLeg,
@@ -222,6 +222,10 @@ export interface RobeClothStepInput {
   /** Left & right hip pitch angles (`rad`) so striding thighs push the lower robe realistically */
   leftHipPitchRad: number;
   rightHipPitchRad: number;
+  /** Real-time shoulder bone translation offsets (`m`) so pinned collar tracks forward spine lean & stride bob */
+  shoulderShiftX?: number;
+  shoulderBobY?: number;
+  shoulderShiftZ?: number;
 }
 
 /**
@@ -262,23 +266,24 @@ export class VerletRobeClothSim {
     // U-shaped wrap angle around the back: `theta = 0` is center spine (`+Z`),
     // `theta = -0.68π` wraps around Left flank (`-X, -Z`), `theta = +0.68π` wraps around Right flank (`+X, -Z`)
     const maxWrapAngle = Math.PI * 0.66;
-    const topY = 1.32;
+    const topY = 1.275;
     const bottomY = 0.11;
 
     for (let r = 0; r < rows; r++) {
       const v = r / (rows - 1); // 0 at shoulders, 1 at ankle hem
       const y = topY - v * (topY - bottomY);
-      // Natural A-line wizard robe flare from shoulders (`0.23m`) down to voluminous velvet hem (`0.46m`)
-      const radiusX = 0.245 + Math.pow(v, 0.92) * 0.225;
-      const radiusZ = 0.205 + Math.pow(v, 0.95) * 0.235;
+      const collarTaper = Math.min(1, v / 0.26);
+      const radiusX = 0.21 + Math.pow(v, 0.88) * 0.26;
+      const radiusZ = 0.166 + Math.pow(v, 0.9) * 0.274;
+      const zOffset = 0.008 + collarTaper * 0.02;
 
       for (let c = 0; c < cols; c++) {
         const u = c / (cols - 1); // 0 left lapel edge .. 0.5 center back spine .. 1 right lapel edge
         const theta = (u - 0.5) * 2 * maxWrapAngle;
-        // Deep tailored vertical velvet flute folds (matching the intro film's lush velvet pleats!)
-        const flute = Math.cos(theta * 7.0) * 0.016 * (0.2 + v * 0.8);
+        // Deep tailored vertical velvet flute folds (tapered smoothly to 0 at neck/shoulder seam)
+        const flute = Math.cos(theta * 7.0) * 0.015 * collarTaper * (0.2 + v * 0.8);
         const rx = (radiusX + flute) * Math.sin(theta);
-        const rz = (radiusZ + flute) * Math.cos(theta) + 0.025;
+        const rz = (radiusZ + flute) * Math.cos(theta) + zOffset;
 
         const idx = r * cols + c;
         const i3 = idx * 3;
@@ -375,14 +380,19 @@ export class VerletRobeClothSim {
         const swirlOutX =
           (u - 0.5) * (Math.abs(yawVel) * 0.55 + magic * 2.6) * billowWeight;
 
-        // Soft tailored velvet shape memory so the embroidered solar crest always stays legible & uncrumpled
+        // Soft tailored velvet shape memory tracking upper-body forward lean so shoulder cloth stays beneath hair
+        const shoulderFollow = 1 - v;
+        const targetRestX = restPos[i3] + (input.shoulderShiftX ?? 0) * shoulderFollow;
+        const targetRestY = restPos[i3 + 1] + (input.shoulderBobY ?? 0) * shoulderFollow;
+        const targetRestZ = restPos[i3 + 2] + (input.shoulderShiftZ ?? 0) * shoulderFollow;
+
         const springK = r <= 2 ? 18.0 : 5.2 - Math.min(2.6, speed * 2.2);
-        const ax = (restPos[i3] - px) * springK + swirlX + swirlOutX;
+        const ax = (targetRestX - px) * springK + swirlX + swirlOutX;
         const ay =
           -7.4 +
           (speed * (1.1 + sprint * 1.35) + magic * 4.5) * billowWeight +
-          (restPos[i3 + 1] - py) * (springK * 0.45);
-        const az = (restPos[i3 + 2] - pz) * springK + windZ;
+          (targetRestY - py) * (springK * 0.45);
+        const az = (targetRestZ - pz) * springK + windZ;
 
         pos[i3] = px + vx + ax * dtSq;
         pos[i3 + 1] = py + vy + ay * dtSq;
@@ -394,13 +404,17 @@ export class VerletRobeClothSim {
     const leftStrideBackZ = Math.max(0, -Math.sin(input.leftHipPitchRad) * 0.55);
     const rightStrideBackZ = Math.max(0, -Math.sin(input.rightHipPitchRad) * 0.55);
 
+    const shX = input.shoulderShiftX ?? 0;
+    const shY = input.shoulderBobY ?? 0;
+    const shZ = input.shoulderShiftZ ?? 0;
+
     for (let iter = 0; iter < 3; iter++) {
-      // Pin row 0 strictly to shoulder mantle rest anchors
+      // Pin row 0 strictly to dynamic shoulder mantle anchors (follows spine lean & stride bob!)
       for (let c = 0; c < cols; c++) {
         const i3 = c * 3;
-        pos[i3] = restPos[i3];
-        pos[i3 + 1] = restPos[i3 + 1];
-        pos[i3 + 2] = restPos[i3 + 2];
+        pos[i3] = restPos[i3] + shX;
+        pos[i3 + 1] = restPos[i3 + 1] + shY;
+        pos[i3 + 2] = restPos[i3 + 2] + shZ;
       }
 
       // Vertical warp threads (structural fabric length — prevents vertical stretching)
@@ -475,13 +489,12 @@ export class VerletRobeClothSim {
           // Never drag below limestone flagstones
           if (py < 0.06) py = 0.06;
 
-          // Inner torso / tunic elliptical collision cylinder so outer velvet robe never clips inward
-          const minR = 0.225 + v * 0.145;
+          const minR = 0.17 + Math.pow(v, 0.8) * 0.2;
           const stridingPushZ =
             px < 0
               ? leftStrideBackZ * v * 0.55
               : rightStrideBackZ * v * 0.55;
-          const centerZ = 0.015 + stridingPushZ;
+          const centerZ = 0.01 + shZ * (1 - v) + stridingPushZ;
           const relZ = pz - centerZ;
           const radial = Math.hypot(px * 0.92, relZ);
           if (radial < minR) {

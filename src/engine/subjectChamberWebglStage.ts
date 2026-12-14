@@ -2511,13 +2511,15 @@ export function mountSubjectChamberWebglStage(
       const dirX = CHAMBER_CARD_ARC_CENTER_X - node.worldX;
       const dirZ = CHAMBER_CARD_ARC_CENTER_Z - node.worldZ;
       const len = Math.max(0.001, Math.hypot(dirX, dirZ));
-      navState.targetWizardX = node.worldX + (dirX / len) * 3.4;
-      navState.targetWizardZ = node.worldZ + (dirZ / len) * 3.4;
+      navState.targetWizardX = node.worldX + (dirX / len) * 3.85;
+      navState.targetWizardZ = node.worldZ + (dirZ / len) * 3.85;
       const lookDx = node.worldX - navState.targetWizardX;
       const lookDz = node.worldZ - navState.targetWizardZ;
       const desiredYaw = Math.atan2(-lookDx, -lookDz);
       navState.targetHeadingYaw =
         navState.headingYaw + shortestAngleDelta(navState.headingYaw, desiredYaw);
+      navState.pitchDrivenByCursor = false;
+      navState.targetGazePitch = Math.max(navState.targetGazePitch, 0.19);
       requestRender();
     },
     triggerConjureNow: () => {

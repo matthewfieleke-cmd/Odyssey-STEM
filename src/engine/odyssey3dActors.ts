@@ -175,23 +175,21 @@ function createSilverHairStrandTexture(maxAniso: number): THREE.CanvasTexture {
 
 /**
  * Pure geometry builder for Odysseus's soft, continuous flowing wavy silver-ivory hair mantle
- * (`IMG_2371` back cascade + `IMG_2374` front cheek/shoulder waves).
- * Uses zero cylindrical `TubeGeometry` locks (no dreadlock look) and keeps every crown vertex
- * strictly tucked inside the cranium well below the wizard hat brim.
+ * and front cheek/shoulder waves (`IMG_2371` & `IMG_2374`), keeping every crown vertex tucked
+ * strictly inside the cranium well below the wizard hat brim while draping cleanly outside the cloak collar.
  */
 export function buildFlowingWizardHairGeometry(): {
   backMantle: THREE.BufferGeometry;
   templeWaves: THREE.BufferGeometry;
 } {
-  // 1. Continuous Double-Layered Soft Wavy Back & Shoulder Hair Mantle
   const mantlePositions: number[] = [];
   const mantleColors: number[] = [];
   const mantleUvs: number[] = [];
   const mantleIndices: number[] = [];
 
   const layers = [
-    { rows: 14, cols: 30, thicknessOffset: -0.008, lenScale: 0.96, waveAmp: 0.005 },
-    { rows: 24, cols: 52, thicknessOffset: 0.003, lenScale: 1.0, waveAmp: 0.0135 },
+    { rows: 14, cols: 30, thicknessOffset: -0.008, lenScale: 0.96, waveAmp: 0.0045 },
+    { rows: 24, cols: 52, thicknessOffset: 0.004, lenScale: 1.0, waveAmp: 0.0085 },
   ];
 
   for (const layer of layers) {
@@ -199,39 +197,48 @@ export function buildFlowingWizardHairGeometry(): {
     const { rows, cols, thicknessOffset, lenScale, waveAmp } = layer;
 
     for (let r = 0; r < rows; r += 1) {
-      const v = r / (rows - 1); // 0 tucked up inside inner hatband (y=+0.044m) .. 1 soft feathered shoulder hem
-      const crownTuck = Math.min(1, v / 0.22);
+      const v = r / (rows - 1);
+      const crownTuck = Math.min(1, v / 0.24);
       for (let c = 0; c < cols; c += 1) {
         const u = c / (cols - 1);
-        const norm = u - 0.5; // -0.5 left temple/ear .. 0 center back .. +0.5 right temple/ear
-        const azim = norm * Math.PI * 1.32;
-        const backWeight = Math.cos(norm * Math.PI * 0.86);
+        const norm = u - 0.5;
+        const azim = norm * Math.PI * 1.28;
+        const backWeight = Math.max(0, Math.cos(norm * Math.PI * 0.92));
+        const shoulderWeight = 1 - backWeight;
 
-        // Covers 100% of back skull right up to inner hatband (`localY = +0.044m` -> `headPivotY = 0.202m`,
-        // tucked at `r = 0.104m` strictly inside `r = 0.142m` hatband & below `y = 0.224m` hat brim!)
-        const cascadeSpan = (0.295 + backWeight * 0.095) * lenScale;
+        const cascadeSpan = (0.265 + backWeight * 0.095) * lenScale;
         const hemFeather =
-          (Math.sin(u * Math.PI * 7.0 + 0.35) * 0.011 +
-            Math.cos(u * Math.PI * 11.0) * 0.006) *
-          Math.pow(v, 1.7);
+          (Math.sin(u * Math.PI * 7.0 + 0.35) * 0.0085 +
+            Math.cos(u * Math.PI * 11.0) * 0.0045) *
+          Math.pow(v, 1.8);
 
-        const localY = 0.044 - v * cascadeSpan + hemFeather;
+        const localY = 0.0375 - v * cascadeSpan + hemFeather;
 
-        const cowlDrape = Math.pow(Math.max(0, v - 0.12) / 0.88, 0.82) * (0.088 + backWeight * 0.028);
-        const wavePrimary = Math.sin(u * Math.PI * 7.0 + v * 5.6);
-        const waveSecondary = Math.cos(u * Math.PI * 11.0 - v * 4.8);
-        const softWave = (wavePrimary * waveAmp + waveSecondary * (waveAmp * 0.48)) * crownTuck;
+        const shoulderFlare =
+          Math.pow(Math.max(0, v - 0.16) / 0.84, 1.05) *
+          (0.115 + shoulderWeight * 0.042);
+        const cowlDrape =
+          Math.pow(Math.max(0, v - 0.06) / 0.94, 0.72) * (0.176 + backWeight * 0.042);
 
-        const radX = 0.102 + crownTuck * 0.022 + cowlDrape * 0.98 + thicknessOffset + softWave;
-        const radZ = 0.104 + crownTuck * 0.022 + cowlDrape * 1.05 + thicknessOffset + softWave;
-        const swayX = Math.sin(v * Math.PI * 2.2 + norm * 3.2) * 0.009 * v;
+        const wavePrimary = Math.sin(u * Math.PI * 7.0 + v * 4.2);
+        const waveSecondary = Math.cos(u * Math.PI * 11.0 - v * 3.6);
+        const softWave =
+          (wavePrimary * waveAmp + waveSecondary * (waveAmp * 0.45)) * crownTuck;
 
+        const radX = 0.098 + crownTuck * 0.016 + shoulderFlare + thicknessOffset + softWave;
+        const radZ = 0.1 + crownTuck * 0.014 + cowlDrape + thicknessOffset + softWave;
+        const swayX = Math.sin(v * Math.PI * 1.8 + norm * 2.6) * 0.006 * v;
+
+        const backCollarClearZ =
+          Math.pow(Math.max(0, v - 0.16) / 0.84, 0.72) *
+          (0.096 + backWeight * 0.022) *
+          Math.max(0, Math.cos(azim * 0.62));
         const vx = Math.sin(azim) * radX + swayX;
-        const vz = Math.cos(azim) * radZ + 0.008 + Math.pow(v, 1.15) * 0.042;
+        const vz = Math.cos(azim) * radZ + 0.006 + backCollarClearZ;
 
-        // Warm neutral ash-ivory wave-valley & under-brim AO shading (ZERO blue bias!)
         const brimShadow = 0.74 + 0.26 * Math.min(1, v / 0.28);
-        const waveCrestLight = 0.84 + 0.16 * (0.5 + 0.5 * (wavePrimary * 0.7 + waveSecondary * 0.3));
+        const waveCrestLight =
+          0.86 + 0.14 * (0.5 + 0.5 * (wavePrimary * 0.7 + waveSecondary * 0.3));
         const shade = brimShadow * waveCrestLight;
         mantleColors.push(shade, shade * 0.99, shade * 0.965);
 
@@ -258,7 +265,6 @@ export function buildFlowingWizardHairGeometry(): {
   backMantle.setIndex(mantleIndices);
   backMantle.computeVertexNormals();
 
-  // 2. Soft Layered Face-Framing Wavy Silver-Ivory Front Tresses (`IMG_2374` left & right cheek/chest waves)
   const templePositions: number[] = [];
   const templeColors: number[] = [];
   const templeUvs: number[] = [];
@@ -270,30 +276,30 @@ export function buildFlowingWizardHairGeometry(): {
     const baseVert = templePositions.length / 3;
     for (let r = 0; r < tRows; r += 1) {
       const v = r / (tRows - 1);
-      const cx = side * (0.096 + Math.sin(v * Math.PI * 0.85) * 0.038 + v * 0.022);
-      const cy = 0.034 - v * 0.345;
-      const cz = -0.044 - Math.sin(v * Math.PI * 0.74) * 0.074 - v * 0.03;
+      const cx = side * (0.094 + Math.sin(v * Math.PI * 0.72) * 0.036 + v * 0.042);
+      const cy = 0.024 - v * 0.315;
+      const throatBlend = Math.sin(Math.min(1, v * 1.45) * Math.PI * 0.5);
+      const cz = -0.044 - throatBlend * 0.095 - v * 0.018;
 
-      const sWaveX = side * Math.sin(v * Math.PI * 2.6) * 0.013 * v;
-      const sWaveZ = Math.cos(v * Math.PI * 2.2) * 0.008 * v;
+      const sWaveX = side * Math.sin(v * Math.PI * 2.1) * 0.006 * v;
       const widthEnvelope =
-        Math.sin(Math.min(1, v * 2.2) * Math.PI * 0.5) * (1 - Math.pow(v, 2.3) * 0.74);
-      const halfWidth = 0.013 + 0.028 * widthEnvelope;
-      const camberDepth = 0.011 * widthEnvelope;
+        Math.sin(Math.min(1, v * 2.2) * Math.PI * 0.5) * (1 - Math.pow(v, 2.3) * 0.72);
+      const halfWidth = 0.012 + 0.022 * widthEnvelope;
+      const camberDepth = 0.0075 * widthEnvelope;
 
       for (let c = 0; c < tCols; c += 1) {
         const u = c / (tCols - 1);
         const across = (u - 0.5) * 2;
         const arch = (1 - across * across) * camberDepth;
-        const waveVal = Math.sin(u * Math.PI * 3.5 + v * 5.6);
-        const fineRipple = waveVal * 0.0038 * v;
+        const waveVal = Math.sin(u * Math.PI * 3.5 + v * 4.4);
+        const fineRipple = waveVal * 0.003 * v;
 
-        const vx = cx + sWaveX + side * across * halfWidth * 0.84;
+        const vx = cx + sWaveX + side * across * halfWidth * 0.88;
         const vy = cy;
-        const vz = cz + sWaveZ - arch - fineRipple + across * halfWidth * 0.34;
+        const vz = cz - arch - fineRipple + across * halfWidth * 0.18;
 
         const shade =
-          (0.76 + 0.24 * Math.min(1, v / 0.28)) * (0.86 + 0.14 * (0.5 + 0.5 * waveVal));
+          (0.76 + 0.24 * Math.min(1, v / 0.28)) * (0.88 + 0.12 * (0.5 + 0.5 * waveVal));
         templeColors.push(shade, shade * 0.99, shade * 0.965);
 
         templePositions.push(vx, vy, vz);
@@ -327,9 +333,7 @@ export function buildFlowingWizardHairGeometry(): {
 }
 
 /**
- * Pure geometry builder for Odysseus's full, deeply-sculpted wavy silver-ivory wizard beard (`IMG_2374`)
- * with an open chin/cheek contour below his parted moustache, natural center chest wave & wispy lock tips,
- * and forward (`-Z`) chest-drape curvature so its rear face stays strictly clear of the ivory undertunic.
+ * Pure geometry builder for Odysseus's full sculpted wavy silver-ivory wizard beard (`IMG_2374`).
  */
 export function buildSculptedWizardBeardGeometry(): THREE.BufferGeometry {
   const rows = 28;
@@ -340,64 +344,58 @@ export function buildSculptedWizardBeardGeometry(): THREE.BufferGeometry {
   const indices: number[] = [];
 
   for (let r = 0; r < rows; r += 1) {
-    const v = r / (rows - 1); // 0 jaw/cheeks .. 1 wispy parted silver locks
+    const v = r / (rows - 1);
 
-    // Broad, natural flowing wizard beard (`IMG_2374`) tapering organically toward wispy lower locks
     const widthTaper =
       v < 0.24
         ? 0.88 + (v / 0.24) * 0.12
         : v < 0.74
-          ? 1.0 - ((v - 0.24) / 0.5) * 0.24
-          : 0.76 * Math.pow(Math.max(0.11, 1 - (v - 0.74) / 0.275), 0.78);
+          ? 1.0 - ((v - 0.24) / 0.5) * 0.22
+          : 0.78 * Math.pow(Math.max(0.11, 1 - (v - 0.74) / 0.275), 0.78);
 
     const depthTaper =
       v < 0.22
-        ? 0.88 + (v / 0.22) * 0.12
-        : Math.pow(Math.max(0.14, 1 - (v - 0.22) / 0.82), 0.8);
+        ? 0.9 + (v / 0.22) * 0.1
+        : Math.pow(Math.max(0.24, 1 - (v - 0.22) / 0.86), 0.75);
 
     const radX = 0.098 * widthTaper;
-    const radZ = 0.047 * depthTaper;
+    const radZ = 0.044 * depthTaper;
 
-    // Natural forward (-Z) chest-drape curve + gentle organic S-wave down the beard length
-    const forwardDrapeZ = -0.013 - 0.07 * Math.sin(Math.min(1, v * 1.12) * Math.PI * 0.56);
-    const gentleSwayX = Math.sin(v * Math.PI * 2.1) * 0.0055 * v;
+    const throatStep = Math.sin(Math.min(1, v / 0.42) * Math.PI * 0.5);
+    const forwardDrapeZ = -0.012 - 0.056 * throatStep - v * 0.038;
+    const gentleSwayX = Math.sin(v * Math.PI * 1.9) * 0.0045 * v;
 
     for (let j = 0; j <= radialSegs; j += 1) {
       const u = j / radialSegs;
-      const phi = u * Math.PI * 2; // 0 = +X, PI/2 = -Z (front), 3*PI/2 = +Z (back)
+      const phi = u * Math.PI * 2;
       const cosP = Math.cos(phi);
       const sinP = Math.sin(phi);
       const frontness = Math.max(0, sinP);
       const sideCheekness = Math.abs(cosP);
 
-      // Dip the top center (`v = 0, frontness = 1`) below the mouth/lower-lip (`y = -0.020m`)
-      // while rising smoothly along the sideburns (`sideCheekness = 1`, `y = +0.034m`) to frame his cheeks
       const topContourOffset = (1 - v) * (sideCheekness * 0.034 - frontness * 0.02);
-      // Multi-pronged wispy lower lock tips matching `IMG_2374`'s layered beard silhouette
       const lockTipScallop =
         Math.pow(v, 2.35) *
-        (Math.cos(cosP * Math.PI * 3.5) * 0.017 +
-          Math.sin(cosP * Math.PI * 5.5 + 0.4) * 0.009 -
+        (Math.cos(cosP * Math.PI * 3.5) * 0.018 +
+          Math.sin(cosP * Math.PI * 5.5 + 0.4) * 0.008 -
           frontness * 0.02);
-      const y = -v * 0.405 + topContourOffset + lockTipScallop;
+      const y = -v * 0.415 + topContourOffset + lockTipScallop;
 
-      // Sculpted vertical S-wave lock channels + subtle natural center chin groove (`IMG_2374`)
-      const waveA = Math.sin(phi * 7.0 + Math.sin(v * Math.PI * 2.2) * 1.9);
-      const waveB = Math.cos(phi * 13.0 - v * 6.4);
-      const centerGroove = -Math.exp(-Math.pow(cosP / 0.22, 2)) * frontness * 0.0045 * Math.min(1, v * 2.2);
+      const waveA = Math.sin(phi * 7.0 + Math.sin(v * Math.PI * 2.0) * 1.5);
+      const waveB = Math.cos(phi * 13.0 - v * 5.8);
+      const centerGroove =
+        -Math.exp(-Math.pow(cosP / 0.22, 2)) * frontness * 0.0045 * Math.min(1, v * 2.2);
       const lockWaves =
-        (waveA * 0.0092 + waveB * 0.0044) *
+        (waveA * 0.0075 + waveB * 0.0035) *
           (0.32 + frontness * 0.68) *
           Math.min(1, v * 2.5) *
           depthTaper +
         centerGroove;
 
-      // Flatten the rear (+Z) face slightly so it glides cleanly in front of the chest undertunic
-      const zDepth = sinP >= 0 ? radZ + lockWaves : radZ * 0.5;
-      const vx = gentleSwayX + cosP * (radX + lockWaves * 0.85);
+      const zDepth = sinP >= 0 ? radZ + lockWaves : radZ * 0.48;
+      const vx = gentleSwayX + cosP * (radX + lockWaves * 0.8);
       const vz = forwardDrapeZ - sinP * zDepth;
 
-      // Rich warm ash-silver valley AO contrast so individual beard waves never look like flat blue plastic!
       const valleyShade = 0.76 + 0.24 * (0.5 + 0.5 * (waveA * 0.72 + waveB * 0.28));
       const chinShadow = 0.82 + 0.18 * Math.min(1, v / 0.22);
       const shade = valleyShade * chinShadow;
@@ -429,9 +427,8 @@ export function buildSculptedWizardBeardGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Computes `beardPivot.rotation.x` (in radians) so gravity keeps Odysseus's downward (`-Y`) beard
- * hanging strictly IN FRONT (`-Z`) of his ivory chest tunic across 100% of camera pitches, head looks,
- * and forward-leaning walk/jog/sprint gait cycles (`netPitch = headPitchRad + beardPitchRad > +0.09 rad`).
+ * Computes `beardPivot.rotation.x` so Odysseus's beard hangs clear in front of his chest tunic
+ * across all camera pitches and gait phases without clipping into the tunic.
  */
 export function computeOdysseusBeardPitchRad(
   headPitchRad: number,
@@ -440,14 +437,12 @@ export function computeOdysseusBeardPitchRad(
   stridePhaseRad: number,
   timeSec: number
 ): number {
-  const desiredNetForwardPitch =
-    0.098 +
-    Math.max(0, -totalSpineTiltX) * 0.46 +
-    strideAmp01 * 0.048 +
-    Math.sin(stridePhaseRad * 2) * 0.007 * strideAmp01 +
-    Math.sin(timeSec * 2.0) * 0.005 * (1 - strideAmp01 * 0.75);
-  const headCancel = headPitchRad < 0 ? -headPitchRad * 1.05 : -headPitchRad * 0.68;
-  return desiredNetForwardPitch + headCancel;
+  const counterHead = -headPitchRad * 0.92 + Math.max(0, -headPitchRad) * 0.24;
+  const tunicGuard = 0.22 + Math.max(0, -totalSpineTiltX) * 0.45 + strideAmp01 * 0.06;
+  const sway =
+    Math.sin(stridePhaseRad * 2) * 0.014 * strideAmp01 +
+    Math.sin(timeSec * 1.9) * 0.006 * (1 - strideAmp01 * 0.7);
+  return THREE.MathUtils.clamp(counterHead + tunicGuard + sway, -0.35, 0.72);
 }
 
 /**
@@ -1222,21 +1217,23 @@ function buildSkinnedWizardFrontAndSleevesGeometry(): THREE.BufferGeometry {
     const shoulderBoneIdx = side < 0 ? 10 : 12;
 
     for (let r = 0; r < rows; r++) {
-      const v = r / (rows - 1); // 0 at shoulder collar (y=1.34) .. 1 at lower hem (y=0.12)
-      const y = 1.34 - v * 1.22;
-      const radX = 0.232 + Math.pow(v, 0.92) * 0.215;
-      const radZ = 0.194 + Math.pow(v, 0.92) * 0.215;
+      const v = r / (rows - 1); // 0 at shoulder collar (y=1.285) .. 1 at lower hem (y=0.12)
+      const y = 1.285 - v * 1.165;
+      const collarEase = Math.min(1, v / 0.24);
+      const radX = 0.21 + Math.pow(v, 0.88) * 0.238;
+      const radZ = 0.174 + Math.pow(v, 0.88) * 0.236;
 
       // Angular span from front embroidered placket (`0.84π` near `-Z` front opening) back to flank (`0.45π`)
       for (let c = 0; c < cols; c++) {
         const u = c / (cols - 1);
         const absTheta = (0.84 - u * 0.39) * Math.PI;
         const theta = side * absTheta;
-        // Raised lapel edge fold at c=0 + natural vertical wool pleats
-        const lapelThickness = c === 0 ? 0.008 : c === 1 ? 0.012 : 0;
-        const pleat = Math.sin(u * Math.PI * 3.5) * 0.012 * (0.25 + v * 0.75) + lapelThickness;
+        // Raised lapel edge fold at c=0 + natural vertical wool pleats (tapered smoothly at collar seam)
+        const lapelThickness = (c === 0 ? 0.008 : c === 1 ? 0.012 : 0) * collarEase;
+        const pleat =
+          Math.sin(u * Math.PI * 3.5) * 0.012 * collarEase * (0.25 + v * 0.75) + lapelThickness;
         const vx = (radX + pleat) * Math.sin(theta);
-        const vz = (radZ + pleat) * Math.cos(theta) + 0.014;
+        const vz = (radZ + pleat) * Math.cos(theta) + 0.01;
 
         let b0 = 2; // chest
         let w0 = 1;
@@ -1958,19 +1955,19 @@ export function createOdysseus3DRig(maxAniso: number, isSoftwareGl: boolean): Od
   const cowlVerts: number[] = [];
   const cowlIdx: number[] = [];
   for (let r = 0; r < 4; r++) {
-    const tR = r / 3; // 0 inner neck .. 1 flush shoulder & upper-back hood drape
+    const tR = r / 3; // 0 inner neck .. 1 tailored shoulder & V-back capelet collar tucked strictly beneath hair!
     for (let c = 0; c < cowlCols; c++) {
       const u = c / (cowlCols - 1);
-      const theta = (u - 0.5) * Math.PI * 1.48;
+      const theta = (u - 0.5) * Math.PI * 1.44;
       const backFactor = Math.max(0, Math.cos(theta));
       const sideFactor = Math.abs(Math.sin(theta));
-      const radX = 0.128 + tR * (0.126 + sideFactor * 0.018);
-      const radZ = 0.122 + tR * (0.124 + backFactor * 0.068);
-      // Slopes downward snugly onto the shoulder caps (`sideFactor`) and V-dips down the back (`backFactor`)
+      const radX = 0.114 + tR * (0.098 + sideFactor * 0.014);
+      const radZ = 0.106 + tR * (0.072 + backFactor * 0.02);
+      // Slopes snugly onto shoulders (`vz <= 0.208m`) with gold V-piping dipping cleanly below hair tips (`y ~ 1.09m`)
       const vy =
-        0.112 - tR * (0.128 + sideFactor * 0.036 + Math.pow(backFactor, 1.5) * 0.082);
+        0.068 - tR * (0.122 + sideFactor * 0.028 + Math.pow(backFactor, 1.45) * 0.068);
       const vx = radX * Math.sin(theta);
-      const vz = radZ * Math.cos(theta) + 0.018;
+      const vz = radZ * Math.cos(theta) + 0.01;
       cowlVerts.push(vx, vy, vz);
       if (r === 3) {
         cowlPts.push(new THREE.Vector3(vx, vy, vz));
@@ -2562,14 +2559,15 @@ export function updateOdysseus3DRig(rig: Odysseus3DRig, state: Odysseus3DUpdateS
     THREE.MathUtils.clamp(state.headPitchOffsetRad ?? 0, -0.36, 0.46) - totalSpineTiltX * 0.65;
   rig.neckHeadBone.rotation.set(headPitch, headYaw, -turnLean * 0.25);
 
-  // Wavy cascading hair swings gently out behind the collar on stride & turn while remaining strictly below the hat brim
-  const hairBillow = THREE.MathUtils.clamp(
-    0.025 + amp * (0.065 + sprint * 0.075) + Math.sin(phase * 2) * 0.016 * amp,
-    0.02,
-    0.165
-  );
+  // Wavy cascading hair swings gently out behind the collar on stride, turn, and upward gaze while remaining strictly below the hat brim
+  const upwardGazeHairGuard = Math.max(0, headPitch) * 0.72;
+  const hairBillow =
+    0.012 +
+    upwardGazeHairGuard +
+    amp * (0.065 + sprint * 0.03) +
+    Math.sin(phase * 2) * 0.016 * amp;
   rig.hairCascadeGroup.rotation.x = -hairBillow;
-  rig.hairCascadeGroup.rotation.z = -turnLean * 0.28;
+  rig.hairCascadeGroup.rotation.z = -turnLean * 0.24;
 
   rig.beardPivot.rotation.x = computeOdysseusBeardPitchRad(
     headPitch,
@@ -2582,6 +2580,7 @@ export function updateOdysseus3DRig(rig: Odysseus3DRig, state: Odysseus3DUpdateS
 
   // 5. Step Real-Time Verlet Cloth Physics on Odysseus's Voluminous Solar-Embroidered Back Robe!
   const approxYawVel = -turnLean * 14.0;
+  const shoulderShiftZ = Math.sin(totalSpineTiltX) * 0.39;
   rig.clothSim.step({
     dtSec: dt,
     forwardSpeed01: amp,
@@ -2592,6 +2591,9 @@ export function updateOdysseus3DRig(rig: Odysseus3DRig, state: Odysseus3DUpdateS
     magicLift01: Math.max(raise * 0.45, spread),
     leftHipPitchRad: gait.leftLeg.hipPitchRad,
     rightHipPitchRad: gait.rightLeg.hipPitchRad,
+    shoulderShiftX: gait.pelvisSwayX,
+    shoulderBobY: breathY + gait.pelvisBobY,
+    shoulderShiftZ,
   });
 
   const clothPosAttr = rig.clothRobeMesh.geometry.getAttribute('position') as THREE.BufferAttribute;
