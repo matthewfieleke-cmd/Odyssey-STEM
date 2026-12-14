@@ -87,3 +87,22 @@ test('3D cylindrical ridge projection foreshortens top/bottom poles and shifts r
     `Expected ridge ${centerRidge.id} to shift upward when rolled forward (${movedCenter.yNorm01} < ${centerRidge.yNorm01})`
   );
 });
+
+test('walkingMode scales down mobile thumb-wheel thrust to fine-grained step increments and stops promptly without runaway coasting', () => {
+  const wheel = createVirtualScrollWheelState();
+  grabVirtualScrollWheel(wheel);
+
+  // Barely nudging thumb upward by 10px emits a gentle ~0.15 walking thrust unit (not 68+ cosmic flight units!)
+  const gentleNudge = dragVirtualScrollWheel(wheel, -10, 0.06, { walkingMode: true });
+  assert.ok(
+    gentleNudge.thrustUnits > 0.1 && gentleNudge.thrustUnits < 0.25,
+    `Expected fine-grained walking thrust (~0.15) for 10px thumb nudge, got ${gentleNudge.thrustUnits}`
+  );
+
+  // Releasing after a gentle roll stops immediately with zero unintended coasting
+  releaseVirtualScrollWheel(wheel, { walkingMode: true });
+  assert.equal(wheel.omegaRadPerSec, 0, 'Gentle thumb release in walkingMode stops immediately');
+  const postRelease = stepVirtualScrollWheel(wheel, 0.016, { walkingMode: true });
+  assert.equal(postRelease.thrustUnits, 0);
+});
+

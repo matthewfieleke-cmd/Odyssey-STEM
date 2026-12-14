@@ -87,7 +87,7 @@ export interface GreatHallWebglStageOptions {
 export interface GreatHallWebglStageHandle {
   applyScrollThrust: (
     thrustUnits: number,
-    options?: { sprintHeld?: boolean; isContinuousKey?: boolean }
+    options?: { sprintHeld?: boolean; isContinuousKey?: boolean; isTouchWheel?: boolean }
   ) => void;
   applyStickMove: (
     moveRight: number,
@@ -2237,7 +2237,7 @@ export function mountGreatHallWebglStage(
   return {
     applyScrollThrust(
       thrustUnits: number,
-      thrustOpts?: { sprintHeld?: boolean; isContinuousKey?: boolean }
+      thrustOpts?: { sprintHeld?: boolean; isContinuousKey?: boolean; isTouchWheel?: boolean }
     ) {
       applyGreatHallScrollThrust(navState, thrustUnits, lastAimedRef, thrustOpts);
       ensureMotionLoop();

@@ -17,7 +17,7 @@ export const TERN_TO_WIZARD_DURATION_MS = 1950;
 export const HALL_START_Z = -3.4;
 export const HALL_MIN_Z = -61.5; // Far altar lancet dais
 export const HALL_MAX_Z = -1.8; // Grand entrance threshold
-export const HALL_NAVE_HALF_WIDTH_X = 4.85; // Full 9.7m table-free polished stone nave width
+export const HALL_NAVE_HALF_WIDTH_X = 5.55; // Full 11.1m polished stone nave width right up beside the Gothic piers
 export const HALL_ARCHWAY_X = 7.2; // Left (-7.2m) & Right (+7.2m) open Gothic portals
 
 /** Tears of the Kingdom brisk traversal speeds (m/s) + legacy constant for compatibility. */
@@ -29,8 +29,8 @@ export const MAX_DIGNIFIED_WALK_MPS = TOTK_JOG_MPS;
 export const CAMERA_MIN_PITCH_RAD = -1.01;
 export const CAMERA_MAX_PITCH_RAD = 1.26;
 
-/** Silky continuous portal crossing glide duration (seconds). */
-export const PORTAL_GLIDE_DURATION_SEC = 0.65;
+/** Silky portal threshold step-across duration (seconds) once Odysseus reaches the archway sill. */
+export const PORTAL_GLIDE_DURATION_SEC = 0.48;
 
 export type HallSide = 'left' | 'right';
 
@@ -369,8 +369,10 @@ export function clampToGreatHallFloor(
   }
 
   const clampedX = clampHall(x, -maxAbsX, maxAbsX);
+  // Trigger room entry ONLY when Odysseus purposefully steps across the actual golden archway sill (|x| >= 6.38m),
+  // allowing him to walk freely right up beside any archway (|x| = 5.55..6.30m) under 100% manual control!
   const insidePortalArchway =
-    matchedBay && Math.abs(clampedX) >= 5.25 && Math.abs(clampedZ - matchedBay.worldZ) <= 2.05
+    matchedBay && Math.abs(clampedX) >= 6.38 && Math.abs(clampedZ - matchedBay.worldZ) <= 1.85
       ? matchedBay
       : null;
 
@@ -589,7 +591,7 @@ export function engageArchwayAutoGlide(
   const arch = getArchwayBySubjectId(subjectId);
   const distToArch = Math.hypot(arch.worldX - state.wizardX, arch.worldZ - state.wizardZ);
   state.cursorSteerX = null;
-  if (distToArch <= 4.4) {
+  if (distToArch <= 2.1 && Math.abs(state.wizardX) >= 5.4) {
     beginArchwayWalkThrough(state, subjectId);
     return;
   }
@@ -602,13 +604,14 @@ export function engageArchwayAutoGlide(
  *     propels Odysseus briskly along `(-sin(gazeYaw), -cos(gazeYaw))` across the full 2D floor.
  *   • `thrustUnits < 0` (rolling mouse wheel BACKWARD / toward user, `deltaY > 0`)
  *     moves Odysseus toward the camera.
- *   • Rapid consecutive forward rolls (`< 250ms`) or `options.sprintHeld` engage Sprint Boost (`7.2 m/s`)!
+ *   • Never hijacks player control near archways: Odysseus stays 100% steerable right up to the
+ *     portal sill and only enters when his body physically steps across the `|x| >= 6.38m` threshold!
  */
 export function applyGreatHallScrollThrust(
   state: GreatHallNavigationState,
   thrustUnits: number,
-  aimedArchway: AimedArchwayMatch | null,
-  options?: { sprintHeld?: boolean; isContinuousKey?: boolean }
+  _aimedArchway: AimedArchwayMatch | null,
+  options?: { sprintHeld?: boolean; isContinuousKey?: boolean; isTouchWheel?: boolean }
 ): void {
   if (!Number.isFinite(thrustUnits) || Math.abs(thrustUnits) < 1e-4) return;
 
@@ -620,7 +623,7 @@ export function applyGreatHallScrollThrust(
     if (thrustUnits < -0.2 && state.crossingProgress01 < 0.55) {
       state.crossingSubjectId = null;
       state.crossingProgress01 = 0;
-      state.targetWizardX = clampHall(state.wizardX * 0.65, -HALL_NAVE_HALF_WIDTH_X, HALL_NAVE_HALF_WIDTH_X);
+      state.targetWizardX = clampHall(state.wizardX * 0.78, -HALL_NAVE_HALF_WIDTH_X, HALL_NAVE_HALF_WIDTH_X);
       state.targetWizardZ = state.wizardZ;
     } else if (thrustUnits > 0) {
       state.crossingProgress01 = clampHall(
@@ -632,38 +635,31 @@ export function applyGreatHallScrollThrust(
     return;
   }
 
+  // Any manual scroll input during CTA auto-glide restores direct player control if reversing or on mobile wheel
   if (state.autoGlideSubjectId) {
-    if (thrustUnits < -0.15) {
+    if (thrustUnits < -0.05 || options?.isTouchWheel) {
       state.autoGlideSubjectId = null;
       state.targetWizardX = state.wizardX;
       state.targetWizardZ = state.wizardZ;
+      if (thrustUnits < 0) return;
     } else if (thrustUnits > 0.2) {
       state.sprintBoostTimerSec = 0.55;
       return;
     }
   }
 
-  // Detect rapid scroll-wheel flicks to engage Tears of the Kingdom Sprint Boost!
-  if (!options?.isContinuousKey && thrustUnits > 0.22) {
+  // Detect rapid desktop scroll-wheel flicks to engage Tears of the Kingdom Sprint Boost (disabled on mobile touch wheel for fine precision)
+  if (!options?.isContinuousKey && !options?.isTouchWheel && thrustUnits > 0.22) {
     if (state.lastForwardScrollAgeSec <= 0.25) {
       state.sprintBoostTimerSec = 0.65;
     }
     state.lastForwardScrollAgeSec = 0;
   }
 
-  // If close and aimed right into an open Gothic portal while scrolling forward, glide smoothly through!
-  if (
-    thrustUnits > 0.08 &&
-    aimedArchway &&
-    aimedArchway.readyForScrollEntry
-  ) {
-    beginArchwayWalkThrough(state, aimedArchway.archway.subjectId);
-    return;
-  }
-
-  const isSprinting = state.sprintHeld || state.sprintBoostTimerSec > 0;
+  const isSprinting =
+    !options?.isTouchWheel && (state.sprintHeld || state.sprintBoostTimerSec > 0);
   const metersPerThrustUnit = isSprinting ? 3.1 : 2.35;
-  const maxLeadMeters = isSprinting ? 9.2 : 6.8;
+  const maxLeadMeters = options?.isTouchWheel ? 2.4 : isSprinting ? 9.2 : 6.8;
 
   const forwardX = -Math.sin(state.gazeYaw);
   const forwardZ = -Math.cos(state.gazeYaw);
@@ -679,11 +675,6 @@ export function applyGreatHallScrollThrust(
   const rawTargetX = anchorX + stepVecX;
   const rawTargetZ = anchorZ + stepVecZ;
   const clamped = clampToGreatHallFloor(rawTargetX, rawTargetZ);
-
-  if (clamped.insidePortalArchway && thrustUnits > 0) {
-    beginArchwayWalkThrough(state, clamped.insidePortalArchway.subjectId);
-    return;
-  }
 
   const leadDx = clamped.x - state.wizardX;
   const leadDz = clamped.z - state.wizardZ;
@@ -707,7 +698,7 @@ export function applyGreatHallStickMove(
   moveRight: number,
   moveForward: number,
   dtSec: number,
-  aimedArchway: AimedArchwayMatch | null,
+  _aimedArchway: AimedArchwayMatch | null,
   sprintHeld = false
 ): void {
   const mr = Number.isFinite(moveRight) ? clampHall(moveRight, -1, 1) : 0;
@@ -716,14 +707,9 @@ export function applyGreatHallStickMove(
   state.sprintHeld = sprintHeld;
   if (mag < 1e-3 || state.crossingSubjectId) return;
 
-  // Manual stick deflection overrides scripted auto-glide so player always stays in direct control
-  if (state.autoGlideSubjectId && (mf < -0.2 || Math.abs(mr) > 0.35)) {
+  // Any manual stick movement immediately overrides scripted CTA auto-glide so player stays in direct control
+  if (state.autoGlideSubjectId) {
     state.autoGlideSubjectId = null;
-  }
-
-  if (mf > 0.45 && aimedArchway && aimedArchway.readyForScrollEntry) {
-    beginArchwayWalkThrough(state, aimedArchway.archway.subjectId);
-    return;
   }
 
   const dt = clampHall(dtSec, 0, 0.12);
@@ -742,10 +728,6 @@ export function applyGreatHallStickMove(
   const rawX = state.wizardX + worldVx * (dt + leadSec);
   const rawZ = state.wizardZ + worldVz * (dt + leadSec);
   const clamped = clampToGreatHallFloor(rawX, rawZ);
-  if (clamped.insidePortalArchway && mf > 0.15) {
-    beginArchwayWalkThrough(state, clamped.insidePortalArchway.subjectId);
-    return;
-  }
   state.targetWizardX = clamped.x;
   state.targetWizardZ = clamped.z;
 }
@@ -759,6 +741,11 @@ export function applyGreatHallLookDelta(
   dPitchRad: number
 ): void {
   if (state.crossingSubjectId) return;
+  if (state.autoGlideSubjectId && (Math.abs(dYawRad) > 0.015 || Math.abs(dPitchRad) > 0.015)) {
+    state.autoGlideSubjectId = null;
+    state.targetWizardX = state.wizardX;
+    state.targetWizardZ = state.wizardZ;
+  }
   state.targetGazeYaw += dYawRad;
   if (Math.abs(dPitchRad) > 1e-6) {
     state.pitchDrivenByCursor = false;
@@ -815,10 +802,14 @@ export function resolveAimedArchway(
     const focusStrength01 = clampHall(angleFactor * 0.72 + distFactor * 0.38, 0, 1);
 
     const facingOutward =
-      (arch.side === 'left' && lookDirX < -0.26) ||
-      (arch.side === 'right' && lookDirX > 0.26);
+      (arch.side === 'left' && lookDirX < -0.34) ||
+      (arch.side === 'right' && lookDirX > 0.34);
     const readyForScrollEntry =
-      facingOutward && dist <= 9.6 && angleRad <= 0.54;
+      facingOutward &&
+      dist <= 3.1 &&
+      Math.abs(wizardX) >= 4.75 &&
+      Math.abs(wizardZ - arch.worldZ) <= 2.15 &&
+      angleRad <= 0.48;
 
     const score = focusStrength01 + (readyForScrollEntry ? 0.35 : 0);
     if (score > bestScore) {
@@ -870,7 +861,7 @@ export function stepGreatHallState(
     const p = state.crossingProgress01;
     const s = p * (0.45 + 0.55 * smoothstepHall01(p));
 
-    const destX = arch.side === 'left' ? arch.worldX - 0.35 : arch.worldX + 0.35;
+    const destX = arch.side === 'left' ? -6.95 : 6.95;
     const destZ = arch.worldZ;
     const destYaw = arch.side === 'left' ? Math.PI * 0.5 : -Math.PI * 0.5;
 
@@ -885,20 +876,21 @@ export function stepGreatHallState(
     state.gazePitch = dampHall(state.gazePitch, 0.04, 10, dt);
     state.wizardBodyYaw = dampAngle(state.wizardBodyYaw, destYaw, 16, dt);
 
-    crossingBloom01 = smoothstepHall01(clampHall((p - 0.32) / 0.68, 0, 1));
+    // Reach 100% opaque transition curtain by p = 0.84 so camera never clips into the portal plane!
+    crossingBloom01 = smoothstepHall01(clampHall((p - 0.12) / 0.72, 0, 1));
 
     if (state.crossingProgress01 >= 1) {
       completedEntrySubjectId = state.crossingSubjectId;
     }
   } else if (state.autoGlideSubjectId) {
     const arch = getArchwayBySubjectId(state.autoGlideSubjectId);
-    const approachX = arch.side === 'left' ? -5.35 : 5.35;
+    const approachX = arch.side === 'left' ? -6.15 : 6.15;
     const approachZ = arch.worldZ;
     const toBayDx = approachX - state.wizardX;
     const toBayDz = approachZ - state.wizardZ;
     const toBayDist = Math.hypot(toBayDx, toBayDz);
 
-    // Aim gaze smoothly toward the portal opening as Odysseus glides across the nave
+    // Aim gaze smoothly toward the portal opening as Odysseus walks purposefully into the bay
     const lookDx = arch.worldX - state.wizardX;
     const lookDz = arch.worldZ - state.wizardZ;
     const desiredYaw = Math.atan2(-lookDx, -lookDz);
@@ -907,10 +899,10 @@ export function stepGreatHallState(
     state.gazeYaw = dampAngle(state.gazeYaw, desiredYaw, 8.5, dt);
     state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 9.0, dt);
 
-    state.sprintBlend01 = dampHall(state.sprintBlend01, 0.92, 9.0, dt);
-    const glideSpeed = clampHall(8.2 + toBayDist * 0.44, 8.2, 18.0);
+    state.sprintBlend01 = dampHall(state.sprintBlend01, 0.78, 8.0, dt);
+    const glideSpeed = clampHall(5.4 + toBayDist * 0.14, 5.4, TOTK_SPRINT_MPS);
 
-    if (toBayDist <= 1.15) {
+    if (toBayDist <= 0.45) {
       beginArchwayWalkThrough(state, arch.subjectId);
     } else {
       const stepLen = Math.min(toBayDist, glideSpeed * dt);
@@ -1056,7 +1048,7 @@ export function stepGreatHallState(
     ? 0
     : Math.abs(Math.sin(state.stridePhaseRad)) * (0.022 + state.sprintBlend01 * 0.014) * strideAmplitude01;
 
-  const maxCamAbsX = state.crossingSubjectId ? 7.8 : 5.72;
+  const maxCamAbsX = state.crossingSubjectId ? 6.45 : 5.72;
   const sphericalCam = computeTotkSphericalCamera({
     anchorX: state.wizardX,
     anchorZ: state.wizardZ,

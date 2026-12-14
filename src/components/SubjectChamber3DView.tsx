@@ -47,6 +47,7 @@ import type { SpatialRoomItem } from './SpatialRoomStage';
 import {
   GREAT_HALL_TEXTURE_URLS,
   SUBJECT_WORLD_IMAGE_URLS,
+  loadSubjectWorldImage,
 } from './spatialWorldAssets';
 import { VirtualHapticScrollWheel } from './VirtualHapticScrollWheel';
 
@@ -90,6 +91,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const portalVeilRef = useRef<HTMLDivElement | null>(null);
+  const arrivalVeilRef = useRef<HTMLDivElement | null>(null);
   const stageHandleRef = useRef<SubjectChamberWebglStageHandle | null>(null);
   const soundscapeRef = useRef<GreatHallSoundscapeController | null>(null);
   const stopTransfigAudioRef = useRef<(() => void) | null>(null);
@@ -383,6 +385,12 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     stageHandleRef.current?.updateCardsData(items);
   }, [items]);
 
+  // Pre-decode destination Level-3 Lessons panorama immediately upon entering the Subject Chamber
+  // so the very first Odysseus -> Odie card dive transitions into SubtopicLessonsView with zero image-decode stall.
+  useEffect(() => {
+    loadSubjectWorldImage(subjectId, 'lessons');
+  }, [subjectId]);
+
   // Single-stage continuous in-world 3D `Odysseus -> Golden-Teal Vortex -> 3D Odie -> Card Dive` launcher
   const triggerInWorld3DSubtopicDive = useCallback(
     (cardIdx: number) => {
@@ -430,12 +438,15 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
 
     let lastUiSyncMs = 0;
 
+    const preloadedVista = loadSubjectWorldImage(subjectId, 'subtopics');
+
     const handle = mountSubjectChamberWebglStage({
       container: mountEl,
       subjectId,
       cardCount: items.length,
       cardsData: items,
       worldVistaUrl: SUBJECT_WORLD_IMAGE_URLS[subjectId],
+      preloadedVistaImage: preloadedVista,
       hallTextureUrls: GREAT_HALL_TEXTURE_URLS,
       initiallyConjured: initiallyConjuredRef.current,
       returningFromCardIndex: initialReturnCardIdx >= 0 ? initialReturnCardIdx : null,
@@ -520,7 +531,29 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     stageHandleRef.current = handle;
     pushCardStateToWebgl();
 
+    let arrivalRaf1 = 0;
+    let arrivalRaf2 = 0;
+    if (arrivalVeilRef.current) {
+      if (initialReturnCardIdx >= 0 || prefersReduced) {
+        arrivalVeilRef.current.style.opacity = '0';
+      } else {
+        arrivalVeilRef.current.style.transition = 'none';
+        arrivalVeilRef.current.style.opacity = '1';
+        arrivalRaf1 = window.requestAnimationFrame(() => {
+          arrivalRaf2 = window.requestAnimationFrame(() => {
+            if (arrivalVeilRef.current) {
+              arrivalVeilRef.current.style.transition =
+                'opacity 260ms cubic-bezier(0.16, 1, 0.3, 1)';
+              arrivalVeilRef.current.style.opacity = '0';
+            }
+          });
+        });
+      }
+    }
+
     return () => {
+      if (arrivalRaf1) window.cancelAnimationFrame(arrivalRaf1);
+      if (arrivalRaf2) window.cancelAnimationFrame(arrivalRaf2);
       handle.dispose();
       stageHandleRef.current = null;
     };
@@ -1053,7 +1086,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   const handleVirtualWheelThrust = useCallback(
     (thrustUnits: number) => {
       unlockAudioAndStartScore();
-      stageHandleRef.current?.applyScrollThrust(thrustUnits * 0.95);
+      stageHandleRef.current?.applyScrollThrust(thrustUnits, { isTouchWheel: true });
     },
     [unlockAudioAndStartScore]
   );
@@ -1091,6 +1124,19 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
             'radial-gradient(circle at 50% 48%, rgba(254, 243, 199, 0.96) 0%, rgba(45, 212, 191, 0.72) 38%, rgba(7, 11, 19, 0.98) 100%)',
         }}
         className="pointer-events-none absolute inset-0 z-25"
+      />
+
+      {/* Seamless Warm Obsidian-Gold Arrival Curtain matching Great Hall portal threshold fade */}
+      <div
+        ref={arrivalVeilRef}
+        data-testid="chamber-arrival-veil"
+        aria-hidden="true"
+        style={{
+          opacity: initialReturnCardIdx >= 0 ? 0 : 1,
+          background:
+            'radial-gradient(circle at 50% 48%, rgba(36, 27, 16, 1) 0%, rgba(9, 13, 22, 1) 74%)',
+        }}
+        className="pointer-events-none absolute inset-0 z-50"
       />
 
       {/* Clickable Freestanding Return Portal Target (visible from both front & rear of the 3D Gothic doorway!) */}
@@ -1229,9 +1275,10 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         </div>
       </header>
 
-      {/* Right-Edge Tactile Virtual Haptic Scroll Wheel */}
+      {/* Right-Edge Tactile Virtual Haptic Scroll Wheel (calibrated walkingMode) */}
       <VirtualHapticScrollWheel
         onThrust={handleVirtualWheelThrust}
+        walkingMode={true}
         tactileController={tactileRef.current}
         soundMuted={soundMuted}
         depthProgress01={roomProgress01}

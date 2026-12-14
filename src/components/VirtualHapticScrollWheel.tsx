@@ -23,6 +23,8 @@ export interface VirtualHapticScrollWheelProps {
   hidden?: boolean;
   /** Optional custom accessible label for non-space contexts such as the Great Hall. */
   ariaLabel?: string;
+  /** Enables fine-grained meter-scale thrust & prompt stopping for on-foot 3D character walking. */
+  walkingMode?: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export const VirtualHapticScrollWheel: React.FC<VirtualHapticScrollWheelProps> =
   depthProgress01 = 0,
   hidden = false,
   ariaLabel = 'Virtual haptic scroll wheel: roll upward to fly deeper into space, roll downward to fly back out',
+  walkingMode = false,
 }) => {
   const wheelStateRef = useRef(createVirtualScrollWheelState());
   const pointerSessionRef = useRef<{
@@ -60,6 +63,8 @@ export const VirtualHapticScrollWheel: React.FC<VirtualHapticScrollWheelProps> =
   soundMutedRef.current = soundMuted;
   const tactileRef = useRef(tactileController);
   tactileRef.current = tactileController;
+  const walkingModeRef = useRef(walkingMode);
+  walkingModeRef.current = walkingMode;
 
   const [ridges, setRidges] = useState<ProjectedWheelKnurlRidge[]>(() =>
     projectVirtualWheelRidges(0)
@@ -82,8 +87,12 @@ export const VirtualHapticScrollWheel: React.FC<VirtualHapticScrollWheelProps> =
         : 0.016;
       lastFrameTsRef.current = nowMs;
 
-      const step = stepVirtualScrollWheel(wheelStateRef.current, dtSec);
-      if (Math.abs(step.thrustUnits) > 0.05) {
+      const isWalk = walkingModeRef.current;
+      const step = stepVirtualScrollWheel(wheelStateRef.current, dtSec, {
+        walkingMode: isWalk,
+      });
+      const minEmit = isWalk ? 0.002 : 0.05;
+      if (Math.abs(step.thrustUnits) > minEmit) {
         onThrustRef.current(step.thrustUnits);
       }
       if (step.detentTicks > 0) {
@@ -151,8 +160,12 @@ export const VirtualHapticScrollWheel: React.FC<VirtualHapticScrollWheelProps> =
 
     if (Math.abs(deltaY) < 0.1) return;
 
-    const out = dragVirtualScrollWheel(wheelStateRef.current, deltaY, dtSec);
-    if (Math.abs(out.thrustUnits) > 0.05) {
+    const isWalk = walkingModeRef.current;
+    const out = dragVirtualScrollWheel(wheelStateRef.current, deltaY, dtSec, {
+      walkingMode: isWalk,
+    });
+    const minEmit = isWalk ? 0.002 : 0.05;
+    if (Math.abs(out.thrustUnits) > minEmit) {
       onThrustRef.current(out.thrustUnits);
     }
     if (out.detentTicks > 0) {
@@ -171,16 +184,21 @@ export const VirtualHapticScrollWheel: React.FC<VirtualHapticScrollWheelProps> =
 
     sess.pointerId = null;
     setIsGrabbed(false);
-    releaseVirtualScrollWheel(wheelStateRef.current);
+    releaseVirtualScrollWheel(wheelStateRef.current, {
+      walkingMode: walkingModeRef.current,
+    });
     ensureCoastLoop();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const isWalk = walkingModeRef.current;
     if (e.key === 'ArrowUp' || e.key === 'PageUp') {
       e.preventDefault();
       e.stopPropagation();
-      const out = dragVirtualScrollWheel(wheelStateRef.current, -18, 0.016);
-      releaseVirtualScrollWheel(wheelStateRef.current);
+      const out = dragVirtualScrollWheel(wheelStateRef.current, -18, 0.016, {
+        walkingMode: isWalk,
+      });
+      releaseVirtualScrollWheel(wheelStateRef.current, { walkingMode: isWalk });
       onThrustRef.current(out.thrustUnits);
       tactileRef.current?.onWheelDetentTick(0.45, soundMutedRef.current);
       syncVisuals();
@@ -188,8 +206,10 @@ export const VirtualHapticScrollWheel: React.FC<VirtualHapticScrollWheelProps> =
     } else if (e.key === 'ArrowDown' || e.key === 'PageDown') {
       e.preventDefault();
       e.stopPropagation();
-      const out = dragVirtualScrollWheel(wheelStateRef.current, 18, 0.016);
-      releaseVirtualScrollWheel(wheelStateRef.current);
+      const out = dragVirtualScrollWheel(wheelStateRef.current, 18, 0.016, {
+        walkingMode: isWalk,
+      });
+      releaseVirtualScrollWheel(wheelStateRef.current, { walkingMode: isWalk });
       onThrustRef.current(out.thrustUnits);
       tactileRef.current?.onWheelDetentTick(0.45, soundMutedRef.current);
       syncVisuals();

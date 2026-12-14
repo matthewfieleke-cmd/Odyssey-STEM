@@ -70,3 +70,105 @@ test('VerletRobeClothSim billows backward (+Z) when walking forward, swirls late
     assert.ok(Number.isFinite(py) && py >= 0.059);
   }
 });
+
+test('sculpted wavy wizard hair stays strictly below hat brim and beard never clips into chest tunic while walking', async () => {
+  const {
+    buildFlowingWizardHairGeometry,
+    buildSculptedWizardBeardGeometry,
+    computeOdysseusBeardPitchRad,
+  } = await import('./odyssey3dActors');
+
+  const { backMantle, templeWaves } = buildFlowingWizardHairGeometry();
+  const beardGeo = buildSculptedWizardBeardGeometry();
+
+  // 1. Hair clearance & crown-coverage check in headPivot space:
+  //    hairCascadeGroup is at (0, 0.158, 0.006); hatBand sits at r = 0.142m, and hatBrim sits >= 0.224m near crown
+  //    (sloping to ~0.205m at outer brim r = 0.34m).
+  //    Verify:
+  //      - backMantle tucks cleanly up inside the inner hatband (maxCrownY >= 0.195m) so zero bare pink skull shows.
+  //      - Inside the hatband (horizR <= 0.138m), every hair vertex stays strictly <= 0.222m (inside hat crown).
+  //      - Outside the hatband (horizR > 0.138m), every hair vertex stays strictly <= 0.196m (below hat brim).
+  let maxBackCrownY = -Infinity;
+  for (const billow of [0, -0.165]) {
+    const cosB = Math.cos(billow);
+    const sinB = Math.sin(billow);
+    for (const geo of [backMantle, templeWaves]) {
+      const pos = geo.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        const rotY = y * cosB - z * sinB;
+        const rotZ = y * sinB + z * cosB;
+        const headPivotY = 0.158 + rotY;
+        const headPivotZ = 0.006 + rotZ;
+        const horizR = Math.hypot(x, headPivotZ);
+
+        if (geo === backMantle && billow === 0) {
+          maxBackCrownY = Math.max(maxBackCrownY, headPivotY);
+        }
+
+        const maxAllowedY = horizR <= 0.138 ? 0.222 : 0.196;
+        assert.ok(
+          headPivotY <= maxAllowedY,
+          `Hair vertex poked toward hat brim at horizR=${horizR.toFixed(4)}m: headPivotY=${headPivotY.toFixed(4)}m > ${maxAllowedY}m`
+        );
+      }
+    }
+  }
+  assert.ok(
+    maxBackCrownY >= 0.195,
+    `Expected back hair mantle to tuck up inside hatband (>= 0.195m), got ${maxBackCrownY.toFixed(4)}m`
+  );
+
+  // 2. Outward front normal check on sculpted beard (`phi = PI/2` -> front `-Z` normal.z < -0.5)
+  const beardPos = beardGeo.getAttribute('position');
+  const beardNorm = beardGeo.getAttribute('normal');
+  let frontSampleChecked = false;
+  for (let i = 0; i < beardPos.count; i++) {
+    if (beardPos.getY(i) < -0.1 && beardPos.getY(i) > -0.25 && beardPos.getZ(i) < -0.09 && Math.abs(beardPos.getX(i)) < 0.015) {
+      assert.ok(beardNorm.getZ(i) < -0.4, `Expected outward front (-Z) normal on beard, got ${beardNorm.getZ(i)}`);
+      frontSampleChecked = true;
+    }
+  }
+  assert.ok(frontSampleChecked, 'Verified front beard normal sample');
+
+  // 3. Walking & sprinting beard clearance across all camera pitches (-0.36 .. +0.46 rad) and 64 gait phases:
+  //    Chest tunic front surface sits at z = -0.1672m in chestBone space.
+  //    Verify lower beard centerline/rear never crosses behind -0.175m on any stride frame!
+  const cameraPitches = [-0.36, -0.15, 0, 0.2, 0.46];
+  for (const camPitch of cameraPitches) {
+    for (const sprint of [0, 0.85]) {
+      for (let step = 0; step < 64; step++) {
+        const phase = (step / 64) * Math.PI * 2;
+        const gait = evaluateNaturalHumanGait(phase, 1.0, sprint);
+        const totalSpineTiltX = gait.spineForwardTiltX;
+        const headPitch = camPitch - totalSpineTiltX * 0.65;
+        const beardPitch = computeOdysseusBeardPitchRad(
+          headPitch,
+          totalSpineTiltX,
+          1.0,
+          phase,
+          step / 60
+        );
+
+        // Transform lower beard tip (local y = -0.34, rear local z = -0.055) -> headPivot -> chestBone
+        const by0 = -0.34;
+        const bz0 = -0.055;
+        const by1 = 0.118 + (by0 * Math.cos(beardPitch) - bz0 * Math.sin(beardPitch));
+        const bz1 = -0.126 + (by0 * Math.sin(beardPitch) + bz0 * Math.cos(beardPitch));
+
+        const chestZ = -0.01 + (by1 * Math.sin(headPitch) + bz1 * Math.cos(headPitch));
+        assert.ok(
+          chestZ < -0.185,
+          `Lower beard clipped toward chest tunic (chestZ=${chestZ.toFixed(4)}m vs tunic -0.1672m) at camPitch=${camPitch}, phase=${phase.toFixed(2)}`
+        );
+      }
+    }
+  }
+
+  backMantle.dispose();
+  templeWaves.dispose();
+  beardGeo.dispose();
+});
+

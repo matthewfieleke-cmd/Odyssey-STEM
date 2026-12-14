@@ -20,6 +20,22 @@ export const WHEEL_FRICTION_LAMBDA = 2.65;
 export const WHEEL_STOP_EPSILON_RAD_S = 0.08;
 export const WHEEL_THRUST_UNITS_PER_RAD = 440;
 
+/**
+ * Calibrated thrust scale & brisk stopping damping for 3D on-foot character walking
+ * (Great Hall & Subject Chambers), converting pixel-flight thrust units (440/rad) into
+ * natural meter-scale walking units (~0.96 units per 64px thumb stroke ≈ 2.2m walk,
+ * ~0.28m for an 8px micro-nudge) with prompt stop on thumb release.
+ */
+export const WALKING_WHEEL_THRUST_SCALE = 1 / 560;
+export const WALKING_WHEEL_FRICTION_LAMBDA = 12.0;
+export const WALKING_WHEEL_RELEASE_CUTOFF_RAD_S = 8.5;
+export const WALKING_WHEEL_MAX_COAST_OMEGA_RAD_S = 10.0;
+
+export interface VirtualWheelModeOptions {
+  /** True when driving on-foot 3D character locomotion rather than cosmic card flight. */
+  walkingMode?: boolean;
+}
+
 export interface VirtualScrollWheelState {
   /** Cumulative angular rotation of the wheel drum (radians). Positive = rolled upward/forward. */
   angleRad: number;
@@ -95,7 +111,8 @@ function consumeDetentCrossings(state: VirtualScrollWheelState): number {
 export function dragVirtualScrollWheel(
   state: VirtualScrollWheelState,
   deltaPxY: number,
-  dtSec: number
+  dtSec: number,
+  options?: VirtualWheelModeOptions
 ): VirtualWheelStepOutput {
   if (!state.isDragging) {
     state.isDragging = true;
@@ -117,11 +134,14 @@ export function dragVirtualScrollWheel(
   const speedNorm01 = clamp(Math.abs(state.omegaRadPerSec) / 16, 0, 1);
   state.glowEnergy01 = clamp(0.68 + speedNorm01 * 0.32, 0, 1);
 
-  const thrustUnits = clamp(
+  const rawThrust = clamp(
     dAngle * WHEEL_THRUST_UNITS_PER_RAD,
     -640,
     640
   );
+  const thrustUnits = options?.walkingMode
+    ? rawThrust * WALKING_WHEEL_THRUST_SCALE
+    : rawThrust;
 
   return {
     thrustUnits,
@@ -134,16 +154,21 @@ export function dragVirtualScrollWheel(
 /**
  * Releases thumb contact, letting the wheel coast smoothly on flywheel inertia if flicked.
  */
-export function releaseVirtualScrollWheel(state: VirtualScrollWheelState): void {
+export function releaseVirtualScrollWheel(
+  state: VirtualScrollWheelState,
+  options?: VirtualWheelModeOptions
+): void {
   state.isDragging = false;
-  if (Math.abs(state.omegaRadPerSec) < 0.85) {
+  const cutoff = options?.walkingMode
+    ? WALKING_WHEEL_RELEASE_CUTOFF_RAD_S
+    : 0.85;
+  if (Math.abs(state.omegaRadPerSec) < cutoff) {
     state.omegaRadPerSec = 0;
   } else {
-    state.omegaRadPerSec = clamp(
-      state.omegaRadPerSec,
-      -WHEEL_MAX_OMEGA_RAD_S,
-      WHEEL_MAX_OMEGA_RAD_S
-    );
+    const maxOmega = options?.walkingMode
+      ? WALKING_WHEEL_MAX_COAST_OMEGA_RAD_S
+      : WHEEL_MAX_OMEGA_RAD_S;
+    state.omegaRadPerSec = clamp(state.omegaRadPerSec, -maxOmega, maxOmega);
   }
 }
 
@@ -153,7 +178,8 @@ export function releaseVirtualScrollWheel(state: VirtualScrollWheelState): void 
  */
 export function stepVirtualScrollWheel(
   state: VirtualScrollWheelState,
-  dtSec: number
+  dtSec: number,
+  options?: VirtualWheelModeOptions
 ): VirtualWheelStepOutput {
   const dt = clamp(dtSec || 0.016, 0.001, 0.064);
 
@@ -181,7 +207,10 @@ export function stepVirtualScrollWheel(
     };
   }
 
-  const decay = Math.exp(-WHEEL_FRICTION_LAMBDA * dt);
+  const frictionLambda = options?.walkingMode
+    ? WALKING_WHEEL_FRICTION_LAMBDA
+    : WHEEL_FRICTION_LAMBDA;
+  const decay = Math.exp(-frictionLambda * dt);
   const nextOmega = state.omegaRadPerSec * decay;
   const avgOmega = (state.omegaRadPerSec + nextOmega) * 0.5;
   const dAngle = avgOmega * dt;
@@ -194,11 +223,14 @@ export function stepVirtualScrollWheel(
   const speedNorm01 = clamp(Math.abs(state.omegaRadPerSec) / 16, 0, 1);
   state.glowEnergy01 = clamp(0.28 + speedNorm01 * 0.72, 0, 1);
 
-  const thrustUnits = clamp(
+  const rawThrust = clamp(
     dAngle * WHEEL_THRUST_UNITS_PER_RAD * 0.92,
     -580,
     580
   );
+  const thrustUnits = options?.walkingMode
+    ? rawThrust * WALKING_WHEEL_THRUST_SCALE
+    : rawThrust;
 
   return {
     thrustUnits,

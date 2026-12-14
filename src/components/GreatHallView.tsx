@@ -37,6 +37,7 @@ import {
   GREAT_HALL_TEXTURE_URLS,
   SUBJECT_WORLD_IMAGE_URLS,
   getSpatialWorldMirrorX,
+  loadSubjectWorldImage,
 } from './spatialWorldAssets';
 import { VirtualHapticScrollWheel } from './VirtualHapticScrollWheel';
 
@@ -288,6 +289,26 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     }
   }, []);
 
+  // Pre-decode aimed Subject World panorama immediately and stagger-preload all 8 vistas once in the Hall
+  // so crossing any portal paints the full 360° dome synchronously on frame 0 with zero mobile hitch.
+  useEffect(() => {
+    if (aimedSubjectId) {
+      loadSubjectWorldImage(aimedSubjectId, 'subtopics');
+    }
+  }, [aimedSubjectId]);
+
+  useEffect(() => {
+    if (introState !== 'done') return;
+    const timers = GREAT_HALL_ARCHWAYS.map((arch, idx) =>
+      window.setTimeout(() => {
+        loadSubjectWorldImage(arch.subjectId, 'subtopics');
+      }, 160 + idx * 110)
+    );
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [introState]);
+
   // Mount Three.js WebGL Great Hall Stage ONCE (`useEffect(..., [])`)
   useEffect(() => {
     const mountEl = canvasMountRef.current;
@@ -378,7 +399,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
         btn.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -50%)`;
         btn.style.opacity = '1';
-        btn.style.pointerEvents = 'auto';
+        // Keep pointerEvents 'none' so touching/dragging the 3D viewport on mobile never hits an invisible
+        // floating portal button and hijacks Odysseus into auto-glide (keyboard focus/Enter & bottom CTA remain active).
+        btn.style.pointerEvents = 'none';
         btn.dataset.aimed = isAimed ? 'true' : 'false';
         btn.dataset.scrollReady = p.readyForScrollEntry ? 'true' : 'false';
 
@@ -470,7 +493,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const handleScrollThrust = useCallback(
     (
       thrustUnits: number,
-      thrustOpts?: { sprintHeld?: boolean; isContinuousKey?: boolean }
+      thrustOpts?: {
+        sprintHeld?: boolean;
+        isContinuousKey?: boolean;
+        isTouchWheel?: boolean;
+      }
     ) => {
       if (introStateRef.current !== 'done' && introStateRef.current !== 'dissolving') return;
       unlockHallSoundscape();
@@ -482,6 +509,13 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       }
     },
     [unlockHallSoundscape]
+  );
+
+  const handleTouchWheelThrust = useCallback(
+    (thrustUnits: number) => {
+      handleScrollThrust(thrustUnits, { isTouchWheel: true });
+    },
+    [handleScrollThrust]
   );
 
   // Native non-passive wheel listener so rolling forward propels Odysseus briskly without page bounce
@@ -977,9 +1011,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         </header>
       )}
 
-      {/* Right-Edge Mobile Machined 3D Knurled Haptic Scroll Wheel */}
+      {/* Right-Edge Mobile Machined 3D Knurled Haptic Scroll Wheel (calibrated walkingMode) */}
       <VirtualHapticScrollWheel
-        onThrust={handleScrollThrust}
+        onThrust={handleTouchWheelThrust}
+        walkingMode={true}
         tactileController={tactileRef.current}
         soundMuted={soundMuted}
         depthProgress01={aisleProgress01}
@@ -1042,13 +1077,13 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                   </div>
                   <p className="hidden truncate text-[11px] text-[#B8AFA0] sm:block">
                     {readyForScrollEntry
-                      ? `Aimed at ${focusedStats.name} — tap portal, scroll forward, or press Enter / A to glide inside`
-                      : 'Move cursor or Right Stick for 360° look · Scroll or Left Stick to jog · Tap any portal to glide inside'}
+                      ? `Near ${focusedStats.name} — walk straight through the archway or press Enter / A to step inside`
+                      : 'Move cursor or Right Stick for 360° look · Scroll or Left Stick to walk right up to any archway'}
                   </p>
                   <p className="truncate text-[10.5px] text-[#B8AFA0] sm:hidden">
                     {readyForScrollEntry
-                      ? 'Tap portal or scroll in'
-                      : 'Tap portal · Scroll or drag'}
+                      ? 'Step through or tap Enter'
+                      : 'Scroll · Drag 360°'}
                   </p>
                 </div>
 
@@ -1086,6 +1121,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       {introState !== 'done' && (
         <div
           data-testid="great-hall-intro-overlay"
+          onClick={() => {
+            if (introStateRef.current === 'playing') {
+              revealSkipControlTemporarily();
+            }
+          }}
           onPointerMove={() => {
             if (introStateRef.current === 'playing') {
               revealSkipControlTemporarily();
@@ -1096,9 +1136,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             transition: 'opacity 520ms cubic-bezier(0.16, 1, 0.3, 1)',
             pointerEvents: introState === 'dissolving' ? 'none' : 'auto',
           }}
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#15110D]"
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[radial-gradient(circle_at_50%_50%,#1F1811_0%,#090705_78%)]"
         >
-          {/* Preloaded 1920x1080 55-Second Built-In Film Element (Relative URL for GitHub Pages + Cloud Failover) */}
+          {/* Preloaded 1920x1080 55-Second Built-In Film Element:
+              Uncropped full-width 16:9 letterbox on portrait mobile (<4:3) so nothing gets cut off on the sides;
+              full-bleed cinema fill on landscape desktop & Fire TV (>=4:3). */}
           <video
             ref={introVideoRef}
             data-testid="odyssey-intro-55s-video"
@@ -1108,7 +1150,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             preload="auto"
             onEnded={finishIntro}
             onError={handleIntroVideoError}
-            className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
+            className={`max-h-full w-full object-contain object-center transition-opacity duration-300 [@media(min-aspect-ratio:4/3)]:h-full [@media(min-aspect-ratio:4/3)]:object-cover ${
               introState === 'curtain' ? 'opacity-0' : 'opacity-100'
             }`}
           />
@@ -1117,7 +1159,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           {introState === 'curtain' && (
             <div
               data-testid="odyssey-title-curtain"
-              className="absolute inset-0 flex flex-col items-center justify-between bg-[radial-gradient(circle_at_50%_38%,#2E2419_0%,#120E0A_78%)] px-6 py-8 text-center"
+              className="absolute inset-0 flex flex-col items-center justify-between bg-[radial-gradient(circle_at_50%_38%,#2E2419_0%,#0D0A07_78%)] px-6 py-8 text-center"
             >
               {!posterLoadFailed && (
                 <img
@@ -1125,7 +1167,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                   alt="Odyssey courtyard opening frame"
                   referrerPolicy="no-referrer"
                   onError={() => setPosterLoadFailed(true)}
-                  className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-55"
+                  className="pointer-events-none absolute inset-x-0 top-1/2 max-h-full w-full -translate-y-1/2 object-contain object-center opacity-70 [@media(min-aspect-ratio:4/3)]:inset-0 [@media(min-aspect-ratio:4/3)]:h-full [@media(min-aspect-ratio:4/3)]:translate-y-0 [@media(min-aspect-ratio:4/3)]:object-cover [@media(min-aspect-ratio:4/3)]:opacity-55"
                 />
               )}
               <div
@@ -1249,16 +1291,16 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         </div>
       )}
 
-      {/* Warm Golden Archway Threshold Cross-Dissolve Veil */}
+      {/* Full-Opacity Warm Obsidian-Gold Threshold Curtain for Glitch-Free Subject Room Handoff */}
       <div
         ref={thresholdFadeRef}
         aria-hidden="true"
         style={{
           opacity: 0,
           background:
-            'radial-gradient(circle at 50% 48%, rgba(245, 206, 126, 0.55) 0%, rgba(12, 10, 9, 0.96) 75%)',
+            'radial-gradient(circle at 50% 48%, rgba(36, 27, 16, 1) 0%, rgba(9, 13, 22, 1) 74%)',
         }}
-        className="pointer-events-none absolute inset-0 z-40"
+        className="pointer-events-none absolute inset-0 z-50"
       />
     </div>
   );

@@ -131,6 +131,7 @@ export interface SubjectChamberWebglStageOptions {
   cardCount: number;
   cardsData: readonly ChamberMonolithCardItem[];
   worldVistaUrl: string;
+  preloadedVistaImage?: HTMLImageElement | null;
   hallTextureUrls: GreatHallMaterialUrls;
   initiallyConjured?: boolean;
   returningFromCardIndex?: number | null;
@@ -143,7 +144,11 @@ export interface SubjectChamberWebglStageOptions {
 export interface SubjectChamberWebglStageHandle {
   applyScrollThrust: (
     thrustUnits: number,
-    sprintOpts?: { sprintHeld?: boolean; isContinuousKey?: boolean }
+    sprintOpts?: {
+      sprintHeld?: boolean;
+      isContinuousKey?: boolean;
+      isTouchWheel?: boolean;
+    }
   ) => void;
   applyStickMove: (
     moveRight: number,
@@ -1248,10 +1253,19 @@ export function mountSubjectChamberWebglStage(
   // ============================================================================
   // 1. UNIFIED HIGH-RES 360° FULL-SPHERE ENVIRONMENT DOME UP TO ZENITH (`r = 49m`)
   // ============================================================================
+  const useCompactDome = isSoftwareGl || Math.min(initW, initH) <= 900;
   const domeCanvas = document.createElement('canvas');
-  domeCanvas.width = isSoftwareGl ? 2048 : 4096;
-  domeCanvas.height = isSoftwareGl ? 1024 : 2048;
-  paintSeamless360SubjectDomeCanvas(domeCanvas, subjectId, palette, null);
+  domeCanvas.width = useCompactDome ? 2048 : 4096;
+  domeCanvas.height = useCompactDome ? 1024 : 2048;
+
+  const readyVista =
+    options.preloadedVistaImage &&
+    options.preloadedVistaImage.complete &&
+    options.preloadedVistaImage.naturalWidth > 0
+      ? options.preloadedVistaImage
+      : null;
+
+  paintSeamless360SubjectDomeCanvas(domeCanvas, subjectId, palette, readyVista);
 
   const domeTex = trackTex(new THREE.CanvasTexture(domeCanvas));
   domeTex.colorSpace = THREE.SRGBColorSpace;
@@ -1274,15 +1288,17 @@ export function mountSubjectChamberWebglStage(
   domeSphere.rotation.y = Math.PI * 0.5;
   scene.add(domeSphere);
 
-  const vistaImg = new Image();
-  vistaImg.decoding = 'async';
-  vistaImg.onload = () => {
-    if (disposed || vistaImg.naturalWidth <= 0) return;
-    paintSeamless360SubjectDomeCanvas(domeCanvas, subjectId, palette, vistaImg);
-    domeTex.needsUpdate = true;
-    requestRender();
-  };
-  vistaImg.src = worldVistaUrl;
+  if (!readyVista) {
+    const vistaImg = new Image();
+    vistaImg.decoding = 'async';
+    vistaImg.onload = () => {
+      if (disposed || vistaImg.naturalWidth <= 0) return;
+      paintSeamless360SubjectDomeCanvas(domeCanvas, subjectId, palette, vistaImg);
+      domeTex.needsUpdate = true;
+      requestRender();
+    };
+    vistaImg.src = worldVistaUrl;
+  }
 
   // ============================================================================
   // 2. EXPANDED `79m`-DIAMETER STONE FLOOR (`47m` WALKABLE ARENA) & OUTER CLIFFS
@@ -1780,7 +1796,67 @@ export function mountSubjectChamberWebglStage(
   scene.add(returnPortalLight);
 
   if (!isSoftwareGl) {
+    // Pre-compile & GPU-upload ALL hidden Odie, Volumetric Vortex, shockwave, and mid-dissolve shaders/textures
+    // offscreen on mount so the VERY FIRST Odysseus <-> Odie transformation per session runs completely glitch-free!
+    const savedWizPos = odysseusRig.group.position.clone();
+    const savedWizRotY = odysseusRig.group.rotation.y;
+    const savedWizVis = odysseusRig.group.visible;
+
+    camera.position.set(0, 1.45, 4.6);
+    camera.lookAt(0, 1.25, 0);
+    camera.updateMatrixWorld(true);
+
+    odysseusRig.group.position.set(0, 0, 0);
+    odysseusRig.group.visible = true;
+    odysseusRig.dissolveBag.uDissolve01.value = 0.5;
+
+    odieRig.group.position.set(0, 1.25, 0);
+    odieRig.group.visible = true;
+    odieRig.dissolveBag.uDissolve01.value = 0.5;
+    updateOdie3DRig(odieRig, {
+      flapPhaseRad: 0.4,
+      flapAmplitude01: 0.85,
+      bankRollRad: 0,
+      pitchRad: 0,
+      yawRad: 0,
+      dissolve01: 0.5,
+      timeSec: 0.25,
+    });
+
+    vortexVfx.group.position.set(0, 0, 0);
+    updateVolumetricVortex3DVfx(vortexVfx, {
+      active: true,
+      progress01: 0.45,
+      intensity01: 0.82,
+      timeSec: 0.5,
+      reverse: false,
+    });
+
+    shockwaveRing.visible = true;
+
     renderer.compile(scene, camera);
+    const warmRt = new THREE.WebGLRenderTarget(4, 4);
+    renderer.setRenderTarget(warmRt);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    warmRt.dispose();
+
+    // Restore clean initial actor states before frame 0 paints to the visible canvas
+    odysseusRig.group.position.copy(savedWizPos);
+    odysseusRig.group.rotation.y = savedWizRotY;
+    odysseusRig.group.visible = savedWizVis;
+    odysseusRig.dissolveBag.uDissolve01.value = 0;
+
+    odieRig.group.visible = false;
+    odieRig.dissolveBag.uDissolve01.value = 0;
+
+    updateVolumetricVortex3DVfx(vortexVfx, {
+      active: false,
+      progress01: 0,
+      intensity01: 0,
+      timeSec: 0,
+    });
+    shockwaveRing.visible = false;
   }
 
   // ============================================================================
@@ -2355,7 +2431,11 @@ export function mountSubjectChamberWebglStage(
   return {
     applyScrollThrust: (
       thrustUnits: number,
-      sprintOpts?: { sprintHeld?: boolean; isContinuousKey?: boolean }
+      sprintOpts?: {
+        sprintHeld?: boolean;
+        isContinuousKey?: boolean;
+        isTouchWheel?: boolean;
+      }
     ) => {
       if (transfigMode !== 'idle') return;
       applyChamberScrollThrust(navState, thrustUnits, sprintOpts);

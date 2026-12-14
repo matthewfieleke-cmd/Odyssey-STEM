@@ -149,8 +149,9 @@ export class GreatHallSoundscapeController {
     if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => {});
     }
-    // Pre-build the 2.15s vaulted cathedral convolver so the very first footstep echoes cleanly
+    // Pre-build the 2.15s vaulted cathedral convolver & 2.0s pink noise buffer so first footstep & Odie vortex run hitch-free
     getCathedralConvolver(ctx);
+    getPinkNoise(ctx);
     this.running = true;
   }
 

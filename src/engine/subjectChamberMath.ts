@@ -354,7 +354,7 @@ export function didCrossPortalDoorway(
 export function applyChamberScrollThrust(
   state: SubjectChamberNavigationState,
   thrustUnits: number,
-  options?: { sprintHeld?: boolean; isContinuousKey?: boolean }
+  options?: { sprintHeld?: boolean; isContinuousKey?: boolean; isTouchWheel?: boolean }
 ): void {
   if (!Number.isFinite(thrustUnits) || Math.abs(thrustUnits) < 1e-4) return;
 
@@ -362,16 +362,17 @@ export function applyChamberScrollThrust(
     state.sprintHeld = options.sprintHeld;
   }
 
-  if (!options?.isContinuousKey && thrustUnits > 0.22) {
+  if (!options?.isContinuousKey && !options?.isTouchWheel && thrustUnits > 0.22) {
     if (state.lastForwardScrollAgeSec <= 0.25) {
       state.sprintBoostTimerSec = 0.65;
     }
     state.lastForwardScrollAgeSec = 0;
   }
 
-  const isSprinting = state.sprintHeld || state.sprintBoostTimerSec > 0;
+  const isSprinting =
+    !options?.isTouchWheel && (state.sprintHeld || state.sprintBoostTimerSec > 0);
   const metersPerThrustUnit = isSprinting ? 3.1 : 2.35;
-  const maxLeadMeters = isSprinting ? 9.2 : 6.8;
+  const maxLeadMeters = options?.isTouchWheel ? 2.4 : isSprinting ? 9.2 : 6.8;
 
   const forwardX = -Math.sin(state.headingYaw);
   const forwardZ = -Math.cos(state.headingYaw);

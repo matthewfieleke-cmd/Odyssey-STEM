@@ -141,8 +141,17 @@ test('Unbounded 360-degree camera orbit stays decoupled from idle Odysseus facin
 
   const clampedNave = clampToGreatHallFloor(9.0, -20.0);
   assert.equal(clampedNave.x, HALL_NAVE_HALF_WIDTH_X, 'Walls between portal bays clamp cleanly to nave width');
-  const clampedPortal = clampToGreatHallFloor(6.4, -27.5);
-  assert.ok(clampedPortal.insidePortalArchway?.subjectId === 'physics', 'Stepping into an open Gothic portal bay triggers entry');
+  const clampedBesideArch = clampToGreatHallFloor(6.05, -27.5);
+  assert.equal(
+    clampedBesideArch.insidePortalArchway,
+    null,
+    'Walking right up next to an archway (|x| = 6.05m) never hijacks Odysseus into entering prematurely'
+  );
+  const clampedPortal = clampToGreatHallFloor(6.55, -27.5);
+  assert.ok(
+    clampedPortal.insidePortalArchway?.subjectId === 'physics',
+    'Purposefully stepping across the golden portal sill (|x| >= 6.38m) triggers room entry'
+  );
 });
 
 test('Full vertical look (-58° flagstones to +72° vaulted ceiling) keeps spherical camera floor-safe', () => {
@@ -174,37 +183,53 @@ test('Full vertical look (-58° flagstones to +72° vaulted ceiling) keeps spher
   assert.ok(downCam.lookY < 0, `Looking -58° downward aims onto the stone flagstones around Odysseus`);
 });
 
-test('Aiming gaze toward an open 0:55 Gothic portal and scrolling forward glides seamlessly into that Subject Chamber in ~0.65s', () => {
-  assert.equal(PORTAL_GLIDE_DURATION_SEC, 0.65);
+test('Odysseus walks right up beside an archway under 100% manual control without involuntary suction, and enters smoothly only when purposefully crossing the sill', () => {
+  assert.equal(PORTAL_GLIDE_DURATION_SEC, 0.48);
   const state = createGreatHallNavigationState();
-  state.wizardZ = -23.5;
-  state.targetWizardZ = -23.5;
+  state.wizardZ = -27.5;
+  state.targetWizardZ = -27.5;
+  // Face directly toward right-side Physics archway (+X, yaw = -PI/2) from center of hall (x = 0)
+  state.gazeYaw = -Math.PI * 0.5;
+  state.targetGazeYaw = -Math.PI * 0.5;
 
-  applyGreatHallLookDelta(state, -0.92, 0);
-  for (let i = 0; i < 25; i++) {
-    stepGreatHallState(state, 0.032);
+  const aimedFromCenter = resolveAimedArchway(state.wizardX, state.wizardZ, state.gazeYaw);
+  assert.ok(aimedFromCenter && aimedFromCenter.archway.subjectId === 'physics');
+  assert.equal(
+    aimedFromCenter.readyForScrollEntry,
+    false,
+    'Standing in the middle of the hall must never mark readyForScrollEntry true'
+  );
+
+  // Scroll forward ~2.45 units (~5.75m) right up next to the Physics archway (|x| ~ 5.75..6.0m):
+  // Odysseus must remain 100% under manual control (crossingSubjectId === null)!
+  applyGreatHallScrollThrust(state, 2.45, aimedFromCenter);
+  assert.equal(state.crossingSubjectId, null, 'Scroll thrust must never hijack control from a distance');
+  for (let i = 0; i < 40; i++) {
+    stepGreatHallState(state, 0.04);
   }
+  assert.ok(
+    state.wizardX > 5.4 && state.wizardX < 6.3,
+    `Odysseus walked right up next to the archway under manual control (x=${state.wizardX})`
+  );
+  assert.equal(state.crossingSubjectId, null, 'Standing right next to the archway does not force entry');
 
-  const aimed = resolveAimedArchway(state.wizardX, state.wizardZ, state.gazeYaw);
-  assert.ok(aimed, 'Expected Physics portal in gaze cone');
-  assert.equal(aimed.archway.subjectId, 'physics');
-  assert.equal(aimed.readyForScrollEntry, true);
-
-  applyGreatHallScrollThrust(state, 1.2, aimed);
-  assert.equal(state.crossingSubjectId, 'physics');
+  // Now purposefully step forward across the golden archway threshold (|x| >= 6.38m)
+  const aimedAtDoor = resolveAimedArchway(state.wizardX, state.wizardZ, state.gazeYaw);
+  assert.equal(aimedAtDoor?.readyForScrollEntry, true);
+  applyGreatHallScrollThrust(state, 0.85, aimedAtDoor);
 
   let entered: string | null = null;
-  let peakBloom = 0;
-  for (let i = 0; i < 30; i++) {
+  let finalBloom = 0;
+  for (let i = 0; i < 45; i++) {
     const res = stepGreatHallState(state, 0.032);
-    if (res.crossingBloom01 > peakBloom) peakBloom = res.crossingBloom01;
+    finalBloom = res.crossingBloom01;
     if (res.completedEntrySubjectId) {
       entered = res.completedEntrySubjectId;
       break;
     }
   }
   assert.equal(entered, 'physics');
-  assert.ok(peakBloom > 0.85, 'Portal threshold glide builds a warm golden bloom before mounting the Subject World');
+  assert.equal(finalBloom, 1, 'Portal transition curtain reaches 100% full opacity (1.0) before room switch');
 
   const returned = createGreatHallNavigationState('chemistry');
   assert.ok(
@@ -224,20 +249,21 @@ test('Legacy transfiguration frame samplers enforce strict zero wizard pop-back'
   assert.ok(fReturnEnd.wizardAlpha > 0.95);
 });
 
-test('One-tap Portal Auto-Glide smoothly jogs Odysseus from nave entrance into Biology portal and cancels cleanly on backward scroll', () => {
+test('Explicit Enter CTA Auto-Glide walks Odysseus at natural <= 7.2 m/s speed into Biology portal and cancels immediately on manual look/scroll', () => {
   const state = createGreatHallNavigationState();
   engageArchwayAutoGlide(state, 'biology');
   assert.equal(state.autoGlideSubjectId, 'biology');
 
-  // Backward scroll cancels auto-glide immediately
-  applyGreatHallScrollThrust(state, -0.6, null);
+  // Manual look drag cancels auto-glide immediately so player is never trapped
+  applyGreatHallLookDelta(state, 0.25, 0);
   assert.equal(state.autoGlideSubjectId, null);
 
-  // Re-engage auto-glide and verify continuous arrival -> portal threshold crossing -> completedEntrySubjectId
+  // Re-engage auto-glide and verify dignified <= TOTK_SPRINT_MPS speed + full bloom transition
   engageArchwayAutoGlide(state, 'biology');
   let completedSubject: string | null = null;
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 180; i++) {
     const res = stepGreatHallState(state, 0.04);
+    assert.ok(state.walkSpeedMps <= TOTK_SPRINT_MPS + 0.25);
     if (res.completedEntrySubjectId) {
       completedSubject = res.completedEntrySubjectId;
       break;
