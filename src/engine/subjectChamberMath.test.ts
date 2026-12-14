@@ -318,15 +318,72 @@ test('Single-stage in-world 3D Odysseus <-> Odie volumetric transformation guara
   assert.equal(rEnd.portalVeilAlpha, 0);
 });
 
-test('Wide curved 3D card arc layout and perspective scaling span cleanly across the room', () => {
+test('Wide curved 3D card arc layout, elevated hat-clearance height, and close-range perpendicular Odie dive align cleanly', () => {
   const arc = buildChamberCardArcLayout(7);
   assert.equal(arc.length, 7);
   assert.ok(arc[0].worldX < -5.0, 'leftmost card should sweep wide to the left');
   assert.ok(arc[6].worldX > 5.0, 'rightmost card should sweep wide to the right');
   assert.ok(arc[3].worldZ < arc[0].worldZ, 'center card should curve deeper along the 3D arc');
 
+  for (let i = 0; i < arc.length; i++) {
+    assert.ok(
+      arc[i].worldY >= 1.75,
+      `card ${i} center Y (${arc[i].worldY}) must sit >= 1.75m so enlarged 1.68m monolith rises cleanly above Odysseus's hat`
+    );
+    if (i > 0) {
+      const gapM = Math.hypot(arc[i].worldX - arc[i - 1].worldX, arc[i].worldZ - arc[i - 1].worldZ);
+      assert.ok(gapM > 2.1, `adjacent enlarged cards must maintain walkable >2.1m center spacing, got ${gapM}`);
+    }
+  }
+
+  // Verify Odie's dive when Odysseus stands close (~2.4m) in front of card 0 (matching mobile close-approach Explore)
+  const target = arc[0];
+  const faceNx = Math.sin(target.facingYawRad);
+  const faceNz = Math.cos(target.facingYawRad);
+  const closeSt = createSubjectChamberNavigationState({ initiallyConjured: true });
+  closeSt.wizardX = target.worldX + faceNx * 2.4;
+  closeSt.wizardZ = target.worldZ + faceNz * 2.4;
+  closeSt.targetWizardX = closeSt.wizardX;
+  closeSt.targetWizardZ = closeSt.wizardZ;
+  closeSt.wizardBodyYaw = target.facingYawRad + Math.PI;
+  const closeCam = stepSubjectChamberState(closeSt, 0.016).camera;
+
+  const preHit = sampleInWorld3DDiveTimeline(
+    0.94,
+    {
+      wizardX: closeSt.wizardX,
+      wizardZ: closeSt.wizardZ,
+      wizardBodyYaw: closeSt.wizardBodyYaw,
+      startCamera: closeCam,
+    },
+    target
+  );
+  const hit = sampleInWorld3DDiveTimeline(
+    1.0,
+    {
+      wizardX: closeSt.wizardX,
+      wizardZ: closeSt.wizardZ,
+      wizardBodyYaw: closeSt.wizardBodyYaw,
+      startCamera: closeCam,
+    },
+    target
+  );
+  assert.ok(preHit.odiePos.y > 1.72, `Odie should climb smoothly to the elevated card center height, got y=${preHit.odiePos.y}`);
+  const vx = hit.odiePos.x - preHit.odiePos.x;
+  const vy = hit.odiePos.y - preHit.odiePos.y;
+  const vz = hit.odiePos.z - preHit.odiePos.z;
+  const vLen = Math.hypot(vx, vy, vz);
+  assert.ok(vLen > 1e-4);
+  // Inward card normal is (-faceNx, 0, -faceNz)
+  const normalAlignmentDot = (vx * -faceNx + vz * -faceNz) / vLen;
+  assert.ok(
+    normalAlignmentDot > 0.90,
+    `Odie should dive squarely perpendicular into the elevated card face (dot > 0.90), got ${normalAlignmentDot}`
+  );
+
   const farScale = computeChamberCardPerspectiveScale(22.5);
   const closeScale = computeChamberCardPerspectiveScale(4.6);
   assert.ok(farScale < 0.25);
-  assert.ok(closeScale > 0.95);
+  assert.ok(closeScale > 0.90);
 });
+

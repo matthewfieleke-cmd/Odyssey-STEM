@@ -2320,6 +2320,11 @@ export function mountGreatHallWebglStage(
         }
       }
       renderer.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // Ignore if context already lost
+      }
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }

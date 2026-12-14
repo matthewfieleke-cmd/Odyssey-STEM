@@ -108,6 +108,11 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   const initiallyConjuredRef = useRef<boolean>(
     !wizardPresenceVisible || initialReturnCardIdx >= 0
   );
+  // Capture mount-time arrival veil visibility in state so clearing `returningFromSubtopicId`
+  // after Odie -> Odysseus return transformation NEVER flips inline `style.opacity` back to 1!
+  const [arrivalVeilOpacity, setArrivalVeilOpacity] = useState<number>(() =>
+    initialReturnCardIdx >= 0 ? 0 : 1
+  );
 
   const onBackRef = useRef(onBack);
   onBackRef.current = onBack;
@@ -234,8 +239,8 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       return;
     }
 
-    const proxyW = Math.round(140 * proj.perspectiveScale);
-    const proxyH = Math.round(180 * proj.perspectiveScale);
+    const proxyW = Math.round(172 * proj.perspectiveScale);
+    const proxyH = Math.round(222 * proj.perspectiveScale);
     const tx = proj.sx - proxyW * 0.5;
     const ty = proj.sy - proxyH * 0.5;
 
@@ -533,22 +538,14 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
 
     let arrivalRaf1 = 0;
     let arrivalRaf2 = 0;
-    if (arrivalVeilRef.current) {
-      if (initialReturnCardIdx >= 0 || prefersReduced) {
-        arrivalVeilRef.current.style.opacity = '0';
-      } else {
-        arrivalVeilRef.current.style.transition = 'none';
-        arrivalVeilRef.current.style.opacity = '1';
-        arrivalRaf1 = window.requestAnimationFrame(() => {
-          arrivalRaf2 = window.requestAnimationFrame(() => {
-            if (arrivalVeilRef.current) {
-              arrivalVeilRef.current.style.transition =
-                'opacity 260ms cubic-bezier(0.16, 1, 0.3, 1)';
-              arrivalVeilRef.current.style.opacity = '0';
-            }
-          });
+    if (initialReturnCardIdx >= 0 || prefersReduced) {
+      setArrivalVeilOpacity(0);
+    } else {
+      arrivalRaf1 = window.requestAnimationFrame(() => {
+        arrivalRaf2 = window.requestAnimationFrame(() => {
+          setArrivalVeilOpacity(0);
         });
-      }
+      });
     }
 
     return () => {
@@ -1132,7 +1129,11 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         data-testid="chamber-arrival-veil"
         aria-hidden="true"
         style={{
-          opacity: initialReturnCardIdx >= 0 ? 0 : 1,
+          opacity: arrivalVeilOpacity,
+          transition:
+            arrivalVeilOpacity === 0
+              ? 'opacity 260ms cubic-bezier(0.16, 1, 0.3, 1)'
+              : 'none',
           background:
             'radial-gradient(circle at 50% 48%, rgba(36, 27, 16, 1) 0%, rgba(9, 13, 22, 1) 74%)',
         }}

@@ -52,15 +52,16 @@ export const IN_WORLD_3D_DIVE_DURATION_SEC = 2.95;
 export const IN_WORLD_3D_RETURN_DURATION_SEC = 1.85;
 
 /**
- * Wide curved 3D arc of grounded eye-level Subtopic monoliths (`~19.2m` ahead of spawn):
- *   • Arc center `(0, 1.18m, -3.8m)` with `arcRadiusM = 7.8m` puts the center monolith at `z = -11.6m`
- *     (`19.2m` from spawn, `23.45m` from entrance camera -> distant glimmer occupies `~10.1%` = `1/10th` of screen!),
- *     leaving `11.9m` of walkable floor behind the card arc (`z = -11.6m .. -23.5m`) and wide walkable gaps between cards.
+ * Wide curved 3D arc of elevated Subtopic monoliths (`~19.2m` ahead of spawn):
+ *   • Arc center `(0, 1.78m, -3.25m)` with `arcRadiusM = 8.35m` puts the center monolith at `z = -11.6m`
+ *     (`19.2m` from spawn, `23.45m` from entrance camera -> distant glimmer occupies `~10.1%` = `1/10th` of screen!)
+ *     and elevates each `1.30m x 1.68m` monolith to `y = 0.94m .. 2.70m` (`center y = 1.78m .. 1.86m`),
+ *     so the phenomenon window and title rise cleanly above Odysseus's `1.56m` hat brim & shoulders when walking up!
  */
 export const CHAMBER_CARD_ARC_CENTER_X = 0;
-export const CHAMBER_CARD_ARC_CENTER_Y = 1.18;
-export const CHAMBER_CARD_ARC_CENTER_Z = -3.8;
-export const CHAMBER_CARD_ARC_RADIUS_M = 7.8;
+export const CHAMBER_CARD_ARC_CENTER_Y = 1.78;
+export const CHAMBER_CARD_ARC_CENTER_Z = -3.25;
+export const CHAMBER_CARD_ARC_RADIUS_M = 8.35;
 
 /** Circular navigable 3D room radius (`23.5m` -> `47.0m` diameter walkable floor inside `96m` 360° dome). */
 export const CHAMBER_WALKABLE_RADIUS_M = 23.5;
@@ -171,7 +172,7 @@ export function buildChamberCardArcLayout(count: number): ChamberCardWorldNode[]
     const angleRad = u * maxHalfSpanRad;
     const worldX = CHAMBER_CARD_ARC_CENTER_X + Math.sin(angleRad) * CHAMBER_CARD_ARC_RADIUS_M;
     const worldZ = CHAMBER_CARD_ARC_CENTER_Z - Math.cos(angleRad) * CHAMBER_CARD_ARC_RADIUS_M;
-    const archLift = (1 - u * u) * 0.06;
+    const archLift = (1 - u * u) * 0.08;
     const worldY = CHAMBER_CARD_ARC_CENTER_Y + archLift;
 
     nodes.push({
@@ -212,9 +213,9 @@ export function computeChamberCardPerspectiveScale(
   cameraDistM: number,
   isCompactViewport = false
 ): number {
-  const refDist = isCompactViewport ? 4.4 : 4.85;
+  const refDist = isCompactViewport ? 4.65 : 5.1;
   const raw = refDist / Math.max(2.1, cameraDistM);
-  return clampHall(raw, 0.16, 1.22);
+  return clampHall(raw, 0.16, 1.32);
 }
 
 /**
@@ -731,45 +732,36 @@ export interface InWorld3DTransfigurationSample {
   portalVeilAlpha: number;
 }
 
-function evalCubicHermiteArc(
+function evalPortalAlignedBezierFlight(
   p0: { x: number; y: number; z: number },
   p1: { x: number; y: number; z: number },
-  u01: number,
-  lateralSign: number
+  p2: { x: number; y: number; z: number },
+  p3: { x: number; y: number; z: number },
+  u01: number
 ): {
   pos: { x: number; y: number; z: number };
   tangent: { x: number; y: number; z: number };
 } {
   const u = clampHall(u01, 0, 1);
-  const ease = smoothstepHall01(u);
-  const dx = p1.x - p0.x;
-  const dy = p1.y - p0.y;
-  const dz = p1.z - p0.z;
-  const chord = Math.max(0.5, Math.hypot(dx, dz));
+  // Smooth ease-in / steady-arrival parameterization so Odie glides cleanly through the card portal without stalling
+  const s = u * u * (2.2 - 1.2 * u);
+  const inv = 1 - s;
+  const b0 = inv * inv * inv;
+  const b1 = 3 * inv * inv * s;
+  const b2 = 3 * inv * s * s;
+  const b3 = s * s * s;
 
-  // Perpendicular horizontal vector for graceful sweeping tern bank
-  const perpX = (-dz / chord) * lateralSign;
-  const perpZ = (dx / chord) * lateralSign;
-  const lateralAmp = Math.min(2.2, chord * 0.16);
-  const liftAmp = Math.min(1.45, 0.45 + chord * 0.08);
+  const x = b0 * p0.x + b1 * p1.x + b2 * p2.x + b3 * p3.x;
+  const y = b0 * p0.y + b1 * p1.y + b2 * p2.y + b3 * p3.y;
+  const z = b0 * p0.z + b1 * p1.z + b2 * p2.z + b3 * p3.z;
 
-  const sinPi = Math.sin(ease * Math.PI);
-  const x = lerpHall(p0.x, p1.x, ease) + perpX * lateralAmp * sinPi;
-  const y = lerpHall(p0.y, p1.y, ease) + liftAmp * sinPi;
-  const z = lerpHall(p0.z, p1.z, ease) + perpZ * lateralAmp * sinPi;
-
-  // Analytical finite difference tangent for rock-solid yaw/pitch orientation
-  const eps = 0.012;
-  const uA = clampHall(u - eps, 0, 1);
-  const uB = clampHall(u + eps, 0, 1);
-  const eA = smoothstepHall01(uA);
-  const eB = smoothstepHall01(uB);
-  const sA = Math.sin(eA * Math.PI);
-  const sB = Math.sin(eB * Math.PI);
-
-  const tx = lerpHall(p0.x, p1.x, eB) + perpX * lateralAmp * sB - (lerpHall(p0.x, p1.x, eA) + perpX * lateralAmp * sA);
-  const ty = lerpHall(p0.y, p1.y, eB) + liftAmp * sB - (lerpHall(p0.y, p1.y, eA) + liftAmp * sA);
-  const tz = lerpHall(p0.z, p1.z, eB) + perpZ * lateralAmp * sB - (lerpHall(p0.z, p1.z, eA) + perpZ * lateralAmp * sA);
+  // Exact analytical cubic Bezier derivative dB/ds (always non-zero & aligned with P3 - P2 at s = 1!)
+  const d0 = 3 * inv * inv;
+  const d1 = 6 * inv * s;
+  const d2 = 3 * s * s;
+  const tx = d0 * (p1.x - p0.x) + d1 * (p2.x - p1.x) + d2 * (p3.x - p2.x);
+  const ty = d0 * (p1.y - p0.y) + d1 * (p2.y - p1.y) + d2 * (p3.y - p2.y);
+  const tz = d0 * (p1.z - p0.z) + d1 * (p2.z - p1.z) + d2 * (p3.z - p2.z);
 
   return {
     pos: { x, y, z },
@@ -780,8 +772,9 @@ function evalCubicHermiteArc(
 /**
  * Forward Single-Stage In-World 3D Transformation & Flight:
  *   Odysseus spreads cloak & sun-staff -> twin 3D golden-turquoise helical ribbons ignite ->
- *   GLSL noise-edge dissolve into 3D Odie at full wingspan -> 3D Odie banks and flies straight
- *   into `targetCard` (with 3D Odysseus strictly invisible from `t01 >= 0.47` onward: ZERO pop-back!).
+ *   GLSL noise-edge dissolve into 3D Odie at full wingspan -> 3D Odie climbs and banks onto the
+ *   card's perpendicular portal normal, gliding dead-center into the elevated `targetCard`
+ *   (with 3D Odysseus strictly invisible from `t01 >= 0.47` onward: ZERO pop-back!).
  */
 export function sampleInWorld3DDiveTimeline(
   rawT01: number,
@@ -809,14 +802,14 @@ export function sampleInWorld3DDiveTimeline(
     smoothstepHall01(clampHall((t - 0.01) / 0.15, 0, 1)) *
     (1 - smoothstepHall01(clampHall((t - 0.56) / 0.25, 0, 1)));
 
-  // 3. 3D Odie materializes inside the vortex at Odysseus's exact shoulder height, then flies into targetCard!
+  // 3. 3D Odie materializes inside the vortex at Odysseus's chest/shoulder height, then ascends cleanly into targetCard!
   const odieVisible = t >= 0.23;
   const odieDissolve01 =
     t < 0.23 ? 1 : 1 - smoothstepHall01(clampHall((t - 0.23) / 0.25, 0, 1));
 
   const vortexCrest = {
     x: origin.wizardX,
-    y: 1.44,
+    y: 1.48,
     z: origin.wizardZ,
   };
   const cardDest = {
@@ -825,9 +818,40 @@ export function sampleInWorld3DDiveTimeline(
     z: targetCard.worldZ,
   };
 
-  const flightU = clampHall((t - 0.42) / 0.58, 0, 1);
+  const dx = cardDest.x - vortexCrest.x;
+  const dz = cardDest.z - vortexCrest.z;
+  const chord = Math.max(0.6, Math.hypot(dx, dz));
   const lateralSign = cardDest.x >= vortexCrest.x ? -1 : 1;
-  const arc = evalCubicHermiteArc(vortexCrest, cardDest, flightU, lateralSign);
+  const perpX = (-dz / chord) * lateralSign;
+  const perpZ = (dx / chord) * lateralSign;
+
+  // Compute the card's outward normal facing Odysseus (flips automatically if Odysseus walked behind the card!)
+  let cardNormX = Math.sin(targetCard.facingYawRad);
+  let cardNormZ = Math.cos(targetCard.facingYawRad);
+  if ((vortexCrest.x - cardDest.x) * cardNormX + (vortexCrest.z - cardDest.z) * cardNormZ < 0) {
+    cardNormX = -cardNormX;
+    cardNormZ = -cardNormZ;
+  }
+
+  const launchDist = clampHall(chord * 0.34, 0.75, 2.6);
+  const lateralSweep = Math.min(1.45, chord * 0.14);
+  const leadNormalDist = clampHall(chord * 0.44, 1.15, 2.85);
+  const peakArcY = Math.max(vortexCrest.y + 0.55, cardDest.y + Math.min(0.48, 0.16 + chord * 0.04));
+
+  const p1 = {
+    x: vortexCrest.x + (dx / chord) * launchDist + perpX * lateralSweep,
+    y: peakArcY,
+    z: vortexCrest.z + (dz / chord) * launchDist + perpZ * lateralSweep,
+  };
+  // P2 sits directly out along the card's perpendicular face normal so Odie lines up straight into the card center!
+  const p2 = {
+    x: cardDest.x + cardNormX * leadNormalDist,
+    y: cardDest.y + 0.12,
+    z: cardDest.z + cardNormZ * leadNormalDist,
+  };
+
+  const flightU = clampHall((t - 0.42) / 0.58, 0, 1);
+  const arc = evalPortalAlignedBezierFlight(vortexCrest, p1, p2, cardDest, flightU);
 
   const horizLen = Math.hypot(arc.tangent.x, arc.tangent.z);
   const flightYaw =
@@ -837,36 +861,41 @@ export function sampleInWorld3DDiveTimeline(
       ? dampAngle(origin.wizardBodyYaw, flightYaw, 18, t)
       : flightYaw;
   const odiePitchRad =
-    horizLen > 1e-5 ? clampHall(Math.atan2(arc.tangent.y, horizLen), -0.65, 0.65) : 0.12;
+    horizLen > 1e-5 ? clampHall(Math.atan2(arc.tangent.y, horizLen), -0.52, 0.55) : 0.08;
   const odieBankRollRad =
-    lateralSign * 0.42 * Math.sin(smoothstepHall01(flightU) * Math.PI);
+    lateralSign * 0.38 * Math.sin(smoothstepHall01(flightU) * Math.PI) * (1 - flightU * 0.45);
 
   const odieFlapPhaseRad = t * Math.PI * 11.5;
-  const odieFlapAmp01 = 1 - 0.35 * smoothstepHall01(clampHall((flightU - 0.65) / 0.35, 0, 1));
+  const odieFlapAmp01 = 1 - 0.38 * smoothstepHall01(clampHall((flightU - 0.62) / 0.38, 0, 1));
 
-  // 4. Continuous cinematic 3D chase camera gliding from gameplay view behind Odie straight into the card!
+  // 4. Continuous cinematic 3D chase camera aligning along the card face normal behind Odie as he dives in!
   const camBlend = smoothstepHall01(clampHall((t - 0.14) / 0.86, 0, 1));
-  const chaseBackDist = lerpHall(3.6, 1.35, smoothstepHall01(flightU));
-  const chaseSin = Math.sin(odieYawRad);
-  const chaseCos = Math.cos(odieYawRad);
+  const uSmooth = smoothstepHall01(flightU);
+  const chaseBackDist = lerpHall(3.55, 1.55, uSmooth);
+  const rawChaseDirX = lerpHall(Math.sin(odieYawRad), cardNormX, uSmooth * 0.72);
+  const rawChaseDirZ = lerpHall(Math.cos(odieYawRad), cardNormZ, uSmooth * 0.72);
+  const chaseDirLen = Math.max(1e-4, Math.hypot(rawChaseDirX, rawChaseDirZ));
+  const chaseSin = rawChaseDirX / chaseDirLen;
+  const chaseCos = rawChaseDirZ / chaseDirLen;
 
   const idealChaseCamX = arc.pos.x + chaseSin * chaseBackDist;
-  const idealChaseCamY = Math.max(0.55, arc.pos.y + lerpHall(0.45, 0.16, smoothstepHall01(flightU)));
+  const idealChaseCamY = Math.max(0.75, arc.pos.y + lerpHall(0.42, 0.14, uSmooth));
   const idealChaseCamZ = arc.pos.z + chaseCos * chaseBackDist;
 
   const camX = lerpHall(origin.startCamera.camX, idealChaseCamX, camBlend);
   const camY = lerpHall(origin.startCamera.camY, idealChaseCamY, camBlend);
   const camZ = lerpHall(origin.startCamera.camZ, idealChaseCamZ, camBlend);
 
-  const lookTargetX = lerpHall(arc.pos.x, cardDest.x, smoothstepHall01(flightU) * 0.55);
-  const lookTargetY = lerpHall(arc.pos.y + 0.06, cardDest.y, smoothstepHall01(flightU) * 0.55);
-  const lookTargetZ = lerpHall(arc.pos.z, cardDest.z, smoothstepHall01(flightU) * 0.55);
+  const lookTargetX = lerpHall(arc.pos.x, cardDest.x, uSmooth * 0.68);
+  const lookTargetY = lerpHall(arc.pos.y + 0.08, cardDest.y + 0.04, uSmooth * 0.68);
+  const lookTargetZ = lerpHall(arc.pos.z, cardDest.z, uSmooth * 0.68);
 
-  const lookX = lerpHall(origin.startCamera.lookX, lookTargetX, smoothstepHall01(clampHall(t / 0.45, 0, 1)));
-  const lookY = lerpHall(origin.startCamera.lookY, lookTargetY, smoothstepHall01(clampHall(t / 0.45, 0, 1)));
-  const lookZ = lerpHall(origin.startCamera.lookZ, lookTargetZ, smoothstepHall01(clampHall(t / 0.45, 0, 1)));
+  const lookBlend = smoothstepHall01(clampHall(t / 0.42, 0, 1));
+  const lookX = lerpHall(origin.startCamera.lookX, lookTargetX, lookBlend);
+  const lookY = lerpHall(origin.startCamera.lookY, lookTargetY, lookBlend);
+  const lookZ = lerpHall(origin.startCamera.lookZ, lookTargetZ, lookBlend);
   const fovDeg =
-    origin.startCamera.fovDeg + 7.5 * smoothstepHall01(clampHall((t - 0.45) / 0.55, 0, 1));
+    origin.startCamera.fovDeg + 7.0 * smoothstepHall01(clampHall((t - 0.45) / 0.55, 0, 1));
 
   const portalVeilAlpha = smoothstepHall01(clampHall((t - 0.78) / 0.22, 0, 1));
 
@@ -894,9 +923,9 @@ export function sampleInWorld3DDiveTimeline(
 
 /**
  * Reverse In-World 3D Transformation (`0:01 -> 0:04` of the intro film):
- *   3D Odie emerges from `originCard` -> swoops to Odysseus's floor spot -> twin 3D golden-turquoise
- *   helical ribbons wrap Odie -> reverse GLSL dissolve reforms 3D Odysseus's outstretched emerald cloak
- *   & sun-staff -> settles seamlessly into third-person gameplay camera!
+ *   3D Odie emerges perpendicular out of the elevated `originCard` -> swoops down to Odysseus's
+ *   floor spot -> twin 3D golden-turquoise helical ribbons wrap Odie -> reverse GLSL dissolve
+ *   reforms 3D Odysseus's outstretched spruce-teal coat & sun-staff -> settles seamlessly into gameplay!
  */
 export function sampleInWorld3DReturnTimeline(
   rawT01: number,
@@ -917,13 +946,37 @@ export function sampleInWorld3DReturnTimeline(
   };
   const vortexLanding = {
     x: settle.wizardX,
-    y: 1.42,
+    y: 1.44,
     z: settle.wizardZ,
   };
 
-  const swoopU = clampHall(t / 0.52, 0, 1);
+  let cardNormX = Math.sin(originCard.facingYawRad);
+  let cardNormZ = Math.cos(originCard.facingYawRad);
+  if ((vortexLanding.x - cardStart.x) * cardNormX + (vortexLanding.z - cardStart.z) * cardNormZ < 0) {
+    cardNormX = -cardNormX;
+    cardNormZ = -cardNormZ;
+  }
+
+  const dx = vortexLanding.x - cardStart.x;
+  const dz = vortexLanding.z - cardStart.z;
+  const chord = Math.max(0.6, Math.hypot(dx, dz));
   const lateralSign = vortexLanding.x >= cardStart.x ? 1 : -1;
-  const arc = evalCubicHermiteArc(cardStart, vortexLanding, swoopU, lateralSign);
+  const perpX = (-dz / chord) * lateralSign;
+  const perpZ = (dx / chord) * lateralSign;
+
+  const p1 = {
+    x: cardStart.x + cardNormX * clampHall(chord * 0.42, 1.1, 2.2),
+    y: cardStart.y + 0.22,
+    z: cardStart.z + cardNormZ * clampHall(chord * 0.42, 1.1, 2.2),
+  };
+  const p2 = {
+    x: lerpHall(cardStart.x, vortexLanding.x, 0.68) + perpX * Math.min(1.1, chord * 0.16),
+    y: Math.max(vortexLanding.y + 0.35, cardStart.y + 0.05),
+    z: lerpHall(cardStart.z, vortexLanding.z, 0.68) + perpZ * Math.min(1.1, chord * 0.16),
+  };
+
+  const swoopU = clampHall(t / 0.52, 0, 1);
+  const arc = evalPortalAlignedBezierFlight(cardStart, p1, p2, vortexLanding, swoopU);
 
   const horizLen = Math.hypot(arc.tangent.x, arc.tangent.z);
   const odieYawRad =
@@ -931,7 +984,7 @@ export function sampleInWorld3DReturnTimeline(
   const odiePitchRad =
     horizLen > 1e-5 ? clampHall(Math.atan2(arc.tangent.y, horizLen), -0.6, 0.55) : -0.1;
   const odieBankRollRad =
-    lateralSign * 0.36 * Math.sin(smoothstepHall01(swoopU) * Math.PI);
+    lateralSign * 0.34 * Math.sin(smoothstepHall01(swoopU) * Math.PI);
 
   // Odie stays crisp during swoop (0..0.44), then dissolves inside the golden-teal vortex (0.44..0.72)
   const odieVisible = t < 0.73;
@@ -953,11 +1006,11 @@ export function sampleInWorld3DReturnTimeline(
   const wizardSpread01 = 1 - settleArms;
   const wizardStaffRaise01 = 1 - settleArms;
 
-  // Camera glides smoothly from watching Odie burst out of the card back to Odysseus's gameplay shoulder rig
+  // Camera glides smoothly from watching Odie burst out of the elevated card back to Odysseus's shoulder rig
   const camSettle = smoothstepHall01(clampHall((t - 0.12) / 0.88, 0, 1));
   const startCamX = settle.wizardX + (cardStart.x - settle.wizardX) * 0.22;
-  const startCamY = 2.05;
-  const startCamZ = settle.wizardZ + 3.85;
+  const startCamY = 2.25;
+  const startCamZ = settle.wizardZ + 3.95;
 
   const camX = lerpHall(startCamX, settle.endCamera.camX, camSettle);
   const camY = lerpHall(startCamY, settle.endCamera.camY, camSettle);

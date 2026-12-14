@@ -1210,6 +1210,16 @@ export function mountSubjectChamberWebglStage(
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
   renderer.domElement.setAttribute('data-testid', 'subject-chamber-webgl-canvas');
+  let contextLost = false;
+  const onContextLost = (ev: Event) => {
+    ev.preventDefault();
+    contextLost = true;
+  };
+  const onContextRestored = () => {
+    contextLost = false;
+  };
+  renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+  renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
   container.appendChild(renderer.domElement);
 
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -1732,8 +1742,13 @@ export function mountSubjectChamberWebglStage(
   scene.add(odieRig.group);
 
   const vortexVfx = createVolumetricVortex3DVfx(maxAniso, isSoftwareGl);
-  vortexVfx.group.visible = false;
   scene.add(vortexVfx.group);
+  updateVolumetricVortex3DVfx(vortexVfx, {
+    active: false,
+    progress01: 0,
+    intensity01: 0,
+    timeSec: 0,
+  });
 
   let wizardVisible = options.wizardVisible !== false;
   odysseusRig.group.visible = wizardVisible;
@@ -1986,7 +2001,8 @@ export function mountSubjectChamberWebglStage(
       camera.updateMatrixWorld();
 
       odieRig.group.visible = false;
-      vortexVfx.group.visible = false;
+      vortexVfx.visualsGroup.visible = false;
+      if (vortexVfx.vortexLight) vortexVfx.vortexLight.intensity = 0;
       odysseusRig.group.visible = wizardVisible;
       if (wizardVisible) {
         odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
@@ -2013,7 +2029,8 @@ export function mountSubjectChamberWebglStage(
         transfigLastFrameMs = nowMs;
         stepWallSec = 0.08;
       } else {
-        stepWallSec = Math.min(Math.max(0.004, (nowMs - transfigLastFrameMs) / 1000), 0.55);
+        const maxTransfigStep = isSoftwareGl ? 1.85 : 0.55;
+        stepWallSec = Math.min(Math.max(0.004, (nowMs - transfigLastFrameMs) / 1000), maxTransfigStep);
         transfigLastFrameMs = nowMs;
       }
       navState.timeSec += stepWallSec;
@@ -2107,7 +2124,8 @@ export function mountSubjectChamberWebglStage(
         transfigLastFrameMs = nowMs;
         stepWallSec = 0.08;
       } else {
-        stepWallSec = Math.min(Math.max(0.004, (nowMs - transfigLastFrameMs) / 1000), 0.55);
+        const maxTransfigStep = isSoftwareGl ? 1.85 : 0.55;
+        stepWallSec = Math.min(Math.max(0.004, (nowMs - transfigLastFrameMs) / 1000), maxTransfigStep);
         transfigLastFrameMs = nowMs;
       }
       navState.timeSec += stepWallSec;
@@ -2197,7 +2215,12 @@ export function mountSubjectChamberWebglStage(
         returnCompleted = true;
         transfigMode = 'idle';
         odieRig.group.visible = false;
-        vortexVfx.group.visible = false;
+        updateVolumetricVortex3DVfx(vortexVfx, {
+          active: false,
+          progress01: 0,
+          intensity01: 0,
+          timeSec: navState.timeSec,
+        });
         odysseusRig.dissolveBag.uDissolve01.value = 0;
         options.onReturnTransfigurationComplete?.();
       }
@@ -2241,9 +2264,8 @@ export function mountSubjectChamberWebglStage(
       if (transfigMode === 'dive' && transfigCardIdx !== null) {
         if (i !== transfigCardIdx) {
           conjureReveal01 *= 1 - clampHall(transfigProgress01 * 2.1, 0, 1);
-        } else {
-          conjureReveal01 *= 1 - clampHall((transfigProgress01 - 0.86) / 0.14, 0, 1);
         }
+        // Keep target card (`i === transfigCardIdx`) at full 1.0 elevation and size so Odie dives cleanly into its center!
       }
       conjureRevealsScratch[i] = conjureReveal01;
     }
@@ -2295,7 +2317,9 @@ export function mountSubjectChamberWebglStage(
       }
     }
 
-    renderer.render(scene, camera);
+    if (!contextLost) {
+      renderer.render(scene, camera);
+    }
 
     // Project 3D Subtopic Card World Nodes -> 2D Screen Coordinates for invisible semantic accessibility buttons
     const projectedCards: ProjectedChamberCardNode[] = new Array(cardWorldNodes.length);
@@ -2572,7 +2596,14 @@ export function mountSubjectChamberWebglStage(
       for (const g of disposables.geos) g.dispose();
       for (const m of disposables.mats) m.dispose();
       for (const t of disposables.texs) t.dispose();
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
       renderer.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // Ignore if already lost
+      }
       if (renderer.domElement.parentElement === container) {
         container.removeChild(renderer.domElement);
       }

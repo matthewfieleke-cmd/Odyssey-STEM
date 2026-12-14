@@ -63,9 +63,9 @@ export interface Chamber3DMonolithDeckHandle {
   dispose: () => void;
 }
 
-export const MONOLITH_WIDTH_M = 1.06;
-export const MONOLITH_HEIGHT_M = 1.36;
-export const MONOLITH_DEPTH_M = 0.056;
+export const MONOLITH_WIDTH_M = 1.3;
+export const MONOLITH_HEIGHT_M = 1.68;
+export const MONOLITH_DEPTH_M = 0.064;
 
 // Reusable scratch objects (zero per-frame heap allocations)
 const _ndcVec2 = new THREE.Vector2();
@@ -716,10 +716,12 @@ export function createChamber3DMonolithDeck(
     new THREE.BoxGeometry(MONOLITH_WIDTH_M + 0.08, MONOLITH_HEIGHT_M + 0.08, 0.18)
   );
 
-  const plinthBaseGeo = trackGeo(new THREE.CylinderGeometry(0.42, 0.54, 0.16, 20));
-  const plinthCapGeo = trackGeo(new THREE.CylinderGeometry(0.35, 0.42, 0.08, 20));
-  const plinthBrassRingGeo = trackGeo(new THREE.TorusGeometry(0.39, 0.022, 8, 24));
-  const shadowDiscGeo = trackGeo(new THREE.CircleGeometry(0.76, 24));
+  const plinthBaseGeo = trackGeo(new THREE.CylinderGeometry(0.46, 0.58, 0.18, 22));
+  const plinthCapGeo = trackGeo(new THREE.CylinderGeometry(0.36, 0.46, 0.12, 22));
+  const plinthPillarGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.16, 0.26, 16));
+  const plinthBrassRingGeo = trackGeo(new THREE.TorusGeometry(0.42, 0.024, 8, 24));
+  const plinthUpperRingGeo = trackGeo(new THREE.TorusGeometry(0.24, 0.016, 8, 20));
+  const shadowDiscGeo = trackGeo(new THREE.CircleGeometry(0.86, 24));
 
   const contactShadowTex = trackTex(createContactShadowTexture());
   const contactShadowMat = trackMat(
@@ -756,8 +758,11 @@ export function createChamber3DMonolithDeck(
     })
   );
 
-  const texW = isSoftwareGl ? 320 : 768;
-  const texH = isSoftwareGl ? 410 : 984;
+  const isCompactMobile =
+    typeof window !== 'undefined' &&
+    Math.min(window.innerWidth || 1280, window.innerHeight || 800) < 620;
+  const texW = isSoftwareGl ? 320 : isCompactMobile ? 512 : 768;
+  const texH = isSoftwareGl ? 416 : isCompactMobile ? 660 : 992;
 
   interface CardSlotRuntime {
     index: number;
@@ -792,17 +797,24 @@ export function createChamber3DMonolithDeck(
     rootGroup.add(shadowDisc);
 
     const plinthBase = new THREE.Mesh(plinthBaseGeo, plinthStoneMat);
-    plinthBase.position.set(node.worldX, 0.08, node.worldZ);
+    plinthBase.position.set(node.worldX, 0.09, node.worldZ);
     plinthBase.castShadow = !isSoftwareGl;
     plinthBase.receiveShadow = !isSoftwareGl;
 
     const plinthCap = new THREE.Mesh(plinthCapGeo, plinthStoneMat);
-    plinthCap.position.set(node.worldX, 0.2, node.worldZ);
+    plinthCap.position.set(node.worldX, 0.24, node.worldZ);
+
+    const plinthPillar = new THREE.Mesh(plinthPillarGeo, plinthStoneMat);
+    plinthPillar.position.set(node.worldX, 0.41, node.worldZ);
 
     const plinthRing = new THREE.Mesh(plinthBrassRingGeo, plinthBrassMat);
     plinthRing.rotation.x = Math.PI * 0.5;
-    plinthRing.position.set(node.worldX, 0.165, node.worldZ);
-    rootGroup.add(plinthBase, plinthCap, plinthRing);
+    plinthRing.position.set(node.worldX, 0.185, node.worldZ);
+
+    const plinthUpperRing = new THREE.Mesh(plinthUpperRingGeo, plinthBrassMat);
+    plinthUpperRing.rotation.x = Math.PI * 0.5;
+    plinthUpperRing.position.set(node.worldX, 0.535, node.worldZ);
+    rootGroup.add(plinthBase, plinthCap, plinthPillar, plinthRing, plinthUpperRing);
 
     // 2. Rotating 3D Monolith Pivot Group at `(node.worldX, node.worldY, node.worldZ)`
     const pivotGroup = new THREE.Group();
