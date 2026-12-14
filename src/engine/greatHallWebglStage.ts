@@ -13,10 +13,6 @@
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { SubjectId } from '../types/curriculum';
 import {
   GREAT_HALL_ARCHWAYS,
@@ -24,9 +20,10 @@ import {
   HALL_MIN_Z,
   applyGreatHallLookDelta,
   applyGreatHallScrollThrust,
-  beginArchwayWalkThrough,
+  applyGreatHallStickMove,
   clampHall,
   createGreatHallNavigationState,
+  engageArchwayAutoGlide,
   setGreatHallCursorSteer,
   stepGreatHallState,
   type AimedArchwayMatch,
@@ -91,6 +88,12 @@ export interface GreatHallWebglStageHandle {
   applyScrollThrust: (
     thrustUnits: number,
     options?: { sprintHeld?: boolean; isContinuousKey?: boolean }
+  ) => void;
+  applyStickMove: (
+    moveRight: number,
+    moveForward: number,
+    dtSec: number,
+    sprintHeld?: boolean
   ) => void;
   applyLookDelta: (dYawRad: number, dPitchRad: number) => void;
   setCursorSteer: (normX: number | null, normY: number | null) => void;
@@ -837,7 +840,7 @@ export function mountGreatHallWebglStage(
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 0.94;
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -860,7 +863,7 @@ export function mountGreatHallWebglStage(
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   const envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.34;
+  scene.environmentIntensity = 0.28;
   track(envRT);
   pmremGenerator.dispose();
 
@@ -881,9 +884,9 @@ export function mountGreatHallWebglStage(
       bumpMap: floorMicro.bump,
       bumpScale: 0.038,
       roughnessMap: floorMicro.roughness,
-      roughness: 0.20,
-      metalness: 0.16,
-      envMapIntensity: 1.25,
+      roughness: 0.34,
+      metalness: 0.08,
+      envMapIntensity: 0.65,
     })
   );
 
@@ -1564,14 +1567,14 @@ export function mountGreatHallWebglStage(
     mouldR.position.x = -sideSign * 0.22;
     archGroup.add(jambColN, jambColS, mouldL, mouldR);
 
-    // Blazing molten-gold inner portal rim (`#FFD67A` / `#FFF4CC`) matching `0:55`!
+    // Crisp molten-gold inner portal rim (`#FFD67A`) without full-screen glare (`0:55`)!
     const goldRimMat = track(
       new THREE.MeshStandardMaterial({
-        color: 0xffe6a3,
-        emissive: 0xffa824,
-        emissiveIntensity: 2.15,
-        roughness: 0.18,
-        metalness: 0.68,
+        color: 0xf7da92,
+        emissive: 0xefa022,
+        emissiveIntensity: 1.15,
+        roughness: 0.24,
+        metalness: 0.65,
       })
     );
     const rimJambN = new THREE.Mesh(innerRimJambGeo, goldRimMat);
@@ -1903,12 +1906,12 @@ export function mountGreatHallWebglStage(
   const odysseusRig = track(createOdysseus3DRig(maxAniso, isSoftwareGl));
   scene.add(odysseusRig.group);
 
-  // ── 7. Sunlit & Candlelit Oxford Cathedral Lighting Rig + Hardware HDR Bloom Composer ─
-  const hemiLight = new THREE.HemisphereLight(0xd9c5a0, 0x423526, 0.48);
+  // ── 7. Sunlit & Candlelit Oxford Cathedral Lighting Rig (Zero-Glare Calibrated, Localized Halos Only) ─
+  const hemiLight = new THREE.HemisphereLight(0xd9c5a0, 0x423526, 0.44);
   hemiLight.position.set(0, 14, -30);
   scene.add(hemiLight);
 
-  const sunKeyLight = new THREE.DirectionalLight(0xffdca0, 1.36);
+  const sunKeyLight = new THREE.DirectionalLight(0xffdca0, 1.04);
   sunKeyLight.position.set(13, 17, -22);
   sunKeyLight.target.position.set(-1.5, 0, -32);
   scene.add(sunKeyLight.target);
@@ -1932,16 +1935,16 @@ export function mountGreatHallWebglStage(
   coolFillLight.target.position.set(2, 2, -30);
   scene.add(coolFillLight, coolFillLight.target);
 
-  const altarRimLight = new THREE.DirectionalLight(0xffbe68, 0.72);
+  const altarRimLight = new THREE.DirectionalLight(0xffbe68, 0.52);
   altarRimLight.position.set(0, 8.5, -64);
   altarRimLight.target.position.set(0, 1.5, -20);
   scene.add(altarRimLight, altarRimLight.target);
 
   const bayLights = [
-    new THREE.PointLight(0xffbe66, 3.6, 19, 1.65),
-    new THREE.PointLight(0xffb34d, 4.1, 23, 1.65),
-    new THREE.PointLight(0xffb34d, 3.9, 23, 1.65),
-    new THREE.PointLight(0xf5a13b, 3.6, 23, 1.65),
+    new THREE.PointLight(0xffbe66, 1.75, 19, 1.75),
+    new THREE.PointLight(0xffb34d, 1.95, 23, 1.75),
+    new THREE.PointLight(0xffb34d, 1.85, 23, 1.75),
+    new THREE.PointLight(0xf5a13b, 1.75, 23, 1.75),
   ];
   bayLights[0].position.set(0, 5.6, -1.2);
   bayLights[1].position.set(-3.2, 5.8, -13.5);
@@ -1949,19 +1952,7 @@ export function mountGreatHallWebglStage(
   bayLights[3].position.set(0, 6.0, -41.5);
   bayLights.forEach((l) => scene.add(l));
 
-  let composer: EffectComposer | null = null;
-  let bloomPass: UnrealBloomPass | null = null;
   if (!isSoftwareGl) {
-    composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(160, Math.round(initW * 0.5)), Math.max(160, Math.round(initH * 0.5))),
-      0.34,
-      0.35,
-      0.86
-    );
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
     renderer.compile(scene, camera);
   }
 
@@ -1981,10 +1972,6 @@ export function mountGreatHallWebglStage(
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
-    if (composer && bloomPass) {
-      composer.setSize(w, h);
-      bloomPass.resolution.set(Math.max(160, Math.round(w * 0.5)), Math.max(160, Math.round(h * 0.5)));
-    }
     requestRender();
   };
   window.addEventListener('resize', handleResize);
@@ -2001,6 +1988,7 @@ export function mountGreatHallWebglStage(
 
   const isNavMotionActive = () =>
     navState.crossingSubjectId !== null ||
+    navState.autoGlideSubjectId !== null ||
     canCursorSteerFurther() ||
     Math.abs(navState.walkSpeedMps) > 0.004 ||
     Math.hypot(
@@ -2126,7 +2114,7 @@ export function mountGreatHallWebglStage(
 
       const rimMat = goldenRimMats.get(spec.subjectId);
       if (rimMat) {
-        rimMat.emissiveIntensity = 2.05 + focus * 1.25;
+        rimMat.emissiveIntensity = 1.15 + focus * 0.65;
       }
       const iconMat = neonIconMats.get(spec.subjectId);
       if (iconMat) {
@@ -2141,16 +2129,12 @@ export function mountGreatHallWebglStage(
       }
       const sm = thresholdSpillMats.get(spec.subjectId);
       if (sm) {
-        sm.opacity = 0.40 + focus * 0.28;
+        sm.opacity = 0.34 + focus * 0.24;
       }
     }
 
     camera.updateMatrixWorld();
-    if (composer && !isSoftwareGl) {
-      composer.render();
-    } else {
-      renderer.render(scene, camera);
-    }
+    renderer.render(scene, camera);
 
     for (let i = 0; i < GREAT_HALL_ARCHWAYS.length; i++) {
       const spec = GREAT_HALL_ARCHWAYS[i];
@@ -2258,6 +2242,15 @@ export function mountGreatHallWebglStage(
       applyGreatHallScrollThrust(navState, thrustUnits, lastAimedRef, thrustOpts);
       ensureMotionLoop();
     },
+    applyStickMove(
+      moveRight: number,
+      moveForward: number,
+      dtSec: number,
+      sprintHeld = false
+    ) {
+      applyGreatHallStickMove(navState, moveRight, moveForward, dtSec, lastAimedRef, sprintHeld);
+      ensureMotionLoop();
+    },
     applyLookDelta(dYawRad: number, dPitchRad: number) {
       applyGreatHallLookDelta(navState, dYawRad, dPitchRad);
       ensureMotionLoop();
@@ -2279,11 +2272,12 @@ export function mountGreatHallWebglStage(
       requestRender();
     },
     enterArchway(subjectId: SubjectId) {
-      beginArchwayWalkThrough(navState, subjectId);
+      engageArchwayAutoGlide(navState, subjectId);
       ensureMotionLoop();
     },
     aimAtArchway(subjectId: SubjectId) {
       if (navState.crossingSubjectId) return;
+      navState.autoGlideSubjectId = null;
       const arch = GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === subjectId);
       if (!arch) return;
       navState.targetWizardX = 0;
@@ -2294,6 +2288,7 @@ export function mountGreatHallWebglStage(
       ensureMotionLoop();
     },
     resetToIntroFraming() {
+      navState.autoGlideSubjectId = null;
       navState.cursorSteerX = null;
       navState.cursorSteerY = null;
       navState.pitchDrivenByCursor = false;
@@ -2317,7 +2312,6 @@ export function mountGreatHallWebglStage(
       } else {
         window.cancelAnimationFrame(frameId);
       }
-      composer?.dispose();
       for (const d of disposables) {
         try {
           d.dispose();

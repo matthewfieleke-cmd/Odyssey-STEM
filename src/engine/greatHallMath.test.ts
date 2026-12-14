@@ -12,12 +12,14 @@ import {
   TOTK_SPRINT_MPS,
   applyGreatHallLookDelta,
   applyGreatHallScrollThrust,
+  applyGreatHallStickMove,
   beginArchwayWalkThrough,
   clampToGreatHallFloor,
   computeDesktopCursorPitchTarget,
   computeDesktopCursorTurnRate,
   computeTotkSphericalCamera,
   createGreatHallNavigationState,
+  engageArchwayAutoGlide,
   resolveAimedArchway,
   sampleTernToWizardFrame,
   sampleWizardToTernFrame,
@@ -221,3 +223,37 @@ test('Legacy transfiguration frame samplers enforce strict zero wizard pop-back'
   const fReturnEnd = sampleTernToWizardFrame(0.95, 1440, 900);
   assert.ok(fReturnEnd.wizardAlpha > 0.95);
 });
+
+test('One-tap Portal Auto-Glide smoothly jogs Odysseus from nave entrance into Biology portal and cancels cleanly on backward scroll', () => {
+  const state = createGreatHallNavigationState();
+  engageArchwayAutoGlide(state, 'biology');
+  assert.equal(state.autoGlideSubjectId, 'biology');
+
+  // Backward scroll cancels auto-glide immediately
+  applyGreatHallScrollThrust(state, -0.6, null);
+  assert.equal(state.autoGlideSubjectId, null);
+
+  // Re-engage auto-glide and verify continuous arrival -> portal threshold crossing -> completedEntrySubjectId
+  engageArchwayAutoGlide(state, 'biology');
+  let completedSubject: string | null = null;
+  for (let i = 0; i < 140; i++) {
+    const res = stepGreatHallState(state, 0.04);
+    if (res.completedEntrySubjectId) {
+      completedSubject = res.completedEntrySubjectId;
+      break;
+    }
+  }
+  assert.equal(completedSubject, 'biology');
+});
+
+test('Luna / Xbox dual-stick applyGreatHallStickMove drives 360° camera-relative movement and sprint', () => {
+  const state = createGreatHallNavigationState();
+  const startZ = state.wizardZ;
+  for (let i = 0; i < 30; i++) {
+    applyGreatHallStickMove(state, 0.35, 0.9, 0.032, null, true);
+    stepGreatHallState(state, 0.032);
+  }
+  assert.ok(state.wizardZ < startZ - 3.0, `Expected forward stick travel, got z=${state.wizardZ}`);
+  assert.ok(state.wizardX > 0.8, `Expected rightward strafe component, got x=${state.wizardX}`);
+});
+

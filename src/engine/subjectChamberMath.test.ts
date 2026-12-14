@@ -12,14 +12,17 @@ import {
   CHAMBER_RETURN_ARCH_Z,
   CHAMBER_SIGIL_Z,
   CHAMBER_SPAWN_Z,
+  CHAMBER_WALKABLE_RADIUS_M,
   IN_WORLD_3D_DIVE_DURATION_SEC,
   IN_WORLD_3D_RETURN_DURATION_SEC,
   applyChamberLookDelta,
   applyChamberScrollThrust,
+  applyChamberStickMove,
   buildChamberCardArcLayout,
   computeChamberCardPerspectiveScale,
   computeGlimmerScreenWidthFraction,
   createSubjectChamberNavigationState,
+  didCrossPortalDoorway,
   sampleInWorld3DDiveTimeline,
   sampleInWorld3DReturnTimeline,
   setChamberCardInteractionLock,
@@ -27,7 +30,7 @@ import {
   stepSubjectChamberState,
 } from './subjectChamberMath';
 
-test('Subject Chamber places card shrine ~19.7m ahead at ~1/10th screen size', () => {
+test('Subject Chamber places card shrine ~19.2m ahead at ~1/10th screen size', () => {
   const st = createSubjectChamberNavigationState();
   const res = stepSubjectChamberState(st, 0.016);
 
@@ -151,17 +154,64 @@ test('Unbounded 360° orbit, decoupled idle body facing, full sky-dome vertical 
   );
 });
 
-test('Walking back through the Return Gothic Archway behind spawn triggers exit to the Great Hall', () => {
-  const st = createSubjectChamberNavigationState();
-  assert.equal(st.wizardZ, CHAMBER_SPAWN_Z);
+test('Odysseus walks freely around and behind the freestanding Return Portal without accidental exit, and exits only through the doorway opening', () => {
+  assert.equal(CHAMBER_WALKABLE_RADIUS_M, 23.5);
+  assert.equal(didCrossPortalDoorway(3.8, 7.6, 3.8, 17.5), false);
+  assert.equal(didCrossPortalDoorway(0.2, 12.6, 0.2, 13.6), true);
+  assert.equal(didCrossPortalDoorway(-0.3, 14.5, -0.3, 12.6), true);
 
+  // 1. Walk around the right side of the freestanding portal (`x > +3.4m`) deep into `z > +18.2m` behind the portal!
+  const exploreSt = createSubjectChamberNavigationState();
   for (let i = 0; i < 40; i++) {
-    if (i % 6 === 0) applyChamberScrollThrust(st, -1.6);
-    stepSubjectChamberState(st, 0.05);
+    applyChamberStickMove(exploreSt, 1.0, 0, 0.05, false);
+    stepSubjectChamberState(exploreSt, 0.05);
+  }
+  assert.ok(exploreSt.wizardX > 3.4, `expected Odysseus to sidestep past portal jamb, got x=${exploreSt.wizardX}`);
+
+  for (let i = 0; i < 85; i++) {
+    applyChamberStickMove(exploreSt, 0, -1.0, 0.05, true);
+    stepSubjectChamberState(exploreSt, 0.05);
+  }
+  assert.ok(
+    exploreSt.wizardZ > CHAMBER_RETURN_ARCH_Z + 5.0,
+    `expected Odysseus to explore >5m behind the freestanding portal (z>${CHAMBER_RETURN_ARCH_Z + 5}), got z=${exploreSt.wizardZ}`
+  );
+  assert.equal(
+    exploreSt.shouldExitToHall,
+    false,
+    'exploring behind the freestanding Return Portal must NOT trigger exit to Great Hall'
+  );
+
+  // 2. Walk straight backward through the open doorway (`x = 0`, crossing `z = +13.2m`) -> triggers exit!
+  const exitSt = createSubjectChamberNavigationState();
+  assert.equal(exitSt.wizardZ, CHAMBER_SPAWN_Z);
+  for (let i = 0; i < 65; i++) {
+    if (i % 5 === 0) applyChamberScrollThrust(exitSt, -1.8);
+    stepSubjectChamberState(exitSt, 0.05);
+  }
+  assert.ok(exitSt.wizardZ >= CHAMBER_RETURN_ARCH_Z);
+  assert.equal(exitSt.shouldExitToHall, true);
+});
+
+test('Odysseus walks between, around, and deep behind the conjured 3D Subtopic monolith card arc', () => {
+  const nodes = buildChamberCardArcLayout(8);
+  const centerZ = CHAMBER_CARD_ARC_CENTER_Z - CHAMBER_CARD_ARC_RADIUS_M; // -11.6m
+  const st = createSubjectChamberNavigationState({ initiallyConjured: true });
+
+  // Offset slightly into the gap between cards 3 and 4 so Odysseus walks cleanly between their plinths into z < -16m
+  const gapX = (nodes[3].worldX + nodes[4].worldX) * 0.5 + 1.15;
+  st.wizardX = gapX;
+  st.targetWizardX = gapX;
+
+  for (let i = 0; i < 80; i++) {
+    applyChamberStickMove(st, 0, 1.0, 0.05, true);
+    stepSubjectChamberState(st, 0.05, { cardNodes: nodes });
   }
 
-  assert.ok(st.wizardZ >= CHAMBER_RETURN_ARCH_Z - 1.05);
-  assert.equal(st.shouldExitToHall, true);
+  assert.ok(
+    st.wizardZ < centerZ - 4.5,
+    `expected Odysseus to walk >4.5m behind the 3D Subtopic card arc (${centerZ}), got z=${st.wizardZ}`
+  );
 });
 
 test('Single-stage in-world 3D Odysseus <-> Odie volumetric transformation guarantees STRICT ZERO POP-BACK and smooth 3D card flight', () => {
@@ -173,7 +223,6 @@ test('Single-stage in-world 3D Odysseus <-> Odie volumetric transformation guara
   const st = createSubjectChamberNavigationState({ initiallyConjured: true });
   const baseStep = stepSubjectChamberState(st, 0.016);
 
-  // Forward Dive: Odysseus -> 3D Golden-Turquoise Vortex -> 3D Odie flying straight into targetCard
   const s0 = sampleInWorld3DDiveTimeline(
     0,
     {
@@ -238,7 +287,6 @@ test('Single-stage in-world 3D Odysseus <-> Odie volumetric transformation guara
   assert.ok(Math.abs(sEnd.odiePos.z - targetCard.worldZ) < 1e-4, '3D Odie arrives directly at target card Z');
   assert.equal(sEnd.portalVeilAlpha, 1);
 
-  // Reverse Return: 3D Odie bursts out of originCard -> 3D Golden-Turquoise Vortex -> 3D Odysseus reforms
   const r0 = sampleInWorld3DReturnTimeline(0, targetCard, {
     wizardX: st.wizardX,
     wizardZ: st.wizardZ,
@@ -273,8 +321,8 @@ test('Single-stage in-world 3D Odysseus <-> Odie volumetric transformation guara
 test('Wide curved 3D card arc layout and perspective scaling span cleanly across the room', () => {
   const arc = buildChamberCardArcLayout(7);
   assert.equal(arc.length, 7);
-  assert.ok(arc[0].worldX < -4.0, 'leftmost card should sweep wide to the left');
-  assert.ok(arc[6].worldX > 4.0, 'rightmost card should sweep wide to the right');
+  assert.ok(arc[0].worldX < -5.0, 'leftmost card should sweep wide to the left');
+  assert.ok(arc[6].worldX > 5.0, 'rightmost card should sweep wide to the right');
   assert.ok(arc[3].worldZ < arc[0].worldZ, 'center card should curve deeper along the 3D arc');
 
   const farScale = computeChamberCardPerspectiveScale(22.5);

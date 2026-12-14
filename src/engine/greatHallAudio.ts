@@ -126,78 +126,32 @@ function getCathedralConvolver(ctx: AudioContext): ConvolverNode {
   return conv;
 }
 
-function loadHallScoreBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
-  if (sharedScoreBuffer) return Promise.resolve(sharedScoreBuffer);
-  if (scoreLoadPromise) return scoreLoadPromise;
-
-  scoreLoadPromise = fetch('/assets/odyssey_hall_score_loop.mp3')
-    .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error('score fetch failed'))))
-    .then((arr) => ctx.decodeAudioData(arr))
-    .then((decoded) => {
-      sharedScoreBuffer = decoded;
-      return decoded;
-    })
-    .catch(() => null);
-
-  return scoreLoadPromise;
-}
-
 export class GreatHallSoundscapeController {
-  private ambientMaster: GainNode | null = null;
-  private scoreSource: AudioBufferSourceNode | null = null;
   private running = false;
   private userUnlocked = false;
-  private sessionToken = 0;
 
   public markUserUnlocked(): void {
     this.userUnlocked = true;
   }
 
+  /**
+   * Unlocks and warms the Web Audio cathedral acoustic bus without playing any looping background
+   * music after the 55-second intro film—letting leather-on-limestone echoing footsteps and
+   * subtle portal, sigil-conjure, and Odie chimes define the quiet vaulted space.
+   */
   public startAmbient(muted: boolean, fromUserGesture = true): void {
     if (fromUserGesture) {
       this.userUnlocked = true;
     }
-    if (muted || this.running || !this.userUnlocked) return;
+    if (muted || !this.userUnlocked) return;
     const ctx = getCtx();
     if (!ctx) return;
     if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => {});
     }
-
+    // Pre-build the 2.15s vaulted cathedral convolver so the very first footstep echoes cleanly
+    getCathedralConvolver(ctx);
     this.running = true;
-    const token = ++this.sessionToken;
-
-    const now = ctx.currentTime + 0.01;
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(0.0001, now);
-    // Gentle orchestral background balance (`0.105`) so echoing stone footsteps ring clearly on top!
-    master.gain.linearRampToValueAtTime(0.105, now + 1.4);
-    master.connect(ctx.destination);
-    this.ambientMaster = master;
-
-    void loadHallScoreBuffer(ctx).then((buf) => {
-      if (!buf || !this.running || this.sessionToken !== token || !this.ambientMaster) {
-        return;
-      }
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = true;
-
-      // Gentle high-pass (`115 Hz`) + warm shelf so the background score never muddies low stone boot thuds
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.value = 115;
-
-      const warmth = ctx.createBiquadFilter();
-      warmth.type = 'lowpass';
-      warmth.frequency.value = 4600;
-
-      src.connect(hp);
-      hp.connect(warmth);
-      warmth.connect(this.ambientMaster);
-      src.start(ctx.currentTime + 0.02);
-      this.scoreSource = src;
-    });
   }
 
   public syncMute(muted: boolean): void {
@@ -210,35 +164,6 @@ export class GreatHallSoundscapeController {
 
   public stopAmbient(): void {
     this.running = false;
-    this.sessionToken++;
-    const ctx = hallAudioCtx;
-    const master = this.ambientMaster;
-    const src = this.scoreSource;
-    this.ambientMaster = null;
-    this.scoreSource = null;
-
-    if (ctx && master) {
-      const now = ctx.currentTime;
-      try {
-        master.gain.cancelScheduledValues(now);
-        master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), now);
-        master.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
-      } catch {
-        // Ignore
-      }
-      window.setTimeout(() => {
-        try {
-          src?.stop();
-        } catch {
-          // Ignore
-        }
-        try {
-          master.disconnect();
-        } catch {
-          // Ignore
-        }
-      }, 280);
-    }
   }
 
   /**

@@ -1,8 +1,9 @@
 /**
  * Pure deterministic 3D spatial layout, Tears of the Kingdom-grade 360° + floor-to-sky-dome
  * spherical camera kinematics, brisk jog & sprint traversal, Central Floor Sigil card-conjuring
- * state machine, distant ~1/10th-screen glimmer perspective math, Return Archway threshold detection,
- * and single-stage continuous 3D volumetric Odysseus <-> Odie transformation & card-flight timelines
+ * state machine, distant ~1/10th-screen glimmer perspective math, freestanding two-sided Gothic
+ * Return Portal doorway crossing & obstacle deflection, Luna/Xbox dual-stick movement, and
+ * single-stage continuous 3D volumetric Odysseus <-> Odie transformation & card-flight timelines
  * for Odyssey's 8 Subject Chambers.
  *
  * Kept 100% DOM- and WebGL-free so every calculation is unit-tested via `node:test`.
@@ -24,18 +25,25 @@ import {
   smoothstepHall01,
 } from './greatHallMath';
 
-/** Spawn position inside the Subject Chamber (`+10.5m`, facing `0` rad = `-Z` across the vast room). */
+/** Spawn position inside the Subject Chamber (`+7.6m`, facing `0` rad = `-Z` across the vast room). */
 export const CHAMBER_SPAWN_X = 0;
-export const CHAMBER_SPAWN_Z = 10.5;
+export const CHAMBER_SPAWN_Z = 7.6;
 
-/** Glowing Return Gothic Archway directly behind spawn (`+12.9m`). */
+/**
+ * Freestanding two-sided 3D Gothic Return Portal (`+13.2m`), safely behind the third-person
+ * entrance camera (`camZ <= +11.95m` behind `CHAMBER_SPAWN_Z = +7.6m`) while leaving `10.3m`
+ * of walkable 3D biome behind the portal (`z = +13.2m .. +23.5m`) when walking around either stone jamb!
+ */
 export const CHAMBER_RETURN_ARCH_X = 0;
-export const CHAMBER_RETURN_ARCH_Z = 12.9;
-export const CHAMBER_RETURN_TRIGGER_RADIUS_M = 1.85;
+export const CHAMBER_RETURN_ARCH_Z = 13.2;
+export const CHAMBER_RETURN_DOORWAY_HALF_WIDTH_M = 1.24;
+export const CHAMBER_PORTAL_JAMB_OFFSET_X_M = 2.05;
+export const CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M = 0.86;
+export const CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M = 0.52;
 
-/** Central Floor Sigil (`+2.0m`) where Odysseus waves his sun-staff to conjure the 3D Subtopic cards. */
+/** Central Floor Sigil (`+1.4m`) where Odysseus waves his sun-staff to conjure the 3D Subtopic cards. */
 export const CHAMBER_SIGIL_X = 0;
-export const CHAMBER_SIGIL_Z = 2.0;
+export const CHAMBER_SIGIL_Z = 1.4;
 export const CHAMBER_SIGIL_TRIGGER_RADIUS_M = 2.55;
 export const CHAMBER_CONJURE_DURATION_SEC = 1.25;
 
@@ -44,20 +52,21 @@ export const IN_WORLD_3D_DIVE_DURATION_SEC = 2.95;
 export const IN_WORLD_3D_RETURN_DURATION_SEC = 1.85;
 
 /**
- * Wide curved 3D arc of hovering Subtopic cards (`~19.7m` ahead of spawn):
- *   • Arc center `(0, 1.82m, -3.2m)` with `arcRadiusM = 6.0m` puts the center card at `z = -9.2m`
- *     (`19.7m` from spawn, `23.95m` from entrance camera -> distant glimmer occupies `~10%` = `1/10th` of screen!).
+ * Wide curved 3D arc of grounded eye-level Subtopic monoliths (`~19.2m` ahead of spawn):
+ *   • Arc center `(0, 1.18m, -3.8m)` with `arcRadiusM = 7.8m` puts the center monolith at `z = -11.6m`
+ *     (`19.2m` from spawn, `23.45m` from entrance camera -> distant glimmer occupies `~10.1%` = `1/10th` of screen!),
+ *     leaving `11.9m` of walkable floor behind the card arc (`z = -11.6m .. -23.5m`) and wide walkable gaps between cards.
  */
 export const CHAMBER_CARD_ARC_CENTER_X = 0;
-export const CHAMBER_CARD_ARC_CENTER_Y = 1.82;
-export const CHAMBER_CARD_ARC_CENTER_Z = -3.2;
-export const CHAMBER_CARD_ARC_RADIUS_M = 6.0;
+export const CHAMBER_CARD_ARC_CENTER_Y = 1.18;
+export const CHAMBER_CARD_ARC_CENTER_Z = -3.8;
+export const CHAMBER_CARD_ARC_RADIUS_M = 7.8;
 
-/** Circular navigable 3D room radius (`13.3m` -> `26.6m` diameter walkable floor inside `69m` 3D biome world). */
-export const CHAMBER_WALKABLE_RADIUS_M = 13.3;
+/** Circular navigable 3D room radius (`23.5m` -> `47.0m` diameter walkable floor inside `96m` 360° dome). */
+export const CHAMBER_WALKABLE_RADIUS_M = 23.5;
 
 /** Close-range distance threshold (meters) within which hovering a conjured card pauses cursor room-turning so drag spins! */
-export const CHAMBER_CARD_SPIN_INTERACT_DIST_M = 9.2;
+export const CHAMBER_CARD_SPIN_INTERACT_DIST_M = 10.5;
 
 export type ChamberConjureState = 'glimmer' | 'conjuring' | 'conjured';
 
@@ -77,7 +86,7 @@ export interface ChamberCardWorldNode {
 export interface SubjectChamberNavigationState {
   wizardX: number;
   wizardZ: number;
-  /** Target world position driven by scroll-wheel / keyboard strides along `headingYaw`. */
+  /** Target world position driven by scroll-wheel / keyboard / gamepad strides. */
   targetWizardX: number;
   targetWizardZ: number;
   /** Unbounded 360-degree camera orbit yaw in radians (`0` = `-Z`, `+PI/2` = `-X` left, `PI` = `+Z` return arch). */
@@ -93,7 +102,7 @@ export interface SubjectChamberNavigationState {
   /** Full floor-to-sky-dome vertical gaze pitch in radians [-1.01 .. +1.26]. */
   gazePitch: number;
   targetGazePitch: number;
-  /** True while desktop cursor Y drives vertical pitch; cleared if drag/key pitch overrides. */
+  /** True while desktop cursor Y drives vertical pitch; cleared if drag/key/stick pitch overrides. */
   pitchDrivenByCursor: boolean;
   /** Smoothed walking speed (m/s) across brisk jog (4.4 m/s) and sprint (7.2 m/s). */
   walkSpeedMps: number;
@@ -105,7 +114,7 @@ export interface SubjectChamberNavigationState {
   stridePhaseRad: number;
   lastFootstepIndex: number;
   nextFootstepSide: 'left' | 'right';
-  /** Normalized desktop cursor position (`null` when cursor leaves or on touch). */
+  /** Normalized desktop cursor position (`null` when cursor leaves or on touch/gamepad). */
   cursorSteerX: number | null;
   cursorSteerY: number | null;
   /** True while hovering or dragging a close conjured 3D card — pauses horizontal cursor room-turning! */
@@ -115,7 +124,7 @@ export interface SubjectChamberNavigationState {
   conjureProgress01: number;
   /** Emits true on the exact step where Odysseus first activates the Central Floor Sigil. */
   justTriggeredConjure: boolean;
-  /** Emits true when Odysseus walks back through the Return Gothic Archway. */
+  /** Emits true ONLY when Odysseus walks directly through the Return Portal doorway opening. */
   shouldExitToHall: boolean;
   /** Elapsed time in seconds. */
   timeSec: number;
@@ -149,11 +158,12 @@ export interface SubjectChamberStepResult {
 }
 
 /**
- * Computes the wide curved 3D arc of floating Subtopic monolith cards (`~19.7m` from spawn).
+ * Computes the wide curved 3D arc of eye-level Subtopic monolith cards (`~19.2m` from spawn),
+ * with spacious `> 2.2m` center-to-center spacing so Odysseus walks freely between, around, and behind them.
  */
 export function buildChamberCardArcLayout(count: number): ChamberCardWorldNode[] {
   const n = Math.max(1, count);
-  const maxHalfSpanRad = clampHall(0.24 + (n - 1) * 0.105, 0.24, 1.02);
+  const maxHalfSpanRad = clampHall(0.26 + (n - 1) * 0.118, 0.26, 1.12);
   const nodes: ChamberCardWorldNode[] = [];
 
   for (let i = 0; i < n; i++) {
@@ -161,7 +171,7 @@ export function buildChamberCardArcLayout(count: number): ChamberCardWorldNode[]
     const angleRad = u * maxHalfSpanRad;
     const worldX = CHAMBER_CARD_ARC_CENTER_X + Math.sin(angleRad) * CHAMBER_CARD_ARC_RADIUS_M;
     const worldZ = CHAMBER_CARD_ARC_CENTER_Z - Math.cos(angleRad) * CHAMBER_CARD_ARC_RADIUS_M;
-    const archLift = (1 - u * u) * 0.16;
+    const archLift = (1 - u * u) * 0.06;
     const worldY = CHAMBER_CARD_ARC_CENTER_Y + archLift;
 
     nodes.push({
@@ -170,9 +180,9 @@ export function buildChamberCardArcLayout(count: number): ChamberCardWorldNode[]
       worldY,
       worldZ,
       facingYawRad: -angleRad,
-      cantRotXDeg: -1.8,
-      cantRotYDeg: -u * 16,
-      cantRollZDeg: u * 1.4,
+      cantRotXDeg: -1.4,
+      cantRotYDeg: -u * 8,
+      cantRollZDeg: u * 0.9,
     });
   }
 
@@ -181,7 +191,7 @@ export function buildChamberCardArcLayout(count: number): ChamberCardWorldNode[]
 
 /**
  * Computes the fraction of the horizontal viewport width occupied by the distant card glimmer
- * shrine (`widthM = 3.8m`) from a given camera Z and horizontal aspect ratio.
+ * shrine (`widthM = 3.8m`) from a given camera distance and horizontal aspect ratio.
  */
 export function computeGlimmerScreenWidthFraction(
   cameraDistToShrineM: number,
@@ -196,8 +206,7 @@ export function computeGlimmerScreenWidthFraction(
 }
 
 /**
- * Computes each card's perspective CSS scale from camera distance so cards appear small (`~0.24`)
- * across the room and grow naturally to full readable monolith scale (`0.90 - 1.18`) as Odysseus walks close.
+ * Computes each card's perspective scale from camera distance for accessibility proxy hitboxes.
  */
 export function computeChamberCardPerspectiveScale(
   cameraDistM: number,
@@ -209,14 +218,14 @@ export function computeChamberCardPerspectiveScale(
 }
 
 /**
- * Creates initial Subject Chamber navigation state at the room entrance (`z = +10.5m`).
+ * Creates initial Subject Chamber navigation state at the room entrance (`z = +7.6m`).
  * Pass `initiallyConjured = true` when returning from a Subtopic's Lessons room so cards are already present!
  */
 export function createSubjectChamberNavigationState(options?: {
   initiallyConjured?: boolean;
 }): SubjectChamberNavigationState {
   const conjured = Boolean(options?.initiallyConjured);
-  const startZ = conjured ? -2.2 : CHAMBER_SPAWN_Z;
+  const startZ = conjured ? -4.2 : CHAMBER_SPAWN_Z;
   return {
     wizardX: CHAMBER_SPAWN_X,
     wizardZ: startZ,
@@ -251,16 +260,89 @@ export function createSubjectChamberNavigationState(options?: {
 }
 
 function clampToChamberArena(x: number, z: number): { x: number; z: number } {
-  // Allow walking into the Return Archway alcove (`|x| <= 1.9, z <= 13.35`)
-  if (Math.abs(x) <= 1.9 && z > 10.0 && z <= 13.35) {
-    return { x, z };
-  }
   const r = Math.hypot(x, z);
   if (r <= CHAMBER_WALKABLE_RADIUS_M) {
     return { x, z };
   }
   const s = CHAMBER_WALKABLE_RADIUS_M / r;
   return { x: x * s, z: z * s };
+}
+
+/**
+ * Smoothly deflects `(x, z)` out of solid 3D obstacles:
+ *   1. The two freestanding Gothic portal stone jamb columns at `(±2.05, +9.5)` (`r = 0.86m`),
+ *      leaving the central `2.38m` doorway opening completely clear while guiding off-center walks
+ *      around the stone columns into the `14m` rear biome!
+ *   2. Conjured 3D Subtopic card stone plinths (`r = 0.52m`), so Odysseus never clips through a pedestal
+ *      while walking freely between, around, and behind every 3D monolith card.
+ */
+export function resolveChamberObstacleCollisions(
+  xIn: number,
+  zIn: number,
+  conjuredCardNodes?: readonly ChamberCardWorldNode[]
+): { x: number; z: number } {
+  let x = xIn;
+  let z = zIn;
+
+  const pushOutOfCircle = (cx: number, cz: number, minR: number) => {
+    const dx = x - cx;
+    const dz = z - cz;
+    const d = Math.hypot(dx, dz);
+    if (d < minR) {
+      if (d > 1e-5) {
+        const s = minR / d;
+        x = cx + dx * s;
+        z = cz + dz * s;
+      } else {
+        x = cx + (cx >= 0 ? minR : -minR);
+      }
+    }
+  };
+
+  pushOutOfCircle(
+    CHAMBER_RETURN_ARCH_X - CHAMBER_PORTAL_JAMB_OFFSET_X_M,
+    CHAMBER_RETURN_ARCH_Z,
+    CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M
+  );
+  pushOutOfCircle(
+    CHAMBER_RETURN_ARCH_X + CHAMBER_PORTAL_JAMB_OFFSET_X_M,
+    CHAMBER_RETURN_ARCH_Z,
+    CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M
+  );
+
+  if (conjuredCardNodes && conjuredCardNodes.length > 0) {
+    for (let i = 0; i < conjuredCardNodes.length; i++) {
+      const n = conjuredCardNodes[i];
+      pushOutOfCircle(n.worldX, n.worldZ, CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M);
+    }
+  }
+
+  return clampToChamberArena(x, z);
+}
+
+/**
+ * Exact 2D doorway-plane intersection check for the freestanding two-sided Gothic Return Portal (`z = +9.5m`).
+ * Returns `true` ONLY when Odysseus's step segment `(prevX, prevZ) -> (nextX, nextZ)` crosses the portal plane
+ * within the clear doorway opening (`|x - CHAMBER_RETURN_ARCH_X| <= 1.24m`), from either front or rear.
+ * Walking around the outside of the portal jambs (`|x| > 2.8m`) into `z = +10..+23.5m` NEVER triggers exit!
+ */
+export function didCrossPortalDoorway(
+  prevX: number,
+  prevZ: number,
+  nextX: number,
+  nextZ: number
+): boolean {
+  const portalZ = CHAMBER_RETURN_ARCH_Z;
+  const crossedFrontToRear = prevZ < portalZ && nextZ >= portalZ;
+  const crossedRearToFront = prevZ > portalZ && nextZ <= portalZ;
+  if (!crossedFrontToRear && !crossedRearToFront) {
+    return false;
+  }
+  const dz = nextZ - prevZ;
+  if (Math.abs(dz) < 1e-6) return false;
+  const t = clampHall((portalZ - prevZ) / dz, 0, 1);
+  const crossX = prevX + (nextX - prevX) * t;
+  return Math.abs(crossX - CHAMBER_RETURN_ARCH_X) <= CHAMBER_RETURN_DOORWAY_HALF_WIDTH_M;
 }
 
 /**
@@ -305,17 +387,6 @@ export function applyChamberScrollThrust(
   const rawTargetX = anchorX + stepVecX;
   const rawTargetZ = anchorZ + stepVecZ;
 
-  // Check if stepping into the Return Gothic Archway (`(0, +12.9m)`)!
-  if (
-    Math.abs(rawTargetX - CHAMBER_RETURN_ARCH_X) <= 2.1 &&
-    rawTargetZ >= CHAMBER_RETURN_ARCH_Z - 0.65 &&
-    state.wizardZ >= CHAMBER_SPAWN_Z - 2.2
-  ) {
-    state.targetWizardX = 0;
-    state.targetWizardZ = CHAMBER_RETURN_ARCH_Z + 0.25;
-    return;
-  }
-
   const clamped = clampToChamberArena(rawTargetX, rawTargetZ);
   const leadDx = clamped.x - state.wizardX;
   const leadDz = clamped.z - state.wizardZ;
@@ -328,6 +399,44 @@ export function applyChamberScrollThrust(
     state.targetWizardX = clamped.x;
     state.targetWizardZ = clamped.z;
   }
+}
+
+/**
+ * Applies smooth 360° camera-relative dual-stick movement (Amazon Luna & Xbox Left Stick)
+ * inside a Subject Chamber (`moveRight in [-1..1]`, `moveForward in [-1..1]`).
+ */
+export function applyChamberStickMove(
+  state: SubjectChamberNavigationState,
+  moveRight: number,
+  moveForward: number,
+  dtSec: number,
+  sprintHeld = false
+): void {
+  const mag = Math.hypot(moveRight, moveForward);
+  if (mag < 1e-3 || !Number.isFinite(dtSec) || dtSec <= 0) return;
+
+  state.sprintHeld = sprintHeld;
+  const clampedMag = Math.min(1, mag);
+  const nx = moveRight / mag;
+  const ny = moveForward / mag;
+
+  const fwdX = -Math.sin(state.headingYaw);
+  const fwdZ = -Math.cos(state.headingYaw);
+  const rightX = Math.cos(state.headingYaw);
+  const rightZ = -Math.sin(state.headingYaw);
+
+  const worldDirX = rightX * nx + fwdX * ny;
+  const worldDirZ = rightZ * nx + fwdZ * ny;
+
+  const speed = (sprintHeld ? TOTK_SPRINT_MPS : TOTK_JOG_MPS) * clampedMag;
+  const leadMeters = Math.max(0.55, speed * Math.max(dtSec * 3.8, 0.22));
+
+  const clamped = clampToChamberArena(
+    state.wizardX + worldDirX * leadMeters,
+    state.wizardZ + worldDirZ * leadMeters
+  );
+  state.targetWizardX = clamped.x;
+  state.targetWizardZ = clamped.z;
 }
 
 /**
@@ -379,12 +488,17 @@ export function setChamberCardInteractionLock(
 
 /**
  * Advances Odysseus's 360° Subject Chamber position, Tears of the Kingdom jog/sprint stride,
- * decoupled 360° + floor-to-sky-dome camera, Central Floor Sigil card conjuring, and Return Archway exit.
+ * decoupled 360° + floor-to-sky-dome camera, Central Floor Sigil card conjuring, obstacle deflection,
+ * and freestanding Return Portal doorway crossing.
  */
 export function stepSubjectChamberState(
   state: SubjectChamberNavigationState,
   dtSec: number,
-  options?: { isPortraitMobile?: boolean; reducedMotion?: boolean }
+  options?: {
+    isPortraitMobile?: boolean;
+    reducedMotion?: boolean;
+    cardNodes?: readonly ChamberCardWorldNode[];
+  }
 ): SubjectChamberStepResult {
   const dt = clampHall(dtSec, 0, 0.16);
   const isPortrait = Boolean(options?.isPortraitMobile);
@@ -418,7 +532,7 @@ export function stepSubjectChamberState(
   state.headingYaw = dampHall(state.headingYaw, state.targetHeadingYaw, 10.5, dt);
   state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 10.5, dt);
 
-  // 2. Brisk Tears of the Kingdom 2D traversal (`4.4 m/s` jog + `7.2 m/s` sprint) across the 360° arena
+  // 2. Brisk Tears of the Kingdom 2D traversal (`4.4 m/s` jog + `7.2 m/s` sprint) across the 47m-diameter arena
   const sprintActive = state.sprintHeld || state.sprintBoostTimerSec > 0;
   const remDx = state.targetWizardX - state.wizardX;
   const remDz = state.targetWizardZ - state.wizardZ;
@@ -452,9 +566,15 @@ export function stepSubjectChamberState(
     }
   }
 
-  const clampedPos = clampToChamberArena(state.wizardX, state.wizardZ);
-  state.wizardX = clampedPos.x;
-  state.wizardZ = clampedPos.z;
+  const activeCardObstacles =
+    state.conjureState !== 'glimmer' ? options?.cardNodes : undefined;
+  const resolvedPos = resolveChamberObstacleCollisions(
+    state.wizardX,
+    state.wizardZ,
+    activeCardObstacles
+  );
+  state.wizardX = resolvedPos.x;
+  state.wizardZ = resolvedPos.z;
 
   // 3. Decoupled idle camera orbit vs shortest-arc travel facing + distance-locked stone footsteps
   const moveDx = state.wizardX - prevX;
@@ -492,14 +612,15 @@ export function stepSubjectChamberState(
     }
   }
 
-  // 4. Central Floor Sigil Card-Conjuring Trigger (`(0, +2.0m)`)
+  // 4. Central Floor Sigil Card-Conjuring Trigger (`(0, +1.4m)`)
   const distanceToSigilM = Math.hypot(
     state.wizardX - CHAMBER_SIGIL_X,
     state.wizardZ - CHAMBER_SIGIL_Z
   );
   if (
     state.conjureState === 'glimmer' &&
-    (distanceToSigilM <= CHAMBER_SIGIL_TRIGGER_RADIUS_M || state.wizardZ <= CHAMBER_SIGIL_Z + 0.35)
+    (distanceToSigilM <= CHAMBER_SIGIL_TRIGGER_RADIUS_M ||
+      (state.wizardZ <= CHAMBER_SIGIL_Z + 0.35 && Math.abs(state.wizardX) <= 5.5))
   ) {
     state.conjureState = 'conjuring';
     state.conjureProgress01 = 0;
@@ -520,19 +641,8 @@ export function stepSubjectChamberState(
       ? Math.sin(smoothstepHall01(state.conjureProgress01) * Math.PI)
       : 0;
 
-  // 5. Return Gothic Archway Exit Detection (`(0, +12.9m)`)
-  const distToReturnArch = Math.hypot(
-    state.wizardX - CHAMBER_RETURN_ARCH_X,
-    state.wizardZ - CHAMBER_RETURN_ARCH_Z
-  );
-  const movingTowardExit =
-    state.wizardZ - prevZ > 0.0005 || state.targetWizardZ > CHAMBER_RETURN_ARCH_Z - 0.5;
-  if (
-    !state.shouldExitToHall &&
-    movingTowardExit &&
-    state.wizardZ >= CHAMBER_RETURN_ARCH_Z - 1.1 &&
-    distToReturnArch <= CHAMBER_RETURN_TRIGGER_RADIUS_M
-  ) {
+  // 5. Freestanding Return Gothic Portal Doorway Crossing (`z = +9.5m, |x| <= 1.24m`)
+  if (!state.shouldExitToHall && didCrossPortalDoorway(prevX, prevZ, state.wizardX, state.wizardZ)) {
     state.shouldExitToHall = true;
   }
 
@@ -557,8 +667,8 @@ export function stepSubjectChamberState(
     walkCamBob,
     clampCamXZ: (cx, cz) => {
       const r = Math.hypot(cx, cz);
-      if (r <= 15.6) return { x: cx, z: cz };
-      const s = 15.6 / r;
+      if (r <= 26.8) return { x: cx, z: cz };
+      const s = 26.8 / r;
       return { x: cx * s, z: cz * s };
     },
   });
@@ -573,7 +683,7 @@ export function stepSubjectChamberState(
   );
 
   const roomProgress01 = clampHall(
-    (CHAMBER_SPAWN_Z - state.wizardZ) / (CHAMBER_SPAWN_Z - (-4.2)),
+    (CHAMBER_SPAWN_Z - state.wizardZ) / (CHAMBER_SPAWN_Z - (-6.8)),
     0,
     1
   );

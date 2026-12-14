@@ -31,12 +31,38 @@ export interface GreatHallTextureUrls {
   farStainedGlassApse: string;
 }
 
+/**
+ * Resolves a `/public/assets/...` path relative to Vite's `BASE_URL` (`'./'` in `vite.config.ts`)
+ * so deployments on GitHub Pages repository subpaths (`https://<user>.github.io/<repo>/`), custom
+ * domains, Fire TV WebViews, and local dev servers never hit root-path 404s.
+ */
+export function resolveBuiltInAssetUrl(relativeAssetPath: string): string {
+  const cleanRel = relativeAssetPath.replace(/^\/+/, '');
+  const rawBase =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env?.BASE_URL
+      : './';
+  const effectiveBase = !rawBase || rawBase === '/' ? './' : rawBase;
+  const normalizedBase = effectiveBase.endsWith('/') ? effectiveBase : `${effectiveBase}/`;
+  return `${normalizedBase}${cleanRel}`;
+}
+
+/** Built-in 55-second Odyssey intro film bundled in `public/assets/odyssey_intro_55s.mp4`. */
+export const BUILT_IN_INTRO_VIDEO_URL = resolveBuiltInAssetUrl('assets/odyssey_intro_55s.mp4');
+
+/** Opening poster frame bundled in `public/assets/odyssey_intro_poster.jpg`. */
+export const BUILT_IN_INTRO_POSTER_URL = resolveBuiltInAssetUrl('assets/odyssey_intro_poster.jpg');
+
+/** Verified streaming failover if a static host strips large MP4/LFS binaries. */
+export const CLOUD_FALLBACK_INTRO_VIDEO_URL =
+  'https://res.cloudinary.com/vol6lszh/video/upload/v1797181206/Odyssey-Intro-55s.mp4';
+
 /** Photorealistic seamless PBR masonry, antique English oak, and exact `0:55` tri-lancet stained-glass apse. */
 export const GREAT_HALL_TEXTURE_URLS: GreatHallTextureUrls = {
   limestoneFlagstones: hallLimestoneFlagstonesImg,
   gothicAshlarStone: hallGothicAshlarStoneImg,
   weatheredOakWood: hallWeatheredOakWoodImg,
-  farStainedGlassApse: '/assets/hall_055_apse.jpg',
+  farStainedGlassApse: resolveBuiltInAssetUrl('assets/hall_055_apse.jpg'),
 };
 
 /**

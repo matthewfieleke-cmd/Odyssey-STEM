@@ -1,25 +1,27 @@
 /**
- * Cinema-Grade 360° + Floor-to-Sky-Dome Walkable Three.js WebGL Stage for Odyssey's 8 Subject Chambers.
+ * Cinema-Grade 360° + Floor-to-Zenith Walkable Three.js WebGL Stage for Odyssey's 8 Subject Chambers.
  *
  * Matches the visual quality of `0:01–0:04` & `0:55` in `Odyssey-Intro-55s.mp4` with Tears of the Kingdom
- * 360° + vertical camera freedom, brisk jog/sprint traversal, and single-stage 3D volumetric transformations:
- *   • True 360-degree navigable 3D biome world with 3D hemispherical overhead sky dome & sculpted outer terrain ridge
- *   • Studio PBR `RoomEnvironment` IBL across all devices + GPU HDR `EffectComposer` + `UnrealBloomPass`
- *   • Full 3D articulated Odysseus character rig (`odyssey3dActors.ts`) with decoupled 360° camera orbit
+ * 360° + vertical camera freedom, brisk jog/sprint traversal, zero-glare lighting, and true 3D occlusion:
+ *   • Unified high-resolution (`4096x2048` GPU / `2048x1024` software) 360° full-sphere environment dome
+ *     carrying each Subject World's landscape seamlessly up to the `+90°` zenith pole with zero horizontal seam
+ *   • Spacious `47m`-diameter walkable arena with a freestanding, two-sided 3D Gothic Return Portal at `(0, 0, +9.5m)`
+ *     allowing Odysseus to walk freely around and `14m` behind the entry portal
+ *   • True in-world 3D WebGL Subtopic Monolith Cards (`chamber3dMonolithCards.ts`) at eye-level on grounded
+ *     stone-and-brass plinths — hardware WebGL Z-buffer guarantees accurate occlusion as Odysseus walks in front of,
+ *     between, around, and behind every 3D card
+ *   • Film-matched skinned 3D Odysseus with natural heel-to-toe human gait & Verlet cloth-physics robes
  *   • Single-stage continuous in-world 3D volumetric `Odysseus <-> Golden-Turquoise Ribbon Vortex <-> 3D Odie`
  *     transformation & card flight with STRICT ZERO POP-BACK
- *   • Central Floor Sigil (`z = +2.0m`) where Odysseus waves his 3D golden sun-staff to conjure the 3D Subtopic cards
- *   • Distant `~1/10th`-screen starlight glimmer shrine (`z = -9.2m`) blooming into a curved 3D arc of monoliths
- *   • Glowing molten-gold Return Gothic Archway behind spawn (`z = +12.9m`) to glide back to the Great Hall
  */
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { SubjectId } from '../types/curriculum';
+import {
+  createChamber3DMonolithDeck,
+  type ChamberMonolithCardItem,
+} from './chamber3dMonolithCards';
 import {
   CAMERA_MAX_PITCH_RAD,
   CAMERA_MIN_PITCH_RAD,
@@ -41,11 +43,13 @@ import {
   updateOdysseus3DRig,
   updateVolumetricVortex3DVfx,
 } from './odyssey3dActors';
+import type { Quat } from './spatialCardSpinPhysics';
 import {
   CHAMBER_CARD_ARC_CENTER_X,
   CHAMBER_CARD_ARC_CENTER_Y,
   CHAMBER_CARD_ARC_CENTER_Z,
   CHAMBER_CARD_ARC_RADIUS_M,
+  CHAMBER_PORTAL_JAMB_OFFSET_X_M,
   CHAMBER_RETURN_ARCH_X,
   CHAMBER_RETURN_ARCH_Z,
   CHAMBER_SIGIL_X,
@@ -54,6 +58,7 @@ import {
   IN_WORLD_3D_RETURN_DURATION_SEC,
   applyChamberLookDelta,
   applyChamberScrollThrust,
+  applyChamberStickMove,
   buildChamberCardArcLayout,
   computeChamberCardPerspectiveScale,
   createSubjectChamberNavigationState,
@@ -78,7 +83,7 @@ export interface ProjectedChamberCardNode {
   cameraDistM: number;
   /** Horizontal distance from Odysseus to card center (meters). */
   wizardDistM: number;
-  /** Perspective CSS scale (`~0.24` from afar -> `~1.0` up close). */
+  /** Perspective CSS scale for transparent accessibility hitboxes. */
   perspectiveScale: number;
   /** Staggered [0..1] conjure bloom alpha for this card slot. */
   conjureReveal01: number;
@@ -124,6 +129,7 @@ export interface SubjectChamberWebglStageOptions {
   container: HTMLElement;
   subjectId: SubjectId;
   cardCount: number;
+  cardsData: readonly ChamberMonolithCardItem[];
   worldVistaUrl: string;
   hallTextureUrls: GreatHallMaterialUrls;
   initiallyConjured?: boolean;
@@ -139,6 +145,12 @@ export interface SubjectChamberWebglStageHandle {
     thrustUnits: number,
     sprintOpts?: { sprintHeld?: boolean; isContinuousKey?: boolean }
   ) => void;
+  applyStickMove: (
+    moveRight: number,
+    moveForward: number,
+    dtSec: number,
+    sprintHeld?: boolean
+  ) => void;
   applyLookDelta: (dYawRad: number, dPitchRad: number) => void;
   setCursorSteer: (normX: number | null, normY: number | null) => void;
   setCardInteractionLocked: (locked: boolean) => void;
@@ -146,6 +158,17 @@ export interface SubjectChamberWebglStageHandle {
   walkTowardCard: (cardIndex: number) => void;
   triggerConjureNow: () => void;
   startSubtopicDive: (cardIndex: number, onComplete: () => void) => void;
+  updateCardsData: (items: readonly ChamberMonolithCardItem[]) => void;
+  syncCardInteractionState: (state: {
+    spinQuats: readonly Quat[];
+    focusedIndex: number;
+    hoveredIndex: number;
+    grabbedIndex: number;
+  }) => void;
+  raycastCardAtClientPoint: (
+    clientX: number,
+    clientY: number
+  ) => { cardIndex: number; distanceM: number } | null;
   getState: () => Readonly<SubjectChamberNavigationState>;
   requestRender: () => void;
   dispose: () => void;
@@ -167,9 +190,9 @@ interface SubjectEnvironmentPalette {
 const SUBJECT_PALETTES: Record<SubjectId, SubjectEnvironmentPalette> = {
   bighistory: {
     skyHex: 0x1a1026,
-    zenithHex: 0x090514,
-    fogHex: 0x261730,
-    floorTintHex: 0xd8be98,
+    zenithHex: 0x080412,
+    fogHex: 0x22152c,
+    floorTintHex: 0xc5ad88,
     keyLightHex: 0xffcf86,
     hemiSkyHex: 0xc084fc,
     hemiGroundHex: 0x3b2614,
@@ -178,10 +201,10 @@ const SUBJECT_PALETTES: Record<SubjectId, SubjectEnvironmentPalette> = {
     iconId: 'hourglass',
   },
   biology: {
-    skyHex: 0x0b221c,
-    zenithHex: 0x071a15,
-    fogHex: 0x102e25,
-    floorTintHex: 0xb6cfc0,
+    skyHex: 0x0c261f,
+    zenithHex: 0x061712,
+    fogHex: 0x0f2c23,
+    floorTintHex: 0xa5bfb0,
     keyLightHex: 0xfef08a,
     hemiSkyHex: 0x6ee7b7,
     hemiGroundHex: 0x163024,
@@ -193,7 +216,7 @@ const SUBJECT_PALETTES: Record<SubjectId, SubjectEnvironmentPalette> = {
     skyHex: 0x071e26,
     zenithHex: 0x041218,
     fogHex: 0x0b2a35,
-    floorTintHex: 0xa7cbd2,
+    floorTintHex: 0x9abdc4,
     keyLightHex: 0x67e8f9,
     hemiSkyHex: 0x2dd4bf,
     hemiGroundHex: 0x0f242c,
@@ -204,8 +227,8 @@ const SUBJECT_PALETTES: Record<SubjectId, SubjectEnvironmentPalette> = {
   physics: {
     skyHex: 0x120d28,
     zenithHex: 0x060414,
-    fogHex: 0x1b1338,
-    floorTintHex: 0xc2b8d8,
+    fogHex: 0x1a1236,
+    floorTintHex: 0xb2a8c8,
     keyLightHex: 0xfde68a,
     hemiSkyHex: 0xa78bfa,
     hemiGroundHex: 0x1e1633,
@@ -216,8 +239,8 @@ const SUBJECT_PALETTES: Record<SubjectId, SubjectEnvironmentPalette> = {
   ee: {
     skyHex: 0x13102e,
     zenithHex: 0x07061a,
-    fogHex: 0x1c1740,
-    floorTintHex: 0xbec2dc,
+    fogHex: 0x1b163d,
+    floorTintHex: 0xadb2cc,
     keyLightHex: 0xc4b5fd,
     hemiSkyHex: 0x60a5fa,
     hemiGroundHex: 0x1b1736,
@@ -228,8 +251,8 @@ const SUBJECT_PALETTES: Record<SubjectId, SubjectEnvironmentPalette> = {
   ce: {
     skyHex: 0x17130d,
     zenithHex: 0x0b0805,
-    fogHex: 0x241c12,
-    floorTintHex: 0xd2c2a8,
+    fogHex: 0x221a11,
+    floorTintHex: 0xc1b198,
     keyLightHex: 0xfcd34d,
     hemiSkyHex: 0x38bdf8,
     hemiGroundHex: 0x291f12,
@@ -241,7 +264,7 @@ const SUBJECT_PALETTES: Record<SubjectId, SubjectEnvironmentPalette> = {
     skyHex: 0x071830,
     zenithHex: 0x030c1a,
     fogHex: 0x0b2242,
-    floorTintHex: 0xaec8dc,
+    floorTintHex: 0x9fb8cc,
     keyLightHex: 0x7dd3fc,
     hemiSkyHex: 0x38bdf8,
     hemiGroundHex: 0x0c1e36,
@@ -253,7 +276,7 @@ const SUBJECT_PALETTES: Record<SubjectId, SubjectEnvironmentPalette> = {
     skyHex: 0x081c34,
     zenithHex: 0x040e1d,
     fogHex: 0x0c2847,
-    floorTintHex: 0xb8cde0,
+    floorTintHex: 0xa7bcd0,
     keyLightHex: 0xa5f3fc,
     hemiSkyHex: 0x67e8f9,
     hemiGroundHex: 0x10253e,
@@ -280,147 +303,261 @@ function detectSoftwareWebGl(): boolean {
 }
 
 /**
- * Generates a domain-authentic 360° hemispherical overhead sky-dome texture (`1024x512`)
- * so pitching the camera `+72°` straight overhead reveals a seamless celestial/canopy vault
- * with zero open cylinder seam.
+ * Paints the unified full-sphere (`360° x 180°`) equirectangular Subject World environment dome.
+ * Carries the world landscape (`vistaImg` when loaded + procedural domain vista) seamlessly from
+ * the horizon all the way up through fine-detailed upper-dome canopy / mountain / nebula / celestial
+ * vault art to the `+90°` zenith pole — with zero horizontal seam and zero polar-pinched thick strokes!
  */
-function createSubjectSkyDomeTexture(
+function paintSeamless360SubjectDomeCanvas(
+  canvas: HTMLCanvasElement,
   subjectId: SubjectId,
   palette: SubjectEnvironmentPalette,
-  maxAnisotropy: number
-): THREE.CanvasTexture {
-  const w = 1024;
-  const h = 512;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d')!;
+  vistaImg: HTMLImageElement | null
+): void {
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d')!;
 
   const cZenith = new THREE.Color(palette.zenithHex);
   const cSky = new THREE.Color(palette.skyHex);
+  const cFog = new THREE.Color(palette.fogHex);
   const cAccent = new THREE.Color(palette.accentHex);
   const cSecondary = new THREE.Color(palette.secondaryHex);
 
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, `#${cZenith.getHexString()}`);
-  grad.addColorStop(0.58, `#${cSky.getHexString()}`);
-  grad.addColorStop(1, `#${cSky.getHexString()}`);
-  ctx.fillStyle = grad;
+  // 1. Continuous zenith-to-nadir atmospheric base gradient
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, h);
+  baseGrad.addColorStop(0.0, `#${cZenith.getHexString()}`);
+  baseGrad.addColorStop(0.24, `#${cSky.getHexString()}`);
+  baseGrad.addColorStop(0.52, `#${cFog.getHexString()}`);
+  baseGrad.addColorStop(0.75, `#${cFog.getHexString()}`);
+  baseGrad.addColorStop(1.0, `#${cZenith.getHexString()}`);
+  ctx.fillStyle = baseGrad;
   ctx.fillRect(0, 0, w, h);
 
-  let seed = 918273 + subjectId.charCodeAt(0) * 137;
+  // 2. High-reach 360° panoramic landscape (`y = 0.14h .. 0.70h` -> `+65°` high overhead down to `-36°`)
+  const bandTop = Math.round(h * 0.14);
+  const bandH = Math.round(h * 0.56);
+  if (vistaImg && vistaImg.naturalWidth > 0) {
+    const hw = w * 0.5;
+    ctx.save();
+    ctx.drawImage(vistaImg, 0, bandTop, hw, bandH);
+    ctx.translate(w, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(vistaImg, 0, bandTop, hw, bandH);
+    ctx.restore();
+  }
+
+  // Paint crisp procedural biome mountains / silhouettes across the horizon band
+  ctx.save();
+  ctx.translate(0, Math.round(h * 0.24));
+  paintSubjectVistaOverlay(ctx, subjectId, w, Math.round(h * 0.46));
+  ctx.restore();
+
+  // Seamless opaque-at-bandTop upper-sky feathering (`y = 0 .. 0.33h`):
+  //   • `0.00 -> 0.43` (`y = 0 .. bandTop + 4px`) stays 100% opaque (`cZenith -> cSky`), completely
+  //     eliminating any circular top-edge ring from `vistaImg`!
+  //   • `0.43 -> 1.00` (`y = 0.14h .. 0.33h`) feathers smoothly from `1.0` to `0.0` into the towering cliffs/trees!
+  const skyRgb = `${Math.round(cSky.r * 255)}, ${Math.round(cSky.g * 255)}, ${Math.round(cSky.b * 255)}`;
+  const featherEnd = Math.round(h * 0.33);
+  const bandStop = Math.min(0.6, (bandTop + 4) / featherEnd);
+  const upperSeamGrad = ctx.createLinearGradient(0, 0, 0, featherEnd);
+  upperSeamGrad.addColorStop(0.0, `#${cZenith.getHexString()}`);
+  upperSeamGrad.addColorStop(bandStop, `rgba(${skyRgb}, 1)`);
+  upperSeamGrad.addColorStop(bandStop + (1 - bandStop) * 0.38, `rgba(${skyRgb}, 0.62)`);
+  upperSeamGrad.addColorStop(bandStop + (1 - bandStop) * 0.72, `rgba(${skyRgb}, 0.22)`);
+  upperSeamGrad.addColorStop(1.0, `rgba(${skyRgb}, 0)`);
+  ctx.fillStyle = upperSeamGrad;
+  ctx.fillRect(0, 0, w, featherEnd);
+
+  // Smooth lower-skirt blend into horizon fog below the `39.5m` stone floor
+  const lowerSeamGrad = ctx.createLinearGradient(0, Math.round(h * 0.58), 0, Math.round(h * 0.75));
+  lowerSeamGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0)');
+  lowerSeamGrad.addColorStop(1.0, `#${cFog.getHexString()}`);
+  ctx.fillStyle = lowerSeamGrad;
+  ctx.fillRect(0, Math.round(h * 0.58), w, Math.round(h * 0.42));
+
+  // 3. Organic high-resolution upper-dome & zenith sky/canopy continuation (`y = 0 .. 0.42h`)
+  //    Zero radial wedge polygons and zero polar-stretched dots — every cloud/canopy cluster uses soft
+  //    latitude-compensated radial gradients so looking `+72°` straight up is rich, natural, and seamless!
+  let seed = 731941 + subjectId.charCodeAt(0) * 293 + subjectId.length * 97;
   const rand = () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
 
-  // Soft volumetric nebula / canopy skylight clouds
-  for (let i = 0; i < 18; i++) {
+  const ar = Math.round(cAccent.r * 255);
+  const ag = Math.round(cAccent.g * 255);
+  const ab = Math.round(cAccent.b * 255);
+  const sr = Math.round(cSecondary.r * 255);
+  const sg = Math.round(cSecondary.g * 255);
+  const sb = Math.round(cSecondary.b * 255);
+
+  // Seamless zenith sky clearing (`y = 0 .. 0.16h` uniform across all `x` -> zero pole pinch or dark hole!)
+  const zenithCrown = ctx.createLinearGradient(0, 0, 0, Math.round(h * 0.18));
+  if (subjectId === 'biology') {
+    zenithCrown.addColorStop(0.0, 'rgba(186, 242, 224, 0.36)');
+    zenithCrown.addColorStop(0.42, 'rgba(56, 189, 148, 0.20)');
+    zenithCrown.addColorStop(1.0, 'rgba(12, 38, 31, 0)');
+  } else {
+    zenithCrown.addColorStop(0.0, `rgba(${ar}, ${ag}, ${ab}, 0.22)`);
+    zenithCrown.addColorStop(0.52, `rgba(${sr}, ${sg}, ${sb}, 0.10)`);
+    zenithCrown.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+  }
+  ctx.fillStyle = zenithCrown;
+  ctx.fillRect(0, 0, w, Math.round(h * 0.18));
+
+  const drawWrappedEllipseGlow = (
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    rCol: number,
+    gCol: number,
+    bCol: number,
+    alpha: number
+  ) => {
+    for (const shiftX of [-w, 0, w]) {
+      const px = cx + shiftX;
+      if (px + rx < 0 || px - rx > w) continue;
+      ctx.save();
+      ctx.translate(px, cy);
+      ctx.scale(rx / Math.max(1, ry), 1);
+      const g = ctx.createRadialGradient(0, 0, 1, 0, 0, ry);
+      g.addColorStop(0.0, `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha})`);
+      g.addColorStop(0.55, `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha * 0.42})`);
+      g.addColorStop(1.0, `rgba(${rCol}, ${gCol}, ${bCol}, 0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, ry, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  // Multi-layered atmospheric cloud / nebula billows across the upper sky vault (`y = 0.09h .. 0.38h`)
+  for (let i = 0; i < 38; i++) {
+    const cy = h * (0.09 + rand() * 0.29);
+    const sinPolar = Math.max(0.32, Math.sin((cy / h) * Math.PI));
+    const baseR = h * (0.042 + rand() * 0.078);
+    const rx = baseR / sinPolar;
     const cx = rand() * w;
-    const cy = rand() * h * 0.78;
-    const r = 70 + rand() * 150;
-    const col = i % 2 === 0 ? cAccent : cSecondary;
-    const cr = Math.round(col.r * 255);
-    const cg = Math.round(col.g * 255);
-    const cb = Math.round(col.b * 255);
-    const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
-    g.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, 0.22)`);
-    g.addColorStop(0.55, `rgba(${cr}, ${cg}, ${cb}, 0.08)`);
-    g.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
+    const useAccent = i % 2 === 0;
+    drawWrappedEllipseGlow(
+      cx,
+      cy,
+      rx,
+      baseR,
+      useAccent ? ar : sr,
+      useAccent ? ag : sg,
+      useAccent ? ab : sb,
+      0.11 + rand() * 0.08
+    );
   }
 
-  // Domain-specific zenith architecture / biome canopy / starfield
+  // Domain-authentic high-detail upper-dome landscape architecture
   if (subjectId === 'biology') {
-    // Sunlit high rainforest skylight & overarching emerald canopy fronds
-    const sun = ctx.createRadialGradient(w * 0.5, h * 0.14, 6, w * 0.5, h * 0.14, 210);
-    sun.addColorStop(0, 'rgba(254, 249, 195, 0.52)');
-    sun.addColorStop(0.42, 'rgba(110, 231, 183, 0.20)');
-    sun.addColorStop(1, 'rgba(16, 46, 37, 0)');
-    ctx.fillStyle = sun;
-    ctx.fillRect(0, 0, w, h);
+    // Lush layered rainforest canopy crowns & sunlit misty sky clearing overhead (zero radial wedge stripes!)
+    const treeCount = 42;
+    for (let t = 0; t < treeCount; t++) {
+      const baseX = (t / treeCount) * w + (rand() - 0.5) * (w / treeCount) * 0.55;
+      const topY = h * (0.11 + rand() * 0.14);
+      const botY = h * 0.36;
 
-    ctx.strokeStyle = 'rgba(20, 83, 62, 0.55)';
-    for (let b = 0; b < 28; b++) {
-      const x0 = (b / 28) * w;
-      ctx.lineWidth = 4 + rand() * 6;
+      const clusterCount = 12;
+      for (let c = 0; c < clusterCount; c++) {
+        const u = c / (clusterCount - 1);
+        const cy = botY - u * (botY - topY) + (rand() - 0.5) * h * 0.022;
+        const sinPolar = Math.max(0.30, Math.sin((cy / h) * Math.PI));
+        const ry = h * (0.018 + (1 - u * 0.4) * 0.026);
+        const rx = (ry * (1.25 + rand() * 0.45)) / sinPolar;
+        const cx = (((baseX + (rand() - 0.5) * w * 0.05) % w) + w) % w;
+        const isSunlit = c > clusterCount - 4;
+        const isGoldenMist = c === clusterCount - 1 && t % 3 === 0;
+        drawWrappedEllipseGlow(
+          cx,
+          cy,
+          rx,
+          ry,
+          isGoldenMist ? 236 : isSunlit ? 74 : 16,
+          isGoldenMist ? 253 : isSunlit ? 214 : 88,
+          isGoldenMist ? 215 : isSunlit ? 152 : 62,
+          isGoldenMist ? 0.16 : isSunlit ? 0.22 : 0.34
+        );
+      }
+    }
+  } else if (subjectId === 'chemistry') {
+    // Sweeping high-altitude crystalline aurora ribbons across the upper hemisphere
+    for (let wave = 0; wave < 5; wave++) {
+      const baseY = h * (0.14 + wave * 0.042);
+      const amp = h * (0.016 + (wave % 2) * 0.01);
+      ctx.strokeStyle =
+        wave % 2 === 0 ? 'rgba(45, 212, 191, 0.22)' : 'rgba(251, 191, 36, 0.15)';
+      ctx.lineWidth = Math.max(2, h * 0.007);
       ctx.beginPath();
-      ctx.moveTo(x0, h * 0.92);
-      ctx.quadraticCurveTo(
-        x0 + (rand() - 0.5) * 140,
-        h * 0.45,
-        w * 0.5 + (rand() - 0.5) * 260,
-        h * (0.12 + rand() * 0.22)
-      );
+      for (let x = 0; x <= w; x += 16) {
+        const u = (x / w) * Math.PI * 2;
+        const py =
+          baseY +
+          Math.sin(u * (2 + wave) + wave) * amp +
+          Math.cos(u * 4 - wave * 0.7) * amp * 0.45;
+        if (x === 0) ctx.moveTo(x, py);
+        else ctx.lineTo(x, py);
+      }
+      ctx.stroke();
+    }
+  } else if (subjectId === 'ee') {
+    // Crisp branching high-altitude plasma filaments across the storm-lit vault
+    ctx.strokeStyle = 'rgba(147, 197, 253, 0.28)';
+    ctx.lineWidth = Math.max(1.1, w * 0.0005);
+    for (let bolt = 0; bolt < 12; bolt++) {
+      let bx = rand() * w;
+      let by = h * (0.12 + rand() * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      for (let seg = 0; seg < 7; seg++) {
+        bx += (rand() - 0.5) * (w * 0.026);
+        by += h * (0.016 + rand() * 0.02);
+        ctx.lineTo(bx, by);
+      }
       ctx.stroke();
     }
   } else if (subjectId === 'math' || subjectId === 'cs' || subjectId === 'ce') {
-    // Celestial geodesic / constellation lattice arcs across the zenith vault
-    const ar = Math.round(cAccent.r * 255);
-    const ag = Math.round(cAccent.g * 255);
-    const ab = Math.round(cAccent.b * 255);
-    ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.24)`;
-    ctx.lineWidth = 1.6;
-    for (let ring = 1; ring <= 5; ring++) {
-      const y = (ring / 6) * h * 0.82;
+    // Subtle astronomical armillary parallels (`y >= 0.12h` so meridians never pinch at the zenith pole)
+    ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.13)`;
+    ctx.lineWidth = Math.max(1.0, w * 0.00038);
+    for (let ring = 2; ring <= 6; ring++) {
+      const y = (ring / 16) * h;
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(w, y);
       ctx.stroke();
     }
-    for (let mer = 0; mer < 16; mer++) {
-      const x = (mer / 16) * w;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h * 0.86);
-      ctx.stroke();
-    }
-  } else if (subjectId === 'ee') {
-    // High-altitude storm plasma filaments across the vault
-    ctx.strokeStyle = 'rgba(147, 197, 253, 0.36)';
-    ctx.lineWidth = 2.0;
-    for (let bolt = 0; bolt < 10; bolt++) {
-      let bx = rand() * w;
-      let by = h * 0.1 + rand() * h * 0.2;
-      ctx.beginPath();
-      ctx.moveTo(bx, by);
-      for (let seg = 0; seg < 7; seg++) {
-        bx += (rand() - 0.5) * 85;
-        by += 26 + rand() * 34;
-        ctx.lineTo(bx, by);
-      }
-      ctx.stroke();
-    }
   }
 
-  // Crisp starlight / bioluminescent motes across upper 82% of dome
-  for (let s = 0; s < 220; s++) {
+  // 4. Delicate pinpoint celestial starlight / bioluminescent motes (`cosTheta <= 0.90` -> `sinTheta >= 0.43`,
+  //    guaranteeing crisp tiny pinpoints with zero wide horizontal ovals near the zenith pole!)
+  const starTotal = subjectId === 'biology' ? 180 : 380;
+  for (let s = 0; s < starTotal; s++) {
+    const cosTheta = 0.18 + rand() * 0.72;
+    const theta = Math.acos(cosTheta);
+    const sy = (theta / Math.PI) * h;
+    const sinTheta = Math.max(0.42, Math.sin(theta));
     const sx = rand() * w;
-    const sy = rand() * h * 0.82;
-    const sr = 0.7 + rand() * 1.7;
-    const alpha = (0.28 + rand() * 0.65) * (1 - sy / (h * 0.9));
-    ctx.fillStyle = s % 5 === 0 ? `rgba(253, 230, 138, ${alpha})` : `rgba(240, 249, 255, ${alpha})`;
+    const srPx = Math.max(0.65, (w / 4096) * (0.85 + rand() * 1.15));
+    const rxPx = srPx / sinTheta;
+    const alpha = (0.24 + rand() * 0.52) * Math.min(1, (0.42 * h - sy) / (0.14 * h));
+    if (alpha <= 0.02) continue;
+
+    ctx.fillStyle =
+      s % 4 === 0
+        ? `rgba(253, 230, 138, ${alpha.toFixed(3)})`
+        : s % 6 === 0
+          ? `rgba(${ar}, ${ag}, ${ab}, ${alpha.toFixed(3)})`
+          : `rgba(241, 245, 249, ${alpha.toFixed(3)})`;
     ctx.beginPath();
-    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.ellipse(sx, sy, rxPx, srPx, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  // Smooth bottom equator blend into `palette.skyHex` + transparent skirt so dome overlaps `vistaCyl` invisibly
-  const destOut = ctx.createLinearGradient(0, h * 0.78, 0, h);
-  destOut.addColorStop(0, 'rgba(0,0,0,0)');
-  destOut.addColorStop(1, 'rgba(0,0,0,1)');
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.fillStyle = destOut;
-  ctx.fillRect(0, h * 0.78, w, h * 0.22);
-  ctx.globalCompositeOperation = 'source-over';
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = maxAnisotropy;
-  return tex;
 }
 
 function createChamberFloorMicroMaps(
@@ -435,9 +572,9 @@ function createChamberFloorMicroMaps(
 } {
   const size = 256;
   const baseColor = new THREE.Color(tintHex);
-  const cr = Math.round(baseColor.r * 175);
-  const cg = Math.round(baseColor.g * 175);
-  const cb = Math.round(baseColor.b * 175);
+  const cr = Math.round(baseColor.r * 162);
+  const cg = Math.round(baseColor.g * 162);
+  const cb = Math.round(baseColor.b * 162);
 
   const ac = document.createElement('canvas');
   ac.width = size;
@@ -454,11 +591,11 @@ function createChamberFloorMicroMaps(
   rc.height = size;
   const rCtx = rc.getContext('2d')!;
 
-  aCtx.fillStyle = `rgb(${Math.max(24, cr - 48)}, ${Math.max(24, cg - 48)}, ${Math.max(24, cb - 48)})`;
+  aCtx.fillStyle = `rgb(${Math.max(22, cr - 46)}, ${Math.max(22, cg - 46)}, ${Math.max(22, cb - 46)})`;
   aCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#484848';
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#BCBCBC';
+  rCtx.fillStyle = '#C2C2C2';
   rCtx.fillRect(0, 0, size, size);
 
   let seed = 4242;
@@ -475,9 +612,9 @@ function createChamberFloorMicroMaps(
     while (x < size) {
       const w = 38 + Math.floor(rand() * 34);
       const tone = rand();
-      const sr = Math.min(245, Math.round(cr + tone * 28));
-      const sg = Math.min(245, Math.round(cg + tone * 28));
-      const sb = Math.min(245, Math.round(cb + tone * 28));
+      const sr = Math.min(232, Math.round(cr + tone * 26));
+      const sg = Math.min(232, Math.round(cg + tone * 26));
+      const sb = Math.min(232, Math.round(cb + tone * 26));
 
       const drawSlab = (ox: number) => {
         const pad = 1.4;
@@ -493,7 +630,7 @@ function createChamberFloorMicroMaps(
         bCtx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
         bCtx.fillRect(sx, sy, sw, sh);
 
-        const rv = Math.round(66 + rand() * 54);
+        const rv = Math.round(78 + rand() * 54);
         rCtx.fillStyle = `rgb(${rv}, ${rv}, ${rv})`;
         rCtx.fillRect(sx, sy, sw, sh);
       };
@@ -534,20 +671,20 @@ function createStarGlowTexture(): THREE.CanvasTexture {
   c.height = size;
   const ctx = c.getContext('2d')!;
   const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 60);
-  g.addColorStop(0, 'rgba(255, 253, 240, 1)');
-  g.addColorStop(0.2, 'rgba(253, 224, 132, 0.82)');
-  g.addColorStop(0.52, 'rgba(56, 189, 248, 0.32)');
+  g.addColorStop(0, 'rgba(255, 253, 240, 0.95)');
+  g.addColorStop(0.2, 'rgba(253, 224, 132, 0.72)');
+  g.addColorStop(0.52, 'rgba(56, 189, 248, 0.24)');
   g.addColorStop(1, 'rgba(56, 189, 248, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
 
-  ctx.strokeStyle = 'rgba(255, 250, 224, 0.72)';
-  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = 'rgba(255, 250, 224, 0.65)';
+  ctx.lineWidth = 2.0;
   ctx.beginPath();
-  ctx.moveTo(64, 12);
-  ctx.lineTo(64, 116);
-  ctx.moveTo(12, 64);
-  ctx.lineTo(116, 64);
+  ctx.moveTo(64, 14);
+  ctx.lineTo(64, 114);
+  ctx.moveTo(14, 64);
+  ctx.lineTo(114, 64);
   ctx.stroke();
 
   const tex = new THREE.CanvasTexture(c);
@@ -565,20 +702,20 @@ function createCentralFloorSigilTexture(maxAnisotropy: number): THREE.CanvasText
   const cy = size * 0.5;
 
   const glow = ctx.createRadialGradient(cx, cy, 12, cx, cy, 248);
-  glow.addColorStop(0, 'rgba(255, 242, 186, 0.44)');
-  glow.addColorStop(0.45, 'rgba(245, 182, 66, 0.20)');
-  glow.addColorStop(0.78, 'rgba(45, 212, 191, 0.14)');
+  glow.addColorStop(0, 'rgba(255, 242, 186, 0.36)');
+  glow.addColorStop(0.45, 'rgba(245, 182, 66, 0.16)');
+  glow.addColorStop(0.78, 'rgba(45, 212, 191, 0.10)');
   glow.addColorStop(1, 'rgba(15, 23, 42, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, size, size);
 
-  ctx.strokeStyle = 'rgba(253, 224, 122, 0.92)';
+  ctx.strokeStyle = 'rgba(253, 224, 122, 0.88)';
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.arc(cx, cy, 226, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(103, 232, 249, 0.80)';
+  ctx.strokeStyle = 'rgba(103, 232, 249, 0.74)';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.arc(cx, cy, 186, 0, Math.PI * 2);
@@ -589,7 +726,7 @@ function createCentralFloorSigilTexture(maxAnisotropy: number): THREE.CanvasText
     const a = (i / 24) * Math.PI * 2;
     const r0 = i % 2 === 0 ? 188 : 204;
     const r1 = 224;
-    ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 236, 168, 0.9)' : 'rgba(103, 232, 249, 0.65)';
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 236, 168, 0.85)' : 'rgba(103, 232, 249, 0.6)';
     ctx.lineWidth = i % 2 === 0 ? 3.5 : 2;
     ctx.beginPath();
     ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
@@ -607,20 +744,11 @@ function createCentralFloorSigilTexture(maxAnisotropy: number): THREE.CanvasText
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
-  ctx.fillStyle = 'rgba(253, 224, 122, 0.16)';
+  ctx.fillStyle = 'rgba(253, 224, 122, 0.14)';
   ctx.fill();
   ctx.strokeStyle = '#FDE68A';
   ctx.lineWidth = 4;
   ctx.stroke();
-
-  const core = ctx.createRadialGradient(cx, cy, 2, cx, cy, 44);
-  core.addColorStop(0, 'rgba(255, 252, 232, 0.96)');
-  core.addColorStop(0.55, 'rgba(251, 191, 36, 0.55)');
-  core.addColorStop(1, 'rgba(251, 191, 36, 0)');
-  ctx.fillStyle = core;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 44, 0, Math.PI * 2);
-  ctx.fill();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -637,14 +765,14 @@ function createReturnGreatHallVistaTexture(maxAnisotropy: number): THREE.CanvasT
   const ctx = c.getContext('2d')!;
 
   const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, '#5B4630');
-  g.addColorStop(0.32, '#D9A95B');
-  g.addColorStop(0.62, '#FDE68A');
-  g.addColorStop(1, '#9A7B56');
+  g.addColorStop(0, '#4A3927');
+  g.addColorStop(0.35, '#C4944A');
+  g.addColorStop(0.65, '#E9CC87');
+  g.addColorStop(1, '#826748');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = 'rgba(78, 56, 34, 0.55)';
+  ctx.strokeStyle = 'rgba(62, 44, 26, 0.55)';
   ctx.lineWidth = 4;
   for (let i = 0; i < 4; i++) {
     const inset = 16 + i * 22;
@@ -655,10 +783,10 @@ function createReturnGreatHallVistaTexture(maxAnisotropy: number): THREE.CanvasT
     ctx.stroke();
   }
 
-  const sun = ctx.createRadialGradient(w * 0.5, h * 0.42, 8, w * 0.5, h * 0.42, 110);
-  sun.addColorStop(0, 'rgba(255, 252, 232, 0.94)');
-  sun.addColorStop(0.5, 'rgba(251, 191, 36, 0.45)');
-  sun.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  const sun = ctx.createRadialGradient(w * 0.5, h * 0.42, 8, w * 0.5, h * 0.42, 105);
+  sun.addColorStop(0, 'rgba(255, 250, 225, 0.78)');
+  sun.addColorStop(0.5, 'rgba(245, 182, 66, 0.34)');
+  sun.addColorStop(1, 'rgba(245, 182, 66, 0)');
   ctx.fillStyle = sun;
   ctx.fillRect(0, 0, w, h);
 
@@ -669,8 +797,8 @@ function createReturnGreatHallVistaTexture(maxAnisotropy: number): THREE.CanvasT
 }
 
 /**
- * Builds 1 of 8 subject-authentic multi-part (`5–8` parts, varied roughness/metalness, grounded at `y = 0`)
- * 3D landmarks placed around the 360° perimeter of the Subject Chamber.
+ * Builds 1 of 10 subject-authentic multi-part (`5–8` parts, varied roughness/metalness, grounded at `y = 0`)
+ * 3D landmarks placed around the full 360° perimeter (including behind the freestanding Return Portal!).
  */
 function buildSubjectPerimeterLandmark(
   subjectId: SubjectId,
@@ -691,11 +819,11 @@ function buildSubjectPerimeterLandmark(
 
   const goldMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf4c96b,
-      roughness: 0.22,
-      metalness: 0.88,
-      emissive: new THREE.Color(0x6b440a),
-      emissiveIntensity: 0.25,
+      color: 0xe7bd64,
+      roughness: 0.24,
+      metalness: 0.86,
+      emissive: new THREE.Color(0x573708),
+      emissiveIntensity: 0.18,
     })
   );
   const darkStoneMat = trackMat(
@@ -704,7 +832,7 @@ function buildSubjectPerimeterLandmark(
       map: stoneAlbedoMap,
       bumpMap: stoneBumpMap,
       bumpScale: 0.032,
-      roughness: 0.8,
+      roughness: 0.82,
       metalness: 0.08,
     })
   );
@@ -714,7 +842,7 @@ function buildSubjectPerimeterLandmark(
       map: stoneAlbedoMap,
       bumpMap: stoneBumpMap,
       bumpScale: 0.028,
-      roughness: 0.52,
+      roughness: 0.56,
       metalness: 0.06,
     })
   );
@@ -760,12 +888,12 @@ function buildSubjectPerimeterLandmark(
       const waterMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0x34d399,
-          roughness: 0.16,
-          metalness: 0.15,
-          emissive: new THREE.Color(0x10b981),
-          emissiveIntensity: 0.55,
+          roughness: 0.22,
+          metalness: 0.14,
+          emissive: new THREE.Color(0x059669),
+          emissiveIntensity: 0.35,
           transparent: true,
-          opacity: 0.78,
+          opacity: 0.76,
         })
       );
       const cascade = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.1, 5.1, 0.18)), waterMat);
@@ -794,10 +922,10 @@ function buildSubjectPerimeterLandmark(
       const crystalMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0x2dd4bf,
-          roughness: 0.14,
+          roughness: 0.18,
           metalness: 0.25,
           emissive: new THREE.Color(0x0d9488),
-          emissiveIntensity: 0.62,
+          emissiveIntensity: 0.42,
         })
       );
       const specs = [
@@ -836,10 +964,10 @@ function buildSubjectPerimeterLandmark(
       const planetMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xa78bfa,
-          roughness: 0.28,
-          metalness: 0.32,
+          roughness: 0.3,
+          metalness: 0.3,
           emissive: new THREE.Color(0x6d28d9),
-          emissiveIntensity: 0.58,
+          emissiveIntensity: 0.42,
         })
       );
       const planet = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1.05, 20, 16)), planetMat);
@@ -894,10 +1022,10 @@ function buildSubjectPerimeterLandmark(
       const plasmaMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0x93c5fd,
-          roughness: 0.1,
+          roughness: 0.16,
           metalness: 0.1,
           emissive: new THREE.Color(0x60a5fa),
-          emissiveIntensity: 1.15,
+          emissiveIntensity: 0.68,
         })
       );
       const corona = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.36, 12, 10)), plasmaMat);
@@ -916,10 +1044,10 @@ function buildSubjectPerimeterLandmark(
       const busMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xfbbf24,
-          roughness: 0.18,
+          roughness: 0.22,
           metalness: 0.6,
-          emissive: new THREE.Color(0xf59e0b),
-          emissiveIntensity: 0.9,
+          emissive: new THREE.Color(0xd97706),
+          emissiveIntensity: 0.55,
         })
       );
       const busFront = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 4.6, 1.62)), busMat);
@@ -944,10 +1072,10 @@ function buildSubjectPerimeterLandmark(
       const sapphireMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0x0284c7,
-          roughness: 0.16,
+          roughness: 0.2,
           metalness: 0.36,
           emissive: new THREE.Color(0x0369a1),
-          emissiveIntensity: 0.55,
+          emissiveIntensity: 0.38,
         })
       );
       const shaft = new THREE.Mesh(
@@ -959,10 +1087,10 @@ function buildSubjectPerimeterLandmark(
       const cyanGlowMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0x7dd3fc,
-          roughness: 0.12,
+          roughness: 0.16,
           metalness: 0.2,
           emissive: new THREE.Color(0x38bdf8),
-          emissiveIntensity: 1.05,
+          emissiveIntensity: 0.65,
         })
       );
       const node = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.68, 0)), cyanGlowMat);
@@ -990,10 +1118,10 @@ function buildSubjectPerimeterLandmark(
       const cyanMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0x67e8f9,
-          roughness: 0.16,
+          roughness: 0.2,
           metalness: 0.35,
           emissive: new THREE.Color(0x0891b2),
-          emissiveIntensity: 0.65,
+          emissiveIntensity: 0.45,
         })
       );
       const solidGeo =
@@ -1020,7 +1148,7 @@ function buildSubjectPerimeterLandmark(
 export function mountSubjectChamberWebglStage(
   options: SubjectChamberWebglStageOptions
 ): SubjectChamberWebglStageHandle {
-  const { container, subjectId, cardCount, worldVistaUrl, hallTextureUrls } = options;
+  const { container, subjectId, cardCount, cardsData, worldVistaUrl, hallTextureUrls } = options;
   const palette = SUBJECT_PALETTES[subjectId] ?? SUBJECT_PALETTES.math;
   const archSpec =
     GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === subjectId) ?? GREAT_HALL_ARCHWAYS[0];
@@ -1036,7 +1164,7 @@ export function mountSubjectChamberWebglStage(
   });
   const cardWorldNodes: ChamberCardWorldNode[] = buildChamberCardArcLayout(cardCount);
 
-  // If returning from a Subtopic's Lessons room, position Odysseus comfortably facing that card!
+  // If returning from a Subtopic's Lessons room, position Odysseus comfortably facing that 3D monolith!
   const initialReturnIdx = hasReturnCard
     ? clampHall(options.returningFromCardIndex!, 0, Math.max(0, cardWorldNodes.length - 1))
     : null;
@@ -1045,8 +1173,8 @@ export function mountSubjectChamberWebglStage(
     const dirX = CHAMBER_CARD_ARC_CENTER_X - rNode.worldX;
     const dirZ = CHAMBER_CARD_ARC_CENTER_Z - rNode.worldZ;
     const len = Math.max(0.001, Math.hypot(dirX, dirZ));
-    navState.wizardX = rNode.worldX + (dirX / len) * 3.6;
-    navState.wizardZ = rNode.worldZ + (dirZ / len) * 3.6;
+    navState.wizardX = rNode.worldX + (dirX / len) * 3.4;
+    navState.wizardZ = rNode.worldZ + (dirZ / len) * 3.4;
     navState.targetWizardX = navState.wizardX;
     navState.targetWizardZ = navState.wizardZ;
     const lookDx = rNode.worldX - navState.wizardX;
@@ -1064,7 +1192,8 @@ export function mountSubjectChamberWebglStage(
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  // Calibrated zero-glare filmic exposure across mobile & desktop GPUs (no full-screen UnrealBloom whiteout!)
+  renderer.toneMappingExposure = 0.94;
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1082,31 +1211,18 @@ export function mountSubjectChamberWebglStage(
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(palette.zenithHex);
-  scene.fog = new THREE.FogExp2(palette.fogHex, 0.0135);
+  scene.fog = new THREE.FogExp2(palette.fogHex, 0.0105);
 
-  // Studio PBR RoomEnvironment IBL enabled across ALL devices so brushed gold, velvet & wet stone shine identically
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  const envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-  scene.environment = envRenderTarget.texture;
-  pmremGenerator.dispose();
-
-  const camera = new THREE.PerspectiveCamera(53, initW / initH, 0.2, 130);
-
-  // GPU HDR Post-Processing Bloom Pipeline (skipped cleanly on CPU software WebGL)
-  let composer: EffectComposer | null = null;
-  let bloomPass: UnrealBloomPass | null = null;
+  let envRenderTarget: THREE.WebGLRenderTarget | null = null;
   if (!isSoftwareGl) {
-    composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(initW * 0.5)), Math.max(1, Math.floor(initH * 0.5))),
-      0.34,
-      0.52,
-      0.86
-    );
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRenderTarget.texture;
+    scene.environmentIntensity = 0.30;
+    pmremGenerator.dispose();
   }
+
+  const camera = new THREE.PerspectiveCamera(53, initW / initH, 0.2, 160);
 
   const disposables: {
     geos: THREE.BufferGeometry[];
@@ -1130,122 +1246,62 @@ export function mountSubjectChamberWebglStage(
   let disposed = false;
 
   // ============================================================================
-  // 1. 360° PANORAMIC VISTA CYLINDER + 3D HEMISPHERICAL OVERHEAD SKY DOME
+  // 1. UNIFIED HIGH-RES 360° FULL-SPHERE ENVIRONMENT DOME UP TO ZENITH (`r = 49m`)
   // ============================================================================
-  const vistaCanvas = document.createElement('canvas');
-  vistaCanvas.width = 2048;
-  vistaCanvas.height = 768;
-  const vCtx = vistaCanvas.getContext('2d')!;
+  const domeCanvas = document.createElement('canvas');
+  domeCanvas.width = isSoftwareGl ? 2048 : 4096;
+  domeCanvas.height = isSoftwareGl ? 1024 : 2048;
+  paintSeamless360SubjectDomeCanvas(domeCanvas, subjectId, palette, null);
 
-  const paintFallbackVista = () => {
-    const sky = vCtx.createLinearGradient(0, 0, 0, vistaCanvas.height);
-    const cTop = new THREE.Color(palette.skyHex);
-    const cMid = new THREE.Color(palette.fogHex);
-    const cAcc = new THREE.Color(palette.accentHex);
-    sky.addColorStop(0, `#${cTop.getHexString()}`);
-    sky.addColorStop(0.56, `#${cMid.getHexString()}`);
-    sky.addColorStop(0.78, `#${cAcc.clone().multiplyScalar(0.35).getHexString()}`);
-    sky.addColorStop(1, `#${cTop.getHexString()}`);
-    vCtx.fillStyle = sky;
-    vCtx.fillRect(0, 0, vistaCanvas.width, vistaCanvas.height);
-    paintSubjectVistaOverlay(vCtx, subjectId, vistaCanvas.width, vistaCanvas.height);
-  };
-  paintFallbackVista();
+  const domeTex = trackTex(new THREE.CanvasTexture(domeCanvas));
+  domeTex.colorSpace = THREE.SRGBColorSpace;
+  domeTex.wrapS = THREE.RepeatWrapping;
+  domeTex.wrapT = THREE.ClampToEdgeWrapping;
+  domeTex.anisotropy = maxAniso;
 
-  const vistaTex = trackTex(new THREE.CanvasTexture(vistaCanvas));
-  vistaTex.colorSpace = THREE.SRGBColorSpace;
-  vistaTex.wrapS = THREE.RepeatWrapping;
-  vistaTex.wrapT = THREE.ClampToEdgeWrapping;
-  vistaTex.anisotropy = maxAniso;
-
-  const vistaCylMat = trackMat(
+  const domeMat = trackMat(
     new THREE.MeshBasicMaterial({
-      map: vistaTex,
+      map: domeTex,
       side: THREE.BackSide,
       fog: false,
     })
   );
-  const vistaCyl = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(34.5, 34.5, 29, 48, 1, true)),
-    vistaCylMat
+  const domeSphere = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(49.0, isSoftwareGl ? 40 : 64, isSoftwareGl ? 28 : 44)),
+    domeMat
   );
-  vistaCyl.position.y = 11.2;
-  vistaCyl.rotation.y = Math.PI * 0.5;
-  scene.add(vistaCyl);
-
-  // 3D Hemispherical Overhead Sky Dome capping `vistaCyl` seamlessly up to `y = 46m` zenith!
-  const skyDomeTex = trackTex(createSubjectSkyDomeTexture(subjectId, palette, maxAniso));
-  const skyDomeMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: skyDomeTex,
-      side: THREE.BackSide,
-      transparent: true,
-      depthWrite: false,
-      fog: false,
-    })
-  );
-  const skyDomeMesh = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(38.5, 40, 20, 0, Math.PI * 2, 0, 1.12)),
-    skyDomeMat
-  );
-  skyDomeMesh.position.y = 7.6;
-  skyDomeMesh.renderOrder = 1;
-  scene.add(skyDomeMesh);
+  domeSphere.position.y = 3.5;
+  domeSphere.rotation.y = Math.PI * 0.5;
+  scene.add(domeSphere);
 
   const vistaImg = new Image();
   vistaImg.decoding = 'async';
   vistaImg.onload = () => {
     if (disposed || vistaImg.naturalWidth <= 0) return;
-    const hw = vistaCanvas.width * 0.5;
-    const h = vistaCanvas.height;
-    vCtx.save();
-    vCtx.drawImage(vistaImg, 0, 0, hw, h);
-    vCtx.translate(vistaCanvas.width, 0);
-    vCtx.scale(-1, 1);
-    vCtx.drawImage(vistaImg, 0, 0, hw, h);
-    vCtx.restore();
-
-    paintSubjectVistaOverlay(vCtx, subjectId, vistaCanvas.width, vistaCanvas.height);
-
-    // Top sky feather into `palette.skyHex` so cylinder rim meets the 3D overhead Sky Dome seamlessly
-    const topFade = vCtx.createLinearGradient(0, 0, 0, h * 0.18);
-    const skyHexStr = `#${new THREE.Color(palette.skyHex).getHexString()}`;
-    topFade.addColorStop(0, skyHexStr);
-    topFade.addColorStop(1, 'rgba(0,0,0,0)');
-    vCtx.fillStyle = topFade;
-    vCtx.fillRect(0, 0, vistaCanvas.width, h * 0.18);
-
-    // Bottom horizon blend into the floor perimeter
-    const floorFade = vCtx.createLinearGradient(0, h * 0.74, 0, h);
-    const fogHexStr = `#${new THREE.Color(palette.fogHex).getHexString()}`;
-    floorFade.addColorStop(0, 'rgba(0,0,0,0)');
-    floorFade.addColorStop(1, fogHexStr);
-    vCtx.fillStyle = floorFade;
-    vCtx.fillRect(0, h * 0.74, vistaCanvas.width, h * 0.26);
-
-    vistaTex.needsUpdate = true;
+    paintSeamless360SubjectDomeCanvas(domeCanvas, subjectId, palette, vistaImg);
+    domeTex.needsUpdate = true;
     requestRender();
   };
   vistaImg.src = worldVistaUrl;
 
   // ============================================================================
-  // 2. WET-POLISHED PERSPECTIVE GROUND PLANE, BRASS RINGS & 3D OUTER TERRAIN RIM
+  // 2. EXPANDED `79m`-DIAMETER STONE FLOOR (`47m` WALKABLE ARENA) & OUTER CLIFFS
   // ============================================================================
-  const floorMicro = createChamberFloorMicroMaps(maxAniso, 14, 14, palette.floorTintHex);
+  const floorMicro = createChamberFloorMicroMaps(maxAniso, 18, 18, palette.floorTintHex);
   trackTex(floorMicro.fallbackAlbedo);
   trackTex(floorMicro.bump);
   trackTex(floorMicro.roughness);
 
   const floorMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xd8d2c7,
       map: floorMicro.fallbackAlbedo,
-      bumpMap: floorMicro.bump,
+      bumpMap: isSoftwareGl ? null : floorMicro.bump,
       bumpScale: 0.022,
-      roughnessMap: floorMicro.roughness,
-      roughness: 0.34,
-      metalness: 0.1,
-      envMapIntensity: 0.9,
+      roughnessMap: isSoftwareGl ? null : floorMicro.roughness,
+      roughness: 0.38,
+      metalness: 0.08,
+      envMapIntensity: 0.62,
     })
   );
 
@@ -1261,10 +1317,10 @@ export function mountSubjectChamberWebglStage(
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(14, 14);
+      tex.repeat.set(18, 18);
       tex.anisotropy = maxAniso;
       floorMat.map = tex;
-      floorMat.color.setHex(0xffffff);
+      floorMat.color.setHex(0xd4cec2);
       floorMat.needsUpdate = true;
       requestRender();
     },
@@ -1272,14 +1328,14 @@ export function mountSubjectChamberWebglStage(
     () => {}
   );
 
-  const floorMesh = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(34.6, 48)), floorMat);
+  const floorMesh = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(39.5, 64)), floorMat);
   floorMesh.rotation.x = -Math.PI * 0.5;
   floorMesh.receiveShadow = !isSoftwareGl;
   scene.add(floorMesh);
 
-  // Sculpted 3D Outer Terrain / Faceted Stone Cliff Crags (`24` low-profile weathered basalt/slate outcrops grounding the horizon)
-  const ridgeCount = 24;
-  const ridgeGeo = trackGeo(new THREE.DodecahedronGeometry(1.45, 0));
+  // Sculpted 3D Outer Terrain / Faceted Stone Cliff Crags (`28` weathered outcrops around `r = 37.5m`)
+  const ridgeCount = 28;
+  const ridgeGeo = trackGeo(new THREE.DodecahedronGeometry(1.6, 0));
   ridgeGeo.translate(0, 0.35, 0);
   const ridgeMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1294,10 +1350,10 @@ export function mountSubjectChamberWebglStage(
   const baseRidgeTint = new THREE.Color(palette.fogHex).lerp(new THREE.Color(0x475569), 0.55);
   for (let i = 0; i < ridgeCount; i++) {
     const a = (i / ridgeCount) * Math.PI * 2;
-    const rad = 33.4 + (i % 3) * 0.65;
-    const sx = 1.65 + ((i * 19) % 7) * 0.18;
-    const sy = 0.42 + ((i * 23) % 6) * 0.14;
-    const sz = 1.05 + ((i * 13) % 5) * 0.12;
+    const rad = 37.2 + (i % 3) * 0.75;
+    const sx = 1.75 + ((i * 19) % 7) * 0.2;
+    const sy = 0.46 + ((i * 23) % 6) * 0.16;
+    const sz = 1.15 + ((i * 13) % 5) * 0.14;
     _ridgeDummy.position.set(Math.sin(a) * rad, -0.18, -Math.cos(a) * rad);
     _ridgeDummy.rotation.set(((i % 5) - 2) * 0.11, -a + (i % 4) * 0.35, ((i % 4) - 1.5) * 0.09);
     _ridgeDummy.scale.set(sx, sy, sz);
@@ -1310,22 +1366,22 @@ export function mountSubjectChamberWebglStage(
   ridgeInstanced.computeBoundingSphere();
   scene.add(ridgeInstanced);
 
-  // Concentric inlaid brass distance rings + walkway guidelines
+  // Concentric inlaid brass distance rings across the full `23.5m`-radius walkable arena + walkway guidelines
   const inlayBrassMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf3c979,
-      roughness: 0.26,
-      metalness: 0.85,
-      emissive: new THREE.Color(0x5c3c09),
-      emissiveIntensity: 0.22,
+      color: 0xe8bf70,
+      roughness: 0.3,
+      metalness: 0.82,
+      emissive: new THREE.Color(0x4e3308),
+      emissiveIntensity: 0.16,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
-  for (const r of [4.8, 9.2, 13.45]) {
+  for (const r of [5.2, 10.6, 16.8, 23.45]) {
     const ring = new THREE.Mesh(
-      trackGeo(new THREE.RingGeometry(r - 0.055, r + 0.055, 64)),
+      trackGeo(new THREE.RingGeometry(r - 0.055, r + 0.055, 72)),
       inlayBrassMat
     );
     ring.rotation.x = -Math.PI * 0.5;
@@ -1333,23 +1389,24 @@ export function mountSubjectChamberWebglStage(
     scene.add(ring);
   }
 
-  for (const xOff of [-1.45, 1.45]) {
+  for (const xOff of [-1.38, 1.38]) {
     const runner = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(0.075, 19.6)),
+      trackGeo(new THREE.PlaneGeometry(0.07, 17.4)),
       inlayBrassMat
     );
     runner.rotation.x = -Math.PI * 0.5;
-    runner.position.set(xOff, 0.018, 2.8);
+    runner.position.set(xOff, 0.018, 0.7);
     scene.add(runner);
   }
 
   // ============================================================================
-  // 3. 8 MULTI-PART 3D SUBJECT LANDMARKS AROUND THE 360° PERIMETER
+  // 3. 10 MULTI-PART 3D SUBJECT LANDMARKS AROUND THE FULL 360° PERIMETER
+  //    (Including behind the freestanding Return Portal so rear exploration shines!)
   // ============================================================================
-  const landmarkAnglesDeg = [-84, -56, 56, 84, 114, 146, -146, -114];
+  const landmarkAnglesDeg = [-82, -52, 52, 82, 112, 142, 168, -168, -142, -112];
   for (let i = 0; i < landmarkAnglesDeg.length; i++) {
     const rad = (landmarkAnglesDeg[i] * Math.PI) / 180;
-    const dist = 24.6 + (i % 2) * 1.8;
+    const dist = 27.6 + (i % 2) * 1.9;
     const lx = Math.sin(rad) * dist;
     const lz = -Math.cos(rad) * dist;
     const landmark = buildSubjectPerimeterLandmark(
@@ -1359,7 +1416,7 @@ export function mountSubjectChamberWebglStage(
       floorMicro.fallbackAlbedo,
       isSoftwareGl ? null : floorMicro.bump
     );
-    const scaleJitter = 0.88 + ((i * 37) % 16) * 0.01;
+    const scaleJitter = 0.9 + ((i * 37) % 16) * 0.012;
     landmark.position.set(lx, 0, lz);
     landmark.rotation.y = -rad;
     landmark.scale.setScalar(scaleJitter);
@@ -1367,14 +1424,14 @@ export function mountSubjectChamberWebglStage(
   }
 
   // ============================================================================
-  // 4. CENTRAL FLOOR SIGIL (`(0, 0.026, +2.0m)`) + CONJURE SHOCKWAVE RING
+  // 4. CENTRAL FLOOR SIGIL (`(0, 0.026, +1.4m)`) + CONJURE SHOCKWAVE RING
   // ============================================================================
   const sigilTex = trackTex(createCentralFloorSigilTexture(maxAniso));
   const sigilDiscMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: sigilTex,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.86,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       polygonOffset: true,
@@ -1414,39 +1471,32 @@ export function mountSubjectChamberWebglStage(
   scene.add(shockwaveRing);
 
   // ============================================================================
-  // 5. DISTANT ~1/10th-SCREEN GLIMMER SHRINE & CURVED 3D CARD ARC (`z = -9.2m`)
+  // 5. TRUE IN-WORLD 3D SUBTOPIC MONOLITH DECK + DISTANT GLIMMER SHRINE (`z = -11.6m`)
   // ============================================================================
-  const plinthStoneMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x262c38,
-      roughness: 0.72,
-      metalness: 0.14,
-    })
-  );
-  for (const node of cardWorldNodes) {
-    const pad = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.62, 0.76, 0.12, 20)),
-      plinthStoneMat
-    );
-    pad.position.set(node.worldX, 0.06, node.worldZ);
-    const rim = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.64, 0.035, 8, 24)),
-      inlayBrassMat
-    );
-    rim.rotation.x = Math.PI * 0.5;
-    rim.position.set(node.worldX, 0.125, node.worldZ);
-    scene.add(pad, rim);
-  }
+  const monolithDeck = createChamber3DMonolithDeck({
+    accentHex: palette.accentHex,
+    secondaryHex: palette.secondaryHex,
+    nodes: cardWorldNodes,
+    items: cardsData,
+    maxAnisotropy: maxAniso,
+    isSoftwareGl,
+  });
+  scene.add(monolithDeck.group);
+
+  let cardSpinQuats: readonly Quat[] = cardWorldNodes.map(() => ({ x: 0, y: 0, z: 0, w: 1 }));
+  let cardFocusedIndex = 0;
+  let cardHoveredIndex = -1;
+  let cardGrabbedIndex = -1;
 
   const ribbonMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xfde68a,
-      roughness: 0.2,
+      color: 0xf3c979,
+      roughness: 0.24,
       metalness: 0.65,
-      emissive: new THREE.Color(0xf59e0b),
-      emissiveIntensity: 0.85,
+      emissive: new THREE.Color(0xd97706),
+      emissiveIntensity: 0.45,
       transparent: true,
-      opacity: navState.conjureState === 'conjured' ? 0.82 : 0,
+      opacity: navState.conjureState === 'conjured' ? 0.72 : 0,
       depthWrite: false,
     })
   );
@@ -1455,20 +1505,20 @@ export function mountSubjectChamberWebglStage(
       (n, idx) =>
         new THREE.Vector3(
           n.worldX,
-          n.worldY - 0.12 + Math.sin(idx * 1.15) * 0.08,
-          n.worldZ + 0.08
+          0.32 + Math.sin(idx * 1.15) * 0.04,
+          n.worldZ
         )
     );
     const catmull = new THREE.CatmullRomCurve3(curvePts);
-    const tubeGeo = trackGeo(new THREE.TubeGeometry(catmull, 44, 0.028, 8, false));
+    const tubeGeo = trackGeo(new THREE.TubeGeometry(catmull, 48, 0.022, 8, false));
     const ribbonMesh = new THREE.Mesh(tubeGeo, ribbonMat);
     scene.add(ribbonMesh);
   }
 
   const starTex = trackTex(createStarGlowTexture());
   const glimmerGroup = new THREE.Group();
-  const shrineCenterZ = CHAMBER_CARD_ARC_CENTER_Z - CHAMBER_CARD_ARC_RADIUS_M; // -9.2m
-  glimmerGroup.position.set(CHAMBER_CARD_ARC_CENTER_X, CHAMBER_CARD_ARC_CENTER_Y, shrineCenterZ);
+  const shrineCenterZ = CHAMBER_CARD_ARC_CENTER_Z - CHAMBER_CARD_ARC_RADIUS_M; // -11.6m
+  glimmerGroup.position.set(CHAMBER_CARD_ARC_CENTER_X, CHAMBER_CARD_ARC_CENTER_Y + 0.35, shrineCenterZ);
   scene.add(glimmerGroup);
 
   const shrineIconTex = trackTex(createPortalNeonIconTexture(palette.iconId, maxAniso));
@@ -1476,13 +1526,13 @@ export function mountSubjectChamberWebglStage(
     new THREE.MeshBasicMaterial({
       map: shrineIconTex,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.88,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     })
   );
   const shrineIconPlane = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(1.35, 1.35)),
+    trackGeo(new THREE.PlaneGeometry(1.32, 1.32)),
     shrineIconMat
   );
   glimmerGroup.add(shrineIconPlane);
@@ -1506,18 +1556,18 @@ export function mountSubjectChamberWebglStage(
         map: starTex,
         color: isCyan ? 0x67e8f9 : 0xfde68a,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.82,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       })
     );
     const sp = new THREE.Sprite(sMat);
-    const scale = 0.34 + (i % 4) * 0.11;
+    const scale = 0.32 + (i % 4) * 0.1;
     sp.scale.set(scale, scale, 1);
     const u = (i / (starCount - 1)) * 2 - 1;
     const orbitX = u * 1.72;
-    const orbitY = Math.sin(i * 1.7) * 0.52;
-    const orbitZ = Math.cos(i * 1.3) * 0.45;
+    const orbitY = Math.sin(i * 1.7) * 0.48;
+    const orbitZ = Math.cos(i * 1.3) * 0.42;
     sp.position.set(orbitX, orbitY, orbitZ);
     glimmerGroup.add(sp);
     glimmerStars.push({
@@ -1533,7 +1583,8 @@ export function mountSubjectChamberWebglStage(
   }
 
   // ============================================================================
-  // 6. GLOWING GOLDEN RETURN GOTHIC ARCHWAY BEHIND SPAWN (`(0, 0, +12.9m)`)
+  // 6. FREESTANDING TWO-SIDED 3D GOTHIC ENTRY / RETURN PORTAL (`(0, 0, +9.5m)`)
+  //    Sculpted front & rear faces so Odysseus walks around and `14m` behind it!
   // ============================================================================
   const returnArchGroup = new THREE.Group();
   returnArchGroup.position.set(CHAMBER_RETURN_ARCH_X, 0, CHAMBER_RETURN_ARCH_Z);
@@ -1541,76 +1592,119 @@ export function mountSubjectChamberWebglStage(
 
   const ashlarWallMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xb8a384,
+      color: 0xb5a184,
+      map: floorMicro.fallbackAlbedo,
+      bumpMap: isSoftwareGl ? null : floorMicro.bump,
+      bumpScale: 0.024,
       roughness: 0.78,
       metalness: 0.06,
     })
   );
-  const leftWallJamb = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(2.6, 6.4, 1.1)),
-    ashlarWallMat
-  );
-  leftWallJamb.position.set(-2.75, 3.2, 0);
-  const rightWallJamb = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(2.6, 6.4, 1.1)),
-    ashlarWallMat
-  );
-  rightWallJamb.position.set(2.75, 3.2, 0);
-  const archHeader = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(8.1, 1.65, 1.15)),
-    ashlarWallMat
-  );
-  archHeader.position.set(0, 5.85, 0);
-  const thresholdStep = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(4.4, 0.14, 1.5)),
-    ashlarWallMat
-  );
-  thresholdStep.position.set(0, 0.07, -0.15);
-  returnArchGroup.add(leftWallJamb, rightWallJamb, archHeader, thresholdStep);
-
   const moltenGoldRimMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xfde68a,
-      roughness: 0.18,
+      color: 0xf3c979,
+      roughness: 0.22,
       metalness: 0.86,
-      emissive: new THREE.Color(0xf59e0b),
-      emissiveIntensity: 1.15,
+      emissive: new THREE.Color(0xd97706),
+      emissiveIntensity: 0.52,
     })
   );
-  const leftGoldPost = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.16, 4.9, 0.28)),
-    moltenGoldRimMat
-  );
-  leftGoldPost.position.set(-1.42, 2.45, -0.45);
-  const rightGoldPost = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.16, 4.9, 0.28)),
-    moltenGoldRimMat
-  );
-  rightGoldPost.position.set(1.42, 2.45, -0.45);
-  const topGoldArch = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(3.0, 0.18, 0.28)),
-    moltenGoldRimMat
-  );
-  topGoldArch.position.set(0, 4.92, -0.45);
-  returnArchGroup.add(leftGoldPost, rightGoldPost, topGoldArch);
 
+  // Left & Right Sculpted Octagonal Stone Jamb Columns (`x = ±2.05m`, matching obstacle collision!)
+  for (const side of [-1, 1]) {
+    const jx = side * CHAMBER_PORTAL_JAMB_OFFSET_X_M;
+    const plinth = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.26, 0.42, 1.32)),
+      ashlarWallMat
+    );
+    plinth.position.set(jx, 0.21, 0);
+
+    const shaft = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.54, 0.58, 4.45, 8)),
+      ashlarWallMat
+    );
+    shaft.position.set(jx, 2.62, 0);
+    shaft.rotation.y = Math.PI / 8;
+    shaft.castShadow = !isSoftwareGl;
+    shaft.receiveShadow = !isSoftwareGl;
+
+    const capital = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.24, 0.36, 1.24)),
+      ashlarWallMat
+    );
+    capital.position.set(jx, 4.98, 0);
+
+    const pinnacle = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(0.46, 1.05, 4)),
+      ashlarWallMat
+    );
+    pinnacle.position.set(jx, 6.28, 0);
+    pinnacle.rotation.y = Math.PI * 0.25;
+
+    returnArchGroup.add(plinth, shaft, capital, pinnacle);
+  }
+
+  // Two-sided Gothic Arch Header & Pointed Gable Crown (`y = 4.88..6.55m`)
+  const archLintel = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(5.28, 0.72, 1.16)),
+    ashlarWallMat
+  );
+  archLintel.position.set(0, 5.26, 0);
+
+  const archGable = new THREE.Mesh(
+    trackGeo(new THREE.ConeGeometry(2.15, 1.32, 4)),
+    ashlarWallMat
+  );
+  archGable.position.set(0, 6.18, 0);
+  archGable.rotation.y = Math.PI * 0.25;
+  archGable.scale.set(1.18, 1.0, 0.38);
+
+  const crownFinial = new THREE.Mesh(
+    trackGeo(new THREE.OctahedronGeometry(0.24, 0)),
+    moltenGoldRimMat
+  );
+  crownFinial.position.set(0, 6.95, 0);
+
+  // Two-sided Flush Threshold Stone Slab (`y = 0.035m`)
+  const thresholdStep = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(3.8, 0.07, 1.44)),
+    ashlarWallMat
+  );
+  thresholdStep.position.set(0, 0.035, 0);
+  returnArchGroup.add(archLintel, archGable, crownFinial, thresholdStep);
+
+  // Brushed-Gold Inner Doorway Trim on BOTH Front (`-Z`) and Rear (`+Z`) Faces!
+  const goldPostGeo = trackGeo(new THREE.BoxGeometry(0.14, 4.86, 0.16));
+  const goldLintelGeo = trackGeo(new THREE.BoxGeometry(2.86, 0.16, 0.16));
+  for (const zFace of [-0.46, 0.46]) {
+    const lPost = new THREE.Mesh(goldPostGeo, moltenGoldRimMat);
+    lPost.position.set(-1.36, 2.45, zFace);
+    const rPost = new THREE.Mesh(goldPostGeo, moltenGoldRimMat);
+    rPost.position.set(1.36, 2.45, zFace);
+    const tBar = new THREE.Mesh(goldLintelGeo, moltenGoldRimMat);
+    tBar.position.set(0, 4.9, zFace);
+    returnArchGroup.add(lPost, rPost, tBar);
+  }
+
+  // Double-sided Great Hall Shimmering Portal Veil inside the Freestanding Doorway (`z = 0`)
   const returnVistaTex = trackTex(createReturnGreatHallVistaTexture(maxAniso));
   const returnVistaMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: returnVistaTex,
-      side: THREE.FrontSide,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.92,
     })
   );
   const returnVistaPlane = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(2.76, 4.82)),
+    trackGeo(new THREE.PlaneGeometry(2.62, 4.78)),
     returnVistaMat
   );
-  returnVistaPlane.position.set(0, 2.45, -0.38);
-  returnVistaPlane.rotation.y = Math.PI;
+  returnVistaPlane.position.set(0, 2.45, 0);
   returnArchGroup.add(returnVistaPlane);
 
   // ============================================================================
-  // 7. 3D ARTICULATED ODYSSEUS, 3D ODIE ARCTIC TERN, & 3D VOLUMETRIC VORTEX VFX
+  // 7. SKINNED 3D ODYSSEUS, 3D ODIE ARCTIC TERN, & 3D VOLUMETRIC VORTEX VFX
   // ============================================================================
   const odysseusRig = createOdysseus3DRig(maxAniso, isSoftwareGl);
   odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
@@ -1628,7 +1722,6 @@ export function mountSubjectChamberWebglStage(
   let wizardVisible = options.wizardVisible !== false;
   odysseusRig.group.visible = wizardVisible;
 
-  // Single-stage in-world 3D volumetric transfiguration state machine (wall-clock synced so CPU & GPU finish in exact real time!)
   let transfigMode: ChamberTransfigurationMode =
     initialReturnIdx !== null && !options.reducedMotion ? 'return' : 'idle';
   let transfigCardIdx: number | null = initialReturnIdx;
@@ -1654,36 +1747,36 @@ export function mountSubjectChamberWebglStage(
   };
 
   // ============================================================================
-  // 8. BALANCED 3-POINT STUDIO & WORLD LIGHTING RIG
+  // 8. CALIBRATED ZERO-GLARE 3-POINT STUDIO & WORLD LIGHTING RIG
   // ============================================================================
-  const hemiLight = new THREE.HemisphereLight(palette.hemiSkyHex, palette.hemiGroundHex, 1.05);
+  const hemiLight = new THREE.HemisphereLight(palette.hemiSkyHex, palette.hemiGroundHex, 0.78);
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight(palette.keyLightHex, 2.15);
-  keyLight.position.set(9.5, 16.5, 8.0);
+  const keyLight = new THREE.DirectionalLight(palette.keyLightHex, 1.26);
+  keyLight.position.set(11.0, 18.5, 9.5);
   if (!isSoftwareGl) {
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 48;
-    keyLight.shadow.camera.left = -18;
-    keyLight.shadow.camera.right = 18;
-    keyLight.shadow.camera.top = 18;
-    keyLight.shadow.camera.bottom = -18;
+    keyLight.shadow.camera.far = 64;
+    keyLight.shadow.camera.left = -26;
+    keyLight.shadow.camera.right = 26;
+    keyLight.shadow.camera.top = 26;
+    keyLight.shadow.camera.bottom = -26;
     keyLight.shadow.bias = -0.0005;
   }
   scene.add(keyLight);
 
-  const shrineAccentLight = new THREE.PointLight(palette.accentHex, 4.2, 22, 1.5);
-  shrineAccentLight.position.set(0, 3.2, shrineCenterZ + 1.4);
+  const shrineAccentLight = new THREE.PointLight(palette.accentHex, 1.65, 24, 1.5);
+  shrineAccentLight.position.set(0, 3.0, shrineCenterZ + 1.6);
   scene.add(shrineAccentLight);
 
-  const sigilPointLight = new THREE.PointLight(0xfbbf24, 2.6, 12, 1.6);
-  sigilPointLight.position.set(CHAMBER_SIGIL_X, 1.2, CHAMBER_SIGIL_Z);
+  const sigilPointLight = new THREE.PointLight(0xfbbf24, 1.35, 11, 1.6);
+  sigilPointLight.position.set(CHAMBER_SIGIL_X, 1.15, CHAMBER_SIGIL_Z);
   scene.add(sigilPointLight);
 
-  const returnPortalLight = new THREE.PointLight(0xf59e0b, 3.4, 12, 1.6);
-  returnPortalLight.position.set(CHAMBER_RETURN_ARCH_X, 2.8, CHAMBER_RETURN_ARCH_Z - 1.0);
+  const returnPortalLight = new THREE.PointLight(0xf59e0b, 1.55, 12, 1.6);
+  returnPortalLight.position.set(CHAMBER_RETURN_ARCH_X, 2.8, CHAMBER_RETURN_ARCH_Z);
   scene.add(returnPortalLight);
 
   if (!isSoftwareGl) {
@@ -1699,6 +1792,7 @@ export function mountSubjectChamberWebglStage(
   let timeoutHandle = 0;
   let loopRunning = false;
   let lastTickMs = performance.now();
+  const conjureRevealsScratch: number[] = new Array(cardWorldNodes.length).fill(0);
 
   const canCursorPitchFurther = (): boolean => {
     if (
@@ -1782,6 +1876,7 @@ export function mountSubjectChamberWebglStage(
       step = stepSubjectChamberState(navState, Math.min(0.045, remDt), {
         isPortraitMobile,
         reducedMotion: options.reducedMotion,
+        cardNodes: cardWorldNodes,
       });
       remDt -= Math.min(0.045, remDt);
 
@@ -1794,6 +1889,7 @@ export function mountSubjectChamberWebglStage(
         step = stepSubjectChamberState(navState, subDt, {
           isPortraitMobile,
           reducedMotion: options.reducedMotion,
+          cardNodes: cardWorldNodes,
         });
         if (step.footstepSide) accFootstep = step.footstepSide;
         if (step.justTriggeredConjure) accConjure = true;
@@ -1805,7 +1901,6 @@ export function mountSubjectChamberWebglStage(
       step.shouldExitToHall = accExit;
       lastCameraPose = { ...step.camera };
 
-      // Update 3D Camera
       camera.position.set(step.camera.camX, step.camera.camY, step.camera.camZ);
       camera.lookAt(step.camera.lookX, step.camera.lookY, step.camera.lookZ);
       if (Math.abs(camera.fov - step.camera.fovDeg) > 0.02) {
@@ -1814,7 +1909,6 @@ export function mountSubjectChamberWebglStage(
       }
       camera.updateMatrixWorld();
 
-      // Update 3D Articulated Odysseus
       odieRig.group.visible = false;
       vortexVfx.group.visible = false;
       odysseusRig.group.visible = wizardVisible;
@@ -1832,6 +1926,8 @@ export function mountSubjectChamberWebglStage(
           staffRaise01: step.staffRaise01,
           transfigureSpread01: 0,
           dissolve01: 0,
+          dtSec: clampedFrameDt,
+          walkSpeedMps: navState.walkSpeedMps,
         });
       }
     } else if (transfigMode === 'dive') {
@@ -1874,6 +1970,8 @@ export function mountSubjectChamberWebglStage(
           staffRaise01: sample.wizardStaffRaise01,
           transfigureSpread01: sample.wizardSpread01,
           dissolve01: sample.wizardDissolve01,
+          dtSec: stepWallSec,
+          walkSpeedMps: 0,
         });
       }
 
@@ -1908,7 +2006,6 @@ export function mountSubjectChamberWebglStage(
       }
       camera.updateMatrixWorld();
 
-      // Keep telemetry step snapshot calm without footsteps or exit triggers
       step = {
         camera: sample.camera,
         footstepSide: null,
@@ -1928,7 +2025,6 @@ export function mountSubjectChamberWebglStage(
         shouldExitToHall: false,
       };
     } else {
-      // `transfigMode === 'return'` (`0:01 -> 0:04` reverse 3D Odie -> Golden-Teal Vortex -> 3D Odysseus!)
       const nowMs = performance.now();
       let stepWallSec = 0.06;
       if (transfigLastFrameMs === null) {
@@ -1945,6 +2041,7 @@ export function mountSubjectChamberWebglStage(
       const baseStep = stepSubjectChamberState(navState, 0, {
         isPortraitMobile,
         reducedMotion: options.reducedMotion,
+        cardNodes: cardWorldNodes,
       });
       lastCameraPose = { ...baseStep.camera };
 
@@ -1976,6 +2073,8 @@ export function mountSubjectChamberWebglStage(
           staffRaise01: sample.wizardStaffRaise01,
           transfigureSpread01: sample.wizardSpread01,
           dissolve01: sample.wizardDissolve01,
+          dtSec: stepWallSec,
+          walkSpeedMps: 0,
         });
       }
 
@@ -2028,8 +2127,13 @@ export function mountSubjectChamberWebglStage(
       }
     }
 
-    // Hide Return Archway mesh only while the 3rd-person camera hovers directly behind it at entrance spawn
-    returnArchGroup.visible = camera.position.z <= CHAMBER_RETURN_ARCH_Z - 0.85;
+    // Freestanding Two-Sided Return Portal stays visible from front, sides, and rear!
+    // Only fade the thin inner veil plane if the camera lens passes directly inside the doorway threshold.
+    const camInDoorwayBox =
+      Math.abs(camera.position.z - CHAMBER_RETURN_ARCH_Z) < 0.72 &&
+      Math.abs(camera.position.x - CHAMBER_RETURN_ARCH_X) < 1.65 &&
+      camera.position.y < 5.2;
+    returnVistaPlane.visible = !camInDoorwayBox;
 
     // Update Central Floor Sigil & Conjuring Shockwave
     sigilDisc.rotation.z = navState.timeSec * 0.16;
@@ -2038,18 +2142,50 @@ export function mountSubjectChamberWebglStage(
       shockwaveRing.visible = true;
       const s = 1 + p * 4.4;
       shockwaveRing.scale.set(s, s, 1);
-      shockwaveMat.opacity = Math.sin(p * Math.PI) * 0.85;
-      sigilPointLight.intensity = 2.6 + Math.sin(p * Math.PI) * 5.2;
+      shockwaveMat.opacity = Math.sin(p * Math.PI) * 0.78;
+      sigilPointLight.intensity = 1.35 + Math.sin(p * Math.PI) * 2.1;
     } else {
       shockwaveRing.visible = false;
-      sigilPointLight.intensity = navState.conjureState === 'glimmer' ? 2.8 : 1.6;
+      sigilPointLight.intensity = navState.conjureState === 'glimmer' ? 1.45 : 0.95;
     }
+
+    // Compute per-card conjure reveal [0..1] and sync True In-World 3D WebGL Monolith Cards BEFORE rendering!
+    const totalCards = Math.max(1, cardWorldNodes.length);
+    for (let i = 0; i < cardWorldNodes.length; i++) {
+      const centerDist01 =
+        totalCards <= 1 ? 0 : Math.abs((i / (totalCards - 1)) * 2 - 1);
+      const staggerStart = centerDist01 * 0.34;
+      let conjureReveal01 =
+        navState.conjureState === 'glimmer'
+          ? 0
+          : navState.conjureState === 'conjured'
+            ? 1
+            : clampHall((navState.conjureProgress01 - staggerStart) / 0.66, 0, 1);
+
+      if (transfigMode === 'dive' && transfigCardIdx !== null) {
+        if (i !== transfigCardIdx) {
+          conjureReveal01 *= 1 - clampHall(transfigProgress01 * 2.1, 0, 1);
+        } else {
+          conjureReveal01 *= 1 - clampHall((transfigProgress01 - 0.86) / 0.14, 0, 1);
+        }
+      }
+      conjureRevealsScratch[i] = conjureReveal01;
+    }
+
+    monolithDeck.syncFrame({
+      conjureReveals: conjureRevealsScratch,
+      spinQuats: cardSpinQuats,
+      focusedIndex: cardFocusedIndex,
+      hoveredIndex: cardHoveredIndex,
+      grabbedIndex: cardGrabbedIndex,
+      timeSec: navState.timeSec,
+    });
 
     // Update Distant Glimmer Cluster & Golden Journey Ribbon
     const cp = navState.conjureProgress01;
-    ribbonMat.opacity = cp * 0.84;
+    ribbonMat.opacity = cp * 0.72;
     shrineIconPlane.rotation.y = camera.rotation.y;
-    shrineIconMat.opacity = clampHall(1 - cp * 1.45, 0, 1) * 0.92;
+    shrineIconMat.opacity = clampHall(1 - cp * 1.45, 0, 1) * 0.88;
     shrineIconPlane.visible = shrineIconMat.opacity > 0.01;
 
     for (let i = 0; i < glimmerStars.length; i++) {
@@ -2058,10 +2194,10 @@ export function mountSubjectChamberWebglStage(
       const wobbleY = Math.sin(navState.timeSec * (gs.speed * 1.15) + gs.phase) * 0.16;
       if (cp <= 0.001) {
         gs.sprite.position.set(gs.orbitX + wobbleX, gs.orbitY + wobbleY, gs.orbitZ);
-        gs.mat.opacity = 0.65 + Math.sin(navState.timeSec * 2.6 + gs.phase) * 0.28;
+        gs.mat.opacity = 0.58 + Math.sin(navState.timeSec * 2.6 + gs.phase) * 0.24;
       } else if (cp < 1) {
         const relTargetX = gs.targetNode.worldX - CHAMBER_CARD_ARC_CENTER_X;
-        const relTargetY = gs.targetNode.worldY - CHAMBER_CARD_ARC_CENTER_Y;
+        const relTargetY = gs.targetNode.worldY - (CHAMBER_CARD_ARC_CENTER_Y + 0.35);
         const relTargetZ = gs.targetNode.worldZ - shrineCenterZ;
         const ease = cp * cp * (3 - 2 * cp);
         gs.sprite.position.set(
@@ -2069,29 +2205,24 @@ export function mountSubjectChamberWebglStage(
           gs.orbitY + (relTargetY - gs.orbitY) * ease,
           gs.orbitZ + (relTargetZ - gs.orbitZ) * ease
         );
-        gs.mat.opacity = (1 - cp * 0.82) * 0.95;
+        gs.mat.opacity = (1 - cp * 0.85) * 0.88;
       } else {
         const relTargetX = gs.targetNode.worldX - CHAMBER_CARD_ARC_CENTER_X;
-        const relTargetY = gs.targetNode.worldY - CHAMBER_CARD_ARC_CENTER_Y;
+        const relTargetY = gs.targetNode.worldY - (CHAMBER_CARD_ARC_CENTER_Y + 0.35);
         const relTargetZ = gs.targetNode.worldZ - shrineCenterZ;
         gs.sprite.position.set(
-          relTargetX + wobbleX * 1.4,
-          relTargetY + wobbleY * 1.8 + 0.45,
-          relTargetZ + 0.2
+          relTargetX + wobbleX * 1.3,
+          relTargetY + wobbleY * 1.4 + 0.72,
+          relTargetZ + 0.15
         );
-        gs.mat.opacity = 0.26;
+        gs.mat.opacity = 0.2;
       }
     }
 
-    if (composer && !isSoftwareGl) {
-      composer.render();
-    } else {
-      renderer.render(scene, camera);
-    }
+    renderer.render(scene, camera);
 
-    // Project 3D Subtopic Card World Nodes -> 2D Screen Coordinates & Perspective Scale
+    // Project 3D Subtopic Card World Nodes -> 2D Screen Coordinates for invisible semantic accessibility buttons
     const projectedCards: ProjectedChamberCardNode[] = new Array(cardWorldNodes.length);
-    const totalCards = Math.max(1, cardWorldNodes.length);
     for (let i = 0; i < cardWorldNodes.length; i++) {
       const node = cardWorldNodes[i];
       _projVec.set(node.worldX, node.worldY, node.worldZ);
@@ -2106,25 +2237,6 @@ export function mountSubjectChamberWebglStage(
       const sx = (_projVec.x * 0.5 + 0.5) * viewportW;
       const sy = (-_projVec.y * 0.5 + 0.5) * viewportH;
 
-      const centerDist01 =
-        totalCards <= 1 ? 0 : Math.abs((i / (totalCards - 1)) * 2 - 1);
-      const staggerStart = centerDist01 * 0.34;
-      let conjureReveal01 =
-        navState.conjureState === 'glimmer'
-          ? 0
-          : navState.conjureState === 'conjured'
-            ? 1
-            : clampHall((navState.conjureProgress01 - staggerStart) / 0.66, 0, 1);
-
-      // During a 3D dive into `transfigCardIdx`, fade non-target cards smoothly while keeping the target card radiant!
-      if (transfigMode === 'dive' && transfigCardIdx !== null) {
-        if (i !== transfigCardIdx) {
-          conjureReveal01 *= 1 - clampHall(transfigProgress01 * 2.1, 0, 1);
-        } else {
-          conjureReveal01 *= 1 - clampHall((transfigProgress01 - 0.86) / 0.14, 0, 1);
-        }
-      }
-
       projectedCards[i] = {
         index: i,
         sx,
@@ -2132,13 +2244,13 @@ export function mountSubjectChamberWebglStage(
         cameraDistM,
         wizardDistM,
         perspectiveScale: computeChamberCardPerspectiveScale(cameraDistM, isCompact),
-        conjureReveal01,
+        conjureReveal01: conjureRevealsScratch[i],
         inFront,
       };
     }
 
-    // Project Return Gothic Archway
-    _projVec.set(CHAMBER_RETURN_ARCH_X, 2.65, CHAMBER_RETURN_ARCH_Z - 0.45);
+    // Project Freestanding Return Gothic Portal Label (visible from front OR rear!)
+    _projVec.set(CHAMBER_RETURN_ARCH_X, 3.1, CHAMBER_RETURN_ARCH_Z);
     const returnDistM = Math.hypot(
       CHAMBER_RETURN_ARCH_X - navState.wizardX,
       CHAMBER_RETURN_ARCH_Z - navState.wizardZ
@@ -2146,10 +2258,11 @@ export function mountSubjectChamberWebglStage(
     _projVec.project(camera);
     const returnInFront =
       transfigMode === 'idle' &&
+      !camInDoorwayBox &&
       _projVec.z >= -1 &&
       _projVec.z <= 0.995 &&
-      Math.abs(_projVec.x) <= 0.88 &&
-      Math.abs(_projVec.y) <= 0.88;
+      Math.abs(_projVec.x) <= 0.86 &&
+      Math.abs(_projVec.y) <= 0.86;
 
     options.onFrame({
       cards: projectedCards,
@@ -2157,7 +2270,7 @@ export function mountSubjectChamberWebglStage(
         sx: (_projVec.x * 0.5 + 0.5) * viewportW,
         sy: (-_projVec.y * 0.5 + 0.5) * viewportH,
         distanceM: returnDistM,
-        visible: returnInFront && returnDistM <= 18.5,
+        visible: returnInFront && returnDistM <= 20.0,
       },
       conjureState: navState.conjureState,
       conjureProgress01: navState.conjureProgress01,
@@ -2181,7 +2294,6 @@ export function mountSubjectChamberWebglStage(
       wizardRenderedVisible: odysseusRig.group.visible,
     });
 
-    // Fire `diveCompleteCb` once Odie completes the 3D card dive (Odysseus stays hidden until unmount!)
     if (transfigMode === 'dive' && transfigProgress01 >= 1 && !diveCompleted) {
       diveCompleted = true;
       const cb = diveCompleteCb;
@@ -2214,20 +2326,8 @@ export function mountSubjectChamberWebglStage(
     if (disposed) return;
     if (!loopRunning) {
       loopRunning = true;
-      lastTickMs = performance.now();
-      if (isSoftwareGl) {
-        frameHandle = window.requestAnimationFrame(() => {
-          if (disposed) return;
-          renderSingleFrame(0.016);
-          if (isMotionActive()) {
-            afterDraw(tick);
-          } else {
-            loopRunning = false;
-          }
-        });
-      } else {
-        frameHandle = window.requestAnimationFrame(tick);
-      }
+      lastTickMs = performance.now() - 16;
+      frameHandle = window.requestAnimationFrame(tick);
     }
   };
 
@@ -2240,12 +2340,6 @@ export function mountSubjectChamberWebglStage(
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
-    if (composer) {
-      composer.setSize(w, h);
-    }
-    if (bloomPass) {
-      bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
-    }
     requestRender();
   };
 
@@ -2256,7 +2350,6 @@ export function mountSubjectChamberWebglStage(
 
   void archSpec;
 
-  // Kick off initial render immediately
   requestRender();
 
   return {
@@ -2266,6 +2359,16 @@ export function mountSubjectChamberWebglStage(
     ) => {
       if (transfigMode !== 'idle') return;
       applyChamberScrollThrust(navState, thrustUnits, sprintOpts);
+      requestRender();
+    },
+    applyStickMove: (
+      moveRight: number,
+      moveForward: number,
+      dtSec: number,
+      sprintHeld = false
+    ) => {
+      if (transfigMode !== 'idle') return;
+      applyChamberStickMove(navState, moveRight, moveForward, dtSec, sprintHeld);
       requestRender();
     },
     applyLookDelta: (dYawRad: number, dPitchRad: number) => {
@@ -2304,8 +2407,8 @@ export function mountSubjectChamberWebglStage(
       const dirX = CHAMBER_CARD_ARC_CENTER_X - node.worldX;
       const dirZ = CHAMBER_CARD_ARC_CENTER_Z - node.worldZ;
       const len = Math.max(0.001, Math.hypot(dirX, dirZ));
-      navState.targetWizardX = node.worldX + (dirX / len) * 3.6;
-      navState.targetWizardZ = node.worldZ + (dirZ / len) * 3.6;
+      navState.targetWizardX = node.worldX + (dirX / len) * 3.4;
+      navState.targetWizardZ = node.worldZ + (dirZ / len) * 3.4;
       const lookDx = node.worldX - navState.targetWizardX;
       const lookDz = node.worldZ - navState.targetWizardZ;
       const desiredYaw = Math.atan2(-lookDx, -lookDz);
@@ -2320,7 +2423,7 @@ export function mountSubjectChamberWebglStage(
         navState.conjureProgress01 = 0;
         navState.justTriggeredConjure = true;
         navState.targetWizardX = CHAMBER_SIGIL_X;
-        navState.targetWizardZ = Math.min(navState.wizardZ, 0.8);
+        navState.targetWizardZ = Math.min(navState.wizardZ, 0.2);
         navState.targetHeadingYaw =
           navState.headingYaw + shortestAngleDelta(navState.headingYaw, 0);
         requestRender();
@@ -2330,7 +2433,6 @@ export function mountSubjectChamberWebglStage(
       if (transfigMode === 'dive') return;
       const clampedIdx = clampHall(cardIndex, 0, Math.max(0, cardWorldNodes.length - 1));
       const targetNode = cardWorldNodes[clampedIdx];
-      // Face Odysseus smoothly toward the target card as he spreads his cloak into the vortex
       const faceYaw = targetNode
         ? Math.atan2(-(targetNode.worldX - navState.wizardX), -(targetNode.worldZ - navState.wizardZ))
         : navState.wizardBodyYaw;
@@ -2354,6 +2456,25 @@ export function mountSubjectChamberWebglStage(
       navState.cardInteractionLocked = false;
       requestRender();
     },
+    updateCardsData: (nextItems: readonly ChamberMonolithCardItem[]) => {
+      monolithDeck.updateItems(nextItems);
+      requestRender();
+    },
+    syncCardInteractionState: (state) => {
+      cardSpinQuats = state.spinQuats;
+      cardFocusedIndex = state.focusedIndex;
+      cardHoveredIndex = state.hoveredIndex;
+      cardGrabbedIndex = state.grabbedIndex;
+      requestRender();
+    },
+    raycastCardAtClientPoint: (clientX: number, clientY: number) => {
+      if (disposed || navState.conjureState === 'glimmer') return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+      return monolithDeck.raycastCardAtNdc(ndcX, ndcY, camera);
+    },
     getState: () => navState,
     requestRender,
     dispose: () => {
@@ -2363,15 +2484,11 @@ export function mountSubjectChamberWebglStage(
       window.clearTimeout(timeoutHandle);
       resizeObserver?.disconnect();
       window.removeEventListener('resize', handleResize);
+      monolithDeck.dispose();
       odysseusRig.dispose();
       odieRig.dispose();
       vortexVfx.dispose();
-      if (composer) {
-        composer.renderTarget1.dispose();
-        composer.renderTarget2.dispose();
-      }
-      bloomPass?.dispose();
-      envRenderTarget.dispose();
+      envRenderTarget?.dispose();
       for (const g of disposables.geos) g.dispose();
       for (const m of disposables.mats) m.dispose();
       for (const t of disposables.texs) t.dispose();

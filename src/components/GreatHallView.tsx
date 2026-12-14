@@ -23,10 +23,17 @@ import {
   type GreatHallFrameTelemetry,
   type GreatHallWebglStageHandle,
 } from '../engine/greatHallWebglStage';
+import {
+  createOdysseyGamepadTracker,
+  sampleOdysseyGamepad,
+} from '../engine/odysseyGamepad';
 import { SpatialCardTactileController } from '../engine/spatialCardHaptics';
 import type { SubjectId, UserProgress } from '../types/curriculum';
 import { FlightSoundToggle } from './OdysseyBrand';
 import {
+  BUILT_IN_INTRO_POSTER_URL,
+  BUILT_IN_INTRO_VIDEO_URL,
+  CLOUD_FALLBACK_INTRO_VIDEO_URL,
   GREAT_HALL_TEXTURE_URLS,
   SUBJECT_WORLD_IMAGE_URLS,
   getSpatialWorldMirrorX,
@@ -52,10 +59,6 @@ interface SubjectPortalStats {
 }
 
 type HallIntroStage = 'curtain' | 'playing' | 'dissolving' | 'done';
-
-const INTRO_VIDEO_LOCAL_SRC = '/assets/odyssey_intro_55s.mp4';
-const INTRO_VIDEO_CLOUD_SRC =
-  'https://res.cloudinary.com/vol6lszh/video/upload/v1797181206/Odyssey-Intro-55s.mp4';
 
 function shouldAutoSkipIntro(returningFromSubjectId?: SubjectId | null): boolean {
   if (typeof window === 'undefined') return true;
@@ -111,6 +114,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
   const [skipControlVisible, setSkipControlVisible] = useState(false);
   const [posterLoadFailed, setPosterLoadFailed] = useState(false);
+  const [introVideoSrc, setIntroVideoSrc] = useState<string>(BUILT_IN_INTRO_VIDEO_URL);
+  const triedCloudFallbackRef = useRef(false);
 
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [aimedSubjectId, setAimedSubjectId] = useState<SubjectId | null>(
@@ -212,6 +217,27 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       });
     }
   }, [finishIntro]);
+
+  const handleIntroVideoError = useCallback(() => {
+    if (!triedCloudFallbackRef.current && introVideoSrc !== CLOUD_FALLBACK_INTRO_VIDEO_URL) {
+      triedCloudFallbackRef.current = true;
+      setIntroVideoSrc(CLOUD_FALLBACK_INTRO_VIDEO_URL);
+      if (introStateRef.current === 'playing') {
+        window.requestAnimationFrame(() => {
+          const vid = introVideoRef.current;
+          if (!vid) return;
+          vid.load();
+          vid.muted = soundMutedRef.current;
+          void vid.play().catch(() => {
+            vid.muted = true;
+            void vid.play().catch(() => finishIntro());
+          });
+        });
+      }
+      return;
+    }
+    finishIntro();
+  }, [finishIntro, introVideoSrc]);
 
   const handleReplayIntro = useCallback(() => {
     if (skipHideTimerRef.current) {
@@ -345,10 +371,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         const isAimed = p.focus01 > 0.34;
         const clampedX = clampHall(
           p.sx,
-          isNarrowMobile ? 76 : 108,
-          vw - (isNarrowMobile ? 104 : 108)
+          isNarrowMobile ? 104 : 134,
+          vw - (isNarrowMobile ? 114 : 134)
         );
-        const clampedY = clampHall(p.sy, 64, vh - 96);
+        const clampedY = clampHall(p.sy, 68, vh - 96);
 
         btn.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -50%)`;
         btn.style.opacity = '1';
@@ -576,19 +602,26 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       lastKeyMs = nowMs;
 
       if (introStateRef.current === 'done' || introStateRef.current === 'dissolving') {
-        const fwd =
+        const stickX = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
+        const stickY =
           (keysDown.has('KeyW') || keysDown.has('ArrowUp') ? 1 : 0) -
           (keysDown.has('KeyS') || keysDown.has('ArrowDown') ? 1 : 0);
         const turn =
-          (keysDown.has('KeyA') || keysDown.has('ArrowLeft') ? 1 : 0) -
-          (keysDown.has('KeyD') || keysDown.has('ArrowRight') ? 1 : 0);
+          (keysDown.has('ArrowLeft') ? 1 : 0) - (keysDown.has('ArrowRight') ? 1 : 0);
         const pitch =
           (keysDown.has('KeyQ') || keysDown.has('PageUp') ? 1 : 0) -
           (keysDown.has('KeyE') || keysDown.has('PageDown') ? 1 : 0);
         const sprintHeld = keysDown.has('ShiftLeft') || keysDown.has('ShiftRight');
 
-        if (fwd !== 0) {
-          handleScrollThrust(fwd * dt * 3.4, { sprintHeld, isContinuousKey: true });
+        if (stickX !== 0 || stickY !== 0) {
+          unlockHallSoundscape();
+          const mag = Math.hypot(stickX, stickY);
+          stageHandleRef.current?.applyStickMove(
+            mag > 1 ? stickX / mag : stickX,
+            mag > 1 ? stickY / mag : stickY,
+            dt,
+            sprintHeld
+          );
         }
         if (turn !== 0 || pitch !== 0) {
           stageHandleRef.current?.setCursorSteer(null, null);
@@ -695,74 +728,89 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     unlockHallSoundscape,
   ]);
 
-  // Amazon Fire TV / Luna Gamepad Controller Support (Left Stick / D-Pad walk, Right Stick turn, A Button start/enter)
+  // Amazon Luna, Xbox & Fire TV Dual-Stick Gamepad Support (frame-synced rAF when connected, idle poll otherwise)
   useEffect(() => {
     if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
       return;
     }
-    let prevAButton = false;
-    const pollTimer = window.setInterval(() => {
-      const pads = navigator.getGamepads?.();
-      if (!pads) return;
-      let activePad: Gamepad | null = null;
-      for (let i = 0; i < pads.length; i++) {
-        if (pads[i] && pads[i]!.connected) {
-          activePad = pads[i];
-          break;
-        }
-      }
-      if (!activePad) return;
+    let tracker = createOdysseyGamepadTracker();
+    let rafId = 0;
+    let idleTimer = 0;
+    let lastMs = performance.now();
+    let cancelled = false;
 
-      const aPressed = Boolean(activePad.buttons[0]?.pressed);
-      const aJustPressed = aPressed && !prevAButton;
-      prevAButton = aPressed;
+    const stepGamepad = (nowMs: number) => {
+      if (cancelled) return;
+      const dt = Math.min(0.08, Math.max(0.008, (nowMs - lastMs) / 1000));
+      lastMs = nowMs;
+
+      const sample = sampleOdysseyGamepad(navigator.getGamepads?.(), tracker);
+      tracker = sample.tracker;
+
+      if (!sample.connected) {
+        rafId = 0;
+        idleTimer = window.setTimeout(() => {
+          lastMs = performance.now();
+          rafId = window.requestAnimationFrame(stepGamepad);
+        }, 220);
+        return;
+      }
 
       if (introStateRef.current === 'curtain') {
-        if (aJustPressed) handleBeginOdyssey();
-        return;
-      }
-      if (introStateRef.current === 'playing') {
-        if (aJustPressed || Boolean(activePad.buttons[1]?.pressed)) {
+        if (sample.justPressed.a || sample.justPressed.start) {
+          handleBeginOdyssey();
+        }
+      } else if (introStateRef.current === 'playing') {
+        if (sample.justPressed.b) {
+          finishIntro();
+        } else if (sample.justPressed.a || sample.justPressed.start) {
           revealSkipControlTemporarily();
         }
-        return;
+      } else {
+        if (sample.justPressed.y || sample.justPressed.start) {
+          setDockCollapsed((prev) => !prev);
+        }
+        if (Math.hypot(sample.moveRight, sample.moveForward) > 0.01) {
+          unlockHallSoundscape();
+          const prevCrossing = stageHandleRef.current?.getState().crossingSubjectId;
+          stageHandleRef.current?.applyStickMove(
+            sample.moveRight,
+            sample.moveForward,
+            dt,
+            sample.sprintHeld
+          );
+          const nextCrossing = stageHandleRef.current?.getState().crossingSubjectId;
+          if (!prevCrossing && nextCrossing) {
+            soundscapeRef.current?.playArchwayThresholdChime(soundMutedRef.current);
+          }
+        }
+        if (Math.hypot(sample.lookRight, sample.lookUp) > 0.01) {
+          stageHandleRef.current?.setCursorSteer(null, null);
+          stageHandleRef.current?.applyLookDelta(
+            -sample.lookRight * 2.35 * dt,
+            sample.lookUp * 1.65 * dt
+          );
+        }
+        if (sample.justPressed.a && aimedSubjectIdRef.current) {
+          handleEnterSubject(aimedSubjectIdRef.current);
+        }
       }
 
-      const dpadUp = activePad.buttons[12]?.pressed ? 1 : 0;
-      const dpadDown = activePad.buttons[13]?.pressed ? 1 : 0;
-      const dpadLeft = activePad.buttons[14]?.pressed ? 1 : 0;
-      const dpadRight = activePad.buttons[15]?.pressed ? 1 : 0;
+      rafId = window.requestAnimationFrame(stepGamepad);
+    };
 
-      const stickWalk = -(activePad.axes[1] ?? 0);
-      const walkAxis = Math.abs(stickWalk) > 0.18 ? stickWalk : dpadUp - dpadDown;
-      if (Math.abs(walkAxis) > 0.15) {
-        handleScrollThrust(walkAxis * 0.55);
-      }
-
-      const rightStickX = activePad.axes[2] ?? 0;
-      const leftStickX = activePad.axes[0] ?? 0;
-      const turnAxis =
-        Math.abs(rightStickX) > 0.18
-          ? rightStickX
-          : Math.abs(leftStickX) > 0.24
-            ? leftStickX
-            : dpadRight - dpadLeft;
-      if (Math.abs(turnAxis) > 0.15) {
-        stageHandleRef.current?.setCursorSteer(null, null);
-        stageHandleRef.current?.applyLookDelta(-turnAxis * 0.12, 0);
-      }
-
-      if (aJustPressed && aimedSubjectIdRef.current) {
-        handleEnterSubject(aimedSubjectIdRef.current);
-      }
-    }, 85);
-
-    return () => window.clearInterval(pollTimer);
+    rafId = window.requestAnimationFrame(stepGamepad);
+    return () => {
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (idleTimer) window.clearTimeout(idleTimer);
+    };
   }, [
+    finishIntro,
     handleBeginOdyssey,
     handleEnterSubject,
-    handleScrollThrust,
     revealSkipControlTemporarily,
+    unlockHallSoundscape,
   ]);
 
   // Exact `0:55` 4-Bay Pairing Order (`Big History & Biology`, `Chemistry & Physics`, `EE & CE`, `CS & Math`)
@@ -851,10 +899,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 portalLabelWrapRefs.current[item.subjectId] = el;
               }}
               style={{ opacity: 0, transition: 'opacity 180ms cubic-bezier(0.16, 1, 0.3, 1)' }}
-              className="pointer-events-none mt-8 flex max-w-[164px] flex-col items-center rounded-xl border border-[#F3C979]/45 bg-[#0E0B08]/90 px-3 py-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.78)] group-hover:!opacity-100 group-focus-visible:!opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-[#F3C979] sm:max-w-[224px]"
+              className="pointer-events-none mt-8 flex max-w-[196px] flex-col items-center rounded-xl border border-[#F3C979]/45 bg-[#0E0B08]/92 px-3 py-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.78)] group-hover:!opacity-100 group-focus-visible:!opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-[#F3C979] sm:max-w-[244px]"
             >
               <span className="inline-flex items-center gap-1.5">
-                <span className="truncate font-display text-[13px] font-bold tracking-wide text-[#FBF6EA] sm:text-[14.5px]">
+                <span className="whitespace-nowrap font-display text-[12.5px] font-bold tracking-wide text-[#FBF6EA] sm:text-[14.5px]">
                   {item.name}
                 </span>
                 <ArrowRight
@@ -994,13 +1042,13 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                   </div>
                   <p className="hidden truncate text-[11px] text-[#B8AFA0] sm:block">
                     {readyForScrollEntry
-                      ? `Aimed at ${focusedStats.name} — scroll forward or press Enter to glide inside`
-                      : 'Move cursor for 360° & up/down look · Scroll forward to jog (Shift/rapid scroll to sprint)'}
+                      ? `Aimed at ${focusedStats.name} — tap portal, scroll forward, or press Enter / A to glide inside`
+                      : 'Move cursor or Right Stick for 360° look · Scroll or Left Stick to jog · Tap any portal to glide inside'}
                   </p>
-                  <p className="truncate text-[10px] text-[#B8AFA0] sm:hidden">
+                  <p className="truncate text-[10.5px] text-[#B8AFA0] sm:hidden">
                     {readyForScrollEntry
-                      ? 'Scroll to enter'
-                      : 'Scroll · Drag 360°'}
+                      ? 'Tap portal or scroll in'
+                      : 'Tap portal · Scroll or drag'}
                   </p>
                 </div>
 
@@ -1050,22 +1098,20 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           }}
           className="absolute inset-0 z-30 flex items-center justify-center bg-[#15110D]"
         >
-          {/* Preloaded 1920x1080 55-Second Film Element */}
+          {/* Preloaded 1920x1080 55-Second Built-In Film Element (Relative URL for GitHub Pages + Cloud Failover) */}
           <video
             ref={introVideoRef}
             data-testid="odyssey-intro-55s-video"
-            poster="/assets/odyssey_intro_poster.jpg"
+            src={introVideoSrc}
+            poster={BUILT_IN_INTRO_POSTER_URL}
             playsInline
             preload="auto"
             onEnded={finishIntro}
-            onError={finishIntro}
+            onError={handleIntroVideoError}
             className={`h-full w-full object-cover object-center transition-opacity duration-300 ${
               introState === 'curtain' ? 'opacity-0' : 'opacity-100'
             }`}
-          >
-            <source src={INTRO_VIDEO_LOCAL_SRC} type="video/mp4" />
-            <source src={INTRO_VIDEO_CLOUD_SRC} type="video/mp4" />
-          </video>
+          />
 
           {/* Single-Click `Begin Odyssey` Cinema Curtain for Full Unmuted 55-Second Audio */}
           {introState === 'curtain' && (
@@ -1075,7 +1121,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             >
               {!posterLoadFailed && (
                 <img
-                  src="/assets/odyssey_intro_poster.jpg"
+                  src={BUILT_IN_INTRO_POSTER_URL}
                   alt="Odyssey courtyard opening frame"
                   referrerPolicy="no-referrer"
                   onError={() => setPosterLoadFailed(true)}

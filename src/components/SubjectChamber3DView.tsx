@@ -2,23 +2,21 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
-  Check,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
   ChevronUp,
 } from 'lucide-react';
 import type { SubjectId } from '../types/curriculum';
 import type { RectBox } from '../engine/birdFlightMath';
 import {
-  getCardBackTypographyClass,
-  stripCardBackMarkup,
-} from '../engine/cardBackCopy';
-import {
   GreatHallSoundscapeController,
   playTernToWizardAudioSequence,
   playWizardToTernAudioSequence,
 } from '../engine/greatHallAudio';
+import {
+  createOdysseyGamepadTracker,
+  sampleOdysseyGamepad,
+} from '../engine/odysseyGamepad';
 import {
   applyCardPointerDrag,
   beginCardGrab,
@@ -28,9 +26,6 @@ import {
   getAngularSpeed,
   getFrontNormalZ,
   getTiltAngleFromUprightRad,
-  multiplyQuat,
-  quatFromGalleryCantDeg,
-  quatToCssMatrix3d,
   stepCardSpinPhysics,
   type CardSpinBodyState,
   type Quat,
@@ -38,7 +33,6 @@ import {
 import { SpatialCardTactileController } from '../engine/spatialCardHaptics';
 import {
   CHAMBER_CARD_SPIN_INTERACT_DIST_M,
-  buildChamberCardArcLayout,
   type ChamberConjureState,
 } from '../engine/subjectChamberMath';
 import {
@@ -48,15 +42,12 @@ import {
   type SubjectChamberFrameTelemetry,
   type SubjectChamberWebglStageHandle,
 } from '../engine/subjectChamberWebglStage';
-import { SUBJECT_ROOM_THEMES } from '../engine/subjectRoomThemes';
-import { AmbientPhenomenonGlyph } from './AmbientPhenomenonGlyph';
 import { FlightSoundToggle } from './OdysseyBrand';
 import type { SpatialRoomItem } from './SpatialRoomStage';
 import {
   GREAT_HALL_TEXTURE_URLS,
   SUBJECT_WORLD_IMAGE_URLS,
 } from './spatialWorldAssets';
-import { renderScientificText } from './Term';
 import { VirtualHapticScrollWheel } from './VirtualHapticScrollWheel';
 
 export interface SubjectChamber3DViewProps {
@@ -124,6 +115,9 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   onReturnTransfigurationCompleteRef.current = onReturnTransfigurationComplete;
   const soundMutedRef = useRef(soundMuted);
   soundMutedRef.current = soundMuted;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
   const [internalLaunchingId, setInternalLaunchingId] = useState<string | null>(null);
   const effectiveLaunchingId = launchingItemId ?? internalLaunchingId;
   const launchingItemIdRef = useRef(effectiveLaunchingId);
@@ -147,41 +141,13 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   const [returnArchway, setReturnArchway] = useState<ProjectedReturnArchway>({
     sx: 0,
     sy: 0,
-    distanceM: 2.4,
+    distanceM: 1.9,
     visible: false,
   });
   const [roomProgress01, setRoomProgress01] = useState<number>(() =>
     initiallyConjuredRef.current ? 0.85 : 0
   );
   const [hudCollapsed, setHudCollapsed] = useState(false);
-  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false
-  );
-
-  useEffect(() => {
-    const onResize = () => {
-      setIsCompactViewport(window.innerWidth < 640);
-    };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-
-  const cardWidth = isCompactViewport ? 184 : 216;
-  const cardHeight = isCompactViewport ? 132 : 148;
-  const cardDimsRef = useRef({ w: cardWidth, h: cardHeight });
-  cardDimsRef.current = { w: cardWidth, h: cardHeight };
-
-  const theme = SUBJECT_ROOM_THEMES[subjectId];
-
-  // Precompute resting gallery cant quaternions for each card along the curved 3D arc
-  const cardCantQuats = useMemo<Quat[]>(() => {
-    const layout = buildChamberCardArcLayout(items.length);
-    return layout.map((n) =>
-      quatFromGalleryCantDeg(n.cantRotXDeg, n.cantRotYDeg, n.cantRollZDeg)
-    );
-  }, [items.length]);
-  const cardCantQuatsRef = useRef(cardCantQuats);
-  cardCantQuatsRef.current = cardCantQuats;
 
   const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const spinBodiesRef = useRef<CardSpinBodyState[]>([]);
@@ -190,9 +156,12 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       (_, i) => spinBodiesRef.current[i] ?? createCardSpinBodyState()
     );
   }
+  const spinQuatsScratchRef = useRef<Quat[]>([]);
   const projectedCardsRef = useRef<ProjectedChamberCardNode[]>([]);
 
   const hoveredCloseCardIdxRef = useRef<number>(-1);
+  const lastHoverRaycastMsRef = useRef<number>(0);
+
   const cardGrabSessionRef = useRef<{
     cardIdx: number;
     pointerId: number | null;
@@ -232,45 +201,49 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     }
   }, []);
 
-  // Apply 3D projection + quaternion spin transform directly to a card DOM node (zero React re-render!)
-  const syncCardDomTransform = useCallback((idx: number) => {
+  // Push current 3D card spin quaternions & focus/hover/grab indices directly into the WebGL Monolith Deck
+  const pushCardStateToWebgl = useCallback(() => {
+    const handle = stageHandleRef.current;
+    if (!handle) return;
+    const quats = spinQuatsScratchRef.current;
+    quats.length = spinBodiesRef.current.length;
+    for (let i = 0; i < spinBodiesRef.current.length; i++) {
+      quats[i] = spinBodiesRef.current[i].q;
+    }
+    handle.syncCardInteractionState({
+      spinQuats: quats,
+      focusedIndex: activeIndexRef.current,
+      hoveredIndex: hoveredCloseCardIdxRef.current,
+      grabbedIndex: cardGrabSessionRef.current.cardIdx,
+    });
+  }, []);
+
+  // Position invisible semantic `<button>` proxies over each projected 3D WebGL card for keyboard Tab/Enter & screen readers
+  // (`pointer-events: none` so all pointer hits use true 3D WebGL raycasting & hardware Z-buffer occlusion!)
+  const syncA11yCardProxy = useCallback((idx: number) => {
     const el = cardRefs.current[idx];
     const proj = projectedCardsRef.current[idx];
     const body = spinBodiesRef.current[idx];
     if (!el || !proj || !body) return;
 
     const reveal = proj.conjureReveal01;
-    if (!proj.inFront || reveal <= 0.005) {
-      el.style.opacity = '0';
+    if (!proj.inFront || reveal <= 0.15) {
       el.style.visibility = 'hidden';
-      el.style.pointerEvents = 'none';
       return;
     }
 
-    const { w, h } = cardDimsRef.current;
-    const conjureScale = 0.56 + 0.44 * (reveal * reveal * (3 - 2 * reveal));
-    const liftScale = 1 + body.grabLift * 0.045;
-    const finalScale = proj.perspectiveScale * conjureScale * liftScale;
-
-    const cantQ = cardCantQuatsRef.current[idx] ?? { x: 0, y: 0, z: 0, w: 1 };
-    const worldQ = multiplyQuat(body.q, cantQ);
-    const mat3d = quatToCssMatrix3d(worldQ);
-
-    const tx = proj.sx - w * 0.5;
-    const ty = proj.sy - h * 0.5;
-
-    // Closer cards layer cleanly in front of farther cards
-    const zIndex = Math.max(1, Math.min(90, Math.round(60 - proj.cameraDistM * 2)));
+    const proxyW = Math.round(140 * proj.perspectiveScale);
+    const proxyH = Math.round(180 * proj.perspectiveScale);
+    const tx = proj.sx - proxyW * 0.5;
+    const ty = proj.sy - proxyH * 0.5;
 
     el.style.visibility = 'visible';
-    el.style.opacity = reveal.toFixed(3);
-    el.style.pointerEvents = reveal >= 0.45 ? 'auto' : 'none';
-    el.style.zIndex = String(zIndex);
-    el.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0px) scale(${finalScale.toFixed(4)}) ${mat3d}`;
-    el.style.setProperty('--sheen-angle', `${body.sheenAngleDeg.toFixed(1)}deg`);
+    el.style.width = `${Math.max(44, proxyW)}px`;
+    el.style.height = `${Math.max(44, proxyH)}px`;
+    el.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0px)`;
 
     const speed = getAngularSpeed(body);
-    const frontNz = getFrontNormalZ(worldQ);
+    const frontNz = getFrontNormalZ(body.q);
     el.dataset.grabbed = body.isGrabbed ? 'true' : 'false';
     el.dataset.spinActive = speed > 0.35 || body.isGrabbed ? 'true' : 'false';
     el.dataset.overdrive = body.overdrive > 0.25 ? 'true' : 'false';
@@ -278,11 +251,11 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     el.dataset.wizardDist = proj.wizardDistM.toFixed(2);
   }, []);
 
-  const syncAllCardDomTransforms = useCallback(() => {
-    for (let i = 0; i < items.length; i++) {
-      syncCardDomTransform(i);
+  const syncAllA11yCardProxies = useCallback(() => {
+    for (let i = 0; i < itemsRef.current.length; i++) {
+      syncA11yCardProxy(i);
     }
-  }, [items.length, syncCardDomTransform]);
+  }, [syncA11yCardProxy]);
 
   const syncCardInteractionLock = useCallback(() => {
     const locked =
@@ -292,9 +265,10 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     if (rootRef.current) {
       rootRef.current.dataset.turnLocked = locked ? 'true' : 'false';
     }
-  }, []);
+    pushCardStateToWebgl();
+  }, [pushCardStateToWebgl]);
 
-  // Lightweight card-spin physics rAF loop (runs ONLY while at least one card is grabbed or coasting!)
+  // Lightweight 3D card-spin physics rAF loop (runs ONLY while at least one 3D WebGL card is grabbed or coasting!)
   const spinRafRef = useRef<number>(0);
   const spinLoopRunningRef = useRef<boolean>(false);
   const lastSpinTsRef = useRef<number>(0);
@@ -318,7 +292,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
 
       for (let i = 0; i < spinBodiesRef.current.length; i++) {
         const body = spinBodiesRef.current[i];
-        const isLaunchingThis = launchingItemIdRef.current === items[i]?.id;
+        const isLaunchingThis = launchingItemIdRef.current === itemsRef.current[i]?.id;
         if (isLaunchingThis) {
           dampCardTowardUpright(body, dt, 14);
         } else {
@@ -343,12 +317,14 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
           tactileRef.current?.onSettleDetent(soundMutedRef.current);
         }
 
-        syncCardDomTransform(i);
+        syncA11yCardProxy(i);
 
         if (body.isGrabbed || speed > 0.02 || tilt > 0.015 || body.grabLift > 0.01) {
           anyActive = true;
         }
       }
+
+      pushCardStateToWebgl();
 
       tactileRef.current?.syncContinuousHydrostaticAudio(
         maxSpeed,
@@ -365,9 +341,9 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     };
 
     spinRafRef.current = window.requestAnimationFrame(stepLoop);
-  }, [items, syncCardDomTransform]);
+  }, [pushCardStateToWebgl, syncA11yCardProxy]);
 
-  // Mount Soundscape Controller & sync mute state
+  // Mount Soundscape Controller (echoing stone footsteps + discrete chimes, zero background music!)
   useEffect(() => {
     document.body.dataset.state = 'playing';
     const sc = new GreatHallSoundscapeController();
@@ -394,17 +370,25 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     }
   }, [soundMuted]);
 
-  // Sync Odysseus 3D figure visibility during the 4.0-second Odie transfiguration vortex
   useEffect(() => {
     stageHandleRef.current?.setWizardVisible(wizardPresenceVisible);
   }, [wizardPresenceVisible]);
+
+  useEffect(() => {
+    activeIndexRef.current = activeIndex;
+    pushCardStateToWebgl();
+  }, [activeIndex, pushCardStateToWebgl]);
+
+  useEffect(() => {
+    stageHandleRef.current?.updateCardsData(items);
+  }, [items]);
 
   // Single-stage continuous in-world 3D `Odysseus -> Golden-Teal Vortex -> 3D Odie -> Card Dive` launcher
   const triggerInWorld3DSubtopicDive = useCallback(
     (cardIdx: number) => {
       if (diveInProgressRef.current) return;
-      const clampedIdx = Math.max(0, Math.min(items.length - 1, cardIdx));
-      const item = items[clampedIdx];
+      const clampedIdx = Math.max(0, Math.min(itemsRef.current.length - 1, cardIdx));
+      const item = itemsRef.current[clampedIdx];
       if (!item) return;
 
       const handle = stageHandleRef.current;
@@ -427,7 +411,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         onOpenSubtopicRef.current(item.id);
       });
     },
-    [ensureCardSpinLoop, items]
+    [ensureCardSpinLoop]
   );
 
   // Mount Three.js 360° Subject Chamber Stage once per subjectId
@@ -450,6 +434,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       container: mountEl,
       subjectId,
       cardCount: items.length,
+      cardsData: items,
       worldVistaUrl: SUBJECT_WORLD_IMAGE_URLS[subjectId],
       hallTextureUrls: GREAT_HALL_TEXTURE_URLS,
       initiallyConjured: initiallyConjuredRef.current,
@@ -461,13 +446,12 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       reducedMotion: prefersReduced,
       onFrame: (telemetry: SubjectChamberFrameTelemetry) => {
         projectedCardsRef.current = telemetry.cards;
-        syncAllCardDomTransforms();
+        syncAllA11yCardProxies();
 
         if (portalVeilRef.current) {
           portalVeilRef.current.style.opacity = telemetry.portalVeilAlpha.toFixed(3);
         }
 
-        // Update root DOM telemetry attributes for zero-overhead inspection
         if (rootRef.current) {
           rootRef.current.dataset.conjureState = telemetry.conjureState;
           rootRef.current.dataset.playerX = telemetry.wizardX.toFixed(2);
@@ -490,17 +474,15 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
             : 'false';
         }
 
-        // Release hover lock if Odysseus walked far away from the hovered card
         const hovIdx = hoveredCloseCardIdxRef.current;
         if (hovIdx !== -1 && cardGrabSessionRef.current.cardIdx === -1) {
           const hovProj = telemetry.cards[hovIdx];
-          if (!hovProj || hovProj.wizardDistM > CHAMBER_CARD_SPIN_INTERACT_DIST_M + 0.6) {
+          if (!hovProj || hovProj.wizardDistM > CHAMBER_CARD_SPIN_INTERACT_DIST_M + 0.8) {
             hoveredCloseCardIdxRef.current = -1;
             stageHandleRef.current?.setCardInteractionLocked(false);
           }
         }
 
-        // Echoing stone footsteps on every stride strike (with sprint intensity blend)
         if (telemetry.footstepSide) {
           soundscapeRef.current?.playStoneFootstep(
             telemetry.footstepSide,
@@ -510,12 +492,10 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
           );
         }
 
-        // Central Floor Sigil card-conjuring harmonic swell!
         if (telemetry.justTriggeredConjure) {
           soundscapeRef.current?.playCardConjureChime(soundMutedRef.current);
         }
 
-        // Walked back through the glowing Return Gothic Archway -> return to Great Hall!
         if (telemetry.shouldExitToHall && !hasExitedRef.current) {
           hasExitedRef.current = true;
           soundscapeRef.current?.playArchwayThresholdChime(soundMutedRef.current);
@@ -538,6 +518,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     });
 
     stageHandleRef.current = handle;
+    pushCardStateToWebgl();
 
     return () => {
       handle.dispose();
@@ -558,18 +539,25 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       const handle = stageHandleRef.current;
       if (handle && keysDown.size > 0 && !diveInProgressRef.current) {
         const sprintHeld = keysDown.has('ShiftLeft') || keysDown.has('ShiftRight');
-        let thrust = 0;
+        const stickX = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
+        const stickY =
+          (keysDown.has('KeyW') || keysDown.has('ArrowUp') ? 1 : 0) -
+          (keysDown.has('KeyS') || keysDown.has('ArrowDown') ? 1 : 0);
         let yaw = 0;
         let pitch = 0;
-        if (keysDown.has('ArrowUp') || keysDown.has('KeyW')) thrust += 2.6 * dt;
-        if (keysDown.has('ArrowDown') || keysDown.has('KeyS')) thrust -= 2.3 * dt;
-        if (keysDown.has('ArrowLeft') || keysDown.has('KeyA')) yaw += 2.15 * dt;
-        if (keysDown.has('ArrowRight') || keysDown.has('KeyD')) yaw -= 2.15 * dt;
+        if (keysDown.has('ArrowLeft')) yaw += 2.15 * dt;
+        if (keysDown.has('ArrowRight')) yaw -= 2.15 * dt;
         if (keysDown.has('KeyQ') || keysDown.has('PageUp')) pitch += 1.45 * dt;
         if (keysDown.has('KeyE') || keysDown.has('PageDown')) pitch -= 1.45 * dt;
 
-        if (Math.abs(thrust) > 0.0001) {
-          handle.applyScrollThrust(thrust, { sprintHeld, isContinuousKey: true });
+        if (stickX !== 0 || stickY !== 0) {
+          const mag = Math.hypot(stickX, stickY);
+          handle.applyStickMove(
+            mag > 1 ? stickX / mag : stickX,
+            mag > 1 ? stickY / mag : stickY,
+            dt,
+            sprintHeld
+          );
         }
         if (Math.abs(yaw) > 0.0001 || Math.abs(pitch) > 0.0001) {
           handle.applyLookDelta(yaw, pitch);
@@ -673,64 +661,131 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     };
   }, [items.length, triggerInWorld3DSubtopicDive, unlockAudioAndStartScore]);
 
-  // Amazon Fire TV / Luna Gamepad Polling (85ms interval so idle frames stay 100% calm)
+  // Smooth Frame-Synced Amazon Luna & Xbox Dual-Stick Gamepad Loop (`odysseyGamepad.ts`)
+  // Sleeps peacefully until a controller connects or is already connected!
   useEffect(() => {
     if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
       return;
     }
-    let prevButtonA = false;
-    let prevButtonB = false;
 
-    const pollTimer = window.setInterval(() => {
-      const dt = 0.085;
+    let tracker = createOdysseyGamepadTracker();
+    let padRaf = 0;
+    let idleCheckTimer = 0;
+    let lastTs = performance.now();
+
+    const stepGamepadFrame = (now: number) => {
+      const dt = Math.min(0.08, Math.max(0.004, (now - lastTs) / 1000));
+      lastTs = now;
+
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      const pad = pads?.[0] || pads?.[1] || pads?.[2] || pads?.[3] || null;
-      if (!pad || !pad.connected || !stageHandleRef.current) return;
+      const sample = sampleOdysseyGamepad(pads, tracker);
+      tracker = sample.tracker;
 
-      const lx = Math.abs(pad.axes[0] ?? 0) > 0.18 ? (pad.axes[0] ?? 0) : 0;
-      const ly = Math.abs(pad.axes[1] ?? 0) > 0.18 ? (pad.axes[1] ?? 0) : 0;
-      const rx = Math.abs(pad.axes[2] ?? 0) > 0.18 ? (pad.axes[2] ?? 0) : 0;
-      const ry = Math.abs(pad.axes[3] ?? 0) > 0.18 ? (pad.axes[3] ?? 0) : 0;
-      const dpadUp = pad.buttons[12]?.pressed ? 1 : 0;
-      const dpadDown = pad.buttons[13]?.pressed ? 1 : 0;
-      const dpadLeft = pad.buttons[14]?.pressed ? 1 : 0;
-      const dpadRight = pad.buttons[15]?.pressed ? 1 : 0;
-      const sprintBtn = Boolean(pad.buttons[6]?.pressed || pad.buttons[7]?.pressed || pad.buttons[10]?.pressed);
-
-      const thrust = (-ly + dpadUp - dpadDown) * 2.6 * dt;
-      const yaw = (-(rx || lx) + dpadLeft - dpadRight) * 2.0 * dt;
-      const pitch = -ry * 1.45 * dt;
-      if (Math.abs(thrust) > 0.0005 && !diveInProgressRef.current) {
-        unlockAudioAndStartScore();
-        stageHandleRef.current.applyScrollThrust(thrust, {
-          sprintHeld: sprintBtn,
-          isContinuousKey: true,
-        });
-      }
-      if ((Math.abs(yaw) > 0.0005 || Math.abs(pitch) > 0.0005) && !diveInProgressRef.current) {
-        stageHandleRef.current.applyLookDelta(yaw, pitch);
+      if (!sample.connected) {
+        padRaf = 0;
+        return;
       }
 
-      const btnA = Boolean(pad.buttons[0]?.pressed);
-      if (btnA && !prevButtonA && !diveInProgressRef.current) {
-        unlockAudioAndStartScore();
-        if (conjureStateRef.current === 'glimmer') {
-          stageHandleRef.current.triggerConjureNow();
-        } else {
-          triggerInWorld3DSubtopicDive(activeIndexRef.current);
+      const handle = stageHandleRef.current;
+      if (handle && !diveInProgressRef.current) {
+        // Left Stick: 360° camera-relative movement across the Subject World
+        if (Math.hypot(sample.moveRight, sample.moveForward) > 0.01) {
+          unlockAudioAndStartScore();
+          handle.applyStickMove(
+            sample.moveRight,
+            sample.moveForward,
+            dt,
+            sample.sprintHeld
+          );
+        }
+
+        // Right Stick: 3D Subtopic Card Spin (while holding LT or X) OR 360° Camera Yaw & Pitch!
+        if (Math.hypot(sample.lookRight, sample.lookUp) > 0.01) {
+          if (sample.cardSpinHeld && conjureStateRef.current === 'conjured') {
+            const body = spinBodiesRef.current[activeIndexRef.current];
+            if (body) {
+              if (!body.isGrabbed) beginCardGrab(body);
+              applyCardPointerDrag(body, {
+                dxPx: sample.lookRight * 620 * dt,
+                dyPx: -sample.lookUp * 620 * dt,
+                dtSec: dt,
+                localNx: 0.25,
+                localNy: 0.15,
+                cardWidthPx: 220,
+                cardHeightPx: 280,
+              });
+              endCardGrab(body);
+              ensureCardSpinLoop();
+            }
+          } else {
+            handle.setCursorSteer(null, null);
+            handle.applyLookDelta(
+              -sample.lookRight * 2.35 * dt,
+              sample.lookUp * 1.65 * dt
+            );
+          }
+        }
+
+        // D-Pad Left / Right: Cycle focused 3D Subtopic monolith
+        if (sample.justPressed.dpadLeft && itemsRef.current.length > 0) {
+          setActiveIndex((prev) => {
+            const next = (prev - 1 + itemsRef.current.length) % itemsRef.current.length;
+            handle.walkTowardCard(next);
+            return next;
+          });
+        }
+        if (sample.justPressed.dpadRight && itemsRef.current.length > 0) {
+          setActiveIndex((prev) => {
+            const next = (prev + 1) % itemsRef.current.length;
+            handle.walkTowardCard(next);
+            return next;
+          });
+        }
+
+        // A Button: Conjure Cards or Dive into Focused 3D Monolith as Odie
+        if (sample.justPressed.a) {
+          unlockAudioAndStartScore();
+          if (conjureStateRef.current === 'glimmer') {
+            handle.triggerConjureNow();
+          } else {
+            triggerInWorld3DSubtopicDive(activeIndexRef.current);
+          }
+        }
+
+        // B Button: Return to Great Hall
+        if (sample.justPressed.b) {
+          onBackRef.current();
+        }
+
+        // Y or Menu/Start Button: Toggle Bottom HUD Dock
+        if (sample.justPressed.y || sample.justPressed.start) {
+          setHudCollapsed((prev) => !prev);
         }
       }
-      prevButtonA = btnA;
 
-      const btnB = Boolean(pad.buttons[1]?.pressed);
-      if (btnB && !prevButtonB && !diveInProgressRef.current) {
-        onBackRef.current();
+      padRaf = window.requestAnimationFrame(stepGamepadFrame);
+    };
+
+    const startPollingIfConnected = () => {
+      if (padRaf) return;
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const hasConnected = Array.from(pads ?? []).some((p) => Boolean(p && p.connected));
+      if (hasConnected) {
+        lastTs = performance.now();
+        padRaf = window.requestAnimationFrame(stepGamepadFrame);
       }
-      prevButtonB = btnB;
-    }, 85);
+    };
 
-    return () => window.clearInterval(pollTimer);
-  }, [triggerInWorld3DSubtopicDive, unlockAudioAndStartScore]);
+    startPollingIfConnected();
+    idleCheckTimer = window.setInterval(startPollingIfConnected, 600);
+    window.addEventListener('gamepadconnected', startPollingIfConnected);
+
+    return () => {
+      window.removeEventListener('gamepadconnected', startPollingIfConnected);
+      window.clearInterval(idleCheckTimer);
+      if (padRaf) window.cancelAnimationFrame(padRaf);
+    };
+  }, [ensureCardSpinLoop, triggerInWorld3DSubtopicDive, unlockAudioAndStartScore]);
 
   // Wheel Scroll Walking: Native `{ passive: false }` listener with rapid-scroll & Shift sprint support!
   useEffect(() => {
@@ -753,12 +808,48 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     };
   }, [unlockAudioAndStartScore]);
 
-  // Room Pointer Handlers (Desktop 360° + Floor-to-Sky-Dome cursor look + Mouse/Touch drag orbit)
+  // Unified 3D Viewport Pointer Handlers:
+  //   • Raycasts against True In-World 3D WebGL Monolith Cards first (grab-to-spin in 3D & tap/click-to-dive)
+  //   • Falls back seamlessly to 360° + Floor-to-Zenith cursor look & touch/mouse drag camera orbit!
   const handleRoomPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       unlockAudioAndStartScore();
       if (diveInProgressRef.current) return;
-      if ((e.target as HTMLElement | null)?.closest('button')) return;
+      if ((e.target as HTMLElement | null)?.closest('button, header, [data-chamber-hud="true"]')) {
+        return;
+      }
+
+      const hit = stageHandleRef.current?.raycastCardAtClientPoint(e.clientX, e.clientY);
+      if (hit) {
+        const idx = hit.cardIndex;
+        const proj = projectedCardsRef.current[idx];
+        const body = spinBodiesRef.current[idx];
+        if (proj && proj.conjureReveal01 >= 0.45 && body) {
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore in synthetic events
+          }
+          const { caughtFastSpin, initialSpeed } = beginCardGrab(body);
+          tactileRef.current?.onCardGrab(caughtFastSpin, initialSpeed, soundMutedRef.current);
+
+          cardGrabSessionRef.current = {
+            cardIdx: idx,
+            pointerId: e.pointerId,
+            lastX: e.clientX,
+            lastY: e.clientY,
+            lastTs: performance.now(),
+            movedDist: 0,
+            wasFastAtGrab: caughtFastSpin,
+          };
+          hoveredCloseCardIdxRef.current = idx;
+          setActiveIndex(idx);
+          syncCardInteractionLock();
+          ensureCardSpinLoop();
+          return;
+        }
+      }
+
       bgTouchDragRef.current = {
         active: true,
         pointerId: e.pointerId,
@@ -766,199 +857,182 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         lastY: e.clientY,
       };
     },
-    [unlockAudioAndStartScore]
-  );
-
-  const handleRoomPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (cardGrabSessionRef.current.cardIdx !== -1 || diveInProgressRef.current) return;
-
-    const drag = bgTouchDragRef.current;
-    if (drag.active && drag.pointerId === e.pointerId && (e.pointerType !== 'mouse' || (e.buttons & 1) === 1)) {
-      const dx = e.clientX - drag.lastX;
-      const dy = e.clientY - drag.lastY;
-      drag.lastX = e.clientX;
-      drag.lastY = e.clientY;
-      stageHandleRef.current?.setCursorSteer(null, null);
-      stageHandleRef.current?.applyLookDelta(-dx * 0.0052, -dy * 0.0042);
-      return;
-    }
-
-    if (e.pointerType === 'mouse') {
-      const targetEl = e.target as HTMLElement | null;
-      if (targetEl?.closest('header, aside, [data-chamber-hud="true"]')) {
-        stageHandleRef.current?.setCursorSteer(null, null);
-        return;
-      }
-      const rect = e.currentTarget.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        const normX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        const normY = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-        stageHandleRef.current?.setCursorSteer(normX, normY);
-      }
-    }
-  }, []);
-
-  const handleRoomPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (bgTouchDragRef.current.pointerId === e.pointerId) {
-      bgTouchDragRef.current.active = false;
-      bgTouchDragRef.current.pointerId = null;
-    }
-  }, []);
-
-  const handleRoomPointerLeave = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'mouse') {
-      stageHandleRef.current?.setCursorSteer(null, null);
-    }
-    if (bgTouchDragRef.current.pointerId === e.pointerId) {
-      bgTouchDragRef.current.active = false;
-      bgTouchDragRef.current.pointerId = null;
-    }
-  }, []);
-
-  // Card Hover & 3D Spin Pointer Handlers
-  const handleCardPointerEnter = useCallback(
-    (idx: number) => {
-      const proj = projectedCardsRef.current[idx];
-      if (!proj || proj.conjureReveal01 < 0.45) return;
-      if (proj.wizardDistM <= CHAMBER_CARD_SPIN_INTERACT_DIST_M) {
-        hoveredCloseCardIdxRef.current = idx;
-        syncCardInteractionLock();
-      }
-    },
-    [syncCardInteractionLock]
-  );
-
-  const handleCardPointerLeave = useCallback(
-    (idx: number) => {
-      if (hoveredCloseCardIdxRef.current === idx) {
-        hoveredCloseCardIdxRef.current = -1;
-        syncCardInteractionLock();
-      }
-    },
-    [syncCardInteractionLock]
-  );
-
-  const handleCardPointerDown = useCallback(
-    (e: React.PointerEvent<HTMLButtonElement>, idx: number) => {
-      e.stopPropagation();
-      unlockAudioAndStartScore();
-      const proj = projectedCardsRef.current[idx];
-      if (!proj || proj.conjureReveal01 < 0.45) return;
-
-      const body = spinBodiesRef.current[idx];
-      if (!body) return;
-
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore in synthetic events
-      }
-
-      const { caughtFastSpin, initialSpeed } = beginCardGrab(body);
-      tactileRef.current?.onCardGrab(caughtFastSpin, initialSpeed, soundMutedRef.current);
-
-      cardGrabSessionRef.current = {
-        cardIdx: idx,
-        pointerId: e.pointerId,
-        lastX: e.clientX,
-        lastY: e.clientY,
-        lastTs: performance.now(),
-        movedDist: 0,
-        wasFastAtGrab: caughtFastSpin,
-      };
-      setActiveIndex(idx);
-      syncCardInteractionLock();
-      ensureCardSpinLoop();
-    },
     [ensureCardSpinLoop, syncCardInteractionLock, unlockAudioAndStartScore]
   );
 
-  const handleCardPointerMove = useCallback(
-    (e: React.PointerEvent<HTMLButtonElement>, idx: number) => {
+  const handleRoomPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (diveInProgressRef.current) return;
+
+      // 1. Active 3D Monolith Card Spin Drag
       const sess = cardGrabSessionRef.current;
-      if (sess.cardIdx !== idx || sess.pointerId !== e.pointerId) return;
-      e.stopPropagation();
+      if (sess.cardIdx !== -1 && sess.pointerId === e.pointerId) {
+        const idx = sess.cardIdx;
+        const now = performance.now();
+        const dtSec = Math.max(0.004, Math.min(0.064, (now - sess.lastTs) / 1000));
+        const dxPx = e.clientX - sess.lastX;
+        const dyPx = e.clientY - sess.lastY;
+        sess.lastX = e.clientX;
+        sess.lastY = e.clientY;
+        sess.lastTs = now;
+        sess.movedDist += Math.hypot(dxPx, dyPx);
 
-      const now = performance.now();
-      const dtSec = Math.max(0.004, Math.min(0.064, (now - sess.lastTs) / 1000));
-      const dxPx = e.clientX - sess.lastX;
-      const dyPx = e.clientY - sess.lastY;
-      sess.lastX = e.clientX;
-      sess.lastY = e.clientY;
-      sess.lastTs = now;
-      sess.movedDist += Math.hypot(dxPx, dyPx);
-
-      const rect = e.currentTarget.getBoundingClientRect();
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.5;
-      const localNx = rect.width > 0 ? (e.clientX - cx) / (rect.width * 0.5) : 0;
-      const localNy = rect.height > 0 ? (e.clientY - cy) / (rect.height * 0.5) : 0;
-
-      const body = spinBodiesRef.current[idx];
-      if (body) {
-        applyCardPointerDrag(body, {
-          dxPx,
-          dyPx,
-          dtSec,
-          localNx,
-          localNy,
-          cardWidthPx: Math.max(80, rect.width),
-          cardHeightPx: Math.max(64, rect.height),
-        });
-        ensureCardSpinLoop();
-      }
-    },
-    [ensureCardSpinLoop]
-  );
-
-  const finishCardGrab = useCallback(
-    (e: React.PointerEvent<HTMLButtonElement>, idx: number, allowActivate: boolean) => {
-      const sess = cardGrabSessionRef.current;
-      if (sess.cardIdx !== idx || sess.pointerId !== e.pointerId) return;
-      e.stopPropagation();
-
-      try {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // Ignore
-      }
-
-      const movedDist = sess.movedDist;
-      const wasFastAtGrab = sess.wasFastAtGrab;
-      sess.cardIdx = -1;
-      sess.pointerId = null;
-
-      const body = spinBodiesRef.current[idx];
-      if (body) {
-        endCardGrab(body);
-        ensureCardSpinLoop();
-      }
-      syncCardInteractionLock();
-
-      if (allowActivate && movedDist < 8 && !wasFastAtGrab && !diveInProgressRef.current) {
         const proj = projectedCardsRef.current[idx];
-        const item = items[idx];
-        if (!item) return;
+        const estW = Math.max(96, 170 * (proj?.perspectiveScale ?? 0.85));
+        const estH = Math.max(120, 220 * (proj?.perspectiveScale ?? 0.85));
+        const localNx = proj ? (e.clientX - proj.sx) / (estW * 0.5) : 0;
+        const localNy = proj ? (e.clientY - proj.sy) / (estH * 0.5) : 0;
 
-        // If Odysseus is still far across the room (> 8.4m), jog smoothly up to that card first!
-        if (proj && proj.wizardDistM > 8.4) {
-          stageHandleRef.current?.walkTowardCard(idx);
+        const body = spinBodiesRef.current[idx];
+        if (body) {
+          applyCardPointerDrag(body, {
+            dxPx,
+            dyPx,
+            dtSec,
+            localNx,
+            localNy,
+            cardWidthPx: estW,
+            cardHeightPx: estH,
+          });
+          ensureCardSpinLoop();
+        }
+        return;
+      }
+
+      // 2. Active Background Camera Orbit Drag
+      const drag = bgTouchDragRef.current;
+      if (
+        drag.active &&
+        drag.pointerId === e.pointerId &&
+        (e.pointerType !== 'mouse' || (e.buttons & 1) === 1)
+      ) {
+        const dx = e.clientX - drag.lastX;
+        const dy = e.clientY - drag.lastY;
+        drag.lastX = e.clientX;
+        drag.lastY = e.clientY;
+        stageHandleRef.current?.setCursorSteer(null, null);
+        stageHandleRef.current?.applyLookDelta(-dx * 0.0052, -dy * 0.0042);
+        return;
+      }
+
+      // 3. Desktop Mouse Hover Raycast (throttled to 25Hz) + 360° Cursor Steering
+      if (e.pointerType === 'mouse') {
+        const targetEl = e.target as HTMLElement | null;
+        if (targetEl?.closest('header, aside, [data-chamber-hud="true"]')) {
+          if (hoveredCloseCardIdxRef.current !== -1) {
+            hoveredCloseCardIdxRef.current = -1;
+            syncCardInteractionLock();
+          }
+          stageHandleRef.current?.setCursorSteer(null, null);
           return;
         }
 
-        triggerInWorld3DSubtopicDive(idx);
+        const nowMs = performance.now();
+        if (
+          conjureStateRef.current !== 'glimmer' &&
+          nowMs - lastHoverRaycastMsRef.current >= 36
+        ) {
+          lastHoverRaycastMsRef.current = nowMs;
+          const hit = stageHandleRef.current?.raycastCardAtClientPoint(e.clientX, e.clientY);
+          let nextHover = -1;
+          if (hit) {
+            const proj = projectedCardsRef.current[hit.cardIndex];
+            if (proj && proj.wizardDistM <= CHAMBER_CARD_SPIN_INTERACT_DIST_M) {
+              nextHover = hit.cardIndex;
+            }
+          }
+          if (nextHover !== hoveredCloseCardIdxRef.current) {
+            hoveredCloseCardIdxRef.current = nextHover;
+            syncCardInteractionLock();
+          }
+          if (rootRef.current) {
+            rootRef.current.style.cursor = hit ? 'grab' : 'default';
+          }
+        }
+
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const normX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          const normY = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+          stageHandleRef.current?.setCursorSteer(normX, normY);
+        }
       }
     },
-    [ensureCardSpinLoop, items, syncCardInteractionLock, triggerInWorld3DSubtopicDive]
+    [ensureCardSpinLoop, syncCardInteractionLock]
   );
 
-  // Keyboard accessibility click fallback (fires when Enter/Space activates a focused card button)
+  const finishRoomPointer = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>, allowActivate: boolean) => {
+      const sess = cardGrabSessionRef.current;
+      if (sess.cardIdx !== -1 && sess.pointerId === e.pointerId) {
+        const idx = sess.cardIdx;
+        try {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // Ignore
+        }
+
+        const movedDist = sess.movedDist;
+        const wasFastAtGrab = sess.wasFastAtGrab;
+        sess.cardIdx = -1;
+        sess.pointerId = null;
+
+        const body = spinBodiesRef.current[idx];
+        if (body) {
+          endCardGrab(body);
+          ensureCardSpinLoop();
+        }
+        if (e.pointerType !== 'mouse') {
+          hoveredCloseCardIdxRef.current = -1;
+        }
+        syncCardInteractionLock();
+
+        if (allowActivate && movedDist < 9 && !wasFastAtGrab && !diveInProgressRef.current) {
+          const proj = projectedCardsRef.current[idx];
+          if (proj && proj.wizardDistM > 9.6) {
+            stageHandleRef.current?.walkTowardCard(idx);
+            return;
+          }
+          triggerInWorld3DSubtopicDive(idx);
+        }
+        return;
+      }
+
+      if (bgTouchDragRef.current.pointerId === e.pointerId) {
+        bgTouchDragRef.current.active = false;
+        bgTouchDragRef.current.pointerId = null;
+      }
+    },
+    [ensureCardSpinLoop, syncCardInteractionLock, triggerInWorld3DSubtopicDive]
+  );
+
+  const handleRoomPointerLeave = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'mouse') {
+        stageHandleRef.current?.setCursorSteer(null, null);
+        if (hoveredCloseCardIdxRef.current !== -1 && cardGrabSessionRef.current.cardIdx === -1) {
+          hoveredCloseCardIdxRef.current = -1;
+          syncCardInteractionLock();
+        }
+      }
+      if (bgTouchDragRef.current.pointerId === e.pointerId) {
+        bgTouchDragRef.current.active = false;
+        bgTouchDragRef.current.pointerId = null;
+      }
+    },
+    [syncCardInteractionLock]
+  );
+
   const handleCardKeyboardClick = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>, _item: SpatialRoomItem, idx: number) => {
-      if (e.detail !== 0 || diveInProgressRef.current) return;
+    (_item: SpatialRoomItem, idx: number) => {
+      if (diveInProgressRef.current) return;
       unlockAudioAndStartScore();
+      if (conjureStateRef.current === 'glimmer') {
+        stageHandleRef.current?.triggerConjureNow();
+        return;
+      }
       triggerInWorld3DSubtopicDive(idx);
     },
     [triggerInWorld3DSubtopicDive, unlockAudioAndStartScore]
@@ -994,12 +1068,12 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       data-turn-locked="false"
       onPointerDown={handleRoomPointerDown}
       onPointerMove={handleRoomPointerMove}
-      onPointerUp={handleRoomPointerUp}
-      onPointerCancel={handleRoomPointerUp}
+      onPointerUp={(e) => finishRoomPointer(e, true)}
+      onPointerCancel={(e) => finishRoomPointer(e, false)}
       onPointerLeave={handleRoomPointerLeave}
       className="relative h-dvh w-full overflow-hidden select-none bg-[#090D16] text-[#F8F4EC] touch-none"
     >
-      {/* Isolated Three.js 360° Walkable Subject Chamber Canvas Mount (Zero backdrop-filter over WebGL!) */}
+      {/* Isolated Three.js 360° Walkable Subject Chamber Canvas Mount (True 3D WebGL Monoliths & Z-Buffer Occlusion!) */}
       <div
         ref={canvasMountRef}
         className="absolute inset-0 h-full w-full"
@@ -1019,7 +1093,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         className="pointer-events-none absolute inset-0 z-25"
       />
 
-      {/* Clickable Return to Great Hall Portal Target when Odysseus turns 180° toward the entry archway */}
+      {/* Clickable Freestanding Return Portal Target (visible from both front & rear of the 3D Gothic doorway!) */}
       {returnArchway.visible && (
         <div
           className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
@@ -1042,7 +1116,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
             <span
               style={{
                 textShadow:
-                  '0 2px 12px rgba(5, 8, 15, 0.96), 0 0 18px rgba(245, 158, 11, 0.55)',
+                  '0 2px 12px rgba(5, 8, 15, 0.96), 0 0 14px rgba(245, 158, 11, 0.42)',
               }}
               className="font-display text-sm font-bold tracking-tight whitespace-nowrap text-[#FFFBEB] sm:text-base"
             >
@@ -1052,32 +1126,20 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
               style={{ textShadow: '0 1px 8px rgba(5, 8, 15, 0.96)' }}
               className="font-sans text-[11px] font-medium whitespace-nowrap text-[#FDE68A]"
             >
-              Walk through or click
+              Walk through doorway or click
             </span>
           </button>
         </div>
       )}
 
-      {/* Floating 7-Slice Laminated 3D Subtopic Monolith Cards Projected in True 3D Room Perspective */}
+      {/* Visually Transparent Semantic Accessibility Proxies for 3D WebGL Subtopic Monolith Cards
+          (Keyboard Tab/Enter & Screen Readers work seamlessly while 100% of visual rendering & Z-occlusion lives in WebGL!) */}
       <div
         data-testid="subject-chamber-card-layer"
-        className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
-        style={{
-          perspective: '920px',
-          perspectiveOrigin: '50% 49.5%',
-        }}
+        className="pointer-events-none absolute inset-0 z-15 overflow-hidden"
       >
         {items.map((item, idx) => {
           const isFocused = idx === activeIndex;
-          const isLaunching = effectiveLaunchingId === item.id;
-          const titleLen = item.title.length;
-          const titleSizeClass =
-            titleLen > 52
-              ? 'text-[10.5px] leading-[1.18]'
-              : titleLen > 36
-                ? 'text-[11.5px] leading-[1.20]'
-                : 'text-[12.5px] leading-[1.22]';
-
           const cardStatus = item.isCompleted
             ? 'done'
             : item.isInProgress
@@ -1102,211 +1164,28 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
               data-spin-active="false"
               data-overdrive="false"
               data-rear-visible="false"
-              data-warping="false"
-              data-up-next={item.isUpNext && !item.isCompleted ? 'true' : 'false'}
-              onPointerEnter={() => handleCardPointerEnter(idx)}
-              onPointerLeave={() => handleCardPointerLeave(idx)}
-              onPointerDown={(e) => handleCardPointerDown(e, idx)}
-              onPointerMove={(e) => handleCardPointerMove(e, idx)}
-              onPointerUp={(e) => finishCardGrab(e, idx, true)}
-              onPointerCancel={(e) => finishCardGrab(e, idx, false)}
+              aria-label={`${item.indexLabel}. ${item.title} — ${item.metaLeft}`}
               onFocus={() => setActiveIndex(idx)}
-              onClick={(e) => handleCardKeyboardClick(e, item, idx)}
+              onClick={() => handleCardKeyboardClick(item, idx)}
               style={{
-                width: `${cardWidth}px`,
-                height: `${cardHeight}px`,
                 left: 0,
                 top: 0,
-                opacity: 0,
-                visibility: 'hidden',
-                pointerEvents: 'none',
-                willChange: 'transform, opacity',
-                ['--card-accent' as string]: theme.accentHex,
-                ['--card-secondary' as string]: theme.secondaryHex,
+                width: '120px',
+                height: '160px',
+                visibility: conjureState === 'glimmer' ? 'hidden' : 'visible',
               }}
-              className="odyssey-spatial-card-btn group absolute rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
+              className="pointer-events-none absolute rounded-xl opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
             >
-              <span aria-hidden="true" className="odyssey-monolith-overdrive-halo" />
-
-              {/* 7 Parallel 2px-Pitch Laminated Volumetric Slices (-6px..+6px) */}
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-n6"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-n4 odyssey-monolith-spin-detail"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-core odyssey-monolith-slice-z-n2 odyssey-monolith-spin-detail"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-core odyssey-monolith-slice-z-0"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-core odyssey-monolith-slice-z-p2 odyssey-monolith-spin-detail"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-p4 odyssey-monolith-spin-detail"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-p6 odyssey-monolith-spin-detail"
-              />
-
-              {/* Z = -8px (rotated 180°): Engraved Odyssey Rear Monument Face */}
-              {(() => {
-                const rearSummary = stripCardBackMarkup(item.summary);
-                const rearTextClass = getCardBackTypographyClass(rearSummary.length);
-                return (
-                  <div
-                    aria-hidden="true"
-                    className="odyssey-monolith-rear flex flex-col justify-between px-2.5 py-1.5"
-                  >
-                    <span className="pointer-events-none absolute top-1.5 left-1.5 h-2 w-2 rounded-tl-[3px] border-t-[1.5px] border-l-[1.5px] border-[#F3C979]/55" />
-                    <span className="pointer-events-none absolute top-1.5 right-1.5 h-2 w-2 rounded-tr-[3px] border-t-[1.5px] border-r-[1.5px] border-[#F3C979]/55" />
-                    <span className="pointer-events-none absolute bottom-1.5 left-1.5 h-2 w-2 rounded-bl-[3px] border-b-[1.5px] border-l-[1.5px] border-[#2DD4BF]/50" />
-                    <span className="pointer-events-none absolute right-1.5 bottom-1.5 h-2 w-2 rounded-br-[3px] border-r-[1.5px] border-b-[1.5px] border-[#2DD4BF]/50" />
-
-                    <div className="flex shrink-0 items-center justify-between gap-1 text-[9.5px] font-mono tabular-nums text-[#94A3B8]">
-                      <span className="inline-flex min-w-0 items-center gap-1">
-                        <AmbientPhenomenonGlyph
-                          spec={item.preview}
-                          className="h-3.5 w-3.5 shrink-0"
-                        />
-                        <span className="truncate font-semibold text-[#2DD4BF]/90">
-                          {item.indexLabel}
-                        </span>
-                      </span>
-                      <span
-                        className={`shrink-0 ${
-                          item.isCompleted
-                            ? 'font-sans font-semibold text-[#F3C979]'
-                            : item.isUpNext
-                              ? 'font-sans font-semibold text-[#F07143]'
-                              : 'font-mono text-[9px] text-[#94A3B8]'
-                        }`}
-                      >
-                        {item.isCompleted
-                          ? 'Done'
-                          : item.isUpNext
-                            ? 'Up next'
-                            : item.metaLeft}
-                      </span>
-                    </div>
-
-                    <div className="my-0.5 flex flex-1 items-center justify-center px-0.5 text-center">
-                      <p
-                        data-card-rear-copy="true"
-                        className={`text-balance text-[#E2E8F0]/95 ${rearTextClass}`}
-                      >
-                        {renderScientificText(rearSummary, `rear-${item.id}`)}
-                      </p>
-                    </div>
-
-                    <div className="h-[1.5px] w-full shrink-0 rounded-full bg-gradient-to-r from-transparent via-[#F3C979]/45 to-transparent" />
-                  </div>
-                );
-              })()}
-
-              {/* Z = +8px: Smoked Spatial Glass Front Face */}
-              <div
-                className={`odyssey-spatial-glass flex h-full w-full flex-col justify-between rounded-2xl px-2.5 py-2 ${
-                  isLaunching ? 'ring-2 ring-[#F3C979]/90' : ''
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1.5 left-1.5 h-2 w-2 rounded-tl-[3px] border-t-[1.5px] border-l-[1.5px] border-[#F3C979]/65"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1.5 right-1.5 h-2 w-2 rounded-tr-[3px] border-t-[1.5px] border-r-[1.5px] border-[#F3C979]/65"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute bottom-1.5 left-1.5 h-2 w-2 rounded-bl-[3px] border-b-[1.5px] border-l-[1.5px] border-[#2DD4BF]/55"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute right-1.5 bottom-1.5 h-2 w-2 rounded-br-[3px] border-r-[1.5px] border-b-[1.5px] border-[#2DD4BF]/55"
-                />
-
-                <div className="odyssey-spatial-parallax-copy flex shrink-0 items-center justify-between gap-1 text-[10px]">
-                  <span className="inline-flex min-w-0 items-center gap-1">
-                    <AmbientPhenomenonGlyph spec={item.preview} className="h-3.5 w-3.5" />
-                    <span className="truncate font-mono font-semibold tracking-tight text-[#2DD4BF] tabular-nums">
-                      {item.indexLabel}
-                    </span>
-                  </span>
-                  {item.isCompleted ? (
-                    <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-[#2DD4BF]">
-                      <Check className="h-3 w-3" aria-hidden="true" />
-                      <span>Done</span>
-                    </span>
-                  ) : item.isInProgress ? (
-                    <span className="shrink-0 font-semibold text-[#F59E0B]">
-                      Active
-                    </span>
-                  ) : item.isUpNext ? (
-                    <span className="shrink-0 font-semibold text-[#F07143]">
-                      Up next
-                    </span>
-                  ) : (
-                    <ChevronRight
-                      className="h-3 w-3 shrink-0 text-[#94A3B8]"
-                      aria-hidden="true"
-                    />
-                  )}
-                </div>
-
-                <div className="odyssey-spatial-parallax-copy flex flex-1 items-center py-0.5">
-                  <h2
-                    data-card-title="true"
-                    className={`font-display font-bold text-[#F8F4EC] ${titleSizeClass}`}
-                  >
-                    {item.title}
-                  </h2>
-                </div>
-
-                <div className="odyssey-spatial-parallax-copy shrink-0">
-                  <div className="mb-1 flex items-center justify-between gap-1 font-mono text-[9.5px] text-[#B6C5D6] tabular-nums">
-                    <span className="truncate">{item.metaLeft}</span>
-                    {item.metaRight && (
-                      <span className="shrink-0 text-[#F3C979]/95">{item.metaRight}</span>
-                    )}
-                  </div>
-                  <div
-                    aria-hidden="true"
-                    className="h-[3px] w-full overflow-hidden rounded-full bg-white/14"
-                  >
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        item.isUpNext && !item.isCompleted
-                          ? 'bg-gradient-to-r from-[#F07143] to-[#F3C979]'
-                          : 'bg-gradient-to-r from-[#225D58] to-[#2DD4BF]'
-                      }`}
-                      style={{
-                        width: `${Math.max(
-                          item.isCompleted ? 100 : item.progressPct,
-                          item.isUpNext ? 14 : 0
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
+              <span className="sr-only">
+                {item.indexLabel}. {item.title} ({item.metaLeft})
+              </span>
             </button>
           );
         })}
       </div>
 
       {/* Clean 3-Zone Top Bar (Zero backdrop-filter, Zero pill badges) */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-6 bg-gradient-to-b from-[#070B13]/84 via-[#070B13]/38 to-transparent px-4 py-3 sm:px-7">
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-4 bg-gradient-to-b from-[#070B13]/84 via-[#070B13]/38 to-transparent px-4 py-2.5 sm:gap-6 sm:px-7 sm:py-3">
         {/* Zone 1: Back to Great Hall */}
         <button
           type="button"
@@ -1315,14 +1194,14 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
             soundscapeRef.current?.playArchwayThresholdChime(soundMutedRef.current);
             onBack();
           }}
-          className="pointer-events-auto inline-flex min-h-[38px] shrink-0 items-center gap-1.5 text-sm font-medium whitespace-nowrap text-[#E2E8F0] transition-colors hover:text-[#FDE68A] focus-visible:ring-2 focus-visible:ring-[#FDE68A] focus-visible:outline-none"
+          className="pointer-events-auto inline-flex min-h-[40px] shrink-0 items-center gap-1.5 text-sm font-medium whitespace-nowrap text-[#E2E8F0] transition-colors hover:text-[#FDE68A] focus-visible:ring-2 focus-visible:ring-[#FDE68A] focus-visible:outline-none"
         >
           <ChevronLeft className="h-4 w-4 text-[#F3C979]" aria-hidden="true" />
           <span>Great Hall</span>
         </button>
 
         {/* Zone 2: Single-Line Room Title & Unboxed Progress */}
-        <div className="flex min-w-0 items-center gap-2.5 text-xs sm:text-sm">
+        <div className="flex min-w-0 items-center gap-2 text-xs sm:gap-2.5 sm:text-sm">
           <h1 className="truncate font-display font-bold tracking-tight whitespace-nowrap text-[#F8F4EC]">
             {roomTitle}
           </h1>
@@ -1356,13 +1235,13 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         tactileController={tactileRef.current}
         soundMuted={soundMuted}
         depthProgress01={roomProgress01}
-        ariaLabel="Subject room walking wheel: roll upward to walk Odysseus forward toward the floor sigil and floating cards, roll downward to step back toward the Great Hall portal"
+        ariaLabel="Subject room walking wheel: roll upward to walk Odysseus forward toward the floor sigil and 3D monolith cards, roll downward to step back"
       />
 
-      {/* Unified Collapsible Bottom Control Dock (<= 14% mobile height, solid rgba surface) */}
+      {/* Unified Collapsible Bottom Control Dock (<= 13% mobile height, zero truncated copy on mobile!) */}
       <div
         data-chamber-hud="true"
-        className="pointer-events-none fixed inset-x-0 bottom-2.5 z-30 flex flex-col items-center px-3 sm:bottom-3.5"
+        className="pointer-events-none fixed inset-x-0 bottom-2 z-30 flex flex-col items-center px-3 sm:bottom-3.5"
       >
         <button
           type="button"
@@ -1385,18 +1264,21 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         </button>
 
         {!hudCollapsed && (
-          <div className="pointer-events-auto flex w-full max-w-[820px] items-center justify-between gap-3 rounded-xl border border-[#F3C979]/22 bg-[#090D16]/90 px-4 py-2 shadow-[0_12px_32px_rgba(2,6,14,0.75)]">
+          <div className="pointer-events-auto flex w-full max-w-[820px] items-center justify-between gap-2.5 rounded-xl border border-[#F3C979]/22 bg-[#090D16]/90 px-3 py-1.5 shadow-[0_12px_32px_rgba(2,6,14,0.75)] sm:gap-3 sm:px-4 sm:py-2">
             {conjureState === 'glimmer' ? (
               <div className="min-w-0 flex-1">
-                <p className="truncate font-display text-sm font-semibold text-[#F8F4EC]">
+                <p className="font-display text-xs font-semibold whitespace-nowrap text-[#F8F4EC] sm:hidden">
+                  Walk onto golden sigil to conjure
+                </p>
+                <p className="hidden truncate font-display text-sm font-semibold text-[#F8F4EC] sm:block">
                   Walk forward onto the golden floor sigil to conjure topics
                 </p>
                 <p className="hidden truncate text-xs text-[#94A3B8] sm:block">
-                  Scroll wheel forward to walk · Move cursor to turn 360° · Walk back through golden arch to exit
+                  Scroll or Left Stick to walk · Cursor or Right Stick to look 360° · Walk around or through portal
                 </p>
               </div>
             ) : (
-              <div className="flex min-w-0 flex-1 items-center gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   aria-label="Focus previous topic card"
@@ -1421,12 +1303,12 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
                 >
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
-                <div className="min-w-0 flex-1 pl-1">
-                  <p className="truncate font-display text-sm font-semibold text-[#F8F4EC]">
+                <div className="min-w-0 flex-1 pl-0.5 sm:pl-1">
+                  <p className="truncate font-display text-xs font-semibold text-[#F8F4EC] sm:text-sm">
                     {activeItem ? `${activeItem.indexLabel}. ${activeItem.title}` : roomTitle}
                   </p>
                   <p className="hidden truncate text-xs text-[#94A3B8] sm:block">
-                    Hover a close card to pause turning &amp; drag to spin in 3D · Click to dive in as Odie
+                    Drag a 3D monolith (or hold LT + Right Stick) to spin · Click or press A to dive in as Odie
                   </p>
                 </div>
               </div>
@@ -1436,7 +1318,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
               type="button"
               data-testid="spatial-primary-cta"
               onClick={handlePrimaryExploreClick}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#D99B38] px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-[#090D16] transition-colors hover:bg-[#F3C979] focus-visible:ring-2 focus-visible:ring-[#FDE68A] focus-visible:outline-none sm:text-sm"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#D99B38] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-[#090D16] transition-colors hover:bg-[#F3C979] focus-visible:ring-2 focus-visible:ring-[#FDE68A] focus-visible:outline-none sm:px-3.5 sm:text-sm"
             >
               <span>{conjureState === 'glimmer' ? 'Conjure Cards' : 'Explore'}</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
