@@ -15,10 +15,19 @@ export const TERN_TO_WIZARD_DURATION_MS = 1950;
 
 /** Total walkable aisle Z range (Three.js right-handed coordinates: -Z is deeper down the nave). */
 export const HALL_START_Z = -7.6;
-export const HALL_MIN_Z = -61.5; // Far altar lancet dais
+export const HALL_MIN_Z = -60.35; // Clear of the raised far apse stone dais step (front edge at z = -61.0m)
 export const HALL_MAX_Z = -1.8; // Grand entrance threshold
-export const HALL_NAVE_HALF_WIDTH_X = 5.55; // Full 11.1m polished stone nave width right up beside the Gothic piers
+export const HALL_NAVE_HALF_WIDTH_X = 5.55; // Full 11.1m polished stone nave width between wall bays
 export const HALL_ARCHWAY_X = 7.2; // Left (-7.2m) & Right (+7.2m) open Gothic portals
+
+/**
+ * Canonical 14 Clustered Gothic Nave Pier positions shared 1-to-1 with `greatHallWebglStage.ts`:
+ * octagonal base plinth outer radius = `0.96m` + Odysseus cloak/hat/staff clearance `0.78m` = `1.74m`.
+ */
+export const HALL_PIER_X_ABS = 6.6;
+export const HALL_PIER_Z_POSITIONS = [3.1, 0.5, -6.5, -20.5, -34.5, -48.5, -62.5] as const;
+export const HALL_PIER_COLLISION_RADIUS_M = 1.74;
+export const HALL_BAY_OPENING_HALF_WIDTH_Z = 1.72;
 
 /** Tears of the Kingdom brisk traversal speeds (m/s) + legacy constant for compatibility. */
 export const TOTK_JOG_MPS = 4.4;
@@ -343,21 +352,25 @@ export function computeTotkSphericalCamera(
 }
 
 /**
- * Clamps a 2D `(x, z)` floor position to the Great Hall's walkable table-free stone floor,
- * smoothly expanding into any of the 8 open Gothic portal bays (`|z - arch.worldZ| <= 2.3m`).
+ * Clamps a 2D `(x, z)` floor position to the Great Hall's walkable table-free stone floor:
+ *   • Smoothly expands into any of the 8 open Gothic portal bays (`|z - arch.worldZ| <= 1.72m`)
+ *     while keeping Odysseus's shoulders and staff clear of the `±2.35m` stone jamb colonnettes.
+ *   • Smoothly deflects around all 14 clustered Gothic Nave Pier octagonal plinths (`|x| = 6.6m`,
+ *     `r = 1.74m`) so Odysseus's cloak and body never clip into stone piers.
+ *   • Stops cleanly ahead of the raised far-apse stone dais step (`z >= -60.35m`).
  */
 export function clampToGreatHallFloor(
   x: number,
   z: number
 ): { x: number; z: number; insidePortalArchway: GreatHallArchwaySpec | null } {
-  const clampedZ = clampHall(z, HALL_MIN_Z, HALL_MAX_Z);
+  let clampedZ = clampHall(z, HALL_MIN_Z, HALL_MAX_Z);
   let maxAbsX = HALL_NAVE_HALF_WIDTH_X;
   let matchedBay: GreatHallArchwaySpec | null = null;
 
   for (const arch of GREAT_HALL_ARCHWAYS) {
     const dz = Math.abs(clampedZ - arch.worldZ);
-    if (dz <= 2.3) {
-      const bayBlend = smoothstepHall01(1 - dz / 2.3);
+    if (dz <= HALL_BAY_OPENING_HALF_WIDTH_Z) {
+      const bayBlend = smoothstepHall01(1 - dz / HALL_BAY_OPENING_HALF_WIDTH_Z);
       const bayAllowX = lerpHall(HALL_NAVE_HALF_WIDTH_X, HALL_ARCHWAY_X + 0.15, bayBlend);
       if ((arch.side === 'left' && x < 0) || (arch.side === 'right' && x > 0)) {
         if (bayAllowX > maxAbsX) {
@@ -368,11 +381,36 @@ export function clampToGreatHallFloor(
     }
   }
 
-  const clampedX = clampHall(x, -maxAbsX, maxAbsX);
+  let clampedX = clampHall(x, -maxAbsX, maxAbsX);
+
+  // Deflect smoothly around all 14 clustered Gothic Nave Piers (`±6.6m`, plinth `0.96m` + `0.78m` clearance)
+  for (let i = 0; i < HALL_PIER_Z_POSITIONS.length; i++) {
+    const pz = HALL_PIER_Z_POSITIONS[i];
+    if (Math.abs(clampedZ - pz) >= HALL_PIER_COLLISION_RADIUS_M) continue;
+    for (const sideSign of [-1, 1] as const) {
+      const px = sideSign * HALL_PIER_X_ABS;
+      const dx = clampedX - px;
+      const dz = clampedZ - pz;
+      const d = Math.hypot(dx, dz);
+      if (d < HALL_PIER_COLLISION_RADIUS_M) {
+        if (d > 1e-5) {
+          const s = HALL_PIER_COLLISION_RADIUS_M / d;
+          clampedX = px + dx * s;
+          clampedZ = pz + dz * s;
+        } else {
+          clampedX = px - sideSign * HALL_PIER_COLLISION_RADIUS_M;
+        }
+      }
+    }
+  }
+
+  // Re-enforce end-wall bounds if a pier deflection nudged Z past the entrance or far apse dais
+  clampedZ = clampHall(clampedZ, HALL_MIN_Z, HALL_MAX_Z);
+
   // Trigger room entry ONLY when Odysseus purposefully steps across the actual golden archway sill (|x| >= 6.38m),
   // allowing him to walk freely right up beside any archway (|x| = 5.55..6.30m) under 100% manual control!
   const insidePortalArchway =
-    matchedBay && Math.abs(clampedX) >= 6.38 && Math.abs(clampedZ - matchedBay.worldZ) <= 1.85
+    matchedBay && Math.abs(clampedX) >= 6.38 && Math.abs(clampedZ - matchedBay.worldZ) <= 1.68
       ? matchedBay
       : null;
 

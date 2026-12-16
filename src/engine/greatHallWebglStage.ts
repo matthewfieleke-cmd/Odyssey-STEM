@@ -18,6 +18,8 @@ import {
   GREAT_HALL_ARCHWAYS,
   HALL_MAX_Z,
   HALL_MIN_Z,
+  HALL_PIER_X_ABS,
+  HALL_PIER_Z_POSITIONS,
   HALL_START_Z,
   applyGreatHallLookDelta,
   applyGreatHallScrollThrust,
@@ -1193,7 +1195,7 @@ export function mountGreatHallWebglStage(
   const staticHaloAnchors: Array<{ x: number; y: number; z: number; sx: number; sy: number }> = [];
 
   // ── 3. Clustered Gothic Piers, Quadripartite X-Groin Vault Ribs & Clerestory Lancets ─
-  const pierZPositions = [3.1, 0.5, -6.5, -20.5, -34.5, -48.5, -62.5];
+  const pierZPositions = HALL_PIER_Z_POSITIONS;
   const plinthGeo = track(new THREE.CylinderGeometry(0.84, 0.96, 0.72, 8));
   const mainPierGeo = track(new THREE.CylinderGeometry(0.56, 0.62, 9.4, 12));
   const colonnetteGeo = track(new THREE.CylinderGeometry(0.14, 0.15, 9.35, 8));
@@ -1205,12 +1207,12 @@ export function mountGreatHallWebglStage(
   const sconceFlameGeo = track(new THREE.ConeGeometry(0.07, 0.22, 7));
 
   const ribCurveLeft = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(-6.6, 9.85, 0),
+    new THREE.Vector3(-HALL_PIER_X_ABS, 9.85, 0),
     new THREE.Vector3(-3.8, 12.75, 0),
     new THREE.Vector3(0, 13.71, 0)
   );
   const ribCurveRight = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(6.6, 9.85, 0),
+    new THREE.Vector3(HALL_PIER_X_ABS, 9.85, 0),
     new THREE.Vector3(3.8, 12.75, 0),
     new THREE.Vector3(0, 13.71, 0)
   );
@@ -1221,7 +1223,7 @@ export function mountGreatHallWebglStage(
   for (const pz of pierZPositions) {
     for (const sideSign of [-1, 1] as const) {
       const pierGroup = new THREE.Group();
-      pierGroup.position.set(sideSign * 6.6, 0, pz);
+      pierGroup.position.set(sideSign * HALL_PIER_X_ABS, 0, pz);
 
       const plinth = new THREE.Mesh(plinthGeo, trimStoneMat);
       plinth.position.y = 0.36;

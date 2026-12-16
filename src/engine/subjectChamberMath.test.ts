@@ -14,6 +14,7 @@ import {
   CHAMBER_RETURN_ARCH_Z,
   CHAMBER_SIGIL_Z,
   CHAMBER_SPAWN_Z,
+  CHAMBER_VAULT_CENTER_Z,
   CHAMBER_WALKABLE_RADIUS_M,
   IN_WORLD_3D_DIVE_DURATION_SEC,
   IN_WORLD_3D_RETURN_DURATION_SEC,
@@ -35,6 +36,7 @@ import {
   setChamberCursorSteer,
   stepSubjectChamberState,
 } from './subjectChamberMath';
+import { OBSERVATORY_VAULT_CENTER_Z_M } from './subjectChamberGraphicsMath';
 
 test('Subject Chamber places card shrine ~19.2m ahead at ~1/10th screen size', () => {
   const st = createSubjectChamberNavigationState();
@@ -490,18 +492,37 @@ test('Redrawn subject room walkable boundaries prevent robe clipping into Biolog
     );
   }
 
-  // Vault piers & outer 32.4m balustrade boundary
+  // Vault piers MUST align 1-to-1 with 3D rendering center (`OBSERVATORY_VAULT_CENTER_Z_M = -0.8`)
+  // and enforce BOTH outer terrace clamp AND pier collision exclusion simultaneously!
+  assert.equal(
+    CHAMBER_VAULT_CENTER_Z,
+    OBSERVATORY_VAULT_CENTER_Z_M,
+    'Vault pier colliders must share exact Z center with 3D Observatory Vault rendering'
+  );
   const piers = getSubjectVaultPierObstacles();
   assert.equal(piers.length, 8);
   for (const p of piers) {
-    const resolved = resolveChamberObstacleCollisions(p.worldX, p.worldZ, undefined, 'biology');
-    const dPier = Math.hypot(resolved.x - p.worldX, resolved.z - p.worldZ);
-    const dCenter = Math.hypot(resolved.x, resolved.z);
-    assert.ok(dCenter <= CHAMBER_WALKABLE_RADIUS_M + 1e-5, 'Walkable outer terrace clamp must hold at 32.4m');
-    assert.ok(dPier >= p.collisionRadiusM - 1e-3 || dCenter <= CHAMBER_WALKABLE_RADIUS_M + 1e-5);
+    for (const [ox, oz] of [
+      [0, 0],
+      [0.4, 0.3],
+      [-0.5, 0.2],
+      [0.1, -0.6],
+    ] as const) {
+      const resolved = resolveChamberObstacleCollisions(p.worldX + ox, p.worldZ + oz, undefined, 'chemistry');
+      const dPier = Math.hypot(resolved.x - p.worldX, resolved.z - p.worldZ);
+      const dCenter = Math.hypot(resolved.x, resolved.z);
+      assert.ok(
+        dCenter <= CHAMBER_WALKABLE_RADIUS_M + 1e-4,
+        `Walkable outer terrace clamp must hold (dCenter=${dCenter.toFixed(3)} > ${CHAMBER_WALKABLE_RADIUS_M})`
+      );
+      assert.ok(
+        dPier >= p.collisionRadiusM - 1e-3,
+        `Odysseus clipped into Observatory Vault Pier at (${p.worldX.toFixed(2)}, ${p.worldZ.toFixed(2)}): dPier=${dPier.toFixed(3)} < ${p.collisionRadiusM}`
+      );
+    }
   }
 
-  // Sculpted 0.76m card lectern base collision (1.12m radius) prevents robe overlap
+  // Sculpted 0.76m card lectern base collision (1.12m radius) prevents robe overlap EVEN in 'glimmer' state!
   const cards = buildChamberCardArcLayout(6);
   assert.equal(CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M, 1.12);
   for (const c of cards) {
@@ -509,6 +530,18 @@ test('Redrawn subject room walkable boundaries prevent robe clipping into Biolog
     const dc = Math.hypot(resolved.x - c.worldX, resolved.z - c.worldZ);
     assert.ok(dc >= CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M - 1e-3);
   }
+  const glimmerSt = createSubjectChamberNavigationState({ initiallyConjured: false });
+  assert.equal(glimmerSt.conjureState, 'glimmer');
+  glimmerSt.wizardX = cards[2]!.worldX + 0.05;
+  glimmerSt.wizardZ = cards[2]!.worldZ + 0.05;
+  glimmerSt.targetWizardX = glimmerSt.wizardX;
+  glimmerSt.targetWizardZ = glimmerSt.wizardZ;
+  stepSubjectChamberState(glimmerSt, 0.016, { cardNodes: cards, subjectId: 'biology' });
+  const glimmerCardDist = Math.hypot(glimmerSt.wizardX - cards[2]!.worldX, glimmerSt.wizardZ - cards[2]!.worldZ);
+  assert.ok(
+    glimmerCardDist >= CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M - 1e-3,
+    `Odysseus must collide with sculpted card lecterns even in glimmer state (dist=${glimmerCardDist.toFixed(3)})`
+  );
 });
 
 

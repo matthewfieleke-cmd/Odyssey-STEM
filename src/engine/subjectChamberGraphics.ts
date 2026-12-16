@@ -22,7 +22,6 @@ import {
   getObservatoryVaultRibAnglesDeg,
   projectSkyTangentOffsetToEquirectUv,
   sampleObservatoryVaultRibPoint,
-  sampleSeamlessPanoramaPanels,
 } from './subjectChamberGraphicsMath';
 import {
   CHAMBER_MONUMENT_ANGLES_DEG,
@@ -326,37 +325,62 @@ export function paintHighCraftSeamless360SubjectDome(
   ctx.fillRect(0, 0, w, h);
 
   // 2. Un-mirrored 360° Seamless Horizon-to-Upper-Dome Panorama
+  //    Continuous 2-panel raised-cosine composite (ZERO vertical strips, ZERO dark-sky alpha bleed, 100% opaque!).
   //    Biology waterfalls & sunlit cliff mist extend cleanly up to `0.035h` (`+83.7°` elevation) with ZERO green haze overlay!
   const bandTop = subjectId === 'biology' ? Math.round(h * 0.035) : Math.round(h * 0.07);
   const bandH = subjectId === 'biology' ? Math.round(h * 0.685) : Math.round(h * 0.65);
   if (vistaImg && vistaImg.naturalWidth > 0) {
     const srcW = vistaImg.naturalWidth;
     const srcH = vistaImg.naturalHeight;
-    const stripCols = 256;
-    const stripDstW = Math.ceil(w / stripCols) + 1;
-    const srcSliceW = Math.max(2, (srcW / stripCols) * (1 / 0.64) * 1.15);
+    const panelSpan = 0.64;
+    const fadeHalf = 0.14;
+    const panelW = Math.round(w * panelSpan);
+    const fadeFrac = fadeHalf / panelSpan; // 0.21875 raised-cosine crossfade width at each edge
 
-    for (let s = 0; s < stripCols; s++) {
-      const domeU = (s + 0.5) / stripCols;
-      const dx = Math.floor((s / stripCols) * w);
-      const panels = sampleSeamlessPanoramaPanels(domeU);
+    ctx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in ctx) {
+      ctx.imageSmoothingQuality = 'high';
+    }
 
-      if (panels.rear.weight > 0.002) {
-        const sx = Math.max(
-          0,
-          Math.min(srcW - srcSliceW, panels.rear.sourceU * (srcW - srcSliceW))
-        );
-        ctx.globalAlpha = panels.rear.weight;
-        ctx.drawImage(vistaImg, sx, 0, srcSliceW, srcH, dx, bandTop, stripDstW, bandH);
+    // 2a. Rear panoramic panel (centered on the 0 / w seam) drawn 100% opaque in two exact wrapped halves
+    const rearRightStartX = Math.round(w - panelW * 0.5);
+    const rearLeftStartX = rearRightStartX - w;
+    ctx.globalAlpha = 1;
+    ctx.drawImage(vistaImg, 0, 0, srcW, srcH, rearRightStartX, bandTop, panelW, bandH);
+    ctx.drawImage(vistaImg, 0, 0, srcW, srcH, rearLeftStartX, bandTop, panelW, bandH);
+
+    // 2b. Forward panoramic panel (centered at 0.5w) masked with a smooth continuous raised-cosine alpha feather
+    //     on an offscreen canvas and composited ONCE over the opaque rear panel (`alpha_fwd * C_fwd + (1 - alpha_fwd) * C_rear`)
+    const scratch = document.createElement('canvas');
+    scratch.width = panelW;
+    scratch.height = bandH;
+    const sCtx = scratch.getContext('2d');
+    if (sCtx) {
+      sCtx.imageSmoothingEnabled = true;
+      if ('imageSmoothingQuality' in sCtx) {
+        sCtx.imageSmoothingQuality = 'high';
       }
-      if (panels.forward.weight > 0.002) {
-        const sx = Math.max(
-          0,
-          Math.min(srcW - srcSliceW, panels.forward.sourceU * (srcW - srcSliceW))
-        );
-        ctx.globalAlpha = panels.forward.weight;
-        ctx.drawImage(vistaImg, sx, 0, srcSliceW, srcH, dx, bandTop, stripDstW, bandH);
+      sCtx.drawImage(vistaImg, 0, 0, srcW, srcH, 0, 0, panelW, bandH);
+
+      const maskGrad = sCtx.createLinearGradient(0, 0, panelW, 0);
+      const fadeSteps = 16;
+      for (let i = 0; i <= fadeSteps; i++) {
+        const t = i / fadeSteps;
+        const alpha = 0.5 - 0.5 * Math.cos(t * Math.PI);
+        maskGrad.addColorStop(t * fadeFrac, `rgba(255,255,255,${alpha.toFixed(4)})`);
       }
+      for (let i = 0; i <= fadeSteps; i++) {
+        const t = i / fadeSteps;
+        const alpha = 0.5 + 0.5 * Math.cos(t * Math.PI);
+        maskGrad.addColorStop(1 - fadeFrac + t * fadeFrac, `rgba(255,255,255,${alpha.toFixed(4)})`);
+      }
+      sCtx.globalCompositeOperation = 'destination-in';
+      sCtx.fillStyle = maskGrad;
+      sCtx.fillRect(0, 0, panelW, bandH);
+
+      const fwdStartX = Math.round(w * 0.5 - panelW * 0.5);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(scratch, fwdStartX, bandTop);
     }
     ctx.globalAlpha = 1;
   }
@@ -1359,113 +1383,496 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
     vaultGroup.add(purlin);
   }
 
-  // Zenith Oculus Crown Group at `y = OBSERVATORY_VAULT_ZENITH_HEIGHT_M` (`33.4m`)
+  // ============================================================================
+  // D. GRAND GOTHIC-RENAISSANCE CELESTIAL ASTROLABE & ROSE-WINDOW OCULUS CROWN
+  //    Architectural climax at `y = OBSERVATORY_VAULT_ZENITH_HEIGHT_M` (`33.4m`, `r = 6.8m`)
+  // ============================================================================
   const oculusGroup = new THREE.Group();
   oculusGroup.position.y = OBSERVATORY_VAULT_ZENITH_HEIGHT_M;
   vaultGroup.add(oculusGroup);
 
+  const ocR = OBSERVATORY_VAULT_OCULUS_RADIUS_M; // 6.8m
+
+  // 1. Multi-Tiered Stepped Stone & Gilded Cornice Drum
   const outerOculusStone = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(OBSERVATORY_VAULT_OCULUS_RADIUS_M, 0.56, 12, 64)),
+    trackGeo(new THREE.TorusGeometry(ocR, 0.54, 14, 72)),
     upperVaultStoneMat
   );
   outerOculusStone.rotation.x = Math.PI * 0.5;
 
+  const upperLanternCollar = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(ocR - 0.16, 0.34, 12, 64)),
+    upperVaultStoneMat
+  );
+  upperLanternCollar.rotation.x = Math.PI * 0.5;
+  upperLanternCollar.position.y = 0.56;
+
+  const innerStoneSoffit = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(ocR - 0.44, 0.24, 12, 64)),
+    carvedLimestoneMat
+  );
+  innerStoneSoffit.rotation.x = Math.PI * 0.5;
+  innerStoneSoffit.position.y = 0.24;
+
   const outerOculusGold = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(OBSERVATORY_VAULT_OCULUS_RADIUS_M - 0.44, 0.22, 10, 64)),
+    trackGeo(new THREE.TorusGeometry(ocR - 0.54, 0.19, 12, 64)),
     gildedBrassVaultMat
   );
   outerOculusGold.rotation.x = Math.PI * 0.5;
-  outerOculusGold.position.y = -0.22;
+  outerOculusGold.position.y = -0.32;
 
-  const midAstrolabeRing = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(OBSERVATORY_VAULT_OCULUS_RADIUS_M * 0.62, 0.18, 10, 56)),
+  const lowerAstragalBead = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(ocR - 0.30, 0.105, 10, 64)),
     gildedBrassVaultMat
   );
-  midAstrolabeRing.rotation.x = Math.PI * 0.5;
-  midAstrolabeRing.position.y = 0.22;
+  lowerAstragalBead.rotation.x = Math.PI * 0.5;
+  lowerAstragalBead.position.y = -0.50;
 
-  // Soft translucent stained-glass / astral rose glow annulus between mid & inner rings
+  oculusGroup.add(
+    outerOculusStone,
+    upperLanternCollar,
+    innerStoneSoffit,
+    outerOculusGold,
+    lowerAstragalBead
+  );
+
+  // Reusable temp matrix & quaternion for high-craft instanced architectural ornaments
+  const instDummy = new THREE.Object3D();
+
+  // 8 Sculpted Keystone Corbels where the 8 main vault ribs land + 16 Instanced Gilded Rosette Bosses
+  const corbelStoneGeo = trackGeo(new THREE.BoxGeometry(0.92, 0.62, 0.78));
+  const corbelInst = new THREE.InstancedMesh(corbelStoneGeo, carvedLimestoneMat, 8);
+  const corbelCapGeo = trackGeo(new THREE.BoxGeometry(1.06, 0.18, 0.90));
+  const corbelCapInst = new THREE.InstancedMesh(corbelCapGeo, gildedBrassVaultMat, 8);
+  for (let s = 0; s < 8; s++) {
+    const a = ((s + 0.5) / 8) * Math.PI * 2;
+    const cr = ocR - 0.18;
+    instDummy.position.set(Math.cos(a) * cr, -0.26, Math.sin(a) * cr);
+    instDummy.rotation.set(0, -a, 0);
+    instDummy.scale.setScalar(1);
+    instDummy.updateMatrix();
+    corbelInst.setMatrixAt(s, instDummy.matrix);
+
+    instDummy.position.set(Math.cos(a) * (cr - 0.04), -0.58, Math.sin(a) * (cr - 0.04));
+    instDummy.updateMatrix();
+    corbelCapInst.setMatrixAt(s, instDummy.matrix);
+  }
+  corbelInst.instanceMatrix.needsUpdate = true;
+  corbelCapInst.instanceMatrix.needsUpdate = true;
+  corbelInst.computeBoundingSphere();
+  corbelCapInst.computeBoundingSphere();
+  oculusGroup.add(corbelInst, corbelCapInst);
+
+  const rosetteGeo = trackGeo(new THREE.OctahedronGeometry(0.24, 0));
+  const rosetteInst = new THREE.InstancedMesh(rosetteGeo, gildedBrassVaultMat, 16);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const rr = ocR - 0.54;
+    instDummy.position.set(Math.cos(a) * rr, -0.44, Math.sin(a) * rr);
+    instDummy.rotation.set(0, -a, Math.PI * 0.25);
+    instDummy.scale.set(1.0, 0.65, 1.0);
+    instDummy.updateMatrix();
+    rosetteInst.setMatrixAt(i, instDummy.matrix);
+  }
+  rosetteInst.instanceMatrix.needsUpdate = true;
+  rosetteInst.computeBoundingSphere();
+  oculusGroup.add(rosetteInst);
+
+  // 2. Pierced Gothic Cusped Rose-Window Tracery Ring (`r = 4.26 .. 6.18m`)
+  //    16 pointed Gothic tracery lancet arches + 16 spandrel filigree medallion rings & glowing cabochons!
+  const archSpanRad = (Math.PI * 2) / 16;
+  const rInnerTracery = 4.28;
+  const rOuterTracery = ocR - 0.60; // 6.20m
+  const traceryPts: THREE.Vector3[] = [];
+  const halfSteps = 8;
+  for (let i = 0; i <= halfSteps * 2; i++) {
+    const u = i / (halfSteps * 2); // 0 .. 1
+    const theta = (u - 0.5) * archSpanRad;
+    // Pointed Gothic ogee peak at u = 0.5 reaching outward to the cornice rim
+    const archPeak = 1 - Math.abs(u * 2 - 1);
+    const pointedEase = Math.pow(archPeak, 0.72);
+    const r = rInnerTracery + (rOuterTracery - rInnerTracery) * pointedEase;
+    const y = 0.16 - 0.30 * pointedEase;
+    traceryPts.push(new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r));
+  }
+  const traceryArchGeo = trackGeo(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(traceryPts), 20, 0.082, 8, false)
+  );
+  const traceryArchInst = new THREE.InstancedMesh(traceryArchGeo, gildedBrassVaultMat, 16);
+
+  const spandrelRingGeo = trackGeo(new THREE.TorusGeometry(0.42, 0.068, 8, 22));
+  spandrelRingGeo.rotateX(Math.PI * 0.5);
+  const spandrelRingInst = new THREE.InstancedMesh(spandrelRingGeo, gildedBrassVaultMat, 16);
+
+  const spandrelJewelGeo = trackGeo(new THREE.OctahedronGeometry(0.165, 0));
+  const spandrelJewelInst = new THREE.InstancedMesh(spandrelJewelGeo, secondaryCelestialMat, 16);
+
+  for (let i = 0; i < 16; i++) {
+    const a = ((i + 0.5) / 16) * Math.PI * 2;
+    instDummy.position.set(0, 0, 0);
+    instDummy.rotation.set(0, -a, 0);
+    instDummy.scale.setScalar(1);
+    instDummy.updateMatrix();
+    traceryArchInst.setMatrixAt(i, instDummy.matrix);
+
+    // Nest pierced filigree medallion cleanly inside each pointed arch crown
+    const mr = 5.26;
+    instDummy.position.set(Math.cos(a) * mr, 0.02, Math.sin(a) * mr);
+    instDummy.rotation.set(0, -a, 0);
+    instDummy.scale.setScalar(1);
+    instDummy.updateMatrix();
+    spandrelRingInst.setMatrixAt(i, instDummy.matrix);
+
+    instDummy.position.set(Math.cos(a) * mr, -0.02, Math.sin(a) * mr);
+    instDummy.scale.set(1, 0.72, 1);
+    instDummy.updateMatrix();
+    spandrelJewelInst.setMatrixAt(i, instDummy.matrix);
+  }
+  traceryArchInst.instanceMatrix.needsUpdate = true;
+  spandrelRingInst.instanceMatrix.needsUpdate = true;
+  spandrelJewelInst.instanceMatrix.needsUpdate = true;
+  traceryArchInst.computeBoundingSphere();
+  spandrelRingInst.computeBoundingSphere();
+  spandrelJewelInst.computeBoundingSphere();
+  oculusGroup.add(traceryArchInst, spandrelRingInst, spandrelJewelInst);
+
+  // 3. Graduated Celestial Meridian & Compass Degree Bezel (`r = 3.94 .. 4.34m`)
+  //    + Procedural Stained-Glass Celestial Astrolabe Rose Texture
+  const outerBezelRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(4.32, 0.14, 12, 64)),
+    gildedBrassVaultMat
+  );
+  outerBezelRing.rotation.x = Math.PI * 0.5;
+  outerBezelRing.position.y = 0.16;
+
+  const innerBezelRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(3.94, 0.115, 10, 56)),
+    gildedBrassVaultMat
+  );
+  innerBezelRing.rotation.x = Math.PI * 0.5;
+  innerBezelRing.position.y = 0.24;
+
+  // 32 Instanced Engraved Compass Degree Index Ticks bridging the twin brass bezel rings
+  const degreeTickGeo = trackGeo(new THREE.BoxGeometry(0.36, 0.06, 0.068));
+  const degreeTickInst = new THREE.InstancedMesh(degreeTickGeo, gildedBrassVaultMat, 32);
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    const tr = 4.13;
+    const isMajor = i % 4 === 0;
+    instDummy.position.set(Math.cos(a) * tr, 0.20, Math.sin(a) * tr);
+    instDummy.rotation.set(0, -a, 0);
+    instDummy.scale.set(isMajor ? 1.15 : 0.85, 1, isMajor ? 1.55 : 0.85);
+    instDummy.updateMatrix();
+    degreeTickInst.setMatrixAt(i, instDummy.matrix);
+  }
+  degreeTickInst.instanceMatrix.needsUpdate = true;
+  degreeTickInst.computeBoundingSphere();
+
+  // Procedural 512x512 translucent Stained-Glass Celestial Astrolabe Rose texture
+  const roseCanvas = document.createElement('canvas');
+  roseCanvas.width = 512;
+  roseCanvas.height = 512;
+  const rCtx = roseCanvas.getContext('2d');
+  if (rCtx) {
+    const cx = 256;
+    const cy = 256;
+    const cAcc = new THREE.Color(palette.accentHex);
+    const cSec = new THREE.Color(palette.secondaryHex);
+    const accRgb = `${Math.round(cAcc.r * 255)},${Math.round(cAcc.g * 255)},${Math.round(cAcc.b * 255)}`;
+    const secRgb = `${Math.round(cSec.r * 255)},${Math.round(cSec.g * 255)},${Math.round(cSec.b * 255)}`;
+
+    // Soft radial stained-glass wash mapped to RingGeometry(2.38, 4.30) -> rPx = 142 .. 256
+    const wash = rCtx.createRadialGradient(cx, cy, 140, cx, cy, 254);
+    wash.addColorStop(0.0, `rgba(${accRgb}, 0.14)`);
+    wash.addColorStop(0.32, `rgba(${accRgb}, 0.24)`);
+    wash.addColorStop(0.68, `rgba(${secRgb}, 0.18)`);
+    wash.addColorStop(0.92, `rgba(${accRgb}, 0.26)`);
+    wash.addColorStop(1.0, `rgba(${accRgb}, 0.0)`);
+    rCtx.fillStyle = wash;
+    rCtx.beginPath();
+    rCtx.arc(cx, cy, 254, 0, Math.PI * 2);
+    rCtx.fill();
+
+    // 16 Luminous Stained-Glass Rose Petals + delicate gold leading spanning rPx = 146 .. 244
+    for (let i = 0; i < 16; i++) {
+      const a0 = (i / 16) * Math.PI * 2;
+      const aMid = ((i + 0.5) / 16) * Math.PI * 2;
+      const a1 = ((i + 1) / 16) * Math.PI * 2;
+      rCtx.beginPath();
+      rCtx.moveTo(cx + Math.cos(a0) * 146, cy + Math.sin(a0) * 146);
+      rCtx.quadraticCurveTo(
+        cx + Math.cos(aMid) * 246,
+        cy + Math.sin(aMid) * 246,
+        cx + Math.cos(a1) * 146,
+        cy + Math.sin(a1) * 146
+      );
+      rCtx.closePath();
+      rCtx.fillStyle = i % 2 === 0 ? `rgba(${accRgb}, 0.20)` : `rgba(${secRgb}, 0.15)`;
+      rCtx.fill();
+      rCtx.strokeStyle = 'rgba(246, 212, 128, 0.62)';
+      rCtx.lineWidth = 2.2;
+      rCtx.stroke();
+    }
+
+    // Concentric engraved astrolabe meridian circles & 64 celestial tick marks
+    rCtx.strokeStyle = 'rgba(248, 220, 142, 0.56)';
+    for (const radPx of [150, 180, 212, 240]) {
+      rCtx.lineWidth = radPx === 240 ? 3.2 : 1.7;
+      rCtx.beginPath();
+      rCtx.arc(cx, cy, radPx, 0, Math.PI * 2);
+      rCtx.stroke();
+    }
+    for (let i = 0; i < 64; i++) {
+      const a = (i / 64) * Math.PI * 2;
+      const r0 = i % 8 === 0 ? 150 : i % 4 === 0 ? 196 : 218;
+      const r1 = 240;
+      rCtx.lineWidth = i % 8 === 0 ? 2.5 : 1.25;
+      rCtx.strokeStyle = i % 8 === 0 ? 'rgba(255, 230, 158, 0.76)' : 'rgba(244, 210, 124, 0.40)';
+      rCtx.beginPath();
+      rCtx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      rCtx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      rCtx.stroke();
+    }
+  }
+  const astralRoseTex = trackTex(new THREE.CanvasTexture(roseCanvas));
+  astralRoseTex.colorSpace = THREE.SRGBColorSpace;
   const astralRoseGlassMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: palette.accentHex,
+      map: astralRoseTex,
       transparent: true,
-      opacity: 0.18,
+      opacity: 0.72,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
   );
   const astralRoseDisc = new THREE.Mesh(
-    trackGeo(
-      new THREE.RingGeometry(
-        OBSERVATORY_VAULT_OCULUS_RADIUS_M * 0.33,
-        OBSERVATORY_VAULT_OCULUS_RADIUS_M * 0.61,
-        48
-      )
-    ),
+    trackGeo(new THREE.RingGeometry(2.38, 4.30, 64)),
     astralRoseGlassMat
   );
   astralRoseDisc.rotation.x = Math.PI * 0.5;
-  astralRoseDisc.position.y = 0.26;
+  astralRoseDisc.position.y = 0.28;
 
-  const innerSunRing = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(OBSERVATORY_VAULT_OCULUS_RADIUS_M * 0.32, 0.16, 10, 40)),
-    accentCelestialMat
-  );
-  innerSunRing.rotation.x = Math.PI * 0.5;
-  innerSunRing.position.y = 0.48;
+  oculusGroup.add(outerBezelRing, innerBezelRing, degreeTickInst, astralRoseDisc);
 
-  oculusGroup.add(
-    outerOculusStone,
-    outerOculusGold,
-    midAstrolabeRing,
-    astralRoseDisc,
-    innerSunRing
-  );
-
-  // 8 Sculptural Gilded Cardinal/Ordinal Astrolabe Bars + 8 Jewel Bosses (crisp & anti-aliased on all GPUs!)
-  const spokeLen = OBSERVATORY_VAULT_OCULUS_RADIUS_M - 0.42;
-  const spokeGeo = trackGeo(new THREE.CylinderGeometry(0.145, 0.145, spokeLen, 8));
-  spokeGeo.rotateZ(Math.PI * 0.5);
-  const oculusJewelGeo = trackGeo(new THREE.OctahedronGeometry(0.36, 0));
+  // 8 Sculpted Cardinal/Ordinal Astrolabe Truss Struts + Bezel Jewels + Inward Compass Pointer Finials
+  const outerStrutLen = ocR - 0.56 - 2.38; // spans cleanly from inner lantern ring (2.38m) to cornice (6.24m)
+  const strutGeo = trackGeo(new THREE.CylinderGeometry(0.115, 0.14, outerStrutLen, 8));
+  strutGeo.rotateZ(Math.PI * 0.5);
+  const oculusJewelGeo = trackGeo(new THREE.OctahedronGeometry(0.32, 0));
+  const compassPointerGeo = trackGeo(new THREE.ConeGeometry(0.16, 0.58, 4));
+  compassPointerGeo.rotateZ(Math.PI * 0.5); // tip points toward -X; rotated inward toward center!
 
   for (let s = 0; s < 8; s++) {
-    const a = ((s + 0.5) / 8) * Math.PI * 2; // align cleanly with the 8 incoming vault arch ribs!
-    const spoke = new THREE.Mesh(spokeGeo, gildedBrassVaultMat);
-    spoke.position.set(Math.cos(a) * spokeLen * 0.5, 0.24, Math.sin(a) * spokeLen * 0.5);
+    const a = ((s + 0.5) / 8) * Math.PI * 2; // aligns 1-to-1 with the 8 incoming vault arch ribs!
+    const strutMidR = 2.38 + outerStrutLen * 0.5;
+    const spoke = new THREE.Mesh(strutGeo, gildedBrassVaultMat);
+    spoke.position.set(Math.cos(a) * strutMidR, 0.14, Math.sin(a) * strutMidR);
     spoke.rotation.y = -a;
 
     const jewel = new THREE.Mesh(
       oculusJewelGeo,
       s % 2 === 0 ? accentCelestialMat : secondaryCelestialMat
     );
-    const jr = OBSERVATORY_VAULT_OCULUS_RADIUS_M * 0.62;
-    jewel.position.set(Math.cos(a) * jr, 0.22, Math.sin(a) * jr);
+    const jr = 4.13;
+    jewel.position.set(Math.cos(a) * jr, 0.18, Math.sin(a) * jr);
 
-    oculusGroup.add(spoke, jewel);
+    const pointer = new THREE.Mesh(compassPointerGeo, gildedBrassVaultMat);
+    const pr = 3.58;
+    pointer.position.set(Math.cos(a) * pr, 0.22, Math.sin(a) * pr);
+    pointer.rotation.y = -a;
+
+    oculusGroup.add(spoke, jewel, pointer);
   }
 
-  // Sculpted 3D Zenith Keystone / Suspended Celestial Star Core
-  const zenithCore = new THREE.Mesh(
-    trackGeo(new THREE.OctahedronGeometry(1.12, 0)),
+  // 4. Intricate Multi-Axis Suspended Celestial Armillary & 16-Ray Sunburst Lantern Core (`r = 0 .. 2.38m`)
+  const innerLanternBrass = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(2.38, 0.15, 12, 52)),
+    gildedBrassVaultMat
+  );
+  innerLanternBrass.rotation.x = Math.PI * 0.5;
+  innerLanternBrass.position.y = 0.34;
+
+  const innerSunRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(2.18, 0.085, 10, 48)),
     accentCelestialMat
   );
-  zenithCore.position.y = 0.52;
+  innerSunRing.rotation.x = Math.PI * 0.5;
+  innerSunRing.position.y = 0.36;
+  oculusGroup.add(innerLanternBrass, innerSunRing);
 
-  const zenithGimbalA = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(1.72, 0.11, 10, 36)),
+  // 8 Curved Scrolled S-Suspension Struts sweeping downward from inner lantern ring to cradle the Armillary Sphere
+  const scrollPts = [
+    new THREE.Vector3(2.36, 0.34, 0),
+    new THREE.Vector3(2.26, 0.02, 0),
+    new THREE.Vector3(2.08, -0.26, 0),
+    new THREE.Vector3(1.94, -0.26, 0),
+  ];
+  const scrollStrutGeo = trackGeo(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(scrollPts), 14, 0.068, 8, false)
+  );
+  const scrollStrutInst = new THREE.InstancedMesh(scrollStrutGeo, gildedBrassVaultMat, 8);
+  for (let s = 0; s < 8; s++) {
+    const a = ((s + 0.5) / 8) * Math.PI * 2;
+    instDummy.position.set(0, 0, 0);
+    instDummy.rotation.set(0, -a, 0);
+    instDummy.scale.setScalar(1);
+    instDummy.updateMatrix();
+    scrollStrutInst.setMatrixAt(s, instDummy.matrix);
+  }
+  scrollStrutInst.instanceMatrix.needsUpdate = true;
+  scrollStrutInst.computeBoundingSphere();
+  oculusGroup.add(scrollStrutInst);
+
+  // Precision 4-Ring Tilted Armillary Sphere & Sunburst Crystal Lantern Core centered at `y = -0.26m`
+  const armillaryCenterY = -0.26;
+  const armillaryGroup = new THREE.Group();
+  armillaryGroup.position.y = armillaryCenterY;
+  oculusGroup.add(armillaryGroup);
+
+  const meridianOuterRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(1.94, 0.082, 10, 48)),
     gildedBrassVaultMat
   );
-  zenithGimbalA.position.y = 0.52;
-  zenithGimbalA.rotation.set(0.65, 0.3, 0.2);
+  meridianOuterRing.rotation.x = Math.PI * 0.5;
 
-  const zenithGimbalB = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(1.72, 0.11, 10, 36)),
+  const colureRingA = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(1.56, 0.068, 10, 40)),
     gildedBrassVaultMat
   );
-  zenithGimbalB.position.y = 0.52;
-  zenithGimbalB.rotation.set(-0.65, -0.4, 0.5);
+  colureRingA.rotation.set(0.42, 0.35, 0.22);
 
-  oculusGroup.add(zenithCore, zenithGimbalA, zenithGimbalB);
+  const colureRingB = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(1.56, 0.068, 10, 40)),
+    gildedBrassVaultMat
+  );
+  colureRingB.rotation.set(-0.42, -0.52, 0.68);
+
+  // Tilted 23.4° Broad Ecliptic Zodiac Band + 12 Instanced Orbital Jewel Nodes
+  const eclipticGroup = new THREE.Group();
+  eclipticGroup.rotation.set(0.408, 0.24, 0.14); // 23.4° axial obliquity!
+  const eclipticBandMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6bf65,
+      emissive: 0x5c3e0d,
+      emissiveIntensity: 0.42,
+      roughness: 0.28,
+      metalness: 0.86,
+      side: THREE.DoubleSide,
+    })
+  );
+  const eclipticBand = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(1.74, 1.74, 0.28, 44, 1, true)),
+    eclipticBandMat
+  );
+  eclipticGroup.add(eclipticBand);
+
+  const eclipticRimTop = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(1.74, 0.036, 8, 44)),
+    gildedBrassVaultMat
+  );
+  eclipticRimTop.rotation.x = Math.PI * 0.5;
+  eclipticRimTop.position.y = 0.14;
+  const eclipticRimBot = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(1.74, 0.036, 8, 44)),
+    gildedBrassVaultMat
+  );
+  eclipticRimBot.rotation.x = Math.PI * 0.5;
+  eclipticRimBot.position.y = -0.14;
+  eclipticGroup.add(eclipticRimTop, eclipticRimBot);
+
+  const orbitalJewelGeo = trackGeo(new THREE.OctahedronGeometry(0.115, 0));
+  const orbitalJewelInst = new THREE.InstancedMesh(orbitalJewelGeo, secondaryCelestialMat, 12);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    instDummy.position.set(Math.cos(a) * 1.76, 0, Math.sin(a) * 1.76);
+    instDummy.rotation.set(0, -a, Math.PI * 0.25);
+    instDummy.scale.setScalar(i % 3 === 0 ? 1.25 : 0.9);
+    instDummy.updateMatrix();
+    orbitalJewelInst.setMatrixAt(i, instDummy.matrix);
+  }
+  orbitalJewelInst.instanceMatrix.needsUpdate = true;
+  orbitalJewelInst.computeBoundingSphere();
+  eclipticGroup.add(orbitalJewelInst);
+
+  // Faceted Luminous Crystal Lantern Core + Gilded Filigree Clasp + 16-Ray Gilded Sunburst Crown
+  const zenithCore = new THREE.Mesh(
+    trackGeo(new THREE.IcosahedronGeometry(0.68, 1)),
+    accentCelestialMat
+  );
+  const coreClaspEq = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.80, 0.052, 8, 32)),
+    gildedBrassVaultMat
+  );
+  coreClaspEq.rotation.x = Math.PI * 0.5;
+
+  const coreClaspMeridian = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.80, 0.044, 8, 28)),
+    gildedBrassVaultMat
+  );
+
+  // 16 Alternating Long & Short Sculpted Gilded Sunburst Rays echoing Odysseus's iconic Sun-Staff!
+  const sunRayGeo = trackGeo(new THREE.ConeGeometry(0.105, 0.74, 6));
+  sunRayGeo.rotateZ(-Math.PI * 0.5); // point radially outward along +X
+  const sunRayInst = new THREE.InstancedMesh(sunRayGeo, gildedBrassVaultMat, 16);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const isLong = i % 2 === 0;
+    const scaleLen = isLong ? 1.18 : 0.72;
+    const rayR = 0.80 + 0.37 * scaleLen;
+    instDummy.position.set(Math.cos(a) * rayR, 0, Math.sin(a) * rayR);
+    instDummy.rotation.set(0, -a, 0);
+    instDummy.scale.set(scaleLen, isLong ? 1.0 : 0.78, isLong ? 1.0 : 0.78);
+    instDummy.updateMatrix();
+    sunRayInst.setMatrixAt(i, instDummy.matrix);
+  }
+  sunRayInst.instanceMatrix.needsUpdate = true;
+  sunRayInst.computeBoundingSphere();
+
+  // Soft additive celestial lantern halo (subtle cathedral luminescence without washout)
+  const haloCanvas = document.createElement('canvas');
+  haloCanvas.width = 128;
+  haloCanvas.height = 128;
+  const hCtx = haloCanvas.getContext('2d');
+  if (hCtx) {
+    const cAcc = new THREE.Color(palette.accentHex);
+    const r = Math.round(cAcc.r * 255);
+    const g = Math.round(cAcc.g * 255);
+    const b = Math.round(cAcc.b * 255);
+    const hGrad = hCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
+    hGrad.addColorStop(0.0, 'rgba(255, 248, 224, 0.85)');
+    hGrad.addColorStop(0.32, `rgba(${r}, ${g}, ${b}, 0.42)`);
+    hGrad.addColorStop(0.68, `rgba(${r}, ${g}, ${b}, 0.12)`);
+    hGrad.addColorStop(1.0, `rgba(${r}, ${g}, ${b}, 0.0)`);
+    hCtx.fillStyle = hGrad;
+    hCtx.fillRect(0, 0, 128, 128);
+  }
+  const zenithHaloTex = trackTex(new THREE.CanvasTexture(haloCanvas));
+  zenithHaloTex.colorSpace = THREE.SRGBColorSpace;
+  const zenithHaloMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: zenithHaloTex,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const zenithHaloDisc = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(2.35, 32)), zenithHaloMat);
+  zenithHaloDisc.rotation.x = Math.PI * 0.5;
+  zenithHaloDisc.position.y = 0.06;
+
+  armillaryGroup.add(
+    meridianOuterRing,
+    colureRingA,
+    colureRingB,
+    eclipticGroup,
+    zenithCore,
+    coreClaspEq,
+    coreClaspMeridian,
+    sunRayInst,
+    zenithHaloDisc
+  );
 
   return root;
 }

@@ -4,9 +4,13 @@ import {
   CAMERA_MAX_PITCH_RAD,
   CAMERA_MIN_PITCH_RAD,
   GREAT_HALL_ARCHWAYS,
+  HALL_BAY_OPENING_HALF_WIDTH_Z,
   HALL_MAX_Z,
   HALL_MIN_Z,
   HALL_NAVE_HALF_WIDTH_X,
+  HALL_PIER_COLLISION_RADIUS_M,
+  HALL_PIER_X_ABS,
+  HALL_PIER_Z_POSITIONS,
   PORTAL_GLIDE_DURATION_SEC,
   TOTK_JOG_MPS,
   TOTK_SPRINT_MPS,
@@ -139,8 +143,8 @@ test('Unbounded 360-degree camera orbit stays decoupled from idle Odysseus facin
   assert.ok(state.wizardX > 2.2 && state.wizardX <= HALL_NAVE_HALF_WIDTH_X, `Expected lateral 2D floor travel, got x=${state.wizardX}`);
   assert.ok(state.wizardBodyYaw < -0.8, `Moving Odysseus rotated smoothly into travel heading, got ${state.wizardBodyYaw}`);
 
-  const clampedNave = clampToGreatHallFloor(9.0, -20.0);
-  assert.equal(clampedNave.x, HALL_NAVE_HALF_WIDTH_X, 'Walls between portal bays clamp cleanly to nave width');
+  const clampedNave = clampToGreatHallFloor(9.0, -17.0);
+  assert.equal(clampedNave.x, HALL_NAVE_HALF_WIDTH_X, 'Flat walls between portal bays and piers clamp cleanly to nave width');
   const clampedBesideArch = clampToGreatHallFloor(6.05, -27.5);
   assert.equal(
     clampedBesideArch.insidePortalArchway,
@@ -152,6 +156,35 @@ test('Unbounded 360-degree camera orbit stays decoupled from idle Odysseus facin
     clampedPortal.insidePortalArchway?.subjectId === 'physics',
     'Purposefully stepping across the golden portal sill (|x| >= 6.38m) triggers room entry'
   );
+
+  // All 14 clustered Gothic Nave Piers (±6.6m, plinth r = 0.96m + clearance = 1.74m) must strictly deflect Odysseus
+  for (const pz of HALL_PIER_Z_POSITIONS) {
+    if (pz < HALL_MIN_Z || pz > HALL_MAX_Z) continue;
+    for (const sideSign of [-1, 1] as const) {
+      const px = sideSign * HALL_PIER_X_ABS;
+      const pushed = clampToGreatHallFloor(sideSign * 6.0, pz);
+      const distToPier = Math.hypot(pushed.x - px, pushed.z - pz);
+      assert.ok(
+        distToPier >= HALL_PIER_COLLISION_RADIUS_M - 1e-4,
+        `Odysseus clipped into Gothic Nave Pier at (${px}, ${pz}): dist=${distToPier.toFixed(3)} < ${HALL_PIER_COLLISION_RADIUS_M}`
+      );
+      assert.ok(
+        Math.abs(pushed.x) < HALL_NAVE_HALF_WIDTH_X,
+        `Odysseus must curve inward around Gothic pier plinth at z=${pz}, got x=${pushed.x.toFixed(3)}`
+      );
+    }
+  }
+
+  // Portal jamb colonnettes at |z - archZ| = 2.35m must remain unreachable outside the narrowed 1.72m bay opening
+  const nearJamb = clampToGreatHallFloor(-7.0, -41.5 + HALL_BAY_OPENING_HALF_WIDTH_Z + 0.15);
+  assert.ok(
+    Math.abs(nearJamb.x) <= HALL_NAVE_HALF_WIDTH_X + 1e-4,
+    `Odysseus must not step into stone portal jamb colonnettes (x=${nearJamb.x.toFixed(3)})`
+  );
+
+  // Far apse raised stone dais step (front edge at z = -61.0m) must stop Odysseus before the step
+  const farApse = clampToGreatHallFloor(0, -63.0);
+  assert.ok(farApse.z >= -60.5, `Odysseus must stop clear of the raised far apse dais step, got z=${farApse.z}`);
 });
 
 test('Full vertical look (-58° flagstones to +72° vaulted ceiling) keeps spherical camera floor-safe', () => {

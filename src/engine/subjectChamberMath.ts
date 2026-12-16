@@ -25,6 +25,11 @@ import {
   smoothstepHall01,
   type ExplorerMotionAdapter,
 } from './greatHallMath';
+import {
+  OBSERVATORY_VAULT_CENTER_Z_M,
+  OBSERVATORY_VAULT_PIER_RADIUS_M,
+  getObservatoryVaultRibAnglesDeg,
+} from './subjectChamberGraphicsMath';
 
 /** Spawn position inside the Subject Chamber (`+7.6m`, facing `0` rad = `-Z` across the vast room). */
 export const CHAMBER_SPAWN_X = 0;
@@ -39,7 +44,7 @@ export const CHAMBER_RETURN_ARCH_X = 0;
 export const CHAMBER_RETURN_ARCH_Z = 13.2;
 export const CHAMBER_RETURN_DOORWAY_HALF_WIDTH_M = 1.24;
 export const CHAMBER_PORTAL_JAMB_OFFSET_X_M = 2.05;
-export const CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M = 0.94;
+export const CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M = 1.08;
 export const CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M = 1.12;
 
 /** Central Floor Sigil (`+1.4m`) where Odysseus waves his sun-staff to conjure the 3D Subtopic cards. */
@@ -80,16 +85,15 @@ export const CHAMBER_WALKABLE_RADIUS_M = 34.8;
 export const CHAMBER_MONUMENT_ANGLES_DEG = [
   -82, -52, 52, 82, 112, 142, 168, -168, -142, -112,
 ] as const;
-export const CHAMBER_MONUMENT_INNER_RING_M = 27.5;
+export const CHAMBER_MONUMENT_INNER_RING_M = 28.0;
 export const CHAMBER_MONUMENT_OUTER_STEP_M = 1.3;
 export const CHAMBER_ODYSSEUS_ROBE_CLEARANCE_M = 0.86;
 
-export const CHAMBER_VAULT_CENTER_Z = -3.0;
-export const CHAMBER_VAULT_PIER_RING_RADIUS_M = 34.4;
-export const CHAMBER_VAULT_PIER_ANGLES_DEG = [
-  -157.5, -112.5, -67.5, -22.5, 22.5, 67.5, 112.5, 157.5,
-] as const;
-export const CHAMBER_VAULT_PIER_COLLISION_RADIUS_M = 2.48;
+/** Shared 1-to-1 with 3D Observatory Vault rendering (`subjectChamberGraphicsMath.ts`) so colliders never drift. */
+export const CHAMBER_VAULT_CENTER_Z = OBSERVATORY_VAULT_CENTER_Z_M;
+export const CHAMBER_VAULT_PIER_RING_RADIUS_M = OBSERVATORY_VAULT_PIER_RADIUS_M;
+export const CHAMBER_VAULT_PIER_ANGLES_DEG = getObservatoryVaultRibAnglesDeg();
+export const CHAMBER_VAULT_PIER_COLLISION_RADIUS_M = 2.62;
 
 export interface ChamberCircularObstacle {
   worldX: number;
@@ -107,8 +111,8 @@ export function getMonumentLocalFootprintRadiusM(subjectId?: string): number {
       // Wide sculpted limestone waterfall & DNA conservatory basin (`basinRimGeo` outer radius = 2.72m)
       return 2.76;
     case 'bighistory':
-      // Stepped 4.9m x 4.9m ziggurat plinth + ceremonial front gilded stairway ramp
-      return 3.08;
+      // Stepped 4.9m x 4.9m ziggurat plinth diagonal corner radius (`hypot(2.45, 2.45) = 3.465m`)
+      return 3.48;
     default:
       // Molded octagonal observatory plinth (`moldedPlinthGeo` outer radius = 2.38m) + flanking terminals
       return 2.42;
@@ -460,6 +464,48 @@ export function resolveChamberObstacleCollisions(
     }
   };
 
+  const pushOutOfVaultPier = (cx: number, cz: number, minR: number) => {
+    const dx = x - cx;
+    const dz = z - cz;
+    const d = Math.hypot(dx, dz);
+    if (d >= minR) return;
+
+    // First try direct radial separation if it stays inside the circular terrace balustrade
+    if (d > 1e-5) {
+      const candX = cx + (dx / d) * minR;
+      const candZ = cz + (dz / d) * minR;
+      if (Math.hypot(candX, candZ) <= CHAMBER_WALKABLE_RADIUS_M - 0.005) {
+        x = candX;
+        z = candZ;
+        return;
+      }
+    }
+
+    // Exact circle-circle intersection between the pier exclusion circle and the walkable terrace circle
+    // so BOTH `hypot(x, z) <= CHAMBER_WALKABLE_RADIUS_M` AND `dist(pier) >= minR` hold strictly!
+    const distFromOrigin = Math.hypot(cx, cz);
+    if (distFromOrigin > 1e-4) {
+      const inX = -cx / distFromOrigin;
+      const inZ = -cz / distFromOrigin;
+      const tanX = -inZ;
+      const tanZ = inX;
+      const rWalk = CHAMBER_WALKABLE_RADIUS_M - 0.01;
+      const rPier = minR + 0.005;
+      const a = (rPier * rPier + distFromOrigin * distFromOrigin - rWalk * rWalk) / (2 * distFromOrigin);
+      if (a >= rPier || a <= -rPier || d <= 1e-5) {
+        x = cx + inX * rPier;
+        z = cz + inZ * rPier;
+      } else {
+        const h = Math.sqrt(Math.max(0, rPier * rPier - a * a));
+        const sideSign = dx * tanX + dz * tanZ >= 0 ? 1 : -1;
+        x = cx + inX * a + tanX * sideSign * h;
+        z = cz + inZ * a + tanZ * sideSign * h;
+      }
+    } else {
+      pushOutOfCircle(cx, cz, minR);
+    }
+  };
+
   for (let pass = 0; pass < 4; pass++) {
     const clampedOuter = clampToChamberArena(x, z);
     x = clampedOuter.x;
@@ -467,7 +513,7 @@ export function resolveChamberObstacleCollisions(
 
     for (let i = 0; i < pierObstacles.length; i++) {
       const p = pierObstacles[i];
-      pushOutOfCircle(p.worldX, p.worldZ, p.collisionRadiusM);
+      pushOutOfVaultPier(p.worldX, p.worldZ, p.collisionRadiusM);
     }
 
     for (let i = 0; i < monumentObstacles.length; i++) {
@@ -530,8 +576,15 @@ export function resolveChamberObstacleCollisions(
     );
   }
 
-  const finalClamp = clampToChamberArena(x, z);
-  return { x: finalClamp.x, z: finalClamp.z };
+  // Final safety pass: clamp outer terrace first, then ensure zero vault pier penetration
+  const finalOuter = clampToChamberArena(x, z);
+  x = finalOuter.x;
+  z = finalOuter.z;
+  for (let i = 0; i < pierObstacles.length; i++) {
+    const p = pierObstacles[i];
+    pushOutOfVaultPier(p.worldX, p.worldZ, p.collisionRadiusM);
+  }
+  return { x, z };
 }
 
 /**
@@ -988,8 +1041,8 @@ export function stepSubjectChamberState(
     }
   }
 
-  const activeCardObstacles =
-    state.conjureState !== 'glimmer' ? options?.cardNodes : undefined;
+  // Sculpted stone card lecterns are physically standing on the floor even in 'glimmer' state!
+  const activeCardObstacles = options?.cardNodes;
   const resolvedPos = resolveChamberObstacleCollisions(
     state.wizardX,
     state.wizardZ,
