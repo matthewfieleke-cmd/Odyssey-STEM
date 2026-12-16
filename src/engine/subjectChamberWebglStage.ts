@@ -16,16 +16,8 @@
  */
 
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { SubjectId } from '../types/curriculum';
-import { acquireSharedWebglRenderer } from './sharedWebglRenderer';
-import {
-  createShadowMapScheduler,
-  mergeStaticGroupByMaterial,
-} from './webglPerformanceEngine';
-import {
-  getOrPaintCachedSubjectDomeCanvas,
-  loadCachedImageElement,
-} from './webglAssetCache';
 import {
   createChamber3DMonolithDeck,
   type ChamberMonolithCardItem,
@@ -651,18 +643,25 @@ export function mountSubjectChamberWebglStage(
     navState.wizardBodyYaw = shortestAngleDelta(0, faceYaw + Math.PI);
   }
 
-  const sharedLease = acquireSharedWebglRenderer({
-    container,
-    isSoftwareGl,
-    canvasTestId: 'subject-chamber-webgl-canvas',
-    toneMappingExposure: 0.94,
-    shadowMapEnabled: !isSoftwareGl,
-    shadowMapType: THREE.PCFSoftShadowMap,
+  const renderer = new THREE.WebGLRenderer({
+    antialias: !isSoftwareGl,
+    powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
+    alpha: false,
   });
-  const renderer = sharedLease.renderer;
-
   const initW = Math.max(320, container.clientWidth || window.innerWidth || 1280);
   const initH = Math.max(240, container.clientHeight || window.innerHeight || 800);
+  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(initW, initH, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.94;
+  renderer.shadowMap.enabled = !isSoftwareGl;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.domElement.style.width = '100%';
+  renderer.domElement.style.height = '100%';
+  renderer.domElement.style.display = 'block';
+  renderer.domElement.setAttribute('data-testid', 'subject-chamber-webgl-canvas');
+  container.appendChild(renderer.domElement);
 
   const maxAniso = isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy();
 
@@ -670,10 +669,24 @@ export function mountSubjectChamberWebglStage(
   scene.background = new THREE.Color(palette.zenithHex);
   scene.fog = new THREE.FogExp2(palette.fogHex, subjectId === 'biology' ? 0.0046 : 0.0102);
 
+  let envRenderTarget: THREE.WebGLRenderTarget | null = null;
   const rebuildEnvironment = () => {
-    const envTex = sharedLease.getRoomEnvironmentTexture(false);
-    scene.environment = envTex;
-    scene.environmentIntensity = envTex ? 0.30 : 0;
+    if (envRenderTarget) {
+      envRenderTarget.dispose();
+      envRenderTarget = null;
+    }
+    if (!isSoftwareGl) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+      scene.environment = envRenderTarget.texture;
+      scene.environmentIntensity = 0.30;
+      roomEnv.dispose();
+      pmrem.dispose();
+    } else {
+      scene.environment = null;
+      scene.environmentIntensity = 0;
+    }
   };
   rebuildEnvironment();
 
@@ -711,9 +724,10 @@ export function mountSubjectChamberWebglStage(
       ? options.preloadedVistaImage
       : null;
 
-  const domeCanvas = getOrPaintCachedSubjectDomeCanvas(subjectId, readyVista, (c) => {
-    paintHighCraftSeamless360SubjectDome(c, subjectId, palette, readyVista);
-  });
+  const domeCanvas = document.createElement('canvas');
+  domeCanvas.width = 2048;
+  domeCanvas.height = 1024;
+  paintHighCraftSeamless360SubjectDome(domeCanvas, subjectId, palette, readyVista);
 
   const domeTex = trackTex(new THREE.CanvasTexture(domeCanvas));
   domeTex.colorSpace = THREE.SRGBColorSpace;
@@ -737,14 +751,15 @@ export function mountSubjectChamberWebglStage(
   scene.add(domeSphere);
 
   if (!readyVista) {
-    loadCachedImageElement(worldVistaUrl, (vistaImg) => {
-      if (disposed || vistaImg.naturalWidth <= 0) return;
-      getOrPaintCachedSubjectDomeCanvas(subjectId, vistaImg, (c) => {
-        paintHighCraftSeamless360SubjectDome(c, subjectId, palette, vistaImg);
-      });
+    const vistaImg = new Image();
+    vistaImg.crossOrigin = 'anonymous';
+    vistaImg.onload = () => {
+      if (disposed) return;
+      paintHighCraftSeamless360SubjectDome(domeCanvas, subjectId, palette, vistaImg);
       domeTex.needsUpdate = true;
       requestRender();
-    });
+    };
+    vistaImg.src = worldVistaUrl;
   }
 
   // ============================================================================
@@ -768,18 +783,21 @@ export function mountSubjectChamberWebglStage(
     })
   );
 
-  loadCachedImageElement(hallTextureUrls.limestoneFlagstones, (img) => {
-    if (disposed) return;
-    const tex = new THREE.Texture(img);
+  const texLoader = new THREE.TextureLoader();
+  texLoader.load(hallTextureUrls.limestoneFlagstones, (tex) => {
+    if (disposed) {
+      tex.dispose();
+      return;
+    }
     trackTex(tex);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(18, 18);
     tex.anisotropy = maxAniso;
-    tex.needsUpdate = true;
     floorMat.map = tex;
     floorMat.color.setHex(0xd4cec2);
+    floorMat.needsUpdate = true;
     requestRender();
   });
 
@@ -799,7 +817,6 @@ export function mountSubjectChamberWebglStage(
     isSoftwareGl,
   });
   scene.add(observatoryVaultAndParapet);
-  mergeStaticGroupByMaterial(observatoryVaultAndParapet, trackGeo);
 
   // Concentric inlaid brass distance rings across the full `23.5m`-radius walkable arena + walkway guidelines
   const staticFloorInlaysGroup = new THREE.Group();
@@ -851,7 +868,6 @@ export function mountSubjectChamberWebglStage(
     isSoftwareGl,
   });
   scene.add(landmarksGroup);
-  mergeStaticGroupByMaterial(landmarksGroup, trackGeo);
 
   // ============================================================================
   // 4. CENTRAL FLOOR SIGIL (`(0, 0.026, +1.4m)`) + CONJURE SHOCKWAVE RING
@@ -881,7 +897,6 @@ export function mountSubjectChamberWebglStage(
   sigilBezel.rotation.x = Math.PI * 0.5;
   sigilBezel.position.set(CHAMBER_SIGIL_X, 0.032, CHAMBER_SIGIL_Z);
   staticFloorInlaysGroup.add(sigilBezel);
-  mergeStaticGroupByMaterial(staticFloorInlaysGroup, trackGeo);
 
   const shockwaveMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -1134,7 +1149,6 @@ export function mountSubjectChamberWebglStage(
   returnVistaPlane.position.set(0, 2.45, 0);
   returnVistaPlane.userData.dynamic = true;
   returnArchGroup.add(returnVistaPlane);
-  mergeStaticGroupByMaterial(returnArchGroup, trackGeo);
 
   // ============================================================================
   // 7. ODYSSEUS V4 AVATAR MOUNT, 3D ODIE ARCTIC TERN, & 3D VOLUMETRIC VORTEX VFX
@@ -1144,8 +1158,6 @@ export function mountSubjectChamberWebglStage(
   odysseusStaffSunLight.name = 'OdysseusV4SunCoreLight';
   odysseusStaffSunLight.visible = !isSoftwareGl;
   scene.add(odysseusStaffSunLight);
-
-  const shadowScheduler = createShadowMapScheduler({ minIntervalMs: 32 });
 
   const odieRig = createOdie3DRig(maxAniso, isSoftwareGl);
   odieRig.group.visible = false;
@@ -1288,14 +1300,11 @@ export function mountSubjectChamberWebglStage(
     shockwaveRing.visible = true;
 
     renderer.compile(scene, camera);
-    if (!sharedLease.hasPrecompiledTag('chamber-vfx-warm')) {
-      const warmRt = new THREE.WebGLRenderTarget(4, 4);
-      renderer.setRenderTarget(warmRt);
-      renderer.render(scene, camera);
-      renderer.setRenderTarget(null);
-      warmRt.dispose();
-      sharedLease.markPrecompiledTag('chamber-vfx-warm');
-    }
+    const warmRt = new THREE.WebGLRenderTarget(4, 4);
+    renderer.setRenderTarget(warmRt);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    warmRt.dispose();
 
     // Restore clean initial actor states before frame 0 paints to the visible canvas
     odieRig.group.visible = false;
@@ -1309,12 +1318,8 @@ export function mountSubjectChamberWebglStage(
     });
     shockwaveRing.visible = false;
 
-    if (
-      devGlbRuntime?.isExplorerV4Active() &&
-      !sharedLease.hasPrecompiledTag('v4-dissolve-chamber')
-    ) {
+    if (devGlbRuntime?.isExplorerV4Active()) {
       devGlbRuntime.prewarmV4DissolveShader(renderer, camera);
-      sharedLease.markPrecompiledTag('v4-dissolve-chamber');
     }
   }
 
@@ -1383,14 +1388,8 @@ export function mountSubjectChamberWebglStage(
     }
     if (devGlbRuntime.isExplorerV4Active()) return;
     if (devGlbRuntime.mountFromBundledTemplateIfAvailable()) {
-      shadowScheduler.markDirty();
-      if (
-        !isSoftwareGl &&
-        !contextRecovery.isLost() &&
-        !sharedLease.hasPrecompiledTag('v4-dissolve-chamber')
-      ) {
+      if (!isSoftwareGl && !contextRecovery.isLost()) {
         devGlbRuntime.prewarmV4DissolveShader(renderer, camera);
-        sharedLease.markPrecompiledTag('v4-dissolve-chamber');
       }
       clearV4ManualInput();
       if (transfigMode === 'return' && !returnCompleted) {
@@ -2391,29 +2390,6 @@ export function mountSubjectChamberWebglStage(
     }
 
     if (!contextRecovery.isLost()) {
-      if (!isSoftwareGl && renderer.shadowMap.enabled) {
-        const actorShadowVisible =
-          wizardVisible &&
-          (transfigMode === 'idle' ||
-            (transfigMode === 'dive'
-              ? computeExplorerV4DiveOdie01(transfigProgress01) < 0.72
-              : computeExplorerV4ReturnOdie01(transfigProgress01) < 0.72));
-        if (
-          shadowScheduler.shouldUpdateShadowMap({
-            actorX: navState.wizardX,
-            actorZ: navState.wizardZ,
-            actorYaw: navState.wizardBodyYaw,
-            actorVisible: actorShadowVisible,
-            dynamicContentMoving:
-              navState.conjureState === 'conjuring' ||
-              transfigMode !== 'idle' ||
-              cardGrabbedIndex !== -1,
-            nowMs: performance.now(),
-          })
-        ) {
-          renderer.shadowMap.needsUpdate = true;
-        }
-      }
       renderer.render(scene, camera);
     }
 
@@ -2583,7 +2559,6 @@ export function mountSubjectChamberWebglStage(
     isDisposed: () => disposed,
     onLost: () => {
       cancelScheduledLoop();
-      sharedLease.invalidateForContextLoss();
       v4TouchRoute.end(true);
       clearV4ManualInput();
       options.onContextLossChange?.(true);
@@ -2599,14 +2574,12 @@ export function mountSubjectChamberWebglStage(
       camera.updateProjectionMatrix();
       rebuildEnvironment();
       markSceneGpuResourcesNeedsUpdate(scene);
-      shadowScheduler.markDirty();
       renderer.shadowMap.needsUpdate = true;
       if (!isSoftwareGl) {
         try {
           renderer.compile(scene, camera);
           if (devGlbRuntime?.isExplorerV4Active()) {
             devGlbRuntime.prewarmV4DissolveShader(renderer, camera);
-            sharedLease.markPrecompiledTag('v4-dissolve-chamber');
           }
         } catch {
           // Ignore driver-specific compile glitches during recovery
@@ -2922,11 +2895,24 @@ export function mountSubjectChamberWebglStage(
       monolithDeck.dispose();
       odieRig.dispose();
       vortexVfx.dispose();
+      if (envRenderTarget) {
+        envRenderTarget.dispose();
+        envRenderTarget = null;
+      }
       for (const g of disposables.geos) g.dispose();
       for (const m of disposables.mats) m.dispose();
       for (const t of disposables.texs) t.dispose();
-      // Keep the warm shared WebGLRenderer alive across normal room navigation; only destroy on context-loss reload
-      sharedLease.release({ forceDestroy: wasLost });
+      renderer.dispose();
+      if (!wasLost) {
+        try {
+          renderer.forceContextLoss();
+        } catch {
+          // Ignore
+        }
+      }
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     },
   };
 }

@@ -172,9 +172,6 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   );
   const wheelSliderRef = useRef<HTMLDivElement | null>(null);
   const lastWheelPctRef = useRef<number>(-1);
-  const portalDomCacheRef = useRef<
-    Record<string, { tf: string; op: string; aimed: string; ready: string; labelOp: string }>
-  >({});
 
   const [devHallGlbTestActive, setDevHallGlbTestActive] = useState<boolean>(() =>
     isDevHallGlbTestActiveNow()
@@ -565,35 +562,16 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             ? 1
             : clampHall((p.focus01 - 0.52) / 0.24, 0, 1)
           : 0;
-        const nextLabelOp = revealAlpha.toFixed(2);
 
-        let cache = portalDomCacheRef.current[p.subjectId];
-        if (!cache) {
-          cache = { tf: '', op: '', aimed: '', ready: '', labelOp: '' };
-          portalDomCacheRef.current[p.subjectId] = cache;
-        }
-        if (cache.tf !== nextTf) {
-          cache.tf = nextTf;
-          btn.style.transform = nextTf;
-        }
-        if (cache.op !== '1') {
-          cache.op = '1';
-          btn.style.opacity = '1';
-          btn.style.pointerEvents = 'none';
-        }
-        if (cache.aimed !== nextAimedStr) {
-          cache.aimed = nextAimedStr;
-          btn.dataset.aimed = nextAimedStr;
-        }
-        if (cache.ready !== nextReadyStr) {
-          cache.ready = nextReadyStr;
-          btn.dataset.scrollReady = nextReadyStr;
-        }
+        btn.style.transform = nextTf;
+        btn.style.opacity = '1';
+        btn.style.pointerEvents = 'none';
+        btn.dataset.aimed = nextAimedStr;
+        btn.dataset.scrollReady = nextReadyStr;
 
         const labelWrap = portalLabelWrapRefs.current[p.subjectId];
-        if (labelWrap && cache.labelOp !== nextLabelOp) {
-          cache.labelOp = nextLabelOp;
-          labelWrap.style.opacity = nextLabelOp;
+        if (labelWrap) {
+          labelWrap.style.opacity = revealAlpha.toFixed(2);
           labelWrap.style.transform = `translateY(${((1 - revealAlpha) * 4).toFixed(1)}px)`;
         }
       }
