@@ -99,6 +99,10 @@ import {
   validateBundledGlbFetchPayload,
   type BundledAssetLoadState,
 } from './odysseusV4Release';
+import {
+  createOdysseusShadowProxy,
+  type OdysseusShadowProxyHandle,
+} from './webglPerformanceEngine';
 
 export type CanTestGesturesMap = Record<Gesture, boolean>;
 
@@ -113,6 +117,8 @@ export interface GreatHallGlbRuntimeOptions {
   sunLightBaseIntensity?: number;
   /** Base halo sprite opacity for the v4 SunCore halo (multiplied by `v` in `setSunStrength`). */
   sunHaloBaseOpacity?: number;
+  /** Optional pre-registered scene PointLight (added before initial renderer.compile to avoid NUM_POINT_LIGHTS shader recompiles). */
+  sharedSunLight?: THREE.PointLight;
 }
 
 export interface HallGlbRuntimeSnapshot {
@@ -409,7 +415,9 @@ function prepareDisplayRoot(root: THREE.Object3D, isSoftwareGl: boolean): void {
     }
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
-      mesh.castShadow = !isSoftwareGl;
+      // Visual 146k-tri skinned mesh receives shadows cleanly while casting is delegated to the
+      // lightweight ~160-tri invisible OdysseusShadowProxy so the GPU never double-skins 146k tris!
+      mesh.castShadow = false;
       mesh.receiveShadow = !isSoftwareGl;
       mesh.frustumCulled = false;
     }
@@ -631,6 +639,7 @@ export class GreatHallGlbCharacterRuntime {
   private readonly onRequestRender: () => void;
   private readonly options: GreatHallGlbRuntimeOptions;
   private readonly mountGroup: THREE.Group;
+  private readonly shadowProxy: OdysseusShadowProxyHandle;
 
   private disposed = false;
   private loadGeneration = 0;
@@ -659,6 +668,8 @@ export class GreatHallGlbCharacterRuntime {
     this.mountGroup = new THREE.Group();
     this.mountGroup.name = 'OdysseyDevGlbCharacterMount';
     this.mountGroup.visible = false;
+    this.shadowProxy = createOdysseusShadowProxy(1.94, isSoftwareGl);
+    this.mountGroup.add(this.shadowProxy.group);
     this.scene.add(this.mountGroup);
 
     this.snapshot = this.createEmptySnapshot();
@@ -723,10 +734,15 @@ export class GreatHallGlbCharacterRuntime {
     const sunHaloBaseOpacity = this.options.sunHaloBaseOpacity ?? 0.56;
     const sunHaloBaseScale = 0.84;
 
-    const sunLight = new THREE.PointLight(0xffd27d, 0, 9.5, 2.0);
+    const sunLight =
+      this.options.sharedSunLight ?? new THREE.PointLight(0xffd27d, 0, 9.5, 2.0);
     sunLight.name = 'OdysseusV4SunCoreLight';
-    sunLight.visible = false;
-    this.scene.add(sunLight);
+    sunLight.intensity = 0;
+    // Keep visibility constant on hardware WebGL so toggling intensity never forces shader recompilation!
+    sunLight.visible = !this.isSoftwareGl;
+    if (!this.options.sharedSunLight && sunLight.parent !== this.scene) {
+      this.scene.add(sunLight);
+    }
 
     const sunHaloTexture = createV4SunHaloTexture();
     const sunHaloMat = new THREE.SpriteMaterial({
@@ -763,8 +779,9 @@ export class GreatHallGlbCharacterRuntime {
     const v = Math.max(0, Math.min(1, Number.isFinite(amountVisible) ? amountVisible : 0));
     sunRig.lastSunStrength = v;
     const conjureBoost = 1 + sunRig.lastRaise01 * 1.45;
-    sunRig.sunLight.intensity = sunRig.sunLightBaseIntensity * v * conjureBoost;
-    sunRig.sunLight.visible = v > 0.001 && !this.isSoftwareGl;
+    sunRig.sunLight.intensity =
+      v > 0.001 && !this.isSoftwareGl ? sunRig.sunLightBaseIntensity * v * conjureBoost : 0;
+    sunRig.sunLight.visible = !this.isSoftwareGl;
     sunRig.sunHaloMat.opacity = Math.min(
       0.95,
       sunRig.sunHaloBaseOpacity * v * (1 + sunRig.lastRaise01 * 0.65)
@@ -790,7 +807,8 @@ export class GreatHallGlbCharacterRuntime {
   }
 
   private disposeV4SunRig(sunRig: V4SunRig): void {
-    if (sunRig.sunLight.parent === this.scene) {
+    sunRig.sunLight.intensity = 0;
+    if (!this.options.sharedSunLight && sunRig.sunLight.parent === this.scene) {
       this.scene.remove(sunRig.sunLight);
     }
     if (sunRig.sunHaloSprite.parent === this.scene) {
@@ -1842,6 +1860,7 @@ export class GreatHallGlbCharacterRuntime {
     // Skip paused / zero-dt ticks cleanly without advancing mixer, while keeping view presentation accurate
     if (!Number.isFinite(input.simDtSec) || input.simDtSec <= 0) {
       this.mountGroup.visible = onStage;
+      this.shadowProxy.group.visible = onStage && odie01 < 0.72;
       inst.sunRig.lastRaise01 = staffRaise01;
       this.syncV4SunCorePosition(inst);
       if (inst.viewBinding) {
@@ -1904,6 +1923,7 @@ export class GreatHallGlbCharacterRuntime {
     // 2. Refresh world matrices and read the displayed SunCore world position
     inst.sunRig.lastRaise01 = s?.raise ?? staffRaise01;
     this.mountGroup.visible = onStage;
+    this.shadowProxy.group.visible = onStage && odie01 < 0.72;
     this.syncV4SunCorePosition(inst);
 
     // 3. Present Odysseus + Odie complementary dissolve / visibility / sun strength AFTER posing
@@ -2227,6 +2247,7 @@ export class GreatHallGlbCharacterRuntime {
     this.disposed = true;
     this.loadGeneration += 1;
     this.clearActiveInstance();
+    this.shadowProxy.dispose();
     if (this.mountGroup.parent === this.scene) {
       this.scene.remove(this.mountGroup);
     }

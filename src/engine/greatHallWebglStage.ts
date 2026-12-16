@@ -12,12 +12,12 @@
  */
 
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { SubjectId } from '../types/curriculum';
 import {
   GREAT_HALL_ARCHWAYS,
   HALL_MAX_Z,
   HALL_MIN_Z,
+  HALL_START_Z,
   applyGreatHallLookDelta,
   applyGreatHallScrollThrust,
   applyGreatHallStickMove,
@@ -34,7 +34,6 @@ import {
   type PortalNeonIconId,
   type V4GreatHallTravelAdapter,
 } from './greatHallMath';
-import { createOdysseus3DRig, updateOdysseus3DRig } from './odyssey3dActors';
 import { getDevGlbSessionState, isDevGlbSessionActive } from './devGlbTestSession';
 import {
   GreatHallGlbCharacterRuntime,
@@ -48,8 +47,23 @@ import {
   type Focus,
   type Gesture,
 } from './odysseusExplorerV3';
-import { archwayChoice, createTravel, createV4TouchRoute, hideLegacy } from './odysseusExplorerV4';
+import { archwayChoice, createTravel, createV4TouchRoute } from './odysseusExplorerV4';
 import { ODYSSEUS_V4_ASSET_REL_PATH } from './odysseusV4Release';
+import { paintHighCraftPortalVistaOverlay } from './subjectChamberGraphics';
+import {
+  attachWebglContextRecovery,
+  markSceneGpuResourcesNeedsUpdate,
+} from './webglContextRecovery';
+import { acquireSharedWebglRenderer } from './sharedWebglRenderer';
+import {
+  createShadowMapScheduler,
+  mergeStaticGroupByMaterial,
+} from './webglPerformanceEngine';
+import {
+  createPlaceholderWhiteTexture,
+  getOrBuildCachedApseCanvas,
+  loadCachedImageElement,
+} from './webglAssetCache';
 
 export interface ProjectedArchwayPortal {
   subjectId: SubjectId;
@@ -107,12 +121,18 @@ export interface GreatHallWebglStageOptions {
   returningFromSubjectId?: SubjectId | null;
   reducedMotion?: boolean;
   onFrame: (telemetry: GreatHallFrameTelemetry) => void;
+  onContextLossChange?: (lost: boolean) => void;
 }
 
 export interface GreatHallWebglStageHandle {
   applyScrollThrust: (
     thrustUnits: number,
-    options?: { sprintHeld?: boolean; isContinuousKey?: boolean; isTouchWheel?: boolean }
+    options?: {
+      sprintHeld?: boolean;
+      isContinuousKey?: boolean;
+      isTouchWheel?: boolean;
+      isDesktopWheel?: boolean;
+    }
   ) => void;
   applyStickMove: (
     moveRight: number,
@@ -131,7 +151,12 @@ export interface GreatHallWebglStageHandle {
   isV4Active: () => boolean;
   setAvatarBusy: (busy: boolean) => void;
   applyV4Wheel: (signedModelMeters: number, nowSec: number) => void;
-  setV4Drive: (moveRight: number, moveForward: number, active: boolean) => void;
+  setV4Drive: (
+    moveRight: number,
+    moveForward: number,
+    active: boolean,
+    sprintHeld?: boolean
+  ) => void;
   resetV4Travel: () => void;
   /** Dev-only opt-in Great Hall GLB character swapper hooks (no-ops outside DEV). */
   loadDevHallGlbFile?: (file: File) => Promise<HallGlbRuntimeSnapshot | null>;
@@ -443,56 +468,6 @@ function createClerestoryLancetTexture(maxAnisotropy: number): THREE.CanvasTextu
 }
 
 /**
- * Generates Odysseus's grounded boot contact shadow + long `~225°` bottom-left directional
- * cloak & sun-staff shadow across the polished flagstones matching `f_54_8.jpg` (`0:54.85`)!
- */
-function createDirectionalWizardShadowTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d')!;
-
-  // Boot contact shadow centered at `(156, 92)` so bottom-left tail extends cleanly toward `(24, 236)`
-  const contact = ctx.createRadialGradient(156, 92, 6, 156, 92, 46);
-  contact.addColorStop(0, 'rgba(14, 11, 8, 0.64)');
-  contact.addColorStop(0.55, 'rgba(14, 11, 8, 0.28)');
-  contact.addColorStop(1, 'rgba(14, 11, 8, 0)');
-  ctx.fillStyle = contact;
-  ctx.beginPath();
-  ctx.arc(156, 92, 46, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Long diagonal `~225°` cloak + pointed hat shadow cast by the upper-right clerestory sunbeams
-  const cloakGrad = ctx.createLinearGradient(156, 92, 26, 232);
-  cloakGrad.addColorStop(0, 'rgba(14, 11, 8, 0.50)');
-  cloakGrad.addColorStop(0.52, 'rgba(14, 11, 8, 0.28)');
-  cloakGrad.addColorStop(1, 'rgba(14, 11, 8, 0)');
-  ctx.fillStyle = cloakGrad;
-  ctx.beginPath();
-  ctx.moveTo(142, 82);
-  ctx.lineTo(174, 102);
-  ctx.lineTo(68, 224);
-  ctx.lineTo(24, 236);
-  ctx.lineTo(38, 192);
-  ctx.closePath();
-  ctx.fill();
-
-  // Crisp thin sun-staff shadow line beside Odysseus's cloak shadow
-  ctx.strokeStyle = cloakGrad;
-  ctx.lineWidth = 7;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(136, 86);
-  ctx.lineTo(18, 196);
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
  * Draws the pure glowing cyan neon holographic portal icon matching `0:55` (`f_54_8.jpg`) 1-to-1:
  *   • `hourglass` (Big History)
  *   • `dna` (Biology)
@@ -702,8 +677,9 @@ export function createPortalNeonIconTexture(
 }
 
 /**
- * Overlays `0:55`-accurate sapphire wireframe terrain ridges (`cs`) or a cyan-blue 3D
- * geodesic manifold surface grid (`math`) onto their portal/world vista canvas!
+ * Paints rich domain portal artwork onto the Computer Science (`cs` — luminous 3D-shaded Quantum
+ * Data Citadel & celestial constellation canyon) and Mathematics (`math` — harmonic aurora &
+ * golden-ratio astrolabe fjord) portal vista canvases.
  */
 export function paintSubjectVistaOverlay(
   ctx: CanvasRenderingContext2D,
@@ -711,88 +687,7 @@ export function paintSubjectVistaOverlay(
   w: number,
   h: number
 ): void {
-  if (subjectId === 'cs') {
-    ctx.save();
-    const skyTint = ctx.createLinearGradient(0, 0, 0, h);
-    skyTint.addColorStop(0, 'rgba(6, 24, 58, 0.55)');
-    skyTint.addColorStop(0.55, 'rgba(12, 74, 110, 0.35)');
-    skyTint.addColorStop(1, 'rgba(8, 47, 73, 0.72)');
-    ctx.fillStyle = skyTint;
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.62)';
-    ctx.lineWidth = Math.max(1.2, w / 520);
-    const cols = 22;
-    const rows = 10;
-    const ridgeY = (c: number, r: number) => {
-      const u = c / cols;
-      const v = r / rows;
-      const mountain =
-        Math.sin(u * Math.PI * 3.2 + 0.6) * 0.12 +
-        Math.cos(u * Math.PI * 6.5 + r * 0.5) * 0.05;
-      return h * (0.48 + v * 0.50 - mountain * (1 - v * 0.55));
-    };
-    for (let r = 0; r <= rows; r++) {
-      ctx.beginPath();
-      for (let c = 0; c <= cols; c++) {
-        const x = (c / cols) * w;
-        const y = ridgeY(c, r);
-        if (c === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    for (let c = 0; c <= cols; c++) {
-      ctx.beginPath();
-      for (let r = 0; r <= rows; r++) {
-        const x = (c / cols) * w;
-        const y = ridgeY(c, r);
-        if (r === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
-  } else if (subjectId === 'math') {
-    ctx.save();
-    const skyTint = ctx.createLinearGradient(0, 0, 0, h);
-    skyTint.addColorStop(0, 'rgba(10, 32, 72, 0.48)');
-    skyTint.addColorStop(0.55, 'rgba(14, 116, 144, 0.30)');
-    skyTint.addColorStop(1, 'rgba(7, 36, 68, 0.68)');
-    ctx.fillStyle = skyTint;
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.strokeStyle = 'rgba(103, 232, 249, 0.64)';
-    ctx.lineWidth = Math.max(1.2, w / 520);
-    const cols = 24;
-    const rows = 12;
-    const surfPt = (c: number, r: number): [number, number] => {
-      const u = (c / cols) * 2 - 1;
-      const v = r / rows;
-      const persp = 0.46 + v * 0.72;
-      const wave = Math.cos(Math.hypot(u * 2.4, (v - 0.45) * 2.4) * Math.PI) * 0.09;
-      return [w * 0.5 + u * w * 0.54 * persp, h * (0.44 + v * 0.54 - wave)];
-    };
-    for (let r = 0; r <= rows; r++) {
-      ctx.beginPath();
-      for (let c = 0; c <= cols; c++) {
-        const [x, y] = surfPt(c, r);
-        if (c === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    for (let c = 0; c <= cols; c += 2) {
-      ctx.beginPath();
-      for (let r = 0; r <= rows; r++) {
-        const [x, y] = surfPt(c, r);
-        if (r === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
+  paintHighCraftPortalVistaOverlay(ctx, subjectId, w, h);
 }
 
 function createPointedGothicVaultGeometry(lengthZ: number): THREE.BufferGeometry {
@@ -867,49 +762,45 @@ export function mountGreatHallWebglStage(
   const { container, hallTextureUrls, chamberImageUrls, chamberMirrorX, onFrame } = options;
   const isSoftwareGl = detectSoftwareWebGl();
 
+  let disposed = false;
+  let stageLoopReady = false;
+
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(res: T): T => {
     disposables.push(res);
     return res;
   };
 
-  const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl,
-    powerPreference: 'high-performance',
-    alpha: false,
+  const sharedLease = acquireSharedWebglRenderer({
+    container,
+    isSoftwareGl,
+    canvasTestId: 'great-hall-webgl-canvas',
+    toneMappingExposure: 0.98,
+    shadowMapEnabled: !isSoftwareGl,
+    shadowMapType: THREE.PCFSoftShadowMap,
   });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.94;
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = !isSoftwareGl;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const renderer = sharedLease.renderer;
 
   const initW = Math.max(320, container.clientWidth || window.innerWidth);
   const initH = Math.max(320, container.clientHeight || window.innerHeight);
-  renderer.setSize(initW, initH, false);
-  renderer.domElement.style.width = '100%';
-  renderer.domElement.style.height = '100%';
-  renderer.domElement.style.display = 'block';
-  renderer.domElement.dataset.testid = 'great-hall-webgl-canvas';
-  container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const fogColor = new THREE.Color(0x2a231b);
+  const fogColor = new THREE.Color(0x282017);
   scene.background = fogColor;
-  scene.fog = new THREE.FogExp2(0x2a231b, 0.0116);
+  // Lower exponential haze so the far tri-lancet stained-glass apse stays crisp and jewel-toned like 0:55
+  scene.fog = new THREE.FogExp2(0x282017, 0.0056);
 
-  // Studio PBR IBL Environment (`RoomEnvironment`) on EVERY device so polished limestone & brass reflect authentically!
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  const envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-  scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.28;
-  track(envRT);
-  pmremGenerator.dispose();
+  // Studio PBR IBL Environment (`RoomEnvironment`) cached on the persistent shared WebGLRenderer
+  const rebuildEnvironment = () => {
+    const envTex = sharedLease.getRoomEnvironmentTexture(true);
+    scene.environment = envTex;
+    scene.environmentIntensity = envTex ? 0.34 : 0;
+  };
+  rebuildEnvironment();
 
-  const camera = new THREE.PerspectiveCamera(53, initW / initH, 0.15, 115);
+  const camera = new THREE.PerspectiveCamera(55, initW / initH, 0.15, 115);
   const maxAniso = isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy();
-  const texLoader = new THREE.TextureLoader();
+  const placeholderWhiteTex = track(createPlaceholderWhiteTexture(0xffffff));
 
   // ── 1. Wet-Polished Cotswold Limestone Floor & Dressed Ashlar PBR Materials (`0:55`) ─
   const floorMicro = createPaleLimestoneMicroMaps(maxAniso, 5, 21);
@@ -919,14 +810,14 @@ export function mountGreatHallWebglStage(
 
   const floorMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xa6957e,
+      color: 0x9b8970,
       map: floorMicro.fallbackAlbedo,
       bumpMap: floorMicro.bump,
       bumpScale: 0.038,
       roughnessMap: floorMicro.roughness,
-      roughness: 0.34,
-      metalness: 0.08,
-      envMapIntensity: 0.65,
+      roughness: 0.27,
+      metalness: 0.1,
+      envMapIntensity: 0.85,
     })
   );
 
@@ -937,11 +828,11 @@ export function mountGreatHallWebglStage(
 
   const pierStoneMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xb7a68c,
+      color: 0xa6947a,
       map: stoneMicro.fallbackAlbedo,
       bumpMap: isSoftwareGl ? null : stoneMicro.bump,
       bumpScale: 0.046,
-      roughness: 0.72,
+      roughness: 0.74,
       metalness: 0.04,
       envMapIntensity: 0.34,
     })
@@ -954,7 +845,7 @@ export function mountGreatHallWebglStage(
 
   const vaultStoneMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x9c8c75,
+      color: 0x8e7d65,
       map: vaultMicro.fallbackAlbedo,
       bumpMap: isSoftwareGl ? null : vaultMicro.bump,
       bumpScale: 0.042,
@@ -995,37 +886,33 @@ export function mountGreatHallWebglStage(
     })
   );
 
-  texLoader.load(hallTextureUrls.limestoneFlagstones, (tex) => {
-    if (disposed) {
-      tex.dispose();
-      return;
-    }
+  loadCachedImageElement(hallTextureUrls.limestoneFlagstones, (img) => {
+    if (disposed) return;
+    const tex = new THREE.Texture(img);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(5, 21);
     tex.anisotropy = maxAniso;
+    tex.needsUpdate = true;
     track(tex);
     floorMat.map = tex;
-    floorMat.needsUpdate = true;
     requestRender();
   });
 
-  texLoader.load(hallTextureUrls.gothicAshlarStone, (tex) => {
-    if (disposed) {
-      tex.dispose();
-      return;
-    }
+  loadCachedImageElement(hallTextureUrls.gothicAshlarStone, (img) => {
+    if (disposed) return;
+    const tex = new THREE.Texture(img);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(2.5, 4.2);
     tex.anisotropy = maxAniso;
+    tex.needsUpdate = true;
     track(tex);
     pierStoneMat.map = tex;
-    pierStoneMat.needsUpdate = true;
 
-    const trimTex = tex.clone();
+    const trimTex = new THREE.Texture(img);
     trimTex.colorSpace = THREE.SRGBColorSpace;
     trimTex.wrapS = THREE.RepeatWrapping;
     trimTex.wrapT = THREE.RepeatWrapping;
@@ -1034,9 +921,8 @@ export function mountGreatHallWebglStage(
     trimTex.needsUpdate = true;
     track(trimTex);
     trimStoneMat.map = trimTex;
-    trimStoneMat.needsUpdate = true;
 
-    const vaultTex = tex.clone();
+    const vaultTex = new THREE.Texture(img);
     vaultTex.colorSpace = THREE.SRGBColorSpace;
     vaultTex.wrapS = THREE.RepeatWrapping;
     vaultTex.wrapT = THREE.RepeatWrapping;
@@ -1045,23 +931,20 @@ export function mountGreatHallWebglStage(
     vaultTex.needsUpdate = true;
     track(vaultTex);
     vaultStoneMat.map = vaultTex;
-    vaultStoneMat.needsUpdate = true;
     requestRender();
   });
 
-  texLoader.load(hallTextureUrls.weatheredOakWood, (tex) => {
-    if (disposed) {
-      tex.dispose();
-      return;
-    }
+  loadCachedImageElement(hallTextureUrls.weatheredOakWood, (img) => {
+    if (disposed) return;
+    const tex = new THREE.Texture(img);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(2, 2);
     tex.anisotropy = maxAniso;
+    tex.needsUpdate = true;
     track(tex);
     englishOakMat.map = tex;
-    englishOakMat.needsUpdate = true;
     requestRender();
   });
 
@@ -1140,11 +1023,15 @@ export function mountGreatHallWebglStage(
   vaultShellMesh.position.set(0, 0, -31.5);
   scene.add(vaultShellMesh);
 
+  const staticArchGroup = new THREE.Group();
+  staticArchGroup.name = 'GreatHallStaticArchitecture';
+  scene.add(staticArchGroup);
+
   const ridgeRibGeo = track(new THREE.CylinderGeometry(0.14, 0.14, 72, 8));
   const ridgeRibMesh = new THREE.Mesh(ridgeRibGeo, trimStoneMat);
   ridgeRibMesh.rotation.x = Math.PI * 0.5;
   ridgeRibMesh.position.set(0, 13.71, -31.5);
-  scene.add(ridgeRibMesh);
+  staticArchGroup.add(ridgeRibMesh);
 
   const endWallGroup = new THREE.Group();
   endWallGroup.position.set(0, 0, -64.2);
@@ -1157,26 +1044,26 @@ export function mountGreatHallWebglStage(
   const apsePlateMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xd8cbb4,
+      map: placeholderWhiteTex,
       emissive: 0x6e532b,
+      emissiveMap: placeholderWhiteTex,
       emissiveIntensity: 0.35,
       roughness: 0.65,
       metalness: 0.02,
     })
   );
-  // Load far stained-glass apse and heal the bottom-center baked wizard hat tip from 0:55 crop
-  {
-    const apseImg = new Image();
-    apseImg.decoding = 'async';
-    apseImg.onload = () => {
-      if (disposed) return;
-      const cw = 1024;
-      const ch = 768;
-      const c = document.createElement('canvas');
-      c.width = cw;
-      c.height = ch;
-      const cx = c.getContext('2d');
-      if (cx) {
-        cx.drawImage(apseImg, 0, 0, cw, ch);
+  // Load far stained-glass apse (cached) and heal the bottom-center baked wizard hat tip from 0:55 crop
+  loadCachedImageElement(hallTextureUrls.farStainedGlassApse, (apseImg) => {
+    if (disposed) return;
+    const healedCanvas = getOrBuildCachedApseCanvas(
+      hallTextureUrls.farStainedGlassApse,
+      apseImg,
+      (c, src) => {
+        const cw = c.width;
+        const ch = c.height;
+        const cx = c.getContext('2d');
+        if (!cx) return;
+        cx.drawImage(src, 0, 0, cw, ch);
         // Heal bottom-center hat tip silhouette (x: 39%..56%, y: 80%..100%) using clean upper stained-glass lancets & stone dado
         const patchX = Math.round(cw * 0.385);
         const patchW = Math.round(cw * 0.175);
@@ -1196,20 +1083,18 @@ export function mountGreatHallWebglStage(
         cx.fillRect(patchX, patchY, patchW, patchH);
         cx.restore();
       }
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = maxAniso;
-      track(tex);
-      apsePlateMat.color.setHex(0xffffff);
-      apsePlateMat.map = tex;
-      apsePlateMat.emissive.setHex(0xffe6b3);
-      apsePlateMat.emissiveMap = tex;
-      apsePlateMat.emissiveIntensity = 0.54;
-      apsePlateMat.needsUpdate = true;
-      requestRender();
-    };
-    apseImg.src = hallTextureUrls.farStainedGlassApse;
-  }
+    );
+    const tex = new THREE.CanvasTexture(healedCanvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAniso;
+    track(tex);
+    apsePlateMat.color.setHex(0xffffff);
+    apsePlateMat.map = tex;
+    apsePlateMat.emissive.setHex(0xffe6b3);
+    apsePlateMat.emissiveMap = tex;
+    apsePlateMat.emissiveIntensity = 0.68;
+    requestRender();
+  });
 
   const apsePlateGeo = track(new THREE.PlaneGeometry(14.6, 11.2));
   const apsePlateMesh = new THREE.Mesh(apsePlateGeo, apsePlateMat);
@@ -1223,7 +1108,7 @@ export function mountGreatHallWebglStage(
   const dais2 = new THREE.Mesh(daisStep2Geo, trimStoneMat);
   dais2.position.set(0, 0.33, 1.0);
   endWallGroup.add(dais1, dais2);
-  scene.add(endWallGroup);
+  staticArchGroup.add(endWallGroup);
 
   const backWallGroup = new THREE.Group();
   backWallGroup.position.set(0, 0, 3.25);
@@ -1289,7 +1174,7 @@ export function mountGreatHallWebglStage(
   roseStoneRim.position.set(0, 9.65, -0.15);
   backWallGroup.add(tympanumArch, tympanumFrame, roseGlass, roseStoneRim);
 
-  scene.add(backWallGroup);
+  staticArchGroup.add(backWallGroup);
 
   const candleHaloTex = track(createCandleHaloTexture());
   const staticHaloAnchors: Array<{ x: number; y: number; z: number; sx: number; sy: number }> = [];
@@ -1374,7 +1259,7 @@ export function mountGreatHallWebglStage(
         sy: 1.15,
       });
 
-      scene.add(pierGroup);
+      staticArchGroup.add(pierGroup);
     }
 
     const archSpan = new THREE.Group();
@@ -1384,7 +1269,7 @@ export function mountGreatHallWebglStage(
     const boss = new THREE.Mesh(bossGeo, antiqueBrassMat);
     boss.position.set(0, 13.64, 0);
     archSpan.add(boss);
-    scene.add(archSpan);
+    staticArchGroup.add(archSpan);
   }
 
   const bayCentersZ = [-13.5, -27.5, -41.5, -55.5];
@@ -1425,7 +1310,7 @@ export function mountGreatHallWebglStage(
     const centerBoss = new THREE.Mesh(bossGeo, antiqueBrassMat);
     centerBoss.position.set(0, 13.64, 0);
     xRibGroup.add(centerBoss);
-    scene.add(xRibGroup);
+    staticArchGroup.add(xRibGroup);
 
     for (const sideSign of [-1, 1] as const) {
       const glassMat = sideSign === 1 ? rightClerestoryMat : leftClerestoryMat;
@@ -1440,7 +1325,7 @@ export function mountGreatHallWebglStage(
         const stoneHood = new THREE.Mesh(clerestoryFrameGeo, trimStoneMat);
         stoneHood.position.set(0, 1.025, 0.03);
         winGroup.add(pane, topArch, stoneHood);
-        scene.add(winGroup);
+        staticArchGroup.add(winGroup);
       }
 
       if (sideSign === 1) {
@@ -1448,7 +1333,7 @@ export function mountGreatHallWebglStage(
         beam.position.set(2.15, 5.35, bz);
         beam.rotation.z = 0.55;
         beam.rotation.y = 0.12;
-        scene.add(beam);
+        staticArchGroup.add(beam);
       }
     }
   }
@@ -1465,7 +1350,7 @@ export function mountGreatHallWebglStage(
     vDado.position.set(sideSign * 6.42, 1.08, -1.55);
     const vCornice = new THREE.Mesh(vestibuleCorniceGeo, trimStoneMat);
     vCornice.position.set(sideSign * 6.38, 6.56, -1.55);
-    scene.add(vWall, vDado, vCornice);
+    staticArchGroup.add(vWall, vDado, vCornice);
 
     // Clerestory stained-glass lancets in the entrance vestibule (`z = -3.1m` and `z = +1.75m`)
     const glassMat = sideSign === 1 ? rightClerestoryMat : leftClerestoryMat;
@@ -1479,7 +1364,7 @@ export function mountGreatHallWebglStage(
       const stoneHood = new THREE.Mesh(clerestoryFrameGeo, trimStoneMat);
       stoneHood.position.set(0, 1.025, 0.03);
       winGroup.add(pane, topArch, stoneHood);
-      scene.add(winGroup);
+      staticArchGroup.add(winGroup);
     }
   }
   // Entrance vestibule ceiling X-groin ribs (`z = -1.65m`) + warm entrance sconce fill light
@@ -1492,7 +1377,7 @@ export function mountGreatHallWebglStage(
     const vBoss = new THREE.Mesh(bossGeo, antiqueBrassMat);
     vBoss.position.set(0, 13.64, 0);
     vRibGroup.add(vBoss);
-    scene.add(vRibGroup);
+    staticArchGroup.add(vRibGroup);
   }
 
   // ── 4. Eight `0:55` Glowing Golden-Rimmed Gothic Portals + Pure Cyan Neon Icons + World Vistas ─
@@ -1645,6 +1530,7 @@ export function mountGreatHallWebglStage(
     const iconMesh = new THREE.Mesh(neonIconPlaneGeo, iconMat);
     iconMesh.position.set(-sideSign * 0.14, 3.52, 0);
     iconMesh.rotation.y = sideSign === -1 ? Math.PI * 0.43 : -Math.PI * 0.43;
+    iconMesh.userData.dynamic = true;
     archGroup.add(iconMesh);
     neonIconMats.set(arch.subjectId, iconMat);
     neonIconMeshes.set(arch.subjectId, iconMesh);
@@ -1671,14 +1557,16 @@ export function mountGreatHallWebglStage(
       new THREE.MeshBasicMaterial({
         map: spillTex,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.54,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     const spillPlane = new THREE.Mesh(floorReflectionPoolGeo, spillMat);
     spillPlane.rotation.x = -Math.PI * 0.5;
-    spillPlane.position.set(-sideSign * 2.45, 0.024, 0);
+    spillPlane.scale.set(1.22, 1.15, 1);
+    spillPlane.position.set(-sideSign * 2.55, 0.024, 0);
+    spillPlane.userData.dynamic = true;
     archGroup.add(spillPlane);
     thresholdSpillMats.set(arch.subjectId, spillMat);
 
@@ -1689,6 +1577,7 @@ export function mountGreatHallWebglStage(
     const vistaMat = track(
       new THREE.MeshBasicMaterial({
         color: new THREE.Color(arch.portalGlowHex),
+        map: placeholderWhiteTex,
         fog: false,
       })
     );
@@ -1698,12 +1587,10 @@ export function mountGreatHallWebglStage(
       vistaMat.color.setHex(0xffffff);
       vistaMat.map = cachedVista;
     } else {
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => {
+      loadCachedImageElement(chamberTexUrl, (img) => {
         if (disposed) return;
-        const potW = isSoftwareGl ? 512 : 1024;
-        const potH = isSoftwareGl ? 256 : 512;
+        const potW = 1024;
+        const potH = 512;
         const c = document.createElement('canvas');
         c.width = potW;
         c.height = potH;
@@ -1728,15 +1615,14 @@ export function mountGreatHallWebglStage(
         vistaTexCache.set(cacheKey, potTex);
         vistaMat.color.setHex(0xffffff);
         vistaMat.map = potTex;
-        vistaMat.needsUpdate = true;
         requestRender();
-      };
-      img.src = chamberTexUrl;
+      });
     }
 
     const vistaAlcove = new THREE.Mesh(alcovePanoramaGeo, vistaMat);
     vistaAlcove.position.set(sideSign * 1.85, 3.38, -0.4);
     vistaAlcove.rotation.y = sideSign === -1 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    vistaAlcove.userData.dynamic = true;
     archGroup.add(vistaAlcove);
 
     const innerFloor = new THREE.Mesh(alcoveFloorGeo, floorMat);
@@ -1744,7 +1630,7 @@ export function mountGreatHallWebglStage(
     innerFloor.position.set(sideSign * 1.85, 0.012, 0);
     archGroup.add(innerFloor);
 
-    scene.add(archGroup);
+    staticArchGroup.add(archGroup);
   }
 
   // ── 5. Two-Tier Antique Bronze & Brass Crown Chandeliers + 64 Instanced Floating Wax Candles ─
@@ -1759,11 +1645,12 @@ export function mountGreatHallWebglStage(
   const chandSpokeGeo = track(new THREE.CylinderGeometry(0.013, 0.013, chandStrutLen, 5));
   const chandFinialGeo = track(new THREE.ConeGeometry(0.11, 0.28, 8));
 
-  const chandelierZonesZ = [-10.2, -23.5, -37.5, -51.5];
+  // Positioned cleanly over each bay so the front chandelier pair sits inside the upper 0:55 frame (never clipped by top edge)
+  const chandelierZonesZ = [-15.2, -28.5, -42.0, -55.2];
   for (const cz of chandelierZonesZ) {
     for (const sideSign of [-1, 1] as const) {
       const chand = new THREE.Group();
-      chand.position.set(sideSign * 3.72, 6.15, cz);
+      chand.position.set(sideSign * 3.55, 5.85, cz);
 
       const lowerRing = new THREE.Mesh(chandLowerRingGeo, wroughtIronMat);
       lowerRing.rotation.x = Math.PI * 0.5;
@@ -1805,8 +1692,8 @@ export function mountGreatHallWebglStage(
         chand.add(stick, fl);
         if (k % 3 === 0) {
           staticHaloAnchors.push({
-            x: sideSign * 3.72 + rx,
-            y: 6.15 + 0.27,
+            x: sideSign * 3.55 + rx,
+            y: 5.85 + 0.27,
             z: cz + rz,
             sx: 0.85,
             sy: 0.85,
@@ -1824,16 +1711,19 @@ export function mountGreatHallWebglStage(
         chand.add(stick, fl);
       }
       staticHaloAnchors.push({
-        x: sideSign * 3.72,
-        y: 6.15 + 0.42,
+        x: sideSign * 3.55,
+        y: 5.85 + 0.42,
         z: cz,
         sx: 1.95,
         sy: 1.25,
       });
 
-      scene.add(chand);
+      staticArchGroup.add(chand);
     }
   }
+
+  // Collapse static cathedral stone piers, arches, ribs, walls, and chandeliers by material into ~12 draw calls
+  mergeStaticGroupByMaterial(staticArchGroup, track);
 
   const FLOATING_CANDLE_COUNT = 64;
   const floatBodyGeo = track(new THREE.CylinderGeometry(0.035, 0.038, 0.44, 8));
@@ -1925,33 +1815,14 @@ export function mountGreatHallWebglStage(
   };
   updateFloatingCandles(0, Boolean(options.reducedMotion), 0);
 
-  // ── 6. Full 3D Articulated Odysseus Rig (`0:55` Film Match from All 360° & Vertical Angles) ─
-  const wizShadowTex = track(createDirectionalWizardShadowTexture());
-  const wizShadowMat = track(
-    new THREE.MeshBasicMaterial({
-      map: wizShadowTex,
-      transparent: true,
-      opacity: 0.78,
-      depthWrite: false,
-    })
-  );
-  const wizShadowPlane = new THREE.Mesh(
-    track(new THREE.PlaneGeometry(3.05, 3.05)),
-    wizShadowMat
-  );
-  wizShadowPlane.rotation.x = -Math.PI * 0.5;
-  wizShadowPlane.position.set(-0.42, 0.014, 0.44);
-  scene.add(wizShadowPlane);
+  // ── 6. Odysseus Explorer v4 Avatar Mount (permanent default; zero legacy procedural rig allocated) ─
 
-  const odysseusRig = track(createOdysseus3DRig(maxAniso, isSoftwareGl));
-  scene.add(odysseusRig.group);
-
-  // ── 7. Sunlit & Candlelit Oxford Cathedral Lighting Rig (Zero-Glare Calibrated, Localized Halos Only) ─
-  const hemiLight = new THREE.HemisphereLight(0xd9c5a0, 0x423526, 0.44);
+  // ── 7. Sunlit & Candlelit Oxford Cathedral Lighting Rig (0:55 Match Contrast + Subtle Cloak Rim) ─
+  const hemiLight = new THREE.HemisphereLight(0xdecba6, 0x453726, 0.54);
   hemiLight.position.set(0, 14, -30);
   scene.add(hemiLight);
 
-  const sunKeyLight = new THREE.DirectionalLight(0xffdca0, 1.04);
+  const sunKeyLight = new THREE.DirectionalLight(0xffdca0, 1.22);
   sunKeyLight.position.set(13, 17, -22);
   sunKeyLight.target.position.set(-1.5, 0, -32);
   scene.add(sunKeyLight.target);
@@ -1970,46 +1841,46 @@ export function mountGreatHallWebglStage(
   }
   scene.add(sunKeyLight);
 
-  const coolFillLight = new THREE.DirectionalLight(0x93acc8, 0.28);
+  const coolFillLight = new THREE.DirectionalLight(0x8eb4cc, 0.34);
   coolFillLight.position.set(-12, 11, -28);
   coolFillLight.target.position.set(2, 2, -30);
   scene.add(coolFillLight, coolFillLight.target);
 
-  const altarRimLight = new THREE.DirectionalLight(0xffbe68, 0.52);
+  const altarRimLight = new THREE.DirectionalLight(0xffbe68, 0.58);
   altarRimLight.position.set(0, 8.5, -64);
   altarRimLight.target.position.set(0, 1.5, -20);
   scene.add(altarRimLight, altarRimLight.target);
 
+  // Pre-registered Odysseus staff sun PointLight so `NUM_POINT_LIGHTS` is invariant from frame 0 (zero shader recompile!)
+  const odysseusStaffSunLight = new THREE.PointLight(0xffd27d, 0, 9.5, 2.0);
+  odysseusStaffSunLight.name = 'OdysseusV4SunCoreLight';
+  odysseusStaffSunLight.visible = !isSoftwareGl;
+  scene.add(odysseusStaffSunLight);
+
+  // Localized warm-gold rim & cool midnight-teal fill following Odysseus so his cloak folds & sun emblem read clearly like 0:55
+  const odysseusBackRimLight = new THREE.PointLight(0xffdca0, 1.65, 8.5, 1.7);
+  odysseusBackRimLight.position.set(1.5, 2.55, HALL_START_Z + 2.1);
+  const odysseusTealFillLight = new THREE.PointLight(0x3a8ca8, 0.95, 7.5, 1.8);
+  odysseusTealFillLight.position.set(-1.6, 1.85, HALL_START_Z + 2.0);
+  scene.add(odysseusBackRimLight, odysseusTealFillLight);
+
+  // Consolidated 2-light warm nave chandelier rig (wide-range paired lights matching 4-bay warmth at half the per-pixel light cost)
   const bayLights = [
-    new THREE.PointLight(0xffbe66, 1.75, 19, 1.75),
-    new THREE.PointLight(0xffb34d, 1.95, 23, 1.75),
-    new THREE.PointLight(0xffb34d, 1.85, 23, 1.75),
-    new THREE.PointLight(0xf5a13b, 1.75, 23, 1.75),
+    new THREE.PointLight(0xffbb5c, 2.2, 28, 1.65),
+    new THREE.PointLight(0xffb148, 2.05, 30, 1.65),
   ];
-  bayLights[0].position.set(0, 5.6, -1.2);
-  bayLights[1].position.set(-3.2, 5.8, -13.5);
-  bayLights[2].position.set(3.2, 5.8, -27.5);
-  bayLights[3].position.set(0, 6.0, -41.5);
+  bayLights[0].position.set(-1.4, 5.8, -11.0);
+  bayLights[1].position.set(1.4, 5.9, -29.0);
   bayLights.forEach((l) => scene.add(l));
 
   const bundledV4Url = options.bundledV4ModelUrl ?? `./${ODYSSEUS_V4_ASSET_REL_PATH}`;
   const isDevSessionOverride = () => import.meta.env.DEV && isDevGlbSessionActive();
-  const isDevRollbackToLegacy = () =>
-    isDevSessionOverride() && getDevGlbSessionState().forceLegacyOriginal;
-
-  const legacyWizardRoots: readonly THREE.Object3D[] = [odysseusRig.group, wizShadowPlane];
-  if (!isDevRollbackToLegacy()) {
-    hideLegacy(legacyWizardRoots);
-    if (odysseusRig.staffPointLight) {
-      odysseusRig.staffPointLight.intensity = 0;
-    }
-  }
+  const legacyWizardRoots: readonly THREE.Object3D[] = [];
 
   // ── 8. Navigation State, Unbounded 360° + Floor-to-Vault Camera & Software-WebGL Paced Loop ─
   const navState = createGreatHallNavigationState(options.returningFromSubjectId);
   let lastAimedRef: AimedArchwayMatch | null = null;
 
-  let disposed = false;
   let frameId = 0;
   let isSoftwareTimer = false;
   let lastTickMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -2025,6 +1896,7 @@ export function mountGreatHallWebglStage(
   let v4Mode: 'drive' | 'goal' | 'wheel' | 'stop' = 'stop';
   let v4DriveRight = 0;
   let v4DriveForward = 0;
+  let v4DriveSprint = false;
   let v4GoalTarget: { x: number; z: number; subjectId?: SubjectId } | null = null;
   let v4SelectedArchwayId: SubjectId | undefined = options.returningFromSubjectId ?? undefined;
   let v4WasOnPadId: SubjectId | null = null;
@@ -2034,11 +1906,18 @@ export function mountGreatHallWebglStage(
     v4Mode = 'stop';
     v4DriveRight = 0;
     v4DriveForward = 0;
+    v4DriveSprint = false;
     v4GoalTarget = null;
   };
-  const v4TouchRoute = createV4TouchRoute(navState, clearV4ManualInput, (u) =>
-    applyGreatHallScrollThrust(navState, u, lastAimedRef, { isTouchWheel: true })
-  );
+  const v4TouchRoute = createV4TouchRoute(navState, clearV4ManualInput, (u, opts) => {
+    const suppressScrollSprint = Boolean(devGlbRuntime?.shouldSuppressScrollSprintBoost());
+    applyGreatHallScrollThrust(navState, u, lastAimedRef, {
+      isTouchWheel: opts?.isTouchWheel ?? true,
+      isDesktopWheel: opts?.isDesktopWheel,
+      sprintHeld: opts?.sprintHeld,
+      disableScrollSprintBoost: suppressScrollSprint || undefined,
+    });
+  });
 
   const isOnGreatHallArchwayPad = (
     wx: number,
@@ -2049,10 +1928,11 @@ export function mountGreatHallWebglStage(
     return onSide && Math.abs(wz - arch.worldZ) <= 2.15;
   };
 
-  let stageLoopReady = false;
   let renderInFlight = false;
   let softwareLoopRunning = false;
   let renderQueued = false;
+
+  const shadowScheduler = createShadowMapScheduler({ minIntervalMs: 32 });
 
   const ensureCharacterRuntimeSync = (): GreatHallGlbCharacterRuntime | null => {
     if (disposed) return null;
@@ -2063,7 +1943,10 @@ export function mountGreatHallWebglStage(
         () => {
           if (stageLoopReady) requestRender();
         },
-        { legacyRoots: legacyWizardRoots }
+        {
+          legacyRoots: legacyWizardRoots,
+          sharedSunLight: odysseusStaffSunLight,
+        }
       );
     }
     return devGlbRuntime;
@@ -2074,9 +1957,6 @@ export function mountGreatHallWebglStage(
     if (!rt) return false;
     if (isDevSessionOverride()) {
       const sess = getDevGlbSessionState();
-      if (sess.forceLegacyOriginal) {
-        return false;
-      }
       if (sess.cachedAsset) {
         const mountedSync = rt.mountFromSessionTemplateIfAvailable();
         if (!mountedSync) {
@@ -2089,7 +1969,7 @@ export function mountGreatHallWebglStage(
   };
 
   // Synchronously mount cached bundled v4 (or dev override) BEFORE compiler prewarm and frame 0
-  if (!tryMountBundledOrDevCharacter() && !isDevRollbackToLegacy()) {
+  if (!tryMountBundledOrDevCharacter()) {
     void ensureBundledOdysseusV4Loaded(bundledV4Url).catch(() => {
       // Handled via reactive bundled loader error state & UI retry cover
     });
@@ -2097,19 +1977,13 @@ export function mountGreatHallWebglStage(
 
   const unsubscribeBundledV4 = subscribeBundledOdysseusV4(() => {
     if (disposed) return;
-    if (
-      isDevSessionOverride() &&
-      (getDevGlbSessionState().cachedAsset !== null || getDevGlbSessionState().forceLegacyOriginal)
-    ) {
+    if (isDevSessionOverride() && getDevGlbSessionState().cachedAsset !== null) {
       return;
     }
     const rt = ensureCharacterRuntimeSync();
     if (!rt || rt.isExplorerV4Active()) return;
     if (rt.mountFromBundledTemplateIfAvailable()) {
-      hideLegacy(legacyWizardRoots);
-      if (odysseusRig.staffPointLight) {
-        odysseusRig.staffPointLight.intensity = 0;
-      }
+      shadowScheduler.markDirty();
       clearV4ManualInput();
       ensureMotionLoop();
       requestRender();
@@ -2137,7 +2011,7 @@ export function mountGreatHallWebglStage(
   }
 
   const handleResize = () => {
-    if (disposed) return;
+    if (disposed || contextRecovery.isLost()) return;
     const w = Math.max(320, container.clientWidth || window.innerWidth);
     const h = Math.max(320, container.clientHeight || window.innerHeight);
     camera.aspect = w / h;
@@ -2172,6 +2046,7 @@ export function mountGreatHallWebglStage(
     Math.abs(navState.targetGazePitch - navState.gazePitch) > 0.004;
 
   const afterDraw = (cb: () => void) => {
+    if (disposed || contextRecovery.isLost()) return;
     const gl = renderer.getContext() as WebGL2RenderingContext | null;
     if (!gl || typeof gl.fenceSync !== 'function') {
       isSoftwareTimer = true;
@@ -2182,7 +2057,7 @@ export function mountGreatHallWebglStage(
     gl.flush();
     let pollCount = 0;
     const poll = () => {
-      if (disposed) {
+      if (disposed || contextRecovery.isLost()) {
         if (sync) gl.deleteSync(sync);
         return;
       }
@@ -2213,7 +2088,7 @@ export function mountGreatHallWebglStage(
   }));
 
   const stepAndDraw = () => {
-    if (disposed) return;
+    if (disposed || contextRecovery.isLost()) return;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const isTabHidden =
       typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -2301,6 +2176,7 @@ export function mountGreatHallWebglStage(
                 const dirX = fwdX * v4DriveForward + rightX * v4DriveRight;
                 const dirZ = fwdZ * v4DriveForward + rightZ * v4DriveRight;
                 const amount = Math.min(1, Math.hypot(v4DriveRight, v4DriveForward));
+                const driveWorldMps = v4DriveSprint ? 6.8 : 4.3;
                 const step = v4Travel.step({
                   dt: dtStep,
                   now: nowSec,
@@ -2309,6 +2185,9 @@ export function mountGreatHallWebglStage(
                   z: dirZ,
                   amount,
                   measured: v4MeasuredPace,
+                  maxPace: v4MeasuredPace
+                    ? undefined
+                    : driveWorldMps / Math.max(0.5, v4UnitsPerModelM),
                 });
                 const reqDist = step.meters * v4UnitsPerModelM;
                 if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
@@ -2338,6 +2217,7 @@ export function mountGreatHallWebglStage(
                   z: dz,
                   remaining: distWorld / v4UnitsPerModelM,
                   measured: v4MeasuredPace,
+                  maxPace: v4MeasuredPace ? undefined : 4.1 / Math.max(0.5, v4UnitsPerModelM),
                 });
                 const reqDist = step.meters * v4UnitsPerModelM;
                 if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
@@ -2631,8 +2511,7 @@ export function mountGreatHallWebglStage(
 
     // Character runtime: advances single AnimationMixer strictly once per simulation tick
     // and prevents ANY legacy procedural wizard draw in normal play (even while loading/retrying).
-    const allowLegacyFallback = isDevSessionOverride();
-    let showOriginalWizard = allowLegacyFallback && !isExplorerV4;
+    const allowDevOverride = isDevSessionOverride();
     let devGlbSnapshot: HallGlbRuntimeSnapshot | null = null;
     if (devGlbRuntime) {
       const movingNow =
@@ -2733,38 +2612,15 @@ export function mountGreatHallWebglStage(
         effectClockSec: navState.timeSec,
         onStage: true,
       });
-      showOriginalWizard = allowLegacyFallback ? glbTick.showOriginalWizard : false;
       devGlbSnapshot = glbTick.snapshot;
     }
 
-    if (showOriginalWizard) {
-      // Position & animate original 3D Odysseus rig (default and automatic fallback)
-      odysseusRig.group.visible = true;
-      wizShadowPlane.visible = true;
-      odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
-      odysseusRig.group.rotation.y = navState.wizardBodyYaw;
-      updateOdysseus3DRig(odysseusRig, {
-        stridePhaseRad: navState.stridePhaseRad,
-        strideAmplitude01: res.strideAmplitude01,
-        sprintBlend01: res.sprintBlend01,
-        turnLeanRad: navState.turnLeanRad,
-        idleTimeSec: navState.timeSec,
-        headYawOffsetRad: navState.headLookYawOffsetRad,
-        headPitchOffsetRad: navState.headLookPitchOffsetRad,
-      });
-    } else {
-      hideLegacy(legacyWizardRoots);
-      if (odysseusRig.staffPointLight) {
-        odysseusRig.staffPointLight.intensity = 0;
-      }
-    }
-
-    wizShadowPlane.position.set(navState.wizardX - 0.42, 0.014, navState.wizardZ + 0.44);
+    odysseusBackRimLight.position.set(navState.wizardX + 1.5, 2.55, navState.wizardZ + 2.1);
+    odysseusTealFillLight.position.set(navState.wizardX - 1.6, 1.85, navState.wizardZ + 2.0);
 
     const baseBayZ = Math.round(navState.wizardZ / 14) * 14;
-    bayLights[0].position.z = clampHall(baseBayZ + 7, -58, -6);
-    bayLights[1].position.z = clampHall(baseBayZ - 7, -58, -6);
-    bayLights[2].position.z = clampHall(baseBayZ - 21, -60, -10);
+    bayLights[0].position.z = clampHall(baseBayZ - 4, -56, -7);
+    bayLights[1].position.z = clampHall(baseBayZ - 22, -60, -20);
 
     if (!reduced) {
       updateFloatingCandles(navState.timeSec, false, navState.gazeYaw);
@@ -2800,6 +2656,20 @@ export function mountGreatHallWebglStage(
     if (devGlbRuntime) {
       devGlbRuntime.assertNoLegacyWizardDraw(legacyWizardRoots);
     }
+    if (!isSoftwareGl && renderer.shadowMap.enabled) {
+      if (
+        shadowScheduler.shouldUpdateShadowMap({
+          actorX: navState.wizardX,
+          actorZ: navState.wizardZ,
+          actorYaw: navState.wizardBodyYaw,
+          actorVisible: Boolean(devGlbRuntime?.isExplorerV4Active()),
+          dynamicContentMoving: false,
+          nowMs: lastTickMs,
+        })
+      ) {
+        renderer.shadowMap.needsUpdate = true;
+      }
+    }
     renderer.render(scene, camera);
 
     for (let i = 0; i < GREAT_HALL_ARCHWAYS.length; i++) {
@@ -2834,9 +2704,7 @@ export function mountGreatHallWebglStage(
     }
 
     const avatarReady =
-      isExplorerV4 ||
-      (allowLegacyFallback &&
-        (showOriginalWizard || devGlbSnapshot?.status === 'loaded'));
+      isExplorerV4 || (allowDevOverride && devGlbSnapshot?.status === 'loaded');
 
     onFrame({
       portals: portalsBuffer,
@@ -2859,13 +2727,24 @@ export function mountGreatHallWebglStage(
     });
   };
 
+  function cancelScheduledLoop() {
+    if (isSoftwareTimer) {
+      window.clearTimeout(frameId);
+    } else {
+      window.cancelAnimationFrame(frameId);
+    }
+    frameId = 0;
+    softwareLoopRunning = false;
+    renderQueued = false;
+  }
+
   function tick() {
-    if (disposed) return;
+    if (disposed || contextRecovery.isLost()) return;
     renderQueued = false;
     renderInFlight = true;
     stepAndDraw();
     renderInFlight = false;
-    if (disposed) return;
+    if (disposed || contextRecovery.isLost()) return;
     if (isSoftwareGl) {
       if (isNavMotionActive() || renderQueued) {
         softwareLoopRunning = true;
@@ -2880,7 +2759,16 @@ export function mountGreatHallWebglStage(
   }
 
   function ensureMotionLoop() {
-    if (!stageLoopReady || disposed || !isSoftwareGl || softwareLoopRunning || renderInFlight) return;
+    if (
+      !stageLoopReady ||
+      disposed ||
+      contextRecovery.isLost() ||
+      !isSoftwareGl ||
+      softwareLoopRunning ||
+      renderInFlight
+    ) {
+      return;
+    }
     softwareLoopRunning = true;
     lastTickMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     isSoftwareTimer = false;
@@ -2888,12 +2776,54 @@ export function mountGreatHallWebglStage(
   }
 
   function requestRender() {
-    if (!stageLoopReady || disposed || !isSoftwareGl) return;
+    if (!stageLoopReady || disposed || contextRecovery.isLost() || !isSoftwareGl) return;
     renderQueued = true;
     if (!softwareLoopRunning && !renderInFlight) {
       ensureMotionLoop();
     }
   }
+
+  const contextRecovery = attachWebglContextRecovery({
+    canvas: renderer.domElement,
+    isDisposed: () => disposed,
+    onLost: () => {
+      cancelScheduledLoop();
+      sharedLease.invalidateForContextLoss();
+      v4TouchRoute.end(true);
+      clearV4ManualInput();
+      options.onContextLossChange?.(true);
+    },
+    onRestored: () => {
+      const w = Math.max(320, container.clientWidth || window.innerWidth);
+      const h = Math.max(320, container.clientHeight || window.innerHeight);
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      rebuildEnvironment();
+      markSceneGpuResourcesNeedsUpdate(scene);
+      shadowScheduler.markDirty();
+      renderer.shadowMap.needsUpdate = true;
+      if (!isSoftwareGl) {
+        try {
+          renderer.compile(scene, camera);
+        } catch {
+          // Ignore driver-specific compile glitches during recovery
+        }
+      }
+      lastTickMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      options.onContextLossChange?.(false);
+      stepAndDraw();
+      if (isSoftwareGl) {
+        if (isNavMotionActive()) {
+          ensureMotionLoop();
+        }
+      } else {
+        isSoftwareTimer = false;
+        frameId = window.requestAnimationFrame(tick);
+      }
+    },
+  });
 
   stageLoopReady = true;
   stepAndDraw();
@@ -2908,14 +2838,26 @@ export function mountGreatHallWebglStage(
   return {
     applyScrollThrust(
       thrustUnits: number,
-      thrustOpts?: { sprintHeld?: boolean; isContinuousKey?: boolean; isTouchWheel?: boolean }
+      thrustOpts?: {
+        sprintHeld?: boolean;
+        isContinuousKey?: boolean;
+        isTouchWheel?: boolean;
+        isDesktopWheel?: boolean;
+      }
     ) {
       if (thrustUnits < 0) {
         deliberateFocusSubjectId = null;
       }
-      if (devGlbRuntime?.isExplorerV4Active() && thrustOpts?.isTouchWheel) {
+      if (
+        devGlbRuntime?.isExplorerV4Active() &&
+        (thrustOpts?.isTouchWheel || thrustOpts?.isDesktopWheel)
+      ) {
         if (navState.crossingSubjectId) return;
-        v4TouchRoute.push(thrustUnits);
+        v4TouchRoute.push(thrustUnits, {
+          isTouchWheel: Boolean(thrustOpts?.isTouchWheel),
+          isDesktopWheel: Boolean(thrustOpts?.isDesktopWheel),
+          sprintHeld: thrustOpts?.sprintHeld,
+        });
         ensureMotionLoop();
         return;
       }
@@ -2984,6 +2926,7 @@ export function mountGreatHallWebglStage(
     aimAtArchway(subjectId: SubjectId) {
       if (navState.crossingSubjectId) return;
       v4TouchRoute.end(false);
+      navState.desktopWheelSteerSign = 0;
       navState.autoGlideSubjectId = null;
       deliberateFocusSubjectId = subjectId;
       v4SelectedArchwayId = subjectId;
@@ -3005,13 +2948,26 @@ export function mountGreatHallWebglStage(
     resetToIntroFraming() {
       v4TouchRoute.end(true);
       navState.autoGlideSubjectId = null;
+      navState.crossingSubjectId = null;
+      navState.crossingProgress01 = 0;
+      navState.desktopWheelSteerSign = 0;
+      navState.walkSpeedMps = 0;
+      navState.sprintBlend01 = 0;
       deliberateFocusSubjectId = null;
+      v4SelectedArchwayId = undefined;
+      lastAimedRef = null;
       hadFiniteDestination = false;
       v4Travel.reset();
       v4Mode = 'stop';
       v4DriveRight = 0;
       v4DriveForward = 0;
       v4GoalTarget = null;
+      navState.wizardX = 0;
+      navState.wizardZ = HALL_START_Z;
+      navState.targetWizardX = 0;
+      navState.targetWizardZ = HALL_START_Z;
+      navState.parallaxX = 0;
+      navState.parallaxY = 0;
       navState.cursorSteerX = null;
       navState.cursorSteerY = null;
       navState.pitchDrivenByCursor = false;
@@ -3021,6 +2977,8 @@ export function mountGreatHallWebglStage(
       navState.gazeYaw = 0;
       navState.wizardBodyYaw = 0;
       devGlbRuntime?.markPositionReset();
+      shadowScheduler.markDirty();
+      stepAndDraw();
       requestRender();
     },
     getState() {
@@ -3047,11 +3005,13 @@ export function mountGreatHallWebglStage(
       v4Travel.wheel(signedModelMeters, nowSec);
       ensureMotionLoop();
     },
-    setV4Drive(moveRight: number, moveForward: number, active: boolean) {
+    setV4Drive(moveRight: number, moveForward: number, active: boolean, sprintHeld = false) {
       if (!devGlbRuntime?.isExplorerV4Active() || navState.crossingSubjectId) return;
       if (!active || Math.hypot(moveRight, moveForward) < 1e-3) {
         v4DriveRight = 0;
         v4DriveForward = 0;
+        v4DriveSprint = false;
+        navState.sprintHeld = false;
         if (v4Mode === 'drive') {
           v4Mode = 'stop';
           v4Travel.reset();
@@ -3066,6 +3026,8 @@ export function mountGreatHallWebglStage(
       v4GoalTarget = null;
       v4DriveRight = clampHall(moveRight, -1, 1);
       v4DriveForward = clampHall(moveForward, -1, 1);
+      v4DriveSprint = Boolean(sprintHeld);
+      navState.sprintHeld = Boolean(sprintHeld);
       v4Mode = 'drive';
       ensureMotionLoop();
     },
@@ -3075,6 +3037,7 @@ export function mountGreatHallWebglStage(
       v4Mode = 'stop';
       v4DriveRight = 0;
       v4DriveForward = 0;
+      v4DriveSprint = false;
       v4GoalTarget = null;
     },
     ...(import.meta.env.DEV
@@ -3130,20 +3093,17 @@ export function mountGreatHallWebglStage(
       : {}),
     dispose() {
       disposed = true;
+      const wasLost = contextRecovery.isLost();
+      contextRecovery.detach();
       unsubscribeBundledV4();
       v4TouchRoute.end(true);
-      softwareLoopRunning = false;
+      cancelScheduledLoop();
       devGlbRuntime?.dispose();
       devGlbRuntime = null;
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
       window.removeEventListener('resize', handleResize);
-      if (isSoftwareTimer) {
-        window.clearTimeout(frameId);
-      } else {
-        window.cancelAnimationFrame(frameId);
-      }
       for (const d of disposables) {
         try {
           d.dispose();
@@ -3151,15 +3111,8 @@ export function mountGreatHallWebglStage(
           // Ignore
         }
       }
-      renderer.dispose();
-      try {
-        renderer.forceContextLoss();
-      } catch {
-        // Ignore if context already lost
-      }
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
-      }
+      // Keep the warm shared WebGLRenderer alive across normal room navigation; only destroy on context-loss reload
+      sharedLease.release({ forceDestroy: wasLost });
     },
   };
 }

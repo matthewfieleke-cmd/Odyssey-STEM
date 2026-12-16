@@ -1663,5 +1663,119 @@ test('v4 idle gesture scheduler (createExplorer & explorerState): 40 starts = 10
   }
 });
 
+test('Desktop v4 movement supports brisk 4.3 m/s walk, 6.8 m/s Shift sprint via maxPace, and responsive desktop mouse-wheel travel even while cursor-steering', () => {
+  const travel = createTravel();
+  const dt = 1 / 60;
+
+  // 1. Desktop WASD brisk walk (maxPace: 4.3 m/s) accelerates smoothly to ~4.3 m/s
+  let peakWalkSpeed = 0;
+  for (let i = 0; i < 60; i++) {
+    const s = travel.step({
+      dt,
+      now: 1.0 + i * dt,
+      mode: 'drive',
+      x: 0,
+      z: -1,
+      amount: 1,
+      maxPace: 4.3,
+    });
+    peakWalkSpeed = Math.max(peakWalkSpeed, s.meters / dt);
+  }
+  assert.ok(
+    peakWalkSpeed > 4.2 && peakWalkSpeed <= 4.31,
+    `Expected desktop WASD walk ~4.3 m/s, got ${peakWalkSpeed.toFixed(3)}`
+  );
+
+  // 2. Desktop WASD + Shift sprint (maxPace: 6.8 m/s) accelerates smoothly to ~6.8 m/s
+  let peakSprintSpeed = 0;
+  for (let i = 0; i < 60; i++) {
+    const s = travel.step({
+      dt,
+      now: 2.5 + i * dt,
+      mode: 'drive',
+      x: 0,
+      z: -1,
+      amount: 1,
+      maxPace: 6.8,
+    });
+    peakSprintSpeed = Math.max(peakSprintSpeed, s.meters / dt);
+  }
+  assert.ok(
+    peakSprintSpeed > 6.65 && peakSprintSpeed <= 6.81,
+    `Expected desktop Shift sprint ~6.8 m/s, got ${peakSprintSpeed.toFixed(3)}`
+  );
+
+  // 3. Desktop mouse wheel routed via createV4TouchRoute propels ~2.2m per physical wheel notch (100px -> ~0.98 units) even while turning!
+  const nav = createSubjectChamberNavigationState({ initiallyConjured: true });
+  const startZ = nav.wizardZ;
+  const route = createV4TouchRoute(
+    nav,
+    () => travel.reset(),
+    (u, opts) =>
+      applyChamberScrollThrust(nav, u, {
+        isTouchWheel: opts?.isTouchWheel ?? true,
+        sprintHeld: opts?.sprintHeld,
+      })
+  );
+
+  // Simulate 2 physical mouse wheel notches (-100px each -> 100 / 102 = 0.9804 thrustUnits) while cursor steering slightly right
+  nav.cursorSteerX = 0.65;
+  route.push(100 / 102, { isTouchWheel: false, sprintHeld: false });
+  for (let i = 0; i < 6; i++) {
+    stepSubjectChamberState(nav, dt, { subjectId: 'bighistory' });
+    route.afterNavigation();
+  }
+  route.push(100 / 102, { isTouchWheel: false, sprintHeld: false });
+  for (let i = 0; i < 90; i++) {
+    stepSubjectChamberState(nav, dt, { subjectId: 'bighistory' });
+    route.afterNavigation();
+  }
+
+  const traveledM = Math.hypot(nav.wizardX, nav.wizardZ - startZ);
+  assert.ok(
+    traveledM > 3.8 && traveledM < 5.4,
+    `Two desktop mouse-wheel notches should briskly travel ~4.4m even while cursor-steering, got ${traveledM.toFixed(2)}m`
+  );
+
+  // 4. Fine desktop wheel (isDesktopWheel: true) gives crisp bounded steps & curves live when steering mid-walk
+  const fineNav = createSubjectChamberNavigationState({ initiallyConjured: true });
+  const fineStartZ = fineNav.wizardZ;
+  const fineRoute = createV4TouchRoute(
+    fineNav,
+    () => travel.reset(),
+    (u, opts) =>
+      applyChamberScrollThrust(fineNav, u, {
+        isTouchWheel: opts?.isTouchWheel ?? true,
+        isDesktopWheel: opts?.isDesktopWheel,
+        sprintHeld: opts?.sprintHeld,
+      })
+  );
+  fineRoute.push(100 / 118, { isTouchWheel: false, isDesktopWheel: true, sprintHeld: false });
+  for (let i = 0; i < 45; i++) {
+    stepSubjectChamberState(fineNav, dt, { subjectId: 'bighistory' });
+    fineRoute.afterNavigation();
+  }
+  const singleFineDist = Math.abs(fineNav.wizardZ - fineStartZ);
+  assert.ok(
+    singleFineDist > 0.35 && singleFineDist < 1.15,
+    `Single fine desktop scroll notch in chamber should step crisply (<1.15m), got ${singleFineDist.toFixed(2)}m`
+  );
+  const xBeforeFineCurve = fineNav.wizardX;
+  fineNav.cursorSteerX = 0.72; // steer right (-yaw -> +X)
+  for (let i = 0; i < 24; i++) {
+    if (i % 6 === 0) {
+      fineRoute.push(0.9, { isTouchWheel: false, isDesktopWheel: true, sprintHeld: false });
+    }
+    stepSubjectChamberState(fineNav, dt, { subjectId: 'bighistory' });
+    fineRoute.afterNavigation();
+  }
+  assert.ok(
+    fineNav.wizardX > xBeforeFineCurve + 0.3,
+    `Steering cursor right mid-walk must curve Odysseus smoothly toward +X, got dx=${(fineNav.wizardX - xBeforeFineCurve).toFixed(2)}m`
+  );
+});
+
+
+
 
 

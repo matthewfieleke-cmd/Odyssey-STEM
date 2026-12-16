@@ -26,6 +26,8 @@ import {
   CHAMBER_RETURN_ARCH_X,
   CHAMBER_RETURN_ARCH_Z,
   CHAMBER_WALKABLE_RADIUS_M,
+  getSubjectPerimeterMonumentObstacles,
+  getSubjectVaultPierObstacles,
   type ChamberCardWorldNode,
 } from './subjectChamberMath';
 
@@ -547,15 +549,16 @@ function isSubjectChamberCylinderClear(
   wizardZ: number,
   radiusWorldM: number,
   heightWorldM: number,
-  conjuredCardNodes?: readonly ChamberCardWorldNode[]
+  conjuredCardNodes?: readonly ChamberCardWorldNode[],
+  subjectId?: string
 ): boolean {
   if (!Number.isFinite(wizardX) || !Number.isFinite(wizardZ)) return false;
 
-  // Circular arena boundary (radius 23.5m)
+  // Circular stone terrace boundary
   const distFromCenter = Math.hypot(wizardX, wizardZ);
   if (CHAMBER_WALKABLE_RADIUS_M - distFromCenter < radiusWorldM) return false;
 
-  // Freestanding Return Portal stone jamb columns at (±2.05, +13.2), radius 0.86m
+  // Freestanding Return Portal stone jamb columns at (±2.05, +13.2)
   const jambMinDist = CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M + radiusWorldM;
   if (
     Math.hypot(
@@ -583,9 +586,9 @@ function isSubjectChamberCylinderClear(
     return false;
   }
 
-  // Conjured card stone plinths (`r = 0.52m`, floor-level) and overhead floating monoliths (`y >= 2.25m`, `r = 1.05m`)
+  // Conjured card sculpted stone lecterns (`0.76m` stone base) and overhead floating monoliths (`y >= 2.25m`, `r = 1.05m`)
   if (conjuredCardNodes && conjuredCardNodes.length > 0) {
-    const plinthMinDist = CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M + radiusWorldM;
+    const plinthMinDist = 0.76 + radiusWorldM;
     const monolithMinDist = CHAMBER_CARD_HORIZONTAL_RADIUS_M + radiusWorldM;
     const hitsElevatedMonolith = heightWorldM >= CHAMBER_CARD_BOTTOM_Y_M;
     for (let i = 0; i < conjuredCardNodes.length; i++) {
@@ -596,6 +599,24 @@ function isSubjectChamberCylinderClear(
     }
   }
 
+  // 10 Perimeter Hero Monuments
+  const monuments = getSubjectPerimeterMonumentObstacles(subjectId);
+  for (let i = 0; i < monuments.length; i++) {
+    const m = monuments[i];
+    if (Math.hypot(wizardX - m.worldX, wizardZ - m.worldZ) < m.footprintRadiusM + radiusWorldM) {
+      return false;
+    }
+  }
+
+  // 8 Observatory Vault Buttress Piers
+  const piers = getSubjectVaultPierObstacles();
+  for (let i = 0; i < piers.length; i++) {
+    const p = piers[i];
+    if (Math.hypot(wizardX - p.worldX, wizardZ - p.worldZ) < p.footprintRadiusM + radiusWorldM) {
+      return false;
+    }
+  }
+
   return true;
 }
 
@@ -603,7 +624,8 @@ export function computeSubjectChamberClearance(
   wizardX: number,
   wizardZ: number,
   unitsPerModelMeter = 1.0,
-  conjuredCardNodes?: readonly ChamberCardWorldNode[]
+  conjuredCardNodes?: readonly ChamberCardWorldNode[],
+  subjectId?: string
 ): { hatClear: boolean; wideClear: boolean } {
   const s = Number.isFinite(unitsPerModelMeter) && unitsPerModelMeter > 0.1 ? unitsPerModelMeter : 1.0;
   return {
@@ -612,14 +634,16 @@ export function computeSubjectChamberClearance(
       wizardZ,
       EXPLORER_HAT_CLEAR_RADIUS_M * s,
       EXPLORER_HAT_CLEAR_HEIGHT_M * s,
-      conjuredCardNodes
+      conjuredCardNodes,
+      subjectId
     ),
     wideClear: isSubjectChamberCylinderClear(
       wizardX,
       wizardZ,
       EXPLORER_WIDE_CLEAR_RADIUS_M * s,
       EXPLORER_WIDE_CLEAR_HEIGHT_M * s,
-      conjuredCardNodes
+      conjuredCardNodes,
+      subjectId
     ),
   };
 }

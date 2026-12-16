@@ -93,6 +93,10 @@ import {
   OdysseyMascot,
   OdysseyWordmark,
 } from './OdysseyBrand';
+import {
+  WebglContextRecoveryOverlay,
+  useWebglContextRecovery,
+} from './WebglContextRecoveryOverlay';
 import { PhenomenonPreviewCard } from './PhenomenonPreviewCard';
 import { renderScientificText } from './Term';
 import { VirtualHapticScrollWheel } from './VirtualHapticScrollWheel';
@@ -251,6 +255,12 @@ export const InterdisciplinaryWebView: React.FC<InterdisciplinaryWebViewProps> =
     })
   );
   const wingsRef = useRef(createOdieCosmicWingState());
+  const {
+    contextLossState,
+    stageRemountKey,
+    handleContextLossChange,
+    handleManualReload,
+  } = useWebglContextRecovery();
   const spinBodiesRef = useRef<Map<string, CardSpinBodyState>>(new Map());
   const tactileRef = useRef<SpatialCardTactileController | null>(null);
   if (!tactileRef.current) {
@@ -1594,7 +1604,9 @@ export const InterdisciplinaryWebView: React.FC<InterdisciplinaryWebViewProps> =
       }
     }
 
-    const webglStage = createCosmicWebglStage(mountEl, layout, progressOverlay);
+    const webglStage = createCosmicWebglStage(mountEl, layout, progressOverlay, {
+      onContextLossChange: handleContextLossChange,
+    });
     webglStageRef.current = webglStage;
 
     if (stageEl) {
@@ -2632,7 +2644,7 @@ export const InterdisciplinaryWebView: React.FC<InterdisciplinaryWebViewProps> =
     };
     // Re-initializes ONLY if layout orientation crosses between desktop landscape and mobile portrait
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layout]);
+  }, [layout, stageRemountKey]);
 
   // ── 3D Sky & 3D Monolith Card Pointer / Touch / Wheel Handlers ───────────
 
@@ -4087,6 +4099,12 @@ export const InterdisciplinaryWebView: React.FC<InterdisciplinaryWebViewProps> =
           )}
         </div>
       )}
+      {/* Graceful WebGL Context-Loss Recovery Veil (mobile Safari/Chrome GPU reclaim recovery) */}
+      <WebglContextRecoveryOverlay
+        visible={contextLossState.contextLost}
+        exhaustedAutoRetries={contextLossState.exhaustedAutoRetries}
+        onReload={handleManualReload}
+      />
     </div>
   );
 };

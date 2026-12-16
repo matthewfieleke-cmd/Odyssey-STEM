@@ -39,8 +39,8 @@ export const CHAMBER_RETURN_ARCH_X = 0;
 export const CHAMBER_RETURN_ARCH_Z = 13.2;
 export const CHAMBER_RETURN_DOORWAY_HALF_WIDTH_M = 1.24;
 export const CHAMBER_PORTAL_JAMB_OFFSET_X_M = 2.05;
-export const CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M = 0.86;
-export const CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M = 0.52;
+export const CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M = 0.94;
+export const CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M = 1.12;
 
 /** Central Floor Sigil (`+1.4m`) where Odysseus waves his sun-staff to conjure the 3D Subtopic cards. */
 export const CHAMBER_SIGIL_X = 0;
@@ -65,8 +65,91 @@ export const CHAMBER_CARD_ARC_CENTER_Y = 3.52;
 export const CHAMBER_CARD_ARC_CENTER_Z = -0.8;
 export const CHAMBER_CARD_ARC_RADIUS_M = 10.8;
 
-/** Circular navigable 3D room radius (`23.5m` -> `47.0m` diameter walkable floor inside `96m` 360° dome). */
-export const CHAMBER_WALKABLE_RADIUS_M = 23.5;
+/**
+ * Circular navigable 3D observatory terrace radius (`34.8m` -> `69.6m` diameter walkable stone floor
+ * cleanly inside the `36.02m` circular stone balustrade parapet curb & bollards).
+ */
+export const CHAMBER_WALKABLE_RADIUS_M = 34.8;
+
+/**
+ * Canonical 360° Perimeter Hero Monument placement constants shared 1-to-1 between 3D rendering
+ * (`subjectChamberGraphics.ts`) and walkable obstacle collision math (`resolveChamberObstacleCollisions`).
+ * Placed at `27.2m / 28.6m` so even the widest `3.46m` stone conservatory basins sit cleanly outside
+ * the `23.45m` inlaid golden brass arena ring while leaving walkable stone promenade all around them!
+ */
+export const CHAMBER_MONUMENT_ANGLES_DEG = [
+  -82, -52, 52, 82, 112, 142, 168, -168, -142, -112,
+] as const;
+export const CHAMBER_MONUMENT_INNER_RING_M = 27.5;
+export const CHAMBER_MONUMENT_OUTER_STEP_M = 1.3;
+export const CHAMBER_ODYSSEUS_ROBE_CLEARANCE_M = 0.86;
+
+export const CHAMBER_VAULT_CENTER_Z = -3.0;
+export const CHAMBER_VAULT_PIER_RING_RADIUS_M = 34.4;
+export const CHAMBER_VAULT_PIER_ANGLES_DEG = [
+  -157.5, -112.5, -67.5, -22.5, 22.5, 67.5, 112.5, 157.5,
+] as const;
+export const CHAMBER_VAULT_PIER_COLLISION_RADIUS_M = 2.48;
+
+export interface ChamberCircularObstacle {
+  worldX: number;
+  worldZ: number;
+  scale: number;
+  /** Physical stone/metal footprint radius in world meters (excluding Odysseus's body clearance). */
+  footprintRadiusM: number;
+  /** Minimum allowed center-to-center distance from Odysseus (`footprintRadiusM + robe clearance`). */
+  collisionRadiusM: number;
+}
+
+export function getMonumentLocalFootprintRadiusM(subjectId?: string): number {
+  switch (subjectId) {
+    case 'biology':
+      // Wide sculpted limestone waterfall & DNA conservatory basin (`basinRimGeo` outer radius = 2.72m)
+      return 2.76;
+    case 'bighistory':
+      // Stepped 4.9m x 4.9m ziggurat plinth + ceremonial front gilded stairway ramp
+      return 3.08;
+    default:
+      // Molded octagonal observatory plinth (`moldedPlinthGeo` outer radius = 2.38m) + flanking terminals
+      return 2.42;
+  }
+}
+
+export function getSubjectPerimeterMonumentObstacles(
+  subjectId?: string
+): ChamberCircularObstacle[] {
+  const localFootprint = getMonumentLocalFootprintRadiusM(subjectId);
+  const obstacles: ChamberCircularObstacle[] = [];
+  for (let i = 0; i < CHAMBER_MONUMENT_ANGLES_DEG.length; i++) {
+    const rad = (CHAMBER_MONUMENT_ANGLES_DEG[i] * Math.PI) / 180;
+    const dist = CHAMBER_MONUMENT_INNER_RING_M + (i % 2) * CHAMBER_MONUMENT_OUTER_STEP_M;
+    const scale = 1.14 + ((i * 37) % 12) * 0.012;
+    const footprintRadiusM = localFootprint * scale;
+    obstacles.push({
+      worldX: Math.sin(rad) * dist,
+      worldZ: -Math.cos(rad) * dist,
+      scale,
+      footprintRadiusM,
+      collisionRadiusM: footprintRadiusM + CHAMBER_ODYSSEUS_ROBE_CLEARANCE_M,
+    });
+  }
+  return obstacles;
+}
+
+export function getSubjectVaultPierObstacles(): ChamberCircularObstacle[] {
+  const obstacles: ChamberCircularObstacle[] = [];
+  for (let i = 0; i < CHAMBER_VAULT_PIER_ANGLES_DEG.length; i++) {
+    const rad = (CHAMBER_VAULT_PIER_ANGLES_DEG[i] * Math.PI) / 180;
+    obstacles.push({
+      worldX: Math.sin(rad) * CHAMBER_VAULT_PIER_RING_RADIUS_M,
+      worldZ: CHAMBER_VAULT_CENTER_Z - Math.cos(rad) * CHAMBER_VAULT_PIER_RING_RADIUS_M,
+      scale: 1,
+      footprintRadiusM: 1.62,
+      collisionRadiusM: CHAMBER_VAULT_PIER_COLLISION_RADIUS_M,
+    });
+  }
+  return obstacles;
+}
 
 /** Close-range distance threshold (meters) within which hovering a conjured card pauses cursor room-turning so drag spins! */
 export const CHAMBER_CARD_SPIN_INTERACT_DIST_M = 10.5;
@@ -140,6 +223,9 @@ export interface SubjectChamberNavigationState {
   explorerStickDirX?: number;
   explorerStickDirZ?: number;
   explorerStickAgeSec?: number;
+  /** Live desktop scroll-wheel travel sign (+1 forward, -1 backward, 0 inactive) for mid-walk steering & crisp stop. */
+  desktopWheelSteerSign?: -1 | 0 | 1;
+  desktopWheelAgeSec?: number;
 }
 
 export interface SubjectChamberCameraPose {
@@ -332,20 +418,25 @@ function clampToChamberArena(x: number, z: number): { x: number; z: number } {
 }
 
 /**
- * Smoothly deflects `(x, z)` out of solid 3D obstacles:
- *   1. The two freestanding Gothic portal stone jamb columns at `(±2.05, +9.5)` (`r = 0.86m`),
- *      leaving the central `2.38m` doorway opening completely clear while guiding off-center walks
- *      around the stone columns into the `14m` rear biome!
- *   2. Conjured 3D Subtopic card stone plinths (`r = 0.52m`), so Odysseus never clips through a pedestal
- *      while walking freely between, around, and behind every 3D monolith card.
+ * Smoothly deflects `(x, z)` out of all solid 3D obstacles across 2 relaxation passes:
+ *   1. Freestanding Gothic Return Portal stone jamb columns at `(±2.05, +13.2)` (`r = 0.94m`),
+ *      leaving the central `2.22m` doorway opening completely clear for walk-through exit.
+ *   2. Conjured 3D Subtopic card sculpted stone lecterns (`r = 1.12m`).
+ *   3. All 10 subject-specific Perimeter Hero Monuments (`r ~ 3.92m..4.80m` depending on subject & scale),
+ *      preventing Odysseus's robe or staff from ever clipping into Biology's stone basins or Big History's ziggurats.
+ *   4. All 8 perimeter Observatory Vault Buttress Piers (`r = 2.48m`) and the `32.4m` circular stone balustrade terrace.
  */
 export function resolveChamberObstacleCollisions(
   xIn: number,
   zIn: number,
-  conjuredCardNodes?: readonly ChamberCardWorldNode[]
+  conjuredCardNodes?: readonly ChamberCardWorldNode[],
+  subjectId?: string
 ): { x: number; z: number } {
   let x = xIn;
   let z = zIn;
+
+  const monumentObstacles = getSubjectPerimeterMonumentObstacles(subjectId);
+  const pierObstacles = getSubjectVaultPierObstacles();
 
   const pushOutOfCircle = (cx: number, cz: number, minR: number) => {
     const dx = x - cx;
@@ -357,30 +448,90 @@ export function resolveChamberObstacleCollisions(
         x = cx + dx * s;
         z = cz + dz * s;
       } else {
-        x = cx + (cx >= 0 ? minR : -minR);
+        // Push radially inward toward room center `(0, 0)` if landed dead-center on an obstacle
+        const toCenterLen = Math.hypot(cx, cz);
+        if (toCenterLen > 1e-4) {
+          x = cx - (cx / toCenterLen) * minR;
+          z = cz - (cz / toCenterLen) * minR;
+        } else {
+          x = cx + minR;
+        }
       }
     }
   };
 
-  pushOutOfCircle(
-    CHAMBER_RETURN_ARCH_X - CHAMBER_PORTAL_JAMB_OFFSET_X_M,
-    CHAMBER_RETURN_ARCH_Z,
-    CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M
-  );
-  pushOutOfCircle(
-    CHAMBER_RETURN_ARCH_X + CHAMBER_PORTAL_JAMB_OFFSET_X_M,
-    CHAMBER_RETURN_ARCH_Z,
-    CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M
-  );
+  for (let pass = 0; pass < 4; pass++) {
+    const clampedOuter = clampToChamberArena(x, z);
+    x = clampedOuter.x;
+    z = clampedOuter.z;
 
-  if (conjuredCardNodes && conjuredCardNodes.length > 0) {
-    for (let i = 0; i < conjuredCardNodes.length; i++) {
-      const n = conjuredCardNodes[i];
-      pushOutOfCircle(n.worldX, n.worldZ, CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M);
+    for (let i = 0; i < pierObstacles.length; i++) {
+      const p = pierObstacles[i];
+      pushOutOfCircle(p.worldX, p.worldZ, p.collisionRadiusM);
     }
+
+    for (let i = 0; i < monumentObstacles.length; i++) {
+      const m = monumentObstacles[i];
+      const dx = x - m.worldX;
+      const dz = z - m.worldZ;
+      const d = Math.hypot(dx, dz);
+      if (d < m.collisionRadiusM) {
+        if (d > 1e-5) {
+          const candX = m.worldX + (dx / d) * m.collisionRadiusM;
+          const candZ = m.worldZ + (dz / d) * m.collisionRadiusM;
+          let candBlockedByOuter = Math.hypot(candX, candZ) > CHAMBER_WALKABLE_RADIUS_M - 0.02;
+          if (!candBlockedByOuter) {
+            for (let j = 0; j < pierObstacles.length; j++) {
+              const p = pierObstacles[j];
+              if (Math.hypot(candX - p.worldX, candZ - p.worldZ) < p.collisionRadiusM - 0.02) {
+                candBlockedByOuter = true;
+                break;
+              }
+            }
+          }
+          if (candBlockedByOuter) {
+            // Deflect tangentially inward around the monument rather than wedging against an outer pier/balustrade
+            const mLen = Math.hypot(m.worldX, m.worldZ) || 1;
+            const inX = -m.worldX / mLen;
+            const inZ = -m.worldZ / mLen;
+            const tanX = -inZ;
+            const tanZ = inX;
+            const sideSign = dx * tanX + dz * tanZ >= 0 ? 1 : -1;
+            const escX = inX * 0.62 + tanX * sideSign * 0.7846;
+            const escZ = inZ * 0.62 + tanZ * sideSign * 0.7846;
+            x = m.worldX + escX * m.collisionRadiusM;
+            z = m.worldZ + escZ * m.collisionRadiusM;
+          } else {
+            x = candX;
+            z = candZ;
+          }
+        } else {
+          pushOutOfCircle(m.worldX, m.worldZ, m.collisionRadiusM);
+        }
+      }
+    }
+
+    if (conjuredCardNodes && conjuredCardNodes.length > 0) {
+      for (let i = 0; i < conjuredCardNodes.length; i++) {
+        const n = conjuredCardNodes[i];
+        pushOutOfCircle(n.worldX, n.worldZ, CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M);
+      }
+    }
+
+    pushOutOfCircle(
+      CHAMBER_RETURN_ARCH_X - CHAMBER_PORTAL_JAMB_OFFSET_X_M,
+      CHAMBER_RETURN_ARCH_Z,
+      CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M
+    );
+    pushOutOfCircle(
+      CHAMBER_RETURN_ARCH_X + CHAMBER_PORTAL_JAMB_OFFSET_X_M,
+      CHAMBER_RETURN_ARCH_Z,
+      CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M
+    );
   }
 
-  return clampToChamberArena(x, z);
+  const finalClamp = clampToChamberArena(x, z);
+  return { x: finalClamp.x, z: finalClamp.z };
 }
 
 /**
@@ -421,6 +572,7 @@ export function applyChamberScrollThrust(
     sprintHeld?: boolean;
     isContinuousKey?: boolean;
     isTouchWheel?: boolean;
+    isDesktopWheel?: boolean;
     /** Dev-only GLB test option: prevents ordinary scroll bursts from auto-triggering sprint boost. */
     disableScrollSprintBoost?: boolean;
   }
@@ -435,9 +587,12 @@ export function applyChamberScrollThrust(
   state.explorerStickActive = false;
   state.explorerStickIntent01 = 0;
 
+  const isDesktopWheel = Boolean(options?.isDesktopWheel && !options?.isTouchWheel);
+
   if (
     !options?.isContinuousKey &&
     !options?.isTouchWheel &&
+    !isDesktopWheel &&
     !options?.disableScrollSprintBoost &&
     thrustUnits > 0.22
   ) {
@@ -445,14 +600,29 @@ export function applyChamberScrollThrust(
       state.sprintBoostTimerSec = 0.65;
     }
     state.lastForwardScrollAgeSec = 0;
-  } else if (options?.disableScrollSprintBoost && !state.sprintHeld) {
+  } else if ((options?.disableScrollSprintBoost || isDesktopWheel) && !state.sprintHeld) {
     state.sprintBoostTimerSec = 0;
   }
 
   const isSprinting =
-    !options?.isTouchWheel && (state.sprintHeld || state.sprintBoostTimerSec > 0);
-  const metersPerThrustUnit = isSprinting ? 3.1 : 2.35;
-  const maxLeadMeters = options?.isTouchWheel ? 2.4 : isSprinting ? 9.2 : 6.8;
+    !options?.isTouchWheel &&
+    (isDesktopWheel ? state.sprintHeld : state.sprintHeld || state.sprintBoostTimerSec > 0);
+  const metersPerThrustUnit = isDesktopWheel
+    ? isSprinting
+      ? 1.55
+      : 0.9
+    : isSprinting
+      ? 3.1
+      : 2.35;
+  const maxLeadMeters = options?.isTouchWheel
+    ? 2.4
+    : isDesktopWheel
+      ? isSprinting
+        ? 2.8
+        : 1.32
+      : isSprinting
+        ? 9.2
+        : 6.8;
 
   const forwardX = -Math.sin(state.headingYaw);
   const forwardZ = -Math.cos(state.headingYaw);
@@ -480,6 +650,13 @@ export function applyChamberScrollThrust(
     state.targetWizardX = clamped.x;
     state.targetWizardZ = clamped.z;
   }
+
+  if (isDesktopWheel) {
+    state.desktopWheelSteerSign = thrustUnits >= 0 ? 1 : -1;
+    state.desktopWheelAgeSec = 0;
+  } else {
+    state.desktopWheelSteerSign = 0;
+  }
 }
 
 /**
@@ -501,6 +678,7 @@ export function applyChamberStickMove(
     state.explorerStickIntent01 = 0;
     return;
   }
+  state.desktopWheelSteerSign = 0;
 
   const clampedMag = Math.min(1, mag);
   const nx = moveRight / mag;
@@ -607,6 +785,7 @@ export function stepSubjectChamberState(
     isPortraitMobile?: boolean;
     reducedMotion?: boolean;
     cardNodes?: readonly ChamberCardWorldNode[];
+    subjectId?: string;
     /** Dev-only GLB test option: caps normal walking speed (in world m/s) BEFORE applying displacement. */
     measuredPaceMaxSpeedMps?: number;
     /** Dev-only Explorer v3 speed adapter (calls `desiredSpeed` + `approachSpeed` before displacement). */
@@ -646,7 +825,7 @@ export function stepSubjectChamberState(
   }
   if (!state.cardInteractionLocked && state.pitchDrivenByCursor && state.cursorSteerY !== null) {
     const desiredPitch = computeDesktopCursorPitchTarget(state.cursorSteerY, 0.025);
-    state.targetGazePitch = dampHall(state.targetGazePitch, desiredPitch, 7.5, dt);
+    state.targetGazePitch = dampHall(state.targetGazePitch, desiredPitch, 3.6, dt);
   }
 
   const prevHeadingYaw = state.headingYaw;
@@ -656,18 +835,41 @@ export function stepSubjectChamberState(
     CAMERA_MAX_PITCH_RAD
   );
   state.headingYaw = dampHall(state.headingYaw, state.targetHeadingYaw, 10.5, dt);
-  state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 10.5, dt);
+  state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 8.8, dt);
   const headingYawDelta = shortestAngleDelta(prevHeadingYaw, state.headingYaw);
 
   // 2. 2D traversal across the 47m-diameter arena
   const sprintActive = state.sprintHeld || state.sprintBoostTimerSec > 0;
-  const remDx = state.targetWizardX - state.wizardX;
-  const remDz = state.targetWizardZ - state.wizardZ;
-  const remDist = Math.hypot(remDx, remDz);
+  let remDx = state.targetWizardX - state.wizardX;
+  let remDz = state.targetWizardZ - state.wizardZ;
+  let remDist = Math.hypot(remDx, remDz);
 
   const v4TravelMotion = options?.v4TravelMotion;
   const useV4Travel = Boolean(v4TravelMotion);
   let v4RequestedWorldDist = 0;
+
+  if (!useV4Travel && state.desktopWheelSteerSign) {
+    if (remDist <= 0.002) {
+      state.desktopWheelSteerSign = 0;
+    } else {
+      state.desktopWheelAgeSec = (state.desktopWheelAgeSec ?? 0) + dt;
+      // Re-project remaining desktop scroll travel along live headingYaw so turning mid-walk steers smoothly!
+      let liveDist = remDist;
+      if (state.desktopWheelAgeSec > 0.14) {
+        liveDist *= Math.exp(-5.5 * dt);
+      }
+      const sign = state.desktopWheelSteerSign;
+      const projClamped = clampToChamberArena(
+        state.wizardX - Math.sin(state.headingYaw) * sign * liveDist,
+        state.wizardZ - Math.cos(state.headingYaw) * sign * liveDist
+      );
+      state.targetWizardX = projClamped.x;
+      state.targetWizardZ = projClamped.z;
+      remDx = state.targetWizardX - state.wizardX;
+      remDz = state.targetWizardZ - state.wizardZ;
+      remDist = Math.hypot(remDx, remDz);
+    }
+  }
 
   if (useV4Travel) {
     state.sprintBlend01 = 0;
@@ -766,9 +968,11 @@ export function stepSubjectChamberState(
     if (remDist < 0.002) {
       state.wizardX = state.targetWizardX;
       state.wizardZ = state.targetWizardZ;
+      state.desktopWheelSteerSign = 0;
     } else {
-      const dampedX = dampHall(state.wizardX, state.targetWizardX, 7.4, dt);
-      const dampedZ = dampHall(state.wizardZ, state.targetWizardZ, 7.4, dt);
+      const arrivalLambda = state.desktopWheelSteerSign ? 10.5 : 7.4;
+      const dampedX = dampHall(state.wizardX, state.targetWizardX, arrivalLambda, dt);
+      const dampedZ = dampHall(state.wizardZ, state.targetWizardZ, arrivalLambda, dt);
       const stepDx = dampedX - state.wizardX;
       const stepDz = dampedZ - state.wizardZ;
       const stepLen = Math.hypot(stepDx, stepDz);
@@ -789,7 +993,8 @@ export function stepSubjectChamberState(
   const resolvedPos = resolveChamberObstacleCollisions(
     state.wizardX,
     state.wizardZ,
-    activeCardObstacles
+    activeCardObstacles,
+    options?.subjectId
   );
   state.wizardX = resolvedPos.x;
   state.wizardZ = resolvedPos.z;
@@ -933,8 +1138,8 @@ export function stepSubjectChamberState(
     walkCamBob,
     clampCamXZ: (cx, cz) => {
       const r = Math.hypot(cx, cz);
-      if (r <= 26.8) return { x: cx, z: cz };
-      const s = 26.8 / r;
+      if (r <= 35.8) return { x: cx, z: cz };
+      const s = 35.8 / r;
       return { x: cx * s, z: cz * s };
     },
   });

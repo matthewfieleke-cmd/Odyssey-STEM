@@ -1,4 +1,4 @@
-const CACHE_NAME = 'odyssey-pwa-v8-odysseus-v4';
+const CACHE_NAME = 'odyssey-pwa-v9-odysseus-v4';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -7,7 +7,6 @@ const PRECACHE_URLS = [
   './pwa-512x512.png?v=3',
   './pwa-maskable-512x512.png?v=3',
   './apple-touch-icon.png?v=3',
-  './assets/aistudio/IMG_2224_4ae1ba9a.jpeg',
 ];
 
 const DEV_BYPASS_PREFIXES = [

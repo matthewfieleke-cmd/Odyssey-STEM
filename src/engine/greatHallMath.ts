@@ -14,7 +14,7 @@ export const WIZARD_TO_TERN_DURATION_MS = 3050;
 export const TERN_TO_WIZARD_DURATION_MS = 1950;
 
 /** Total walkable aisle Z range (Three.js right-handed coordinates: -Z is deeper down the nave). */
-export const HALL_START_Z = -3.4;
+export const HALL_START_Z = -7.6;
 export const HALL_MIN_Z = -61.5; // Far altar lancet dais
 export const HALL_MAX_Z = -1.8; // Grand entrance threshold
 export const HALL_NAVE_HALF_WIDTH_X = 5.55; // Full 11.1m polished stone nave width right up beside the Gothic piers
@@ -445,6 +445,9 @@ export interface GreatHallNavigationState {
   explorerStickDirX?: number;
   explorerStickDirZ?: number;
   explorerStickAgeSec?: number;
+  /** Live desktop scroll-wheel travel sign (+1 forward, -1 backward, 0 inactive) for mid-walk steering & crisp stop. */
+  desktopWheelSteerSign?: -1 | 0 | 1;
+  desktopWheelAgeSec?: number;
 }
 
 export interface GreatHallCameraPose {
@@ -579,6 +582,7 @@ export function beginArchwayWalkThrough(
 ): void {
   if (state.crossingSubjectId === subjectId) return;
   state.autoGlideSubjectId = null;
+  state.desktopWheelSteerSign = 0;
   state.crossingSubjectId = subjectId;
   state.crossingProgress01 = 0;
   state.crossingStartX = state.wizardX;
@@ -617,6 +621,7 @@ export function engageArchwayAutoGlide(
   const arch = getArchwayBySubjectId(subjectId);
   const distToArch = Math.hypot(arch.worldX - state.wizardX, arch.worldZ - state.wizardZ);
   state.cursorSteerX = null;
+  state.desktopWheelSteerSign = 0;
   if (distToArch <= 2.1 && Math.abs(state.wizardX) >= 5.4) {
     beginArchwayWalkThrough(state, subjectId);
     return;
@@ -641,6 +646,7 @@ export function applyGreatHallScrollThrust(
     sprintHeld?: boolean;
     isContinuousKey?: boolean;
     isTouchWheel?: boolean;
+    isDesktopWheel?: boolean;
     /** Dev-only GLB walk test option: prevents ordinary scroll bursts from auto-triggering sprint boost. */
     disableScrollSprintBoost?: boolean;
   }
@@ -672,9 +678,9 @@ export function applyGreatHallScrollThrust(
     return;
   }
 
-  // Any manual scroll input during CTA auto-glide restores direct player control if reversing or on mobile wheel
+  // Any manual scroll input during CTA auto-glide restores direct player control if reversing or on wheel
   if (state.autoGlideSubjectId) {
-    if (thrustUnits < -0.05 || options?.isTouchWheel) {
+    if (thrustUnits < -0.05 || options?.isTouchWheel || options?.isDesktopWheel) {
       state.autoGlideSubjectId = null;
       state.targetWizardX = state.wizardX;
       state.targetWizardZ = state.wizardZ;
@@ -687,11 +693,14 @@ export function applyGreatHallScrollThrust(
     }
   }
 
-  // Detect rapid desktop scroll-wheel flicks to engage Tears of the Kingdom Sprint Boost
-  // (disabled on mobile touch wheel for fine precision, and optionally suppressed in dev GLB test)
+  const isDesktopWheel = Boolean(options?.isDesktopWheel && !options?.isTouchWheel);
+
+  // Detect rapid scroll-wheel flicks to engage Tears of the Kingdom Sprint Boost
+  // (disabled on mobile touch wheel & fine desktop wheel so desktop scroll never coasts uncontrollably)
   if (
     !options?.isContinuousKey &&
     !options?.isTouchWheel &&
+    !isDesktopWheel &&
     !options?.disableScrollSprintBoost &&
     thrustUnits > 0.22
   ) {
@@ -699,14 +708,29 @@ export function applyGreatHallScrollThrust(
       state.sprintBoostTimerSec = 0.65;
     }
     state.lastForwardScrollAgeSec = 0;
-  } else if (options?.disableScrollSprintBoost && !state.sprintHeld) {
+  } else if ((options?.disableScrollSprintBoost || isDesktopWheel) && !state.sprintHeld) {
     state.sprintBoostTimerSec = 0;
   }
 
   const isSprinting =
-    !options?.isTouchWheel && (state.sprintHeld || state.sprintBoostTimerSec > 0);
-  const metersPerThrustUnit = isSprinting ? 3.1 : 2.35;
-  const maxLeadMeters = options?.isTouchWheel ? 2.4 : isSprinting ? 9.2 : 6.8;
+    !options?.isTouchWheel &&
+    (isDesktopWheel ? state.sprintHeld : state.sprintHeld || state.sprintBoostTimerSec > 0);
+  const metersPerThrustUnit = isDesktopWheel
+    ? isSprinting
+      ? 1.55
+      : 0.9
+    : isSprinting
+      ? 3.1
+      : 2.35;
+  const maxLeadMeters = options?.isTouchWheel
+    ? 2.4
+    : isDesktopWheel
+      ? isSprinting
+        ? 2.8
+        : 1.32
+      : isSprinting
+        ? 9.2
+        : 6.8;
 
   const forwardX = -Math.sin(state.gazeYaw);
   const forwardZ = -Math.cos(state.gazeYaw);
@@ -733,6 +757,13 @@ export function applyGreatHallScrollThrust(
   } else {
     state.targetWizardX = clamped.x;
     state.targetWizardZ = clamped.z;
+  }
+
+  if (isDesktopWheel) {
+    state.desktopWheelSteerSign = thrustUnits >= 0 ? 1 : -1;
+    state.desktopWheelAgeSec = 0;
+  } else {
+    state.desktopWheelSteerSign = 0;
   }
 }
 
@@ -763,6 +794,7 @@ export function applyGreatHallStickMove(
   if (state.autoGlideSubjectId) {
     state.autoGlideSubjectId = null;
   }
+  state.desktopWheelSteerSign = 0;
 
   const dt = clampHall(dtSec, 0, 0.12);
   const hasMeasuredCap =
@@ -1122,7 +1154,7 @@ export function stepGreatHallState(
     }
     if (state.pitchDrivenByCursor && state.cursorSteerY !== null) {
       const desiredPitch = computeDesktopCursorPitchTarget(state.cursorSteerY, 0.025);
-      state.targetGazePitch = dampHall(state.targetGazePitch, desiredPitch, 7.5, dt);
+      state.targetGazePitch = dampHall(state.targetGazePitch, desiredPitch, 3.6, dt);
     }
 
     state.targetGazePitch = clampHall(
@@ -1131,17 +1163,42 @@ export function stepGreatHallState(
       CAMERA_MAX_PITCH_RAD
     );
     state.gazeYaw = dampHall(state.gazeYaw, state.targetGazeYaw, 10.5, dt);
-    state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 10.5, dt);
+    state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 8.8, dt);
     const gazeYawDelta = shortestAngleDelta(prevGazeYaw, state.gazeYaw);
 
     // 2. 2D stone floor traversal:
     //    • Default game: brisk Tears of the Kingdom traversal (4.4 m/s jog -> 7.2 m/s sprint)
+    //    • Desktop scroll-wheel: live mid-walk heading re-projection + crisp braking without overshoot
     //    • Dev-only Explorer v3: calls `desiredSpeed` + `approachSpeed` before displacement
     //    • Dev-only legacy Measured pace: caps normal walking BEFORE displacement with gentle accel/braking
     const sprintActive = state.sprintHeld || state.sprintBoostTimerSec > 0;
-    const remDx = state.targetWizardX - state.wizardX;
-    const remDz = state.targetWizardZ - state.wizardZ;
-    const remDist = Math.hypot(remDx, remDz);
+    let remDx = state.targetWizardX - state.wizardX;
+    let remDz = state.targetWizardZ - state.wizardZ;
+    let remDist = Math.hypot(remDx, remDz);
+
+    if (!v4TravelMotion && state.desktopWheelSteerSign) {
+      if (remDist <= 0.002) {
+        state.desktopWheelSteerSign = 0;
+      } else {
+        state.desktopWheelAgeSec = (state.desktopWheelAgeSec ?? 0) + dt;
+        // Re-project remaining scroll travel along the live camera heading so moving the cursor
+        // mid-walk smoothly turns Odysseus into archways or down the nave without locking onto an old vector!
+        let liveDist = remDist;
+        if (state.desktopWheelAgeSec > 0.14) {
+          liveDist *= Math.exp(-5.5 * dt);
+        }
+        const sign = state.desktopWheelSteerSign;
+        const projClamped = clampToGreatHallFloor(
+          state.wizardX - Math.sin(state.gazeYaw) * sign * liveDist,
+          state.wizardZ - Math.cos(state.gazeYaw) * sign * liveDist
+        );
+        state.targetWizardX = projClamped.x;
+        state.targetWizardZ = projClamped.z;
+        remDx = state.targetWizardX - state.wizardX;
+        remDz = state.targetWizardZ - state.wizardZ;
+        remDist = Math.hypot(remDx, remDz);
+      }
+    }
 
     state.sprintBlend01 = dampHall(
       state.sprintBlend01,
@@ -1243,9 +1300,11 @@ export function stepGreatHallState(
         if (remDist < 0.002) {
           state.wizardX = state.targetWizardX;
           state.wizardZ = state.targetWizardZ;
+          state.desktopWheelSteerSign = 0;
         } else {
-          const dampedX = dampHall(state.wizardX, state.targetWizardX, 7.4, dt);
-          const dampedZ = dampHall(state.wizardZ, state.targetWizardZ, 7.4, dt);
+          const arrivalLambda = state.desktopWheelSteerSign ? 10.5 : 7.4;
+          const dampedX = dampHall(state.wizardX, state.targetWizardX, arrivalLambda, dt);
+          const dampedZ = dampHall(state.wizardZ, state.targetWizardZ, arrivalLambda, dt);
           const stepDx = dampedX - state.wizardX;
           const stepDz = dampedZ - state.wizardZ;
           const stepLen = Math.hypot(stepDx, stepDz);
@@ -1344,11 +1403,12 @@ export function stepGreatHallState(
     parallaxY: state.parallaxY,
     clampCamXZ: (cx, cz) => ({
       x: clampHall(cx, -maxCamAbsX, maxCamAbsX),
-      z: clampHall(cz, HALL_MIN_Z - 1.5, HALL_MAX_Z + 5.2),
+      // Keep camera strictly inside the rear English-oak entrance wall (`backWallGroup` at z=+3.25, doorway trim at z=+2.89)
+      z: clampHall(cz, HALL_MIN_Z - 1.5, 2.35),
     }),
   });
 
-  const baseFov = isPortrait ? 68 : 53;
+  const baseFov = isPortrait ? 68 : 55;
   const speedFovKick = clampHall(state.walkSpeedMps * 0.55, 0, 3.2) + state.sprintBlend01 * 3.8;
   const glideFovKick = crossingBloom01 * 4.5;
   const fovDeg = baseFov + speedFovKick + glideFovKick;

@@ -39,6 +39,10 @@ import {
   type GossamerStreamSpec,
 } from './cosmicUniverseMath';
 import { clamp, damp, type Vec3 } from './spatialRoomMath';
+import {
+  attachWebglContextRecovery,
+  markSceneGpuResourcesNeedsUpdate,
+} from './webglContextRecovery';
 import type { SubjectId } from '../types/curriculum';
 
 export interface CosmicRaycastHit {
@@ -952,7 +956,10 @@ function buildGossamerRibbonMesh(
 export function createCosmicWebglStage(
   container: HTMLElement,
   layout: CosmicUniverseLayout,
-  initialProgress: GraphProgressOverlay
+  initialProgress: GraphProgressOverlay,
+  options?: {
+    onContextLossChange?: (lost: boolean) => void;
+  }
 ): CosmicWebglStageController {
   const isSoftwareGl = detectIsSoftwareWebGl();
 
@@ -982,26 +989,26 @@ export function createCosmicWebglStage(
   canvas.setAttribute('aria-hidden', 'true');
   container.appendChild(canvas);
 
-  let contextLost = false;
   let disposed = false;
-  const onContextLost = (e: Event) => {
-    e.preventDefault();
-    contextLost = true;
-  };
-  const onContextRestored = () => {
-    contextLost = false;
-  };
-  canvas.addEventListener('webglcontextlost', onContextLost, false);
-  canvas.addEventListener('webglcontextrestored', onContextRestored, false);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x02050b);
   scene.fog = new THREE.FogExp2(0x02050b, 0.000042);
 
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  const envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-  scene.environment = envRT.texture;
-  pmremGenerator.dispose();
+  let envRT: THREE.WebGLRenderTarget | null = null;
+  const rebuildEnvironment = () => {
+    if (envRT) {
+      envRT.dispose();
+      envRT = null;
+    }
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    roomEnv.dispose();
+    pmremGenerator.dispose();
+  };
+  rebuildEnvironment();
 
   const hemiLight = new THREE.HemisphereLight(0x88b4e6, 0x0a101d, 0.72);
   scene.add(hemiLight);
@@ -1757,6 +1764,7 @@ export function createCosmicWebglStage(
 
   let scheduledRafId = 0;
   let scheduledTimerId = 0;
+  let pendingFrameCallback: ((nowMs: number) => void) | null = null;
 
   function cancelScheduledFrame() {
     if (scheduledRafId) {
@@ -1769,9 +1777,48 @@ export function createCosmicWebglStage(
     }
   }
 
+  const contextRecovery = attachWebglContextRecovery({
+    canvas,
+    isDisposed: () => disposed,
+    onLost: () => {
+      cancelScheduledFrame();
+      options?.onContextLossChange?.(true);
+    },
+    onRestored: () => {
+      try {
+        rebuildEnvironment();
+        markSceneGpuResourcesNeedsUpdate(scene);
+        const w = Math.max(1, container.clientWidth || 1280);
+        const h = Math.max(1, container.clientHeight || 800);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+        const pr = renderer.getPixelRatio();
+        bgStarMat.uniforms.uPixelRatio.value = pr;
+        lessonStarMat.uniforms.uPixelRatio.value = pr;
+        if (!isSoftwareGl) {
+          renderer.compile(scene, camera);
+        }
+      } catch {
+        // Fallback recovery UI handles persistent GPU context errors
+      }
+      options?.onContextLossChange?.(false);
+      if (pendingFrameCallback && !disposed) {
+        const cb = pendingFrameCallback;
+        pendingFrameCallback = null;
+        scheduleNextFrame(cb);
+      }
+    },
+  });
+
   function scheduleNextFrame(cb: (nowMs: number) => void) {
     cancelScheduledFrame();
     if (disposed) return;
+    if (contextRecovery.isLost()) {
+      pendingFrameCallback = cb;
+      return;
+    }
+    pendingFrameCallback = null;
 
     if (!isSoftwareGl) {
       scheduledRafId = window.requestAnimationFrame(cb);
@@ -1783,7 +1830,7 @@ export function createCosmicWebglStage(
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
       const poll = () => {
-        if (disposed) {
+        if (disposed || contextRecovery.isLost()) {
           if (sync) gl.deleteSync(sync);
           return;
         }
@@ -1795,7 +1842,7 @@ export function createCosmicWebglStage(
         } else {
           if (sync) gl.deleteSync(sync);
           scheduledTimerId = window.setTimeout(() => {
-            if (!disposed) {
+            if (!disposed && !contextRecovery.isLost()) {
               cb(
                 typeof performance !== 'undefined'
                   ? performance.now()
@@ -1808,7 +1855,7 @@ export function createCosmicWebglStage(
       scheduledTimerId = window.setTimeout(poll, 5);
     } else {
       scheduledTimerId = window.setTimeout(() => {
-        if (!disposed) {
+        if (!disposed && !contextRecovery.isLost()) {
           cb(
             typeof performance !== 'undefined' ? performance.now() : Date.now()
           );
@@ -1823,7 +1870,7 @@ export function createCosmicWebglStage(
     isSoftwareGl,
 
     resize(width: number, height: number) {
-      if (disposed || width <= 0 || height <= 0) return;
+      if (disposed || contextRecovery.isLost() || width <= 0 || height <= 0) return;
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
@@ -1991,7 +2038,7 @@ export function createCosmicWebglStage(
       timeSec: number,
       reducedMotion: boolean
     ) {
-      if (disposed || contextLost) return;
+      if (disposed || contextRecovery.isLost()) return;
 
       const dt = clamp(timeSec - lastTimeSec, 0.004, 0.1);
       lastTimeSec = timeSec;
@@ -2260,10 +2307,10 @@ export function createCosmicWebglStage(
     dispose() {
       if (disposed) return;
       disposed = true;
+      pendingFrameCallback = null;
       cancelScheduledFrame();
 
-      canvas.removeEventListener('webglcontextlost', onContextLost);
-      canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      contextRecovery.detach();
 
       if (starTendrilBundle) {
         scene.remove(starTendrilBundle.mesh);
@@ -2272,12 +2319,20 @@ export function createCosmicWebglStage(
         starTendrilBundle = null;
       }
 
-      envRT.dispose();
+      if (envRT) {
+        envRT.dispose();
+        envRT = null;
+      }
       for (const g of disposableGeometries) g.dispose();
       for (const m of disposableMaterials) m.dispose();
       for (const t of disposableTextures) t.dispose();
 
       renderer.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // Ignore if context was already lost
+      }
       if (canvas.parentElement === container) {
         container.removeChild(canvas);
       }

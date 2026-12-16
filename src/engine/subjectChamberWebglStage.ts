@@ -16,8 +16,16 @@
  */
 
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { SubjectId } from '../types/curriculum';
+import { acquireSharedWebglRenderer } from './sharedWebglRenderer';
+import {
+  createShadowMapScheduler,
+  mergeStaticGroupByMaterial,
+} from './webglPerformanceEngine';
+import {
+  getOrPaintCachedSubjectDomeCanvas,
+  loadCachedImageElement,
+} from './webglAssetCache';
 import {
   createChamber3DMonolithDeck,
   type ChamberMonolithCardItem,
@@ -52,22 +60,27 @@ import {
   computeExplorerV4ReturnOdie01,
   createTravel,
   createV4TouchRoute,
-  hideLegacy,
 } from './odysseusExplorerV4';
 import { ODYSSEUS_V4_ASSET_REL_PATH } from './odysseusV4Release';
 import {
   createPortalNeonIconTexture,
-  paintSubjectVistaOverlay,
   type GreatHallMaterialUrls,
 } from './greatHallWebglStage';
 import {
+  buildSubjectObservatoryVaultAndParapet3D,
+  buildSubjectPerimeterLandmarksGroup,
+  paintHighCraftSeamless360SubjectDome,
+} from './subjectChamberGraphics';
+import {
   createOdie3DRig,
-  createOdysseus3DRig,
   createVolumetricVortex3DVfx,
   updateOdie3DRig,
-  updateOdysseus3DRig,
   updateVolumetricVortex3DVfx,
 } from './odyssey3dActors';
+import {
+  attachWebglContextRecovery,
+  markSceneGpuResourcesNeedsUpdate,
+} from './webglContextRecovery';
 import type { Quat } from './spatialCardSpinPhysics';
 import {
   CHAMBER_CARD_ARC_CENTER_X,
@@ -172,6 +185,7 @@ export interface SubjectChamberWebglStageOptions {
   wizardVisible?: boolean;
   reducedMotion?: boolean;
   onFrame: (telemetry: SubjectChamberFrameTelemetry) => void;
+  onContextLossChange?: (lost: boolean) => void;
 }
 
 export interface SubjectChamberWebglStageHandle {
@@ -181,6 +195,7 @@ export interface SubjectChamberWebglStageHandle {
       sprintHeld?: boolean;
       isContinuousKey?: boolean;
       isTouchWheel?: boolean;
+      isDesktopWheel?: boolean;
     }
   ) => void;
   applyStickMove: (
@@ -211,7 +226,7 @@ export interface SubjectChamberWebglStageHandle {
   requestRender: () => void;
   isV4Active: () => boolean;
   applyV4Wheel: (signedModelMeters: number, nowSec: number) => void;
-  setV4Drive: (right: number, forward: number, active: boolean) => void;
+  setV4Drive: (right: number, forward: number, active: boolean, sprintHeld?: boolean) => void;
   resetV4Travel: () => void;
   /** Dev-only opt-in Subject Chamber GLB character swapper hooks (no-ops outside DEV). */
   loadDevGlbFile?: (file: File) => Promise<HallGlbRuntimeSnapshot | null>;
@@ -252,13 +267,13 @@ const SUBJECT_PALETTES: Record<SubjectId, SubjectEnvironmentPalette> = {
     iconId: 'hourglass',
   },
   biology: {
-    skyHex: 0x0c261f,
-    zenithHex: 0x061712,
-    fogHex: 0x0f2c23,
-    floorTintHex: 0xa5bfb0,
-    keyLightHex: 0xfef08a,
-    hemiSkyHex: 0x6ee7b7,
-    hemiGroundHex: 0x163024,
+    skyHex: 0xe8dfc8,
+    zenithHex: 0xd4dfd2,
+    fogHex: 0xd8d2bc,
+    floorTintHex: 0xd6d4c4,
+    keyLightHex: 0xfff4c2,
+    hemiSkyHex: 0xfef3c7,
+    hemiGroundHex: 0x4a4636,
     accentHex: 0x34d399,
     secondaryHex: 0x38bdf8,
     iconId: 'dna',
@@ -339,7 +354,6 @@ const SUBJECT_PALETTES: Record<SubjectId, SubjectEnvironmentPalette> = {
 
 // Module-scope scratch helpers (zero GC allocations inside render loop)
 const _projVec = new THREE.Vector3();
-const _ridgeDummy = new THREE.Object3D();
 
 function detectSoftwareWebGl(): boolean {
   if (typeof document === 'undefined') return true;
@@ -353,263 +367,8 @@ function detectSoftwareWebGl(): boolean {
   return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
 }
 
-/**
- * Paints the unified full-sphere (`360° x 180°`) equirectangular Subject World environment dome.
- * Carries the world landscape (`vistaImg` when loaded + procedural domain vista) seamlessly from
- * the horizon all the way up through fine-detailed upper-dome canopy / mountain / nebula / celestial
- * vault art to the `+90°` zenith pole — with zero horizontal seam and zero polar-pinched thick strokes!
- */
-function paintSeamless360SubjectDomeCanvas(
-  canvas: HTMLCanvasElement,
-  subjectId: SubjectId,
-  palette: SubjectEnvironmentPalette,
-  vistaImg: HTMLImageElement | null
-): void {
-  const w = canvas.width;
-  const h = canvas.height;
-  const ctx = canvas.getContext('2d')!;
-
-  const cZenith = new THREE.Color(palette.zenithHex);
-  const cSky = new THREE.Color(palette.skyHex);
-  const cFog = new THREE.Color(palette.fogHex);
-  const cAccent = new THREE.Color(palette.accentHex);
-  const cSecondary = new THREE.Color(palette.secondaryHex);
-
-  // 1. Continuous zenith-to-nadir atmospheric base gradient
-  const baseGrad = ctx.createLinearGradient(0, 0, 0, h);
-  baseGrad.addColorStop(0.0, `#${cZenith.getHexString()}`);
-  baseGrad.addColorStop(0.24, `#${cSky.getHexString()}`);
-  baseGrad.addColorStop(0.52, `#${cFog.getHexString()}`);
-  baseGrad.addColorStop(0.75, `#${cFog.getHexString()}`);
-  baseGrad.addColorStop(1.0, `#${cZenith.getHexString()}`);
-  ctx.fillStyle = baseGrad;
-  ctx.fillRect(0, 0, w, h);
-
-  // 2. High-reach 360° panoramic landscape (`y = 0.14h .. 0.70h` -> `+65°` high overhead down to `-36°`)
-  const bandTop = Math.round(h * 0.14);
-  const bandH = Math.round(h * 0.56);
-  if (vistaImg && vistaImg.naturalWidth > 0) {
-    const hw = w * 0.5;
-    ctx.save();
-    ctx.drawImage(vistaImg, 0, bandTop, hw, bandH);
-    ctx.translate(w, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(vistaImg, 0, bandTop, hw, bandH);
-    ctx.restore();
-  }
-
-  // Paint crisp procedural biome mountains / silhouettes across the horizon band
-  ctx.save();
-  ctx.translate(0, Math.round(h * 0.24));
-  paintSubjectVistaOverlay(ctx, subjectId, w, Math.round(h * 0.46));
-  ctx.restore();
-
-  // Seamless opaque-at-bandTop upper-sky feathering (`y = 0 .. 0.33h`):
-  //   • `0.00 -> 0.43` (`y = 0 .. bandTop + 4px`) stays 100% opaque (`cZenith -> cSky`), completely
-  //     eliminating any circular top-edge ring from `vistaImg`!
-  //   • `0.43 -> 1.00` (`y = 0.14h .. 0.33h`) feathers smoothly from `1.0` to `0.0` into the towering cliffs/trees!
-  const skyRgb = `${Math.round(cSky.r * 255)}, ${Math.round(cSky.g * 255)}, ${Math.round(cSky.b * 255)}`;
-  const featherEnd = Math.round(h * 0.33);
-  const bandStop = Math.min(0.6, (bandTop + 4) / featherEnd);
-  const upperSeamGrad = ctx.createLinearGradient(0, 0, 0, featherEnd);
-  upperSeamGrad.addColorStop(0.0, `#${cZenith.getHexString()}`);
-  upperSeamGrad.addColorStop(bandStop, `rgba(${skyRgb}, 1)`);
-  upperSeamGrad.addColorStop(bandStop + (1 - bandStop) * 0.38, `rgba(${skyRgb}, 0.62)`);
-  upperSeamGrad.addColorStop(bandStop + (1 - bandStop) * 0.72, `rgba(${skyRgb}, 0.22)`);
-  upperSeamGrad.addColorStop(1.0, `rgba(${skyRgb}, 0)`);
-  ctx.fillStyle = upperSeamGrad;
-  ctx.fillRect(0, 0, w, featherEnd);
-
-  // Smooth lower-skirt blend into horizon fog below the `39.5m` stone floor
-  const lowerSeamGrad = ctx.createLinearGradient(0, Math.round(h * 0.58), 0, Math.round(h * 0.75));
-  lowerSeamGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0)');
-  lowerSeamGrad.addColorStop(1.0, `#${cFog.getHexString()}`);
-  ctx.fillStyle = lowerSeamGrad;
-  ctx.fillRect(0, Math.round(h * 0.58), w, Math.round(h * 0.42));
-
-  // 3. Organic high-resolution upper-dome & zenith sky/canopy continuation (`y = 0 .. 0.42h`)
-  //    Zero radial wedge polygons and zero polar-stretched dots — every cloud/canopy cluster uses soft
-  //    latitude-compensated radial gradients so looking `+72°` straight up is rich, natural, and seamless!
-  let seed = 731941 + subjectId.charCodeAt(0) * 293 + subjectId.length * 97;
-  const rand = () => {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-
-  const ar = Math.round(cAccent.r * 255);
-  const ag = Math.round(cAccent.g * 255);
-  const ab = Math.round(cAccent.b * 255);
-  const sr = Math.round(cSecondary.r * 255);
-  const sg = Math.round(cSecondary.g * 255);
-  const sb = Math.round(cSecondary.b * 255);
-
-  // Seamless zenith sky clearing (`y = 0 .. 0.16h` uniform across all `x` -> zero pole pinch or dark hole!)
-  const zenithCrown = ctx.createLinearGradient(0, 0, 0, Math.round(h * 0.18));
-  if (subjectId === 'biology') {
-    zenithCrown.addColorStop(0.0, 'rgba(186, 242, 224, 0.36)');
-    zenithCrown.addColorStop(0.42, 'rgba(56, 189, 148, 0.20)');
-    zenithCrown.addColorStop(1.0, 'rgba(12, 38, 31, 0)');
-  } else {
-    zenithCrown.addColorStop(0.0, `rgba(${ar}, ${ag}, ${ab}, 0.22)`);
-    zenithCrown.addColorStop(0.52, `rgba(${sr}, ${sg}, ${sb}, 0.10)`);
-    zenithCrown.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
-  }
-  ctx.fillStyle = zenithCrown;
-  ctx.fillRect(0, 0, w, Math.round(h * 0.18));
-
-  const drawWrappedEllipseGlow = (
-    cx: number,
-    cy: number,
-    rx: number,
-    ry: number,
-    rCol: number,
-    gCol: number,
-    bCol: number,
-    alpha: number
-  ) => {
-    for (const shiftX of [-w, 0, w]) {
-      const px = cx + shiftX;
-      if (px + rx < 0 || px - rx > w) continue;
-      ctx.save();
-      ctx.translate(px, cy);
-      ctx.scale(rx / Math.max(1, ry), 1);
-      const g = ctx.createRadialGradient(0, 0, 1, 0, 0, ry);
-      g.addColorStop(0.0, `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha})`);
-      g.addColorStop(0.55, `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha * 0.42})`);
-      g.addColorStop(1.0, `rgba(${rCol}, ${gCol}, ${bCol}, 0)`);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, ry, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-  };
-
-  // Multi-layered atmospheric cloud / nebula billows across the upper sky vault (`y = 0.09h .. 0.38h`)
-  for (let i = 0; i < 38; i++) {
-    const cy = h * (0.09 + rand() * 0.29);
-    const sinPolar = Math.max(0.32, Math.sin((cy / h) * Math.PI));
-    const baseR = h * (0.042 + rand() * 0.078);
-    const rx = baseR / sinPolar;
-    const cx = rand() * w;
-    const useAccent = i % 2 === 0;
-    drawWrappedEllipseGlow(
-      cx,
-      cy,
-      rx,
-      baseR,
-      useAccent ? ar : sr,
-      useAccent ? ag : sg,
-      useAccent ? ab : sb,
-      0.11 + rand() * 0.08
-    );
-  }
-
-  // Domain-authentic high-detail upper-dome landscape architecture
-  if (subjectId === 'biology') {
-    // Lush layered rainforest canopy crowns & sunlit misty sky clearing overhead (zero radial wedge stripes!)
-    const treeCount = 42;
-    for (let t = 0; t < treeCount; t++) {
-      const baseX = (t / treeCount) * w + (rand() - 0.5) * (w / treeCount) * 0.55;
-      const topY = h * (0.11 + rand() * 0.14);
-      const botY = h * 0.36;
-
-      const clusterCount = 12;
-      for (let c = 0; c < clusterCount; c++) {
-        const u = c / (clusterCount - 1);
-        const cy = botY - u * (botY - topY) + (rand() - 0.5) * h * 0.022;
-        const sinPolar = Math.max(0.30, Math.sin((cy / h) * Math.PI));
-        const ry = h * (0.018 + (1 - u * 0.4) * 0.026);
-        const rx = (ry * (1.25 + rand() * 0.45)) / sinPolar;
-        const cx = (((baseX + (rand() - 0.5) * w * 0.05) % w) + w) % w;
-        const isSunlit = c > clusterCount - 4;
-        const isGoldenMist = c === clusterCount - 1 && t % 3 === 0;
-        drawWrappedEllipseGlow(
-          cx,
-          cy,
-          rx,
-          ry,
-          isGoldenMist ? 236 : isSunlit ? 74 : 16,
-          isGoldenMist ? 253 : isSunlit ? 214 : 88,
-          isGoldenMist ? 215 : isSunlit ? 152 : 62,
-          isGoldenMist ? 0.16 : isSunlit ? 0.22 : 0.34
-        );
-      }
-    }
-  } else if (subjectId === 'chemistry') {
-    // Sweeping high-altitude crystalline aurora ribbons across the upper hemisphere
-    for (let wave = 0; wave < 5; wave++) {
-      const baseY = h * (0.14 + wave * 0.042);
-      const amp = h * (0.016 + (wave % 2) * 0.01);
-      ctx.strokeStyle =
-        wave % 2 === 0 ? 'rgba(45, 212, 191, 0.22)' : 'rgba(251, 191, 36, 0.15)';
-      ctx.lineWidth = Math.max(2, h * 0.007);
-      ctx.beginPath();
-      for (let x = 0; x <= w; x += 16) {
-        const u = (x / w) * Math.PI * 2;
-        const py =
-          baseY +
-          Math.sin(u * (2 + wave) + wave) * amp +
-          Math.cos(u * 4 - wave * 0.7) * amp * 0.45;
-        if (x === 0) ctx.moveTo(x, py);
-        else ctx.lineTo(x, py);
-      }
-      ctx.stroke();
-    }
-  } else if (subjectId === 'ee') {
-    // Crisp branching high-altitude plasma filaments across the storm-lit vault
-    ctx.strokeStyle = 'rgba(147, 197, 253, 0.28)';
-    ctx.lineWidth = Math.max(1.1, w * 0.0005);
-    for (let bolt = 0; bolt < 12; bolt++) {
-      let bx = rand() * w;
-      let by = h * (0.12 + rand() * 0.12);
-      ctx.beginPath();
-      ctx.moveTo(bx, by);
-      for (let seg = 0; seg < 7; seg++) {
-        bx += (rand() - 0.5) * (w * 0.026);
-        by += h * (0.016 + rand() * 0.02);
-        ctx.lineTo(bx, by);
-      }
-      ctx.stroke();
-    }
-  } else if (subjectId === 'math' || subjectId === 'cs' || subjectId === 'ce') {
-    // Subtle astronomical armillary parallels (`y >= 0.12h` so meridians never pinch at the zenith pole)
-    ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.13)`;
-    ctx.lineWidth = Math.max(1.0, w * 0.00038);
-    for (let ring = 2; ring <= 6; ring++) {
-      const y = (ring / 16) * h;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
-  }
-
-  // 4. Delicate pinpoint celestial starlight / bioluminescent motes (`cosTheta <= 0.90` -> `sinTheta >= 0.43`,
-  //    guaranteeing crisp tiny pinpoints with zero wide horizontal ovals near the zenith pole!)
-  const starTotal = subjectId === 'biology' ? 180 : 380;
-  for (let s = 0; s < starTotal; s++) {
-    const cosTheta = 0.18 + rand() * 0.72;
-    const theta = Math.acos(cosTheta);
-    const sy = (theta / Math.PI) * h;
-    const sinTheta = Math.max(0.42, Math.sin(theta));
-    const sx = rand() * w;
-    const srPx = Math.max(0.65, (w / 4096) * (0.85 + rand() * 1.15));
-    const rxPx = srPx / sinTheta;
-    const alpha = (0.24 + rand() * 0.52) * Math.min(1, (0.42 * h - sy) / (0.14 * h));
-    if (alpha <= 0.02) continue;
-
-    ctx.fillStyle =
-      s % 4 === 0
-        ? `rgba(253, 230, 138, ${alpha.toFixed(3)})`
-        : s % 6 === 0
-          ? `rgba(${ar}, ${ag}, ${ab}, ${alpha.toFixed(3)})`
-          : `rgba(241, 245, 249, ${alpha.toFixed(3)})`;
-    ctx.beginPath();
-    ctx.ellipse(sx, sy, rxPx, srPx, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
+// `paintHighCraftSeamless360SubjectDome` (from `./subjectChamberGraphics`) renders the un-mirrored
+// 360° panorama & full-zenith domain ceiling onto the dome canvas.
 
 function createChamberFloorMicroMaps(
   maxAnisotropy: number,
@@ -847,354 +606,8 @@ function createReturnGreatHallVistaTexture(maxAnisotropy: number): THREE.CanvasT
   return tex;
 }
 
-/**
- * Builds 1 of 10 subject-authentic multi-part (`5–8` parts, varied roughness/metalness, grounded at `y = 0`)
- * 3D landmarks placed around the full 360° perimeter (including behind the freestanding Return Portal!).
- */
-function buildSubjectPerimeterLandmark(
-  subjectId: SubjectId,
-  index: number,
-  disposables: { geos: THREE.BufferGeometry[]; mats: THREE.Material[] },
-  stoneAlbedoMap: THREE.Texture,
-  stoneBumpMap: THREE.Texture | null
-): THREE.Group {
-  const group = new THREE.Group();
-  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
-    disposables.geos.push(g);
-    return g;
-  };
-  const trackMat = <T extends THREE.Material>(m: T): T => {
-    disposables.mats.push(m);
-    return m;
-  };
-
-  const goldMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xe7bd64,
-      roughness: 0.24,
-      metalness: 0.86,
-      emissive: new THREE.Color(0x573708),
-      emissiveIntensity: 0.18,
-    })
-  );
-  const darkStoneMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: stoneAlbedoMap,
-      bumpMap: stoneBumpMap,
-      bumpScale: 0.032,
-      roughness: 0.82,
-      metalness: 0.08,
-    })
-  );
-  const paleStoneMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: stoneAlbedoMap,
-      bumpMap: stoneBumpMap,
-      bumpScale: 0.028,
-      roughness: 0.56,
-      metalness: 0.06,
-    })
-  );
-
-  switch (subjectId) {
-    case 'bighistory': {
-      const tiers = [
-        { w: 5.4, h: 1.0, y: 0.5 },
-        { w: 4.1, h: 1.0, y: 1.5 },
-        { w: 2.8, h: 1.0, y: 2.5 },
-        { w: 1.6, h: 0.9, y: 3.45 },
-      ];
-      for (const t of tiers) {
-        const m = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(t.w, t.h, t.w)), paleStoneMat);
-        m.position.y = t.y;
-        group.add(m);
-      }
-      const cap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.95, 1.25, 4)), goldMat);
-      cap.rotation.y = Math.PI * 0.25;
-      cap.position.y = 4.52;
-      group.add(cap);
-
-      const ring = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.55, 0.06, 12, 32)), goldMat);
-      ring.position.y = 5.4;
-      ring.rotation.x = 0.45 + (index % 3) * 0.2;
-      group.add(ring);
-      break;
-    }
-    case 'biology': {
-      const leftPillar = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.68, 0.92, 5.4, 8)),
-        darkStoneMat
-      );
-      leftPillar.position.set(-1.55, 2.7, 0);
-      const rightPillar = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.68, 0.92, 5.4, 8)),
-        darkStoneMat
-      );
-      rightPillar.position.set(1.55, 2.7, 0);
-      const lintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.3, 0.85, 1.35)), paleStoneMat);
-      lintel.position.set(0, 5.55, 0);
-
-      const waterMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x34d399,
-          roughness: 0.22,
-          metalness: 0.14,
-          emissive: new THREE.Color(0x059669),
-          emissiveIntensity: 0.35,
-          transparent: true,
-          opacity: 0.76,
-        })
-      );
-      const cascade = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.1, 5.1, 0.18)), waterMat);
-      cascade.position.set(0, 2.65, 0);
-      const basin = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(2.3, 2.5, 0.34, 16)),
-        paleStoneMat
-      );
-      basin.position.set(0, 0.17, 0);
-      const crownRing = new THREE.Mesh(
-        trackGeo(new THREE.TorusGeometry(0.82, 0.08, 10, 24)),
-        goldMat
-      );
-      crownRing.position.set(0, 6.6, 0);
-      group.add(leftPillar, rightPillar, lintel, cascade, basin, crownRing);
-      break;
-    }
-    case 'chemistry': {
-      const plinth = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(2.1, 2.5, 0.75, 8)),
-        darkStoneMat
-      );
-      plinth.position.y = 0.375;
-      group.add(plinth);
-
-      const crystalMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x2dd4bf,
-          roughness: 0.18,
-          metalness: 0.25,
-          emissive: new THREE.Color(0x0d9488),
-          emissiveIntensity: 0.42,
-        })
-      );
-      const specs = [
-        { x: 0, z: 0, r: 0.56, h: 5.4, rx: 0.04, rz: -0.03 },
-        { x: -0.85, z: 0.35, r: 0.4, h: 3.9, rx: 0.12, rz: 0.22 },
-        { x: 0.88, z: -0.25, r: 0.42, h: 4.2, rx: -0.1, rz: -0.24 },
-        { x: 0.2, z: 0.85, r: 0.34, h: 3.1, rx: 0.24, rz: -0.08 },
-      ];
-      for (const sp of specs) {
-        const spire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(sp.r, sp.h, 6)), crystalMat);
-        spire.position.set(sp.x, 0.7 + sp.h * 0.48, sp.z);
-        spire.rotation.set(sp.rx, index * 0.7, sp.rz);
-        group.add(spire);
-      }
-      const collar = new THREE.Mesh(
-        trackGeo(new THREE.TorusGeometry(1.45, 0.07, 10, 28)),
-        goldMat
-      );
-      collar.rotation.x = Math.PI * 0.5;
-      collar.position.y = 0.82;
-      group.add(collar);
-      break;
-    }
-    case 'physics': {
-      const base = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(1.5, 1.95, 1.6, 16)),
-        darkStoneMat
-      );
-      base.position.y = 0.8;
-      const stem = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.28, 0.42, 2.0, 12)),
-        goldMat
-      );
-      stem.position.y = 2.5;
-
-      const planetMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xa78bfa,
-          roughness: 0.3,
-          metalness: 0.3,
-          emissive: new THREE.Color(0x6d28d9),
-          emissiveIntensity: 0.42,
-        })
-      );
-      const planet = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1.05, 20, 16)), planetMat);
-      planet.position.y = 4.35;
-
-      const ringA = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.85, 0.07, 10, 36)), goldMat);
-      ringA.position.y = 4.35;
-      ringA.rotation.set(1.12, 0.3 * index, 0.25);
-
-      const ringB = new THREE.Mesh(
-        trackGeo(new THREE.TorusGeometry(2.35, 0.045, 10, 36)),
-        paleStoneMat
-      );
-      ringB.position.y = 4.35;
-      ringB.rotation.set(1.22, -0.25 * index, -0.18);
-
-      const moon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.24, 12, 10)), goldMat);
-      moon.position.set(2.1, 4.75, 0.4);
-      group.add(base, stem, planet, ringA, ringB, moon);
-      break;
-    }
-    case 'ee': {
-      const base = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(1.7, 2.0, 0.9, 8)),
-        darkStoneMat
-      );
-      base.position.y = 0.45;
-      const copperMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xd97742,
-          roughness: 0.26,
-          metalness: 0.86,
-        })
-      );
-      const primaryCoil = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(1.25, 1.45, 0.85, 16)),
-        copperMat
-      );
-      primaryCoil.position.y = 1.3;
-      const resonator = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.48, 0.56, 3.6, 16)),
-        copperMat
-      );
-      resonator.position.y = 3.5;
-      const toroid = new THREE.Mesh(
-        trackGeo(new THREE.TorusGeometry(1.15, 0.34, 14, 28)),
-        goldMat
-      );
-      toroid.rotation.x = Math.PI * 0.5;
-      toroid.position.y = 5.45;
-
-      const plasmaMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x93c5fd,
-          roughness: 0.16,
-          metalness: 0.1,
-          emissive: new THREE.Color(0x60a5fa),
-          emissiveIntensity: 0.68,
-        })
-      );
-      const corona = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.36, 12, 10)), plasmaMat);
-      corona.position.y = 6.15;
-      group.add(base, primaryCoil, resonator, toroid, corona);
-      break;
-    }
-    case 'ce': {
-      const dieBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 0.55, 3.4)), darkStoneMat);
-      dieBase.position.y = 0.275;
-      const dieStep = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.5, 0.45, 2.5)), goldMat);
-      dieStep.position.y = 0.75;
-      const tower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.55, 5.2, 1.55)), darkStoneMat);
-      tower.position.y = 3.55;
-
-      const busMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xfbbf24,
-          roughness: 0.22,
-          metalness: 0.6,
-          emissive: new THREE.Color(0xd97706),
-          emissiveIntensity: 0.55,
-        })
-      );
-      const busFront = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 4.6, 1.62)), busMat);
-      busFront.position.y = 3.55;
-      const busSide = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.62, 4.6, 0.24)), busMat);
-      busSide.position.y = 3.55;
-      const clockRing = new THREE.Mesh(
-        trackGeo(new THREE.TorusGeometry(1.1, 0.06, 10, 28)),
-        goldMat
-      );
-      clockRing.rotation.x = Math.PI * 0.5;
-      clockRing.position.y = 6.45;
-      group.add(dieBase, dieStep, tower, busFront, busSide, clockRing);
-      break;
-    }
-    case 'cs': {
-      const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 0.7, 2.6)), darkStoneMat);
-      plinth.position.y = 0.35;
-      const collar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 0.35, 1.9)), goldMat);
-      collar.position.y = 0.85;
-
-      const sapphireMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x0284c7,
-          roughness: 0.2,
-          metalness: 0.36,
-          emissive: new THREE.Color(0x0369a1),
-          emissiveIntensity: 0.38,
-        })
-      );
-      const shaft = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.52, 0.78, 4.1, 6)),
-        sapphireMat
-      );
-      shaft.position.y = 3.05;
-
-      const cyanGlowMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x7dd3fc,
-          roughness: 0.16,
-          metalness: 0.2,
-          emissive: new THREE.Color(0x38bdf8),
-          emissiveIntensity: 0.65,
-        })
-      );
-      const node = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.68, 0)), cyanGlowMat);
-      node.position.y = 5.95;
-      const halo = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.12, 0.05, 10, 28)), goldMat);
-      halo.position.y = 5.95;
-      halo.rotation.y = index * 0.4;
-      group.add(plinth, collar, shaft, node, halo);
-      break;
-    }
-    case 'math': {
-      const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 0.55, 2.4)), paleStoneMat);
-      plinth.position.y = 0.275;
-      const column = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.68, 0.82, 2.5, 16)),
-        paleStoneMat
-      );
-      column.position.y = 1.8;
-      const cap = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.96, 0.78, 0.32, 16)),
-        goldMat
-      );
-      cap.position.y = 3.2;
-
-      const cyanMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x67e8f9,
-          roughness: 0.2,
-          metalness: 0.35,
-          emissive: new THREE.Color(0x0891b2),
-          emissiveIntensity: 0.45,
-        })
-      );
-      const solidGeo =
-        index % 2 === 0
-          ? trackGeo(new THREE.TorusKnotGeometry(0.72, 0.2, 48, 10))
-          : trackGeo(new THREE.IcosahedronGeometry(0.92, 0));
-      const solid = new THREE.Mesh(solidGeo, goldMat);
-      solid.position.y = 4.75;
-
-      const gimbal = new THREE.Mesh(
-        trackGeo(new THREE.TorusGeometry(1.48, 0.055, 10, 32)),
-        cyanMat
-      );
-      gimbal.position.y = 4.75;
-      gimbal.rotation.set(0.55, index * 0.5, 0.35);
-      group.add(plinth, column, cap, solid, gimbal);
-      break;
-    }
-  }
-
-  return group;
-}
+// `buildSubjectPerimeterLandmarksGroup` (from `./subjectChamberGraphics`) constructs all 10
+// shared-geometry, procedural-detail-textured multi-part perimeter monuments.
 
 export function mountSubjectChamberWebglStage(
   options: SubjectChamberWebglStageOptions
@@ -1233,55 +646,36 @@ export function mountSubjectChamberWebglStage(
     const faceYaw = Math.atan2(-lookDx, -lookDz);
     navState.headingYaw = faceYaw;
     navState.targetHeadingYaw = faceYaw;
-    navState.wizardBodyYaw = faceYaw;
+    // Odie flies OUT of the monolith card toward the camera, so Odysseus materializes facing toward us
+    // matching Odie's outbound flight direction (while the camera stays framed on the card arc behind him).
+    navState.wizardBodyYaw = shortestAngleDelta(0, faceYaw + Math.PI);
   }
 
-  const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl,
-    powerPreference: 'high-performance',
-    alpha: false,
+  const sharedLease = acquireSharedWebglRenderer({
+    container,
+    isSoftwareGl,
+    canvasTestId: 'subject-chamber-webgl-canvas',
+    toneMappingExposure: 0.94,
+    shadowMapEnabled: !isSoftwareGl,
+    shadowMapType: THREE.PCFSoftShadowMap,
   });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  // Calibrated zero-glare filmic exposure across mobile & desktop GPUs (no full-screen UnrealBloom whiteout!)
-  renderer.toneMappingExposure = 0.94;
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = !isSoftwareGl;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const renderer = sharedLease.renderer;
 
   const initW = Math.max(320, container.clientWidth || window.innerWidth || 1280);
   const initH = Math.max(240, container.clientHeight || window.innerHeight || 800);
-  renderer.setSize(initW, initH);
-  renderer.domElement.style.display = 'block';
-  renderer.domElement.style.width = '100%';
-  renderer.domElement.style.height = '100%';
-  renderer.domElement.setAttribute('data-testid', 'subject-chamber-webgl-canvas');
-  let contextLost = false;
-  const onContextLost = (ev: Event) => {
-    ev.preventDefault();
-    contextLost = true;
-  };
-  const onContextRestored = () => {
-    contextLost = false;
-  };
-  renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
-  renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
-  container.appendChild(renderer.domElement);
 
-  const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  const maxAniso = isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy();
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(palette.zenithHex);
-  scene.fog = new THREE.FogExp2(palette.fogHex, 0.0105);
+  scene.fog = new THREE.FogExp2(palette.fogHex, subjectId === 'biology' ? 0.0046 : 0.0102);
 
-  let envRenderTarget: THREE.WebGLRenderTarget | null = null;
-  if (!isSoftwareGl) {
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    envRenderTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envRenderTarget.texture;
-    scene.environmentIntensity = 0.30;
-    pmremGenerator.dispose();
-  }
+  const rebuildEnvironment = () => {
+    const envTex = sharedLease.getRoomEnvironmentTexture(false);
+    scene.environment = envTex;
+    scene.environmentIntensity = envTex ? 0.30 : 0;
+  };
+  rebuildEnvironment();
 
   const camera = new THREE.PerspectiveCamera(53, initW / initH, 0.2, 160);
 
@@ -1305,15 +699,11 @@ export function mountSubjectChamberWebglStage(
   };
 
   let disposed = false;
+  let stageLoopReady = false;
 
   // ============================================================================
   // 1. UNIFIED HIGH-RES 360° FULL-SPHERE ENVIRONMENT DOME UP TO ZENITH (`r = 49m`)
   // ============================================================================
-  const useCompactDome = isSoftwareGl || Math.min(initW, initH) <= 900;
-  const domeCanvas = document.createElement('canvas');
-  domeCanvas.width = useCompactDome ? 2048 : 4096;
-  domeCanvas.height = useCompactDome ? 1024 : 2048;
-
   const readyVista =
     options.preloadedVistaImage &&
     options.preloadedVistaImage.complete &&
@@ -1321,7 +711,9 @@ export function mountSubjectChamberWebglStage(
       ? options.preloadedVistaImage
       : null;
 
-  paintSeamless360SubjectDomeCanvas(domeCanvas, subjectId, palette, readyVista);
+  const domeCanvas = getOrPaintCachedSubjectDomeCanvas(subjectId, readyVista, (c) => {
+    paintHighCraftSeamless360SubjectDome(c, subjectId, palette, readyVista);
+  });
 
   const domeTex = trackTex(new THREE.CanvasTexture(domeCanvas));
   domeTex.colorSpace = THREE.SRGBColorSpace;
@@ -1345,15 +737,14 @@ export function mountSubjectChamberWebglStage(
   scene.add(domeSphere);
 
   if (!readyVista) {
-    const vistaImg = new Image();
-    vistaImg.decoding = 'async';
-    vistaImg.onload = () => {
+    loadCachedImageElement(worldVistaUrl, (vistaImg) => {
       if (disposed || vistaImg.naturalWidth <= 0) return;
-      paintSeamless360SubjectDomeCanvas(domeCanvas, subjectId, palette, vistaImg);
+      getOrPaintCachedSubjectDomeCanvas(subjectId, vistaImg, (c) => {
+        paintHighCraftSeamless360SubjectDome(c, subjectId, palette, vistaImg);
+      });
       domeTex.needsUpdate = true;
       requestRender();
-    };
-    vistaImg.src = worldVistaUrl;
+    });
   }
 
   // ============================================================================
@@ -1377,68 +768,44 @@ export function mountSubjectChamberWebglStage(
     })
   );
 
-  const texLoader = new THREE.TextureLoader();
-  texLoader.load(
-    hallTextureUrls.limestoneFlagstones,
-    (tex) => {
-      if (disposed) {
-        tex.dispose();
-        return;
-      }
-      trackTex(tex);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(18, 18);
-      tex.anisotropy = maxAniso;
-      floorMat.map = tex;
-      floorMat.color.setHex(0xd4cec2);
-      floorMat.needsUpdate = true;
-      requestRender();
-    },
-    undefined,
-    () => {}
-  );
+  loadCachedImageElement(hallTextureUrls.limestoneFlagstones, (img) => {
+    if (disposed) return;
+    const tex = new THREE.Texture(img);
+    trackTex(tex);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(18, 18);
+    tex.anisotropy = maxAniso;
+    tex.needsUpdate = true;
+    floorMat.map = tex;
+    floorMat.color.setHex(0xd4cec2);
+    requestRender();
+  });
 
   const floorMesh = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(39.5, 64)), floorMat);
   floorMesh.rotation.x = -Math.PI * 0.5;
   floorMesh.receiveShadow = !isSoftwareGl;
   scene.add(floorMesh);
 
-  // Sculpted 3D Outer Terrain / Faceted Stone Cliff Crags (`28` weathered outcrops around `r = 37.5m`)
-  const ridgeCount = 28;
-  const ridgeGeo = trackGeo(new THREE.DodecahedronGeometry(1.6, 0));
-  ridgeGeo.translate(0, 0.35, 0);
-  const ridgeMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      bumpMap: isSoftwareGl ? null : floorMicro.bump,
-      bumpScale: 0.04,
-      roughness: 0.92,
-      metalness: 0.04,
-    })
-  );
-  const ridgeInstanced = new THREE.InstancedMesh(ridgeGeo, ridgeMat, ridgeCount);
-  const baseRidgeTint = new THREE.Color(palette.fogHex).lerp(new THREE.Color(0x475569), 0.55);
-  for (let i = 0; i < ridgeCount; i++) {
-    const a = (i / ridgeCount) * Math.PI * 2;
-    const rad = 37.2 + (i % 3) * 0.75;
-    const sx = 1.75 + ((i * 19) % 7) * 0.2;
-    const sy = 0.46 + ((i * 23) % 6) * 0.16;
-    const sz = 1.15 + ((i * 13) % 5) * 0.14;
-    _ridgeDummy.position.set(Math.sin(a) * rad, -0.18, -Math.cos(a) * rad);
-    _ridgeDummy.rotation.set(((i % 5) - 2) * 0.11, -a + (i % 4) * 0.35, ((i % 4) - 1.5) * 0.09);
-    _ridgeDummy.scale.set(sx, sy, sz);
-    _ridgeDummy.updateMatrix();
-    ridgeInstanced.setMatrixAt(i, _ridgeDummy.matrix);
-    const tint = baseRidgeTint.clone().multiplyScalar(0.78 + (i % 4) * 0.08);
-    ridgeInstanced.setColorAt(i, tint);
-  }
-  if (ridgeInstanced.instanceColor) ridgeInstanced.instanceColor.needsUpdate = true;
-  ridgeInstanced.computeBoundingSphere();
-  scene.add(ridgeInstanced);
+  // True 3D Architectural Observatory Ribbed Dome Vault, Celestial Astrolabe Oculus Crown,
+  // and Circular Carved-Stone Arena Parapet Balustrade & Beacon Colonnade (`r = 35.8..36.6m`)
+  const observatoryVaultAndParapet = buildSubjectObservatoryVaultAndParapet3D({
+    subjectId,
+    palette,
+    disposables,
+    stoneAlbedoMap: floorMicro.fallbackAlbedo,
+    stoneBumpMap: isSoftwareGl ? null : floorMicro.bump,
+    isSoftwareGl,
+  });
+  scene.add(observatoryVaultAndParapet);
+  mergeStaticGroupByMaterial(observatoryVaultAndParapet, trackGeo);
 
   // Concentric inlaid brass distance rings across the full `23.5m`-radius walkable arena + walkway guidelines
+  const staticFloorInlaysGroup = new THREE.Group();
+  staticFloorInlaysGroup.name = 'ChamberStaticBrassInlays';
+  scene.add(staticFloorInlaysGroup);
+
   const inlayBrassMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xe8bf70,
@@ -1458,7 +825,7 @@ export function mountSubjectChamberWebglStage(
     );
     ring.rotation.x = -Math.PI * 0.5;
     ring.position.y = 0.016;
-    scene.add(ring);
+    staticFloorInlaysGroup.add(ring);
   }
 
   for (const xOff of [-1.38, 1.38]) {
@@ -1468,32 +835,23 @@ export function mountSubjectChamberWebglStage(
     );
     runner.rotation.x = -Math.PI * 0.5;
     runner.position.set(xOff, 0.018, 0.7);
-    scene.add(runner);
+    staticFloorInlaysGroup.add(runner);
   }
 
   // ============================================================================
-  // 3. 10 MULTI-PART 3D SUBJECT LANDMARKS AROUND THE FULL 360° PERIMETER
-  //    (Including behind the freestanding Return Portal so rear exploration shines!)
+  // 3. 10 SHARED-GEOMETRY HIGH-CRAFT 3D SUBJECT MONUMENTS AROUND FULL 360° PERIMETER
   // ============================================================================
-  const landmarkAnglesDeg = [-82, -52, 52, 82, 112, 142, 168, -168, -142, -112];
-  for (let i = 0; i < landmarkAnglesDeg.length; i++) {
-    const rad = (landmarkAnglesDeg[i] * Math.PI) / 180;
-    const dist = 27.6 + (i % 2) * 1.9;
-    const lx = Math.sin(rad) * dist;
-    const lz = -Math.cos(rad) * dist;
-    const landmark = buildSubjectPerimeterLandmark(
-      subjectId,
-      i,
-      disposables,
-      floorMicro.fallbackAlbedo,
-      isSoftwareGl ? null : floorMicro.bump
-    );
-    const scaleJitter = 0.9 + ((i * 37) % 16) * 0.012;
-    landmark.position.set(lx, 0, lz);
-    landmark.rotation.y = -rad;
-    landmark.scale.setScalar(scaleJitter);
-    scene.add(landmark);
-  }
+  const landmarksGroup = buildSubjectPerimeterLandmarksGroup({
+    subjectId,
+    palette,
+    disposables,
+    stoneAlbedoMap: floorMicro.fallbackAlbedo,
+    stoneBumpMap: isSoftwareGl ? null : floorMicro.bump,
+    maxAnisotropy: maxAniso,
+    isSoftwareGl,
+  });
+  scene.add(landmarksGroup);
+  mergeStaticGroupByMaterial(landmarksGroup, trackGeo);
 
   // ============================================================================
   // 4. CENTRAL FLOOR SIGIL (`(0, 0.026, +1.4m)`) + CONJURE SHOCKWAVE RING
@@ -1522,7 +880,8 @@ export function mountSubjectChamberWebglStage(
   );
   sigilBezel.rotation.x = Math.PI * 0.5;
   sigilBezel.position.set(CHAMBER_SIGIL_X, 0.032, CHAMBER_SIGIL_Z);
-  scene.add(sigilBezel);
+  staticFloorInlaysGroup.add(sigilBezel);
+  mergeStaticGroupByMaterial(staticFloorInlaysGroup, trackGeo);
 
   const shockwaveMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -1773,15 +1132,20 @@ export function mountSubjectChamberWebglStage(
     returnVistaMat
   );
   returnVistaPlane.position.set(0, 2.45, 0);
+  returnVistaPlane.userData.dynamic = true;
   returnArchGroup.add(returnVistaPlane);
+  mergeStaticGroupByMaterial(returnArchGroup, trackGeo);
 
   // ============================================================================
-  // 7. SKINNED 3D ODYSSEUS, 3D ODIE ARCTIC TERN, & 3D VOLUMETRIC VORTEX VFX
+  // 7. ODYSSEUS V4 AVATAR MOUNT, 3D ODIE ARCTIC TERN, & 3D VOLUMETRIC VORTEX VFX
   // ============================================================================
-  const odysseusRig = createOdysseus3DRig(maxAniso, isSoftwareGl);
-  odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
-  odysseusRig.group.rotation.y = navState.wizardBodyYaw;
-  scene.add(odysseusRig.group);
+  // Pre-registered Odysseus staff sun PointLight so `NUM_POINT_LIGHTS` is fixed before `renderer.compile`
+  const odysseusStaffSunLight = new THREE.PointLight(0xffd27d, 0, 9.5, 2.0);
+  odysseusStaffSunLight.name = 'OdysseusV4SunCoreLight';
+  odysseusStaffSunLight.visible = !isSoftwareGl;
+  scene.add(odysseusStaffSunLight);
+
+  const shadowScheduler = createShadowMapScheduler({ minIntervalMs: 32 });
 
   const odieRig = createOdie3DRig(maxAniso, isSoftwareGl);
   odieRig.group.visible = false;
@@ -1798,11 +1162,8 @@ export function mountSubjectChamberWebglStage(
 
   const bundledV4Url = options.bundledV4ModelUrl ?? `./${ODYSSEUS_V4_ASSET_REL_PATH}`;
   const isDevSessionOverride = () => import.meta.env.DEV && isDevGlbSessionActive();
-  const isDevRollbackToLegacy = () =>
-    isDevSessionOverride() && getDevGlbSessionState().forceLegacyOriginal;
 
   let wizardVisible = options.wizardVisible !== false;
-  let stageLoopReady = false;
   let devGlbRuntime: GreatHallGlbCharacterRuntime | null = null;
   let devGlbRuntimePromise: Promise<GreatHallGlbCharacterRuntime | null> | null = null;
 
@@ -1814,8 +1175,9 @@ export function mountSubjectChamberWebglStage(
         if (stageLoopReady) requestRender();
       },
       {
-        legacyRoots: [odysseusRig.group],
+        legacyRoots: [],
         birdRoot: odieRig.group,
+        sharedSunLight: odysseusStaffSunLight,
         setBirdCut: (gone: number, clock: number) => {
           odieRig.dissolveBag.uDissolve01.value = gone;
           odieRig.dissolveBag.uDissolveTime.value = clock;
@@ -1825,26 +1187,16 @@ export function mountSubjectChamberWebglStage(
       }
     );
 
-  // Hide legacy procedural wizard and mount cached bundled v4 (or dev override) SYNCHRONOUSLY
-  // before shader prewarm and frame 0 (zero repeated downloads, zero legacy wizard flash!).
-  const suppressLegacyOnMount = !isDevRollbackToLegacy();
+  // Mount cached bundled Odysseus v4 (or dev override) SYNCHRONOUSLY before shader prewarm & frame 0
   devGlbRuntime = createChamberCharacterRuntime();
-  if (suppressLegacyOnMount) {
-    hideLegacy([odysseusRig.group]);
-    if (odysseusRig.staffPointLight) {
-      odysseusRig.staffPointLight.intensity = 0;
+  if (isDevSessionOverride() && getDevGlbSessionState().cachedAsset) {
+    if (!devGlbRuntime.mountFromSessionTemplateIfAvailable()) {
+      void devGlbRuntime.hydrateFromSession();
     }
-    if (isDevSessionOverride() && getDevGlbSessionState().cachedAsset) {
-      if (!devGlbRuntime.mountFromSessionTemplateIfAvailable()) {
-        void devGlbRuntime.hydrateFromSession();
-      }
-    } else if (!devGlbRuntime.mountFromBundledTemplateIfAvailable()) {
-      void ensureBundledOdysseusV4Loaded(bundledV4Url).catch(() => {
-        // Handled via reactive bundled loader error state & UI retry cover
-      });
-    }
-  } else {
-    odysseusRig.group.visible = wizardVisible;
+  } else if (!devGlbRuntime.mountFromBundledTemplateIfAvailable()) {
+    void ensureBundledOdysseusV4Loaded(bundledV4Url).catch(() => {
+      // Handled via reactive bundled loader error state & UI retry cover
+    });
   }
 
   let transfigMode: ChamberTransfigurationMode =
@@ -1905,24 +1257,11 @@ export function mountSubjectChamberWebglStage(
   scene.add(returnPortalLight);
 
   if (!isSoftwareGl) {
-    // Pre-compile & GPU-upload ALL hidden Odie, Volumetric Vortex, shockwave, and mid-dissolve shaders/textures
+    // Pre-compile & GPU-upload hidden Odie, Volumetric Vortex, shockwave, and mid-dissolve shaders/textures
     // offscreen on mount so the VERY FIRST Odysseus <-> Odie transformation per session runs completely glitch-free!
-    const savedWizPos = odysseusRig.group.position.clone();
-    const savedWizRotY = odysseusRig.group.rotation.y;
-    const savedWizVis = odysseusRig.group.visible;
-
     camera.position.set(0, 1.45, 4.6);
     camera.lookAt(0, 1.25, 0);
     camera.updateMatrixWorld(true);
-
-    if (suppressLegacyOnMount) {
-      // Strictly never make the legacy procedural wizard visible when v4 is active or loading
-      hideLegacy([odysseusRig.group]);
-    } else {
-      odysseusRig.group.position.set(0, 0, 0);
-      odysseusRig.group.visible = true;
-      odysseusRig.dissolveBag.uDissolve01.value = 0.5;
-    }
 
     odieRig.group.position.set(0, 1.25, 0);
     odieRig.group.visible = true;
@@ -1949,18 +1288,16 @@ export function mountSubjectChamberWebglStage(
     shockwaveRing.visible = true;
 
     renderer.compile(scene, camera);
-    const warmRt = new THREE.WebGLRenderTarget(4, 4);
-    renderer.setRenderTarget(warmRt);
-    renderer.render(scene, camera);
-    renderer.setRenderTarget(null);
-    warmRt.dispose();
+    if (!sharedLease.hasPrecompiledTag('chamber-vfx-warm')) {
+      const warmRt = new THREE.WebGLRenderTarget(4, 4);
+      renderer.setRenderTarget(warmRt);
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      warmRt.dispose();
+      sharedLease.markPrecompiledTag('chamber-vfx-warm');
+    }
 
     // Restore clean initial actor states before frame 0 paints to the visible canvas
-    odysseusRig.group.position.copy(savedWizPos);
-    odysseusRig.group.rotation.y = savedWizRotY;
-    odysseusRig.group.visible = suppressLegacyOnMount ? false : savedWizVis;
-    odysseusRig.dissolveBag.uDissolve01.value = 0;
-
     odieRig.group.visible = false;
     odieRig.dissolveBag.uDissolve01.value = 0;
 
@@ -1972,8 +1309,12 @@ export function mountSubjectChamberWebglStage(
     });
     shockwaveRing.visible = false;
 
-    if (suppressLegacyOnMount && devGlbRuntime?.isExplorerV4Active()) {
+    if (
+      devGlbRuntime?.isExplorerV4Active() &&
+      !sharedLease.hasPrecompiledTag('v4-dissolve-chamber')
+    ) {
       devGlbRuntime.prewarmV4DissolveShader(renderer, camera);
+      sharedLease.markPrecompiledTag('v4-dissolve-chamber');
     }
   }
 
@@ -1997,6 +1338,7 @@ export function mountSubjectChamberWebglStage(
   let v4Mode: 'drive' | 'goal' | 'wheel' | 'stop' = 'stop';
   let v4DriveRight = 0;
   let v4DriveForward = 0;
+  let v4DriveSprint = false;
   let v4GoalTarget: { x: number; z: number } | null = null;
   let v4ArrivedThisTick = false;
 
@@ -2005,11 +1347,18 @@ export function mountSubjectChamberWebglStage(
     v4Mode = 'stop';
     v4DriveRight = 0;
     v4DriveForward = 0;
+    v4DriveSprint = false;
     v4GoalTarget = null;
   };
-  const v4TouchRoute = createV4TouchRoute(navState, clearV4ManualInput, (u) =>
-    applyChamberScrollThrust(navState, u, { isTouchWheel: true })
-  );
+  const v4TouchRoute = createV4TouchRoute(navState, clearV4ManualInput, (u, opts) => {
+    const suppressScrollSprint = Boolean(devGlbRuntime?.shouldSuppressScrollSprintBoost());
+    applyChamberScrollThrust(navState, u, {
+      isTouchWheel: opts?.isTouchWheel ?? true,
+      isDesktopWheel: opts?.isDesktopWheel,
+      sprintHeld: opts?.sprintHeld,
+      disableScrollSprintBoost: suppressScrollSprint || undefined,
+    });
+  });
 
   const ensureDevGlbRuntime = async (): Promise<GreatHallGlbCharacterRuntime | null> => {
     if (disposed) return null;
@@ -2026,10 +1375,7 @@ export function mountSubjectChamberWebglStage(
 
   const unsubscribeBundledV4 = subscribeBundledOdysseusV4(() => {
     if (disposed) return;
-    if (
-      isDevSessionOverride() &&
-      (getDevGlbSessionState().cachedAsset !== null || getDevGlbSessionState().forceLegacyOriginal)
-    ) {
+    if (isDevSessionOverride() && getDevGlbSessionState().cachedAsset !== null) {
       return;
     }
     if (!devGlbRuntime) {
@@ -2037,12 +1383,14 @@ export function mountSubjectChamberWebglStage(
     }
     if (devGlbRuntime.isExplorerV4Active()) return;
     if (devGlbRuntime.mountFromBundledTemplateIfAvailable()) {
-      hideLegacy([odysseusRig.group]);
-      if (odysseusRig.staffPointLight) {
-        odysseusRig.staffPointLight.intensity = 0;
-      }
-      if (!isSoftwareGl) {
+      shadowScheduler.markDirty();
+      if (
+        !isSoftwareGl &&
+        !contextRecovery.isLost() &&
+        !sharedLease.hasPrecompiledTag('v4-dissolve-chamber')
+      ) {
         devGlbRuntime.prewarmV4DissolveShader(renderer, camera);
+        sharedLease.markPrecompiledTag('v4-dissolve-chamber');
       }
       clearV4ManualInput();
       if (transfigMode === 'return' && !returnCompleted) {
@@ -2140,10 +1488,10 @@ export function mountSubjectChamberWebglStage(
   }
 
   const renderSingleFrame = (dtSec: number, simDtSec: number) => {
-    if (disposed) return;
+    if (disposed || contextRecovery.isLost()) return;
     const isPortraitMobile = viewportH > viewportW && viewportW < 640;
     const isCompact = viewportW < 640;
-    const allowLegacyFallback = isDevSessionOverride();
+    const allowDevOverride = isDevSessionOverride();
     const isExplorerV4 = Boolean(devGlbRuntime?.isExplorerV4Active());
     const isExplorerV3 = !isExplorerV4 && Boolean(devGlbRuntime?.isExplorerV3Active());
     const useV4TouchMove = isExplorerV4 && v4TouchRoute.active;
@@ -2158,15 +1506,7 @@ export function mountSubjectChamberWebglStage(
     let step: ReturnType<typeof stepSubjectChamberState>;
     let transfigProgress01 = 0;
     let portalVeilAlpha = 0;
-    let showOriginalWizard = allowLegacyFallback && !isExplorerV4;
     let devGlbSnapshot: HallGlbRuntimeSnapshot | null = null;
-
-    if (isExplorerV4 || !allowLegacyFallback) {
-      hideLegacy([odysseusRig.group]);
-      if (odysseusRig.staffPointLight) {
-        odysseusRig.staffPointLight.intensity = 0;
-      }
-    }
 
     if (transfigMode === 'idle') {
       const measuredPaceCapWorldMps =
@@ -2205,6 +1545,7 @@ export function mountSubjectChamberWebglStage(
                   const dirX = fwdX * v4DriveForward + rightX * v4DriveRight;
                   const dirZ = fwdZ * v4DriveForward + rightZ * v4DriveRight;
                   const amount = Math.min(1, Math.hypot(v4DriveRight, v4DriveForward));
+                  const driveWorldMps = v4DriveSprint ? 6.8 : 4.3;
                   const v4Step = v4Travel.step({
                     dt: dtStep,
                     now: nowSec,
@@ -2213,6 +1554,9 @@ export function mountSubjectChamberWebglStage(
                     z: dirZ,
                     amount,
                     measured: v4MeasuredPace,
+                    maxPace: v4MeasuredPace
+                      ? undefined
+                      : driveWorldMps / Math.max(0.5, v4UnitsPerModelM),
                   });
                   const reqDist = v4Step.meters * v4UnitsPerModelM;
                   if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
@@ -2242,6 +1586,7 @@ export function mountSubjectChamberWebglStage(
                     z: dz,
                     remaining: distWorld / v4UnitsPerModelM,
                     measured: v4MeasuredPace,
+                    maxPace: v4MeasuredPace ? undefined : 4.1 / Math.max(0.5, v4UnitsPerModelM),
                   });
                   const reqDist = v4Step.meters * v4UnitsPerModelM;
                   if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
@@ -2353,6 +1698,7 @@ export function mountSubjectChamberWebglStage(
             isPortraitMobile,
             reducedMotion: options.reducedMotion,
             cardNodes: cardWorldNodes,
+            subjectId,
             v4TravelMotion,
           });
           frameMovedDist += Math.hypot(navState.wizardX - subPrevX0, navState.wizardZ - subPrevZ0);
@@ -2368,6 +1714,7 @@ export function mountSubjectChamberWebglStage(
               isPortraitMobile,
               reducedMotion: options.reducedMotion,
               cardNodes: cardWorldNodes,
+            subjectId,
               v4TravelMotion,
             });
             frameMovedDist += Math.hypot(navState.wizardX - subPrevX, navState.wizardZ - subPrevZ);
@@ -2386,6 +1733,7 @@ export function mountSubjectChamberWebglStage(
             isPortraitMobile,
             reducedMotion: options.reducedMotion,
             cardNodes: cardWorldNodes,
+            subjectId,
             v4TravelMotion,
           });
           frameMovedDist += Math.hypot(navState.wizardX - subPrevX, navState.wizardZ - subPrevZ);
@@ -2402,6 +1750,7 @@ export function mountSubjectChamberWebglStage(
             isPortraitMobile,
             reducedMotion: options.reducedMotion,
             cardNodes: cardWorldNodes,
+            subjectId,
           });
         } else {
           let remDt = Math.min(maxStepDt, simDtSec);
@@ -2412,6 +1761,7 @@ export function mountSubjectChamberWebglStage(
             isPortraitMobile,
             reducedMotion: options.reducedMotion,
             cardNodes: cardWorldNodes,
+            subjectId,
           });
           frameMovedDist += Math.hypot(navState.wizardX - subPrevX0, navState.wizardZ - subPrevZ0);
           if (step.justTriggeredConjure) {
@@ -2432,6 +1782,7 @@ export function mountSubjectChamberWebglStage(
               isPortraitMobile,
               reducedMotion: options.reducedMotion,
               cardNodes: cardWorldNodes,
+            subjectId,
             });
             frameMovedDist += Math.hypot(navState.wizardX - subPrevX, navState.wizardZ - subPrevZ);
             if (step.footstepSide) accFootstep = step.footstepSide;
@@ -2465,6 +1816,7 @@ export function mountSubjectChamberWebglStage(
           isPortraitMobile,
           reducedMotion: options.reducedMotion,
           cardNodes: cardWorldNodes,
+          subjectId,
           measuredPaceMaxSpeedMps: measuredPaceCapWorldMps,
           explorerMotion,
         });
@@ -2483,6 +1835,7 @@ export function mountSubjectChamberWebglStage(
             isPortraitMobile,
             reducedMotion: options.reducedMotion,
             cardNodes: cardWorldNodes,
+            subjectId,
             measuredPaceMaxSpeedMps: measuredPaceCapWorldMps,
             explorerMotion,
           });
@@ -2634,7 +1987,8 @@ export function mountSubjectChamberWebglStage(
                 navState.wizardX,
                 navState.wizardZ,
                 devGlbRuntime.getEffectiveUnitsPerModelMeter(),
-                navState.conjureState !== 'glimmer' ? cardWorldNodes : undefined
+                navState.conjureState !== 'glimmer' ? cardWorldNodes : undefined,
+                subjectId
               )
             : { hatClear: false, wideClear: false };
 
@@ -2664,35 +2018,7 @@ export function mountSubjectChamberWebglStage(
           effectClockSec: navState.timeSec,
           onStage: wizardVisible,
         });
-        showOriginalWizard = !allowLegacyFallback || isExplorerV4 ? false : glbTick.showOriginalWizard;
         devGlbSnapshot = glbTick.snapshot;
-      }
-
-      if (showOriginalWizard && !isExplorerV4) {
-        odysseusRig.group.visible = wizardVisible;
-        if (wizardVisible) {
-          odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
-          odysseusRig.group.rotation.y = navState.wizardBodyYaw;
-          updateOdysseus3DRig(odysseusRig, {
-            stridePhaseRad: navState.stridePhaseRad,
-            strideAmplitude01: step.strideAmplitude01,
-            sprintBlend01: step.sprintBlend01,
-            turnLeanRad: navState.turnLeanRad,
-            idleTimeSec: navState.timeSec,
-            headYawOffsetRad: navState.headLookYawOffsetRad,
-            headPitchOffsetRad: navState.headLookPitchOffsetRad,
-            staffRaise01: step.staffRaise01,
-            transfigureSpread01: 0,
-            dissolve01: 0,
-            dtSec: clampedFrameDt,
-            walkSpeedMps: navState.walkSpeedMps,
-          });
-        }
-      } else {
-        hideLegacy([odysseusRig.group]);
-        if (odysseusRig.staffPointLight) {
-          odysseusRig.staffPointLight.intensity = 0;
-        }
       }
     } else if (transfigMode === 'dive') {
       const nowMs = performance.now();
@@ -2729,12 +2055,6 @@ export function mountSubjectChamberWebglStage(
       });
 
       if (isExplorerV4 && devGlbRuntime) {
-        // ZERO legacy procedural wizard draw during v4 Odysseus -> Odie transformation
-        hideLegacy([odysseusRig.group]);
-        if (odysseusRig.staffPointLight) {
-          odysseusRig.staffPointLight.intensity = 0;
-        }
-
         const odie01 = computeExplorerV4DiveOdie01(transfigProgress01);
         // Update Odie's flight path, orientation, wing flap, size, and takeoff point FIRST
         if (odie01 > 0 || sample.odieVisible) {
@@ -2770,7 +2090,6 @@ export function mountSubjectChamberWebglStage(
           onStage: wizardVisible,
           reducedMotion: Boolean(options.reducedMotion),
         });
-        showOriginalWizard = false;
         devGlbSnapshot = glbTick.snapshot;
       } else {
         if (devGlbRuntime) {
@@ -2788,27 +2107,6 @@ export function mountSubjectChamberWebglStage(
             busy: true,
           });
           devGlbSnapshot = glbTick.snapshot;
-        }
-
-        // STRICT ZERO POP-BACK: `sample.wizardVisible` is strictly `false` for 100% of `t01 >= 0.47`!
-        odysseusRig.group.visible = allowLegacyFallback && wizardVisible && sample.wizardVisible;
-        if (odysseusRig.group.visible) {
-          odysseusRig.group.position.set(diveOrigin.wizardX, 0, diveOrigin.wizardZ);
-          odysseusRig.group.rotation.y = diveOrigin.wizardBodyYaw;
-          updateOdysseus3DRig(odysseusRig, {
-            stridePhaseRad: navState.stridePhaseRad,
-            strideAmplitude01: 0,
-            sprintBlend01: 0,
-            turnLeanRad: 0,
-            idleTimeSec: navState.timeSec,
-            headYawOffsetRad: 0,
-            headPitchOffsetRad: 0.15,
-            staffRaise01: sample.wizardStaffRaise01,
-            transfigureSpread01: sample.wizardSpread01,
-            dissolve01: sample.wizardDissolve01,
-            dtSec: stepWallSec,
-            walkSpeedMps: 0,
-          });
         }
 
         odieRig.group.visible = sample.odieVisible;
@@ -2854,21 +2152,20 @@ export function mountSubjectChamberWebglStage(
       };
     } else {
       const nowMs = performance.now();
-      let stepWallSec = 0.06;
-      if (transfigLastFrameMs === null) {
-        transfigLastFrameMs = nowMs;
-        stepWallSec = 0.08;
-      } else {
-        const maxTransfigStep = isSoftwareGl ? 1.85 : 0.55;
-        stepWallSec = Math.min(Math.max(0.004, (nowMs - transfigLastFrameMs) / 1000), maxTransfigStep);
-        transfigLastFrameMs = nowMs;
-      }
-      // If bundled v4 is still downloading on a cold return entry, hold elapsed return progress at 0
-      // under the arrival transition cover until v4 mounts so neither legacy wizard nor clipped return flashes!
-      if (!allowLegacyFallback && !isExplorerV4) {
+      let stepWallSec = 0;
+      if (!allowDevOverride && !isExplorerV4) {
+        // Hold elapsed return progress at 0 while bundled v4 finishes mounting so Odie's emergence is never clipped
         transfigElapsedSec = 0;
         transfigLastFrameMs = null;
       } else {
+        if (transfigLastFrameMs === null) {
+          transfigLastFrameMs = nowMs;
+          stepWallSec = 0;
+        } else {
+          const maxTransfigStep = isSoftwareGl ? 1.85 : 0.12;
+          stepWallSec = Math.min(Math.max(0.004, (nowMs - transfigLastFrameMs) / 1000), maxTransfigStep);
+          transfigLastFrameMs = nowMs;
+        }
         navState.timeSec += stepWallSec;
         transfigElapsedSec += stepWallSec;
       }
@@ -2904,12 +2201,6 @@ export function mountSubjectChamberWebglStage(
       });
 
       if (isExplorerV4 && devGlbRuntime) {
-        // ZERO legacy procedural wizard draw during v4 Odie -> Odysseus return transformation
-        hideLegacy([odysseusRig.group]);
-        if (odysseusRig.staffPointLight) {
-          odysseusRig.staffPointLight.intensity = 0;
-        }
-
         const odie01 = computeExplorerV4ReturnOdie01(transfigProgress01);
         if (odie01 > 0 || sample.odieVisible) {
           odieRig.group.position.set(sample.odiePos.x, sample.odiePos.y, sample.odiePos.z);
@@ -2943,7 +2234,6 @@ export function mountSubjectChamberWebglStage(
           onStage: wizardVisible,
           reducedMotion: Boolean(options.reducedMotion),
         });
-        showOriginalWizard = false;
         devGlbSnapshot = glbTick.snapshot;
       } else {
         if (devGlbRuntime) {
@@ -2961,26 +2251,6 @@ export function mountSubjectChamberWebglStage(
             busy: true,
           });
           devGlbSnapshot = glbTick.snapshot;
-        }
-
-        odysseusRig.group.visible = allowLegacyFallback && wizardVisible && sample.wizardVisible;
-        if (odysseusRig.group.visible) {
-          odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
-          odysseusRig.group.rotation.y = navState.wizardBodyYaw;
-          updateOdysseus3DRig(odysseusRig, {
-            stridePhaseRad: 0,
-            strideAmplitude01: 0,
-            sprintBlend01: 0,
-            turnLeanRad: 0,
-            idleTimeSec: navState.timeSec,
-            headYawOffsetRad: 0,
-            headPitchOffsetRad: 0,
-            staffRaise01: sample.wizardStaffRaise01,
-            transfigureSpread01: sample.wizardSpread01,
-            dissolve01: sample.wizardDissolve01,
-            dtSec: stepWallSec,
-            walkSpeedMps: 0,
-          });
         }
 
         odieRig.group.visible = sample.odieVisible;
@@ -3024,7 +2294,6 @@ export function mountSubjectChamberWebglStage(
           intensity01: 0,
           timeSec: navState.timeSec,
         });
-        odysseusRig.dissolveBag.uDissolve01.value = 0;
         devGlbRuntime?.markPositionReset();
         options.onReturnTransfigurationComplete?.();
       }
@@ -3121,11 +2390,30 @@ export function mountSubjectChamberWebglStage(
       }
     }
 
-    if (isExplorerV4 && devGlbRuntime) {
-      devGlbRuntime.assertNoLegacyWizardDraw([odysseusRig.group]);
-    }
-
-    if (!contextLost) {
+    if (!contextRecovery.isLost()) {
+      if (!isSoftwareGl && renderer.shadowMap.enabled) {
+        const actorShadowVisible =
+          wizardVisible &&
+          (transfigMode === 'idle' ||
+            (transfigMode === 'dive'
+              ? computeExplorerV4DiveOdie01(transfigProgress01) < 0.72
+              : computeExplorerV4ReturnOdie01(transfigProgress01) < 0.72));
+        if (
+          shadowScheduler.shouldUpdateShadowMap({
+            actorX: navState.wizardX,
+            actorZ: navState.wizardZ,
+            actorYaw: navState.wizardBodyYaw,
+            actorVisible: actorShadowVisible,
+            dynamicContentMoving:
+              navState.conjureState === 'conjuring' ||
+              transfigMode !== 'idle' ||
+              cardGrabbedIndex !== -1,
+            nowMs: performance.now(),
+          })
+        ) {
+          renderer.shadowMap.needsUpdate = true;
+        }
+      }
       renderer.render(scene, camera);
     }
 
@@ -3175,8 +2463,7 @@ export function mountSubjectChamberWebglStage(
     const avatarReady =
       !wizardVisible ||
       isExplorerV4 ||
-      (allowLegacyFallback &&
-        (showOriginalWizard || devGlbSnapshot?.status === 'loaded'));
+      (allowDevOverride && devGlbSnapshot?.status === 'loaded');
 
     options.onFrame({
       cards: projectedCards,
@@ -3211,9 +2498,7 @@ export function mountSubjectChamberWebglStage(
             (transfigMode === 'dive'
               ? computeExplorerV4DiveOdie01(transfigProgress01) < 1
               : computeExplorerV4ReturnOdie01(transfigProgress01) < 1))
-        : showOriginalWizard
-          ? odysseusRig.group.visible
-          : false,
+        : false,
       avatarReady,
       isV4Active: isExplorerV4,
       devGlb: import.meta.env.DEV ? devGlbSnapshot : null,
@@ -3227,8 +2512,19 @@ export function mountSubjectChamberWebglStage(
     }
   };
 
+  const cancelScheduledLoop = () => {
+    window.cancelAnimationFrame(frameHandle);
+    window.clearTimeout(timeoutHandle);
+    frameHandle = 0;
+    timeoutHandle = 0;
+    loopRunning = false;
+  };
+
   const tick = () => {
-    if (disposed) return;
+    if (disposed || contextRecovery.isLost()) {
+      loopRunning = false;
+      return;
+    }
     const now = performance.now();
     const isTabHidden =
       typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -3243,6 +2539,10 @@ export function mountSubjectChamberWebglStage(
     const dt = simDtSec > 0 ? simDtSec : 0.004;
 
     renderSingleFrame(dt, simDtSec);
+    if (disposed || contextRecovery.isLost()) {
+      loopRunning = false;
+      return;
+    }
 
     if (isSoftwareGl) {
       if (isMotionActive()) {
@@ -3255,14 +2555,14 @@ export function mountSubjectChamberWebglStage(
     }
   };
 
-  const requestRender = () => {
-    if (disposed) return;
+  function requestRender() {
+    if (!stageLoopReady || disposed || contextRecovery.isLost()) return;
     if (!loopRunning) {
       loopRunning = true;
       lastTickMs = performance.now() - 16;
       frameHandle = window.requestAnimationFrame(tick);
     }
-  };
+  }
 
   const handleResize = () => {
     if (disposed) return;
@@ -3272,9 +2572,51 @@ export function mountSubjectChamberWebglStage(
     viewportH = h;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
-    requestRender();
+    if (!contextRecovery.isLost()) {
+      renderer.setSize(w, h, false);
+      requestRender();
+    }
   };
+
+  const contextRecovery = attachWebglContextRecovery({
+    canvas: renderer.domElement,
+    isDisposed: () => disposed,
+    onLost: () => {
+      cancelScheduledLoop();
+      sharedLease.invalidateForContextLoss();
+      v4TouchRoute.end(true);
+      clearV4ManualInput();
+      options.onContextLossChange?.(true);
+    },
+    onRestored: () => {
+      const w = Math.max(320, container.clientWidth || window.innerWidth || 1280);
+      const h = Math.max(240, container.clientHeight || window.innerHeight || 800);
+      viewportW = w;
+      viewportH = h;
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      rebuildEnvironment();
+      markSceneGpuResourcesNeedsUpdate(scene);
+      shadowScheduler.markDirty();
+      renderer.shadowMap.needsUpdate = true;
+      if (!isSoftwareGl) {
+        try {
+          renderer.compile(scene, camera);
+          if (devGlbRuntime?.isExplorerV4Active()) {
+            devGlbRuntime.prewarmV4DissolveShader(renderer, camera);
+            sharedLease.markPrecompiledTag('v4-dissolve-chamber');
+          }
+        } catch {
+          // Ignore driver-specific compile glitches during recovery
+        }
+      }
+      lastTickMs = performance.now();
+      options.onContextLossChange?.(false);
+      requestRender();
+    },
+  });
 
   const resizeObserver =
     typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
@@ -3293,14 +2635,22 @@ export function mountSubjectChamberWebglStage(
         sprintHeld?: boolean;
         isContinuousKey?: boolean;
         isTouchWheel?: boolean;
+        isDesktopWheel?: boolean;
       }
     ) => {
       if (transfigMode !== 'idle') return;
       if (thrustUnits < 0) {
         deliberateFocusCardIdx = null;
       }
-      if (devGlbRuntime?.isExplorerV4Active() && sprintOpts?.isTouchWheel) {
-        v4TouchRoute.push(thrustUnits);
+      if (
+        devGlbRuntime?.isExplorerV4Active() &&
+        (sprintOpts?.isTouchWheel || sprintOpts?.isDesktopWheel)
+      ) {
+        v4TouchRoute.push(thrustUnits, {
+          isTouchWheel: Boolean(sprintOpts?.isTouchWheel),
+          isDesktopWheel: Boolean(sprintOpts?.isDesktopWheel),
+          sprintHeld: sprintOpts?.sprintHeld,
+        });
         requestRender();
         return;
       }
@@ -3361,6 +2711,7 @@ export function mountSubjectChamberWebglStage(
     walkTowardCard: (cardIndex: number) => {
       if (transfigMode !== 'idle') return;
       v4TouchRoute.end(false);
+      navState.desktopWheelSteerSign = 0;
       const clampedIdx = clampHall(cardIndex, 0, cardWorldNodes.length - 1);
       const node = cardWorldNodes[clampedIdx];
       if (!node) return;
@@ -3387,6 +2738,7 @@ export function mountSubjectChamberWebglStage(
       if (transfigMode !== 'idle') return;
       if (navState.conjureState === 'glimmer') {
         v4TouchRoute.end(false);
+        navState.desktopWheelSteerSign = 0;
         navState.conjureState = 'conjuring';
         navState.conjureProgress01 = 0;
         navState.justTriggeredConjure = true;
@@ -3477,17 +2829,21 @@ export function mountSubjectChamberWebglStage(
       }
       requestRender();
     },
-    setV4Drive(right: number, forward: number, active: boolean) {
+    setV4Drive(right: number, forward: number, active: boolean, sprintHeld = false) {
       if (!devGlbRuntime?.isExplorerV4Active() || transfigMode !== 'idle') return;
       if (active && Math.hypot(right, forward) > 1e-3) {
         v4TouchRoute.end(true);
         v4DriveRight = right;
         v4DriveForward = forward;
+        v4DriveSprint = Boolean(sprintHeld);
+        navState.sprintHeld = Boolean(sprintHeld);
         v4GoalTarget = null;
         v4Mode = 'drive';
       } else {
         v4DriveRight = 0;
         v4DriveForward = 0;
+        v4DriveSprint = false;
+        navState.sprintHeld = false;
         if (v4Mode === 'drive') {
           v4Mode = 'stop';
         }
@@ -3499,6 +2855,7 @@ export function mountSubjectChamberWebglStage(
       v4Travel.reset();
       v4DriveRight = 0;
       v4DriveForward = 0;
+      v4DriveSprint = false;
       v4GoalTarget = null;
       v4Mode = 'stop';
     },
@@ -3510,11 +2867,7 @@ export function mountSubjectChamberWebglStage(
             v4TouchRoute.end(true);
             const snap = await rt.loadLocalFile(file);
             if (!disposed && rt.isExplorerV4Active()) {
-              hideLegacy([odysseusRig.group]);
-              if (odysseusRig.staffPointLight) {
-                odysseusRig.staffPointLight.intensity = 0;
-              }
-              if (!isSoftwareGl) {
+              if (!isSoftwareGl && !contextRecovery.isLost()) {
                 rt.prewarmV4DissolveShader(renderer, camera);
               }
             }
@@ -3554,10 +2907,11 @@ export function mountSubjectChamberWebglStage(
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      const wasLost = contextRecovery.isLost();
+      contextRecovery.detach();
       unsubscribeBundledV4();
       v4TouchRoute.end(true);
-      window.cancelAnimationFrame(frameHandle);
-      window.clearTimeout(timeoutHandle);
+      cancelScheduledLoop();
       devGlbRuntime?.dispose();
       devGlbRuntime = null;
       if (typeof document !== 'undefined') {
@@ -3566,24 +2920,13 @@ export function mountSubjectChamberWebglStage(
       resizeObserver?.disconnect();
       window.removeEventListener('resize', handleResize);
       monolithDeck.dispose();
-      odysseusRig.dispose();
       odieRig.dispose();
       vortexVfx.dispose();
-      envRenderTarget?.dispose();
       for (const g of disposables.geos) g.dispose();
       for (const m of disposables.mats) m.dispose();
       for (const t of disposables.texs) t.dispose();
-      renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
-      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
-      renderer.dispose();
-      try {
-        renderer.forceContextLoss();
-      } catch {
-        // Ignore if already lost
-      }
-      if (renderer.domElement.parentElement === container) {
-        container.removeChild(renderer.domElement);
-      }
+      // Keep the warm shared WebGLRenderer alive across normal room navigation; only destroy on context-loss reload
+      sharedLease.release({ forceDestroy: wasLost });
     },
   };
 }

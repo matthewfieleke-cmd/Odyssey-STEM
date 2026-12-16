@@ -51,7 +51,6 @@ import {
 import {
   mountSubjectChamberWebglStage,
   type ProjectedChamberCardNode,
-  type ProjectedReturnArchway,
   type SubjectChamberFrameTelemetry,
   type SubjectChamberWebglStageHandle,
 } from '../engine/subjectChamberWebglStage';
@@ -65,6 +64,10 @@ import {
   loadSubjectWorldImage,
 } from './spatialWorldAssets';
 import { VirtualHapticScrollWheel } from './VirtualHapticScrollWheel';
+import {
+  WebglContextRecoveryOverlay,
+  useWebglContextRecovery,
+} from './WebglContextRecoveryOverlay';
 
 const LazyGreatHallDevGlbPanel = import.meta.env.DEV
   ? React.lazy(() => import('./GreatHallDevGlbPanel'))
@@ -164,15 +167,10 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   );
   const conjureStateRef = useRef<ChamberConjureState>(conjureState);
 
-  const [returnArchway, setReturnArchway] = useState<ProjectedReturnArchway>({
-    sx: 0,
-    sy: 0,
-    distanceM: 1.9,
-    visible: false,
-  });
-  const [roomProgress01, setRoomProgress01] = useState<number>(() =>
-    initiallyConjuredRef.current ? 0.85 : 0
-  );
+  const returnArchBtnRef = useRef<HTMLButtonElement | null>(null);
+  const lastReturnArchTfRef = useRef<string>('');
+  const wheelSliderRef = useRef<HTMLDivElement | null>(null);
+  const lastWheelPctRef = useRef<number>(-1);
   const [hudCollapsed, setHudCollapsed] = useState(false);
 
   const [devGlbSessionActive, setDevGlbSessionActive] = useState<boolean>(
@@ -191,6 +189,13 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   );
   const stageAvatarReadyRef = useRef<boolean>(stageAvatarReady);
   stageAvatarReadyRef.current = stageAvatarReady;
+
+  const {
+    contextLossState,
+    stageRemountKey,
+    handleContextLossChange,
+    handleManualReload,
+  } = useWebglContextRecovery();
 
   useEffect(() => {
     setBundledV4State(getBundledOdysseusV4State());
@@ -292,37 +297,94 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     });
   }, []);
 
+  const a11yCardCacheRef = useRef<
+    WeakMap<
+      HTMLButtonElement,
+      {
+        vis: string;
+        tf: string;
+        grabbed: string;
+        spinActive: string;
+        overdrive: string;
+        rearVisible: string;
+        wizardDist: string;
+      }
+    >
+  >(new WeakMap());
+
   // Position invisible semantic `<button>` proxies over each projected 3D WebGL card for keyboard Tab/Enter & screen readers
-  // (`pointer-events: none` so all pointer hits use true 3D WebGL raycasting & hardware Z-buffer occlusion!)
+  // Uses fixed base dimensions + GPU-composited `translate3d(...) scale(...)` with dirty-caching so 60fps frames NEVER trigger browser Layout/Reflow!
   const syncA11yCardProxy = useCallback((idx: number) => {
     const el = cardRefs.current[idx];
     const proj = projectedCardsRef.current[idx];
     const body = spinBodiesRef.current[idx];
     if (!el || !proj || !body) return;
 
+    let cache = a11yCardCacheRef.current.get(el);
+    if (!cache) {
+      cache = {
+        vis: '',
+        tf: '',
+        grabbed: '',
+        spinActive: '',
+        overdrive: '',
+        rearVisible: '',
+        wizardDist: '',
+      };
+      a11yCardCacheRef.current.set(el, cache);
+    }
+
     const reveal = proj.conjureReveal01;
     if (!proj.inFront || reveal <= 0.15) {
-      el.style.visibility = 'hidden';
+      if (cache.vis !== 'hidden') {
+        cache.vis = 'hidden';
+        el.style.visibility = 'hidden';
+      }
       return;
     }
 
-    const proxyW = Math.round(248 * proj.perspectiveScale);
-    const proxyH = Math.round(322 * proj.perspectiveScale);
-    const tx = proj.sx - proxyW * 0.5;
-    const ty = proj.sy - proxyH * 0.5;
+    if (cache.vis !== 'visible') {
+      cache.vis = 'visible';
+      el.style.visibility = 'visible';
+    }
 
-    el.style.visibility = 'visible';
-    el.style.width = `${Math.max(44, proxyW)}px`;
-    el.style.height = `${Math.max(44, proxyH)}px`;
-    el.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0px)`;
+    const scale = Math.max(0.2, proj.perspectiveScale);
+    const tx = Math.round(proj.sx - 124);
+    const ty = Math.round(proj.sy - 161);
+    const nextTf = `translate3d(${tx}px, ${ty}px, 0px) scale(${scale.toFixed(3)})`;
+    if (cache.tf !== nextTf) {
+      cache.tf = nextTf;
+      el.style.transform = nextTf;
+    }
 
     const speed = getAngularSpeed(body);
     const frontNz = getFrontNormalZ(body.q);
-    el.dataset.grabbed = body.isGrabbed ? 'true' : 'false';
-    el.dataset.spinActive = speed > 0.35 || body.isGrabbed ? 'true' : 'false';
-    el.dataset.overdrive = body.overdrive > 0.25 ? 'true' : 'false';
-    el.dataset.rearVisible = frontNz < 0 ? 'true' : 'false';
-    el.dataset.wizardDist = proj.wizardDistM.toFixed(2);
+    const nextGrabbed = body.isGrabbed ? 'true' : 'false';
+    const nextSpin = speed > 0.35 || body.isGrabbed ? 'true' : 'false';
+    const nextOverdrive = body.overdrive > 0.25 ? 'true' : 'false';
+    const nextRear = frontNz < 0 ? 'true' : 'false';
+    const nextDist = proj.wizardDistM.toFixed(1);
+
+    if (cache.grabbed !== nextGrabbed) {
+      cache.grabbed = nextGrabbed;
+      el.dataset.grabbed = nextGrabbed;
+    }
+    if (cache.spinActive !== nextSpin) {
+      cache.spinActive = nextSpin;
+      el.dataset.spinActive = nextSpin;
+    }
+    if (cache.overdrive !== nextOverdrive) {
+      cache.overdrive = nextOverdrive;
+      el.dataset.overdrive = nextOverdrive;
+    }
+    if (cache.rearVisible !== nextRear) {
+      cache.rearVisible = nextRear;
+      el.dataset.rearVisible = nextRear;
+    }
+    if (cache.wizardDist !== nextDist) {
+      cache.wizardDist = nextDist;
+      el.dataset.wizardDist = nextDist;
+    }
   }, []);
 
   const syncAllA11yCardProxies = useCallback(() => {
@@ -508,7 +570,6 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       stopTransfigAudioRef.current = playTernToWizardAudioSequence(soundMutedRef.current);
     }
 
-    let lastUiSyncMs = 0;
     let lastDevGlbSyncMs = 0;
     let lastDevGlbVisual = 'original';
     let lastDevGlbFallback = 'none';
@@ -533,6 +594,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       },
       wizardVisible: wizardPresenceVisible,
       reducedMotion: prefersReduced,
+      onContextLossChange: handleContextLossChange,
       onFrame: (telemetry: SubjectChamberFrameTelemetry) => {
         if (telemetry.avatarReady !== stageAvatarReadyRef.current) {
           stageAvatarReadyRef.current = telemetry.avatarReady;
@@ -654,11 +716,33 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
           setConjureState(telemetry.conjureState);
         }
 
-        const now = performance.now();
-        if (now - lastUiSyncMs >= 95) {
-          lastUiSyncMs = now;
-          setRoomProgress01(telemetry.roomProgress01);
-          setReturnArchway(telemetry.returnArchway);
+        const returnBtn = returnArchBtnRef.current;
+        if (returnBtn) {
+          const ra = telemetry.returnArchway;
+          if (ra.visible) {
+            const nextTf = `translate3d(${Math.round(ra.sx)}px, ${Math.round(ra.sy)}px, 0) translate(-50%, -50%)`;
+            if (lastReturnArchTfRef.current !== nextTf) {
+              lastReturnArchTfRef.current = nextTf;
+              returnBtn.style.transform = nextTf;
+            }
+            if (returnBtn.style.opacity !== '1') {
+              returnBtn.style.opacity = '1';
+              returnBtn.style.pointerEvents = 'auto';
+              returnBtn.setAttribute('aria-hidden', 'false');
+              returnBtn.tabIndex = 0;
+            }
+          } else if (returnBtn.style.opacity !== '0') {
+            returnBtn.style.opacity = '0';
+            returnBtn.style.pointerEvents = 'none';
+            returnBtn.setAttribute('aria-hidden', 'true');
+            returnBtn.tabIndex = -1;
+          }
+        }
+
+        const nextWheelPct = Math.round(telemetry.roomProgress01 * 100);
+        if (nextWheelPct !== lastWheelPctRef.current) {
+          lastWheelPctRef.current = nextWheelPct;
+          wheelSliderRef.current?.setAttribute('aria-valuenow', String(nextWheelPct));
         }
       },
     });
@@ -685,7 +769,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       stageHandleRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subjectId, items.length]);
+  }, [subjectId, items.length, stageRemountKey]);
 
   // Keyboard (WASD / Arrows / Shift Sprint / Q-E-PageUp-PageDown Vertical Pitch / Enter / Escape / H)
   useEffect(() => {
@@ -716,12 +800,12 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
           const nx = mag > 1 ? stickX / mag : stickX;
           const ny = mag > 1 ? stickY / mag : stickY;
           if (isV4) {
-            handle.setV4Drive(nx, ny, true);
+            handle.setV4Drive(nx, ny, true, sprintHeld);
           } else {
             handle.applyStickMove(nx, ny, dt, sprintHeld);
           }
         } else if (isV4) {
-          handle.setV4Drive(0, 0, false);
+          handle.setV4Drive(0, 0, false, false);
         }
         if (Math.abs(yaw) > 0.0001 || Math.abs(pitch) > 0.0001) {
           handle.applyLookDelta(yaw, pitch);
@@ -886,7 +970,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         if (Math.hypot(sample.moveRight, sample.moveForward) > 0.01) {
           unlockAudioAndStartScore();
           if (isV4) {
-            handle.setV4Drive(sample.moveRight, sample.moveForward, true);
+            handle.setV4Drive(sample.moveRight, sample.moveForward, true, sample.sprintHeld);
           } else {
             handle.applyStickMove(
               sample.moveRight,
@@ -896,7 +980,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
             );
           }
         } else if (isV4) {
-          handle.setV4Drive(0, 0, false);
+          handle.setV4Drive(0, 0, false, false);
         }
 
         // Right Stick: 3D Subtopic Card Spin (while holding LT or X) OR 360° Camera Yaw & Pitch!
@@ -987,10 +1071,16 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     };
   }, [ensureCardSpinLoop, triggerInWorld3DSubtopicDive, unlockAudioAndStartScore]);
 
-  // Wheel Scroll Walking: Native `{ passive: false }` listener with rapid-scroll & Shift sprint support!
+  // Wheel Scroll Walking: Native `{ passive: false }` listener supporting both notched desktop mice & trackpads!
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
+    let lastWheelMs = -Infinity;
+    let prevAbsPx = 0;
+    let peakAbsPx = 0;
+    let decayingTailCount = 0;
+    let lastSign = 0;
+
     const onNativeWheel = (e: WheelEvent) => {
       if (
         (e.target as HTMLElement | null)?.closest(
@@ -1002,20 +1092,41 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       e.preventDefault();
       if (diveInProgressRef.current || avatarCoverVisibleRef.current) return;
       unlockAudioAndStartScore();
+
       const rawAxis = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-      const forwardDelta = -rawAxis;
-      if (stageHandleRef.current?.isV4Active()) {
-        const modeScale = e.deltaMode === 1 ? 28 : e.deltaMode === 2 ? 240 : 1;
-        const normalized = Math.max(-2.6, Math.min(2.6, (forwardDelta * modeScale) / 92));
-        stageHandleRef.current.applyV4Wheel(
-          normalized * 0.085,
-          (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000
-        );
+      const modeScale = e.deltaMode === 1 ? 36 : e.deltaMode === 2 ? 240 : 1;
+      const forwardPx = -rawAxis * modeScale;
+      const absPx = Math.abs(forwardPx);
+      if (absPx < 0.2) return;
+
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const sign = Math.sign(forwardPx);
+      if (nowMs - lastWheelMs > 165 || sign !== lastSign) {
+        prevAbsPx = 0;
+        peakAbsPx = absPx;
+        decayingTailCount = 0;
+      } else {
+        if (absPx < 52 && absPx < prevAbsPx * 0.96) {
+          decayingTailCount += 1;
+        } else if (absPx > prevAbsPx * 1.18 || absPx >= 52) {
+          decayingTailCount = 0;
+          peakAbsPx = Math.max(peakAbsPx, absPx);
+        }
+        peakAbsPx = Math.max(peakAbsPx, absPx);
+      }
+      prevAbsPx = absPx;
+      lastWheelMs = nowMs;
+      lastSign = sign;
+
+      // Filter lingering OS trackpad-inertia tail so trackpads stop crisply, while physical mouse notches (>=52px) always fire!
+      if (absPx < 52 && decayingTailCount >= 2 && absPx < peakAbsPx * 0.55) {
         return;
       }
-      const thrustUnits = Math.max(-2.4, Math.min(2.4, forwardDelta / 110));
+
+      const thrustUnits = Math.max(-1.5, Math.min(1.5, forwardPx / 118));
       stageHandleRef.current?.applyScrollThrust(thrustUnits, {
         sprintHeld: e.shiftKey,
+        isDesktopWheel: true,
       });
     };
     el.addEventListener('wheel', onNativeWheel, { passive: false });
@@ -1135,12 +1246,12 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         return;
       }
 
-      // 3. Desktop Mouse Hover Raycast (throttled to 25Hz) + 360° Cursor Steering
+      // 3. Desktop Mouse Hover Raycast (throttled to 25Hz) + 360° Horizontal & Calm Vertical Cursor Look
       if (e.pointerType === 'mouse') {
         const targetEl = e.target as HTMLElement | null;
         if (
           targetEl?.closest(
-            'header, footer, aside, [data-chamber-hud="true"], [data-hall-hud="true"]'
+            'header, footer, aside, button, [data-chamber-hud="true"], [data-hall-hud="true"]'
           )
         ) {
           if (hoveredCloseCardIdxRef.current !== -1) {
@@ -1178,7 +1289,19 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         if (rect.width > 0 && rect.height > 0) {
           const normX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
           const normY = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-          stageHandleRef.current?.setCursorSteer(normX, normY);
+          const absX = Math.abs(normX);
+          const absY = Math.abs(normY);
+          // Calm central neutral zones (84% horizontal, 68% vertical) keep level walking steady,
+          // while moving the cursor toward upper/lower bands smoothly tilts up to the dome ceiling or down to the floor!
+          const shapedX =
+            absX <= 0.42
+              ? 0
+              : Math.sign(normX) * (0.105 + ((absX - 0.42) / 0.58) * 0.62);
+          const shapedY =
+            absY <= 0.34
+              ? 0
+              : Math.sign(normY) * (0.04 + ((absY - 0.34) / 0.66) * 0.96);
+          stageHandleRef.current?.setCursorSteer(shapedX, shapedY);
         }
       }
     },
@@ -1404,26 +1527,30 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         className="pointer-events-none absolute inset-0 z-50"
       />
 
-      {/* Clickable Freestanding Return Portal Target (visible from both front & rear of the 3D Gothic doorway!) */}
-      {returnArchway.visible && (
-        <div
-          className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
-          aria-label="Return portal to the Great Hall"
+      {/* Clickable Freestanding Return Portal Target (60fps ref-driven subpixel tracking, zero transition jitter!) */}
+      <div
+        className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+        aria-label="Return portal to the Great Hall"
+      >
+        <button
+          ref={returnArchBtnRef}
+          type="button"
+          data-testid="chamber-return-arch-btn"
+          aria-hidden="true"
+          tabIndex={-1}
+          onClick={() => {
+            soundscapeRef.current?.playArchwayThresholdChime(soundMutedRef.current);
+            onBack();
+          }}
+          style={{
+            opacity: 0,
+            pointerEvents: 'none',
+            willChange: 'transform',
+            transform: 'translate3d(-9999px, -9999px, 0) translate(-50%, -50%)',
+          }}
+          className="group absolute top-0 left-0 bg-transparent px-3 py-1.5 text-center focus:outline-none"
         >
-          <button
-            type="button"
-            data-testid="chamber-return-arch-btn"
-            onClick={() => {
-              soundscapeRef.current?.playArchwayThresholdChime(soundMutedRef.current);
-              onBack();
-            }}
-            style={{
-              transform: `translate3d(${Math.round(returnArchway.sx)}px, ${Math.round(
-                returnArchway.sy
-              )}px, 0) translate(-50%, -50%)`,
-            }}
-            className="pointer-events-auto absolute top-0 left-0 flex flex-col items-center gap-0.5 bg-transparent px-3 py-1.5 text-center transition-transform duration-150 hover:scale-105 focus:outline-none"
-          >
+          <span className="flex flex-col items-center gap-0.5 transition-transform duration-150 group-hover:scale-105">
             <span
               style={{
                 textShadow:
@@ -1439,9 +1566,9 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
             >
               Walk through doorway or click
             </span>
-          </button>
-        </div>
-      )}
+          </span>
+        </button>
+      </div>
 
       {/* Visually Transparent Semantic Accessibility Proxies for 3D WebGL Subtopic Monolith Cards
           (Keyboard Tab/Enter & Screen Readers work seamlessly while 100% of visual rendering & Z-occlusion lives in WebGL!) */}
@@ -1481,8 +1608,9 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
               style={{
                 left: 0,
                 top: 0,
-                width: '120px',
-                height: '160px',
+                width: '248px',
+                height: '322px',
+                transformOrigin: 'center center',
                 visibility: conjureState === 'glimmer' ? 'hidden' : 'visible',
               }}
               className="pointer-events-none absolute rounded-xl opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
@@ -1496,7 +1624,10 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       </div>
 
       {/* Clean 3-Zone Top Bar (Zero backdrop-filter, Zero pill badges) */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-4 bg-gradient-to-b from-[#070B13]/84 via-[#070B13]/38 to-transparent px-4 py-2.5 sm:gap-6 sm:px-7 sm:py-3">
+      <header
+        data-chamber-hud="true"
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-4 bg-gradient-to-b from-[#070B13]/84 via-[#070B13]/38 to-transparent px-4 py-2.5 sm:gap-6 sm:px-7 sm:py-3"
+      >
         {/* Zone 1: Back to Great Hall */}
         <button
           type="button"
@@ -1563,7 +1694,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         walkingMode={true}
         tactileController={tactileRef.current}
         soundMuted={soundMuted}
-        depthProgress01={roomProgress01}
+        sliderRef={wheelSliderRef}
         hidden={avatarCoverVisible}
         ariaLabel="Subject room walking wheel: roll upward to walk Odysseus forward toward the floor sigil and 3D monolith cards, roll downward to step back"
       />
@@ -1656,6 +1787,12 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
           </div>
         )}
       </div>
+      {/* Graceful WebGL Context-Loss Recovery Veil (mobile Safari/Chrome GPU reclaim recovery) */}
+      <WebglContextRecoveryOverlay
+        visible={contextLossState.contextLost}
+        exhaustedAutoRetries={contextLossState.exhaustedAutoRetries}
+        onReload={handleManualReload}
+      />
     </div>
   );
 };

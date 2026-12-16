@@ -1,0 +1,2564 @@
+/**
+ * High-Craft 3D Subject Chamber Architecture, Seamless Zenith Sky-Dome Painter,
+ * 3D Ribbed Observatory Vault & Celestial Oculus, Arena Parapet Balustrade,
+ * Shared-Geometry Multi-Part Subject Monuments, and Great Hall Portal Vista Art.
+ *
+ * Designed to eliminate:
+ *   • Empty dark/brown dome zenith caps & harsh horizon-to-ceiling transitions
+ *   • Horizontal Rorschach mirror seams directly ahead of spawn (`sampleSeamlessPanoramaPanels`)
+ *   • Crude 2D equirectangular polylines (stick-figure lightning, thick sine stripes, blurry 2D cyan grids)
+ *   • Low-poly untextured perimeter rock lumps & single-primitive placeholder room props
+ */
+
+import * as THREE from 'three';
+import type { SubjectId } from '../types/curriculum';
+import {
+  OBSERVATORY_VAULT_CENTER_Z_M,
+  OBSERVATORY_VAULT_OCULUS_RADIUS_M,
+  OBSERVATORY_VAULT_PIER_RADIUS_M,
+  OBSERVATORY_VAULT_SPRING_HEIGHT_M,
+  OBSERVATORY_VAULT_ZENITH_HEIGHT_M,
+  generateFractalLightningBolt,
+  getObservatoryVaultRibAnglesDeg,
+  projectSkyTangentOffsetToEquirectUv,
+  sampleObservatoryVaultRibPoint,
+  sampleSeamlessPanoramaPanels,
+} from './subjectChamberGraphicsMath';
+import {
+  CHAMBER_MONUMENT_ANGLES_DEG,
+  CHAMBER_MONUMENT_INNER_RING_M,
+  CHAMBER_MONUMENT_OUTER_STEP_M,
+} from './subjectChamberMath';
+
+export interface SubjectDomePaletteSpec {
+  skyHex: number;
+  zenithHex: number;
+  fogHex: number;
+  floorTintHex: number;
+  accentHex: number;
+  secondaryHex: number;
+}
+
+export interface DisposableTracker {
+  geos: THREE.BufferGeometry[];
+  mats: THREE.Material[];
+  texs: THREE.Texture[];
+}
+
+const _instDummy = new THREE.Object3D();
+
+function createSeededRng(seedInput: number): () => number {
+  let seed = (seedInput >>> 0) || 731941;
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+/**
+ * Paints cinematic, high-depth domain artwork onto the Computer Science (`cs`) and Mathematics (`math`)
+ * portal vista canvases in the Great Hall (replacing the flat 2D cyan wireframe spiderweb grid!).
+ */
+export function paintHighCraftPortalVistaOverlay(
+  ctx: CanvasRenderingContext2D,
+  subjectId: SubjectId,
+  w: number,
+  h: number
+): void {
+  if (subjectId !== 'cs' && subjectId !== 'math') return;
+
+  const rand = createSeededRng(subjectId === 'cs' ? 518293 : 892341);
+
+  if (subjectId === 'cs') {
+    ctx.save();
+
+    // 1. Translucent sapphire-indigo cosmic nebula wash (preserves underlying starry vista texture)
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+    skyGrad.addColorStop(0.0, 'rgba(5, 14, 38, 0.24)');
+    skyGrad.addColorStop(0.45, 'rgba(10, 38, 82, 0.28)');
+    skyGrad.addColorStop(0.68, 'rgba(18, 88, 136, 0.44)');
+    skyGrad.addColorStop(0.78, 'rgba(12, 42, 78, 0.78)');
+    skyGrad.addColorStop(1.0, 'rgba(4, 14, 32, 0.94)');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Soft sapphire, violet & warm-gold nebula clouds drifting across the upper sky
+    const nebulaSpecs = [
+      { x: 0.34, y: 0.28, r: 0.34, col: '56, 189, 248', a: 0.24 },
+      { x: 0.66, y: 0.25, r: 0.32, col: '129, 140, 248', a: 0.22 },
+      { x: 0.5, y: 0.44, r: 0.38, col: '243, 201, 121', a: 0.26 },
+      { x: 0.5, y: 0.66, r: 0.44, col: '56, 189, 248', a: 0.32 },
+    ];
+    for (const nb of nebulaSpecs) {
+      const ng = ctx.createRadialGradient(
+        w * nb.x,
+        h * nb.y,
+        w * 0.01,
+        w * nb.x,
+        h * nb.y,
+        w * nb.r
+      );
+      ng.addColorStop(0, `rgba(${nb.col}, ${nb.a})`);
+      ng.addColorStop(0.55, `rgba(${nb.col}, ${(nb.a * 0.42).toFixed(3)})`);
+      ng.addColorStop(1, 'rgba(6, 20, 48, 0)');
+      ctx.fillStyle = ng;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // 2. Suspended Golden-Ratio Celestial Astrolabe & Luminous Algorithmic Constellation Graph
+    const astroX = w * 0.5;
+    const astroY = h * 0.36;
+    for (const [rFrac, col, alpha, startA, endA] of [
+      [0.14, '243, 201, 121', 0.48, 0, Math.PI * 2],
+      [0.22, '125, 211, 252', 0.38, Math.PI * 0.92, Math.PI * 2.08],
+      [0.31, '243, 201, 121', 0.28, Math.PI * 1.04, Math.PI * 1.96],
+    ] as const) {
+      ctx.strokeStyle = `rgba(${col}, ${alpha})`;
+      ctx.lineWidth = Math.max(1.1, w / 720);
+      ctx.beginPath();
+      ctx.arc(astroX, astroY, w * rFrac, startA, endA);
+      ctx.stroke();
+    }
+
+    // Fine degree tick marks around outer astrolabe arc
+    ctx.strokeStyle = 'rgba(243, 201, 121, 0.34)';
+    ctx.lineWidth = Math.max(0.9, w / 960);
+    for (let t = 0; t <= 24; t++) {
+      const ang = Math.PI * (1.06 + (t / 24) * 0.88);
+      const r0 = w * 0.298;
+      const r1 = w * (t % 4 === 0 ? 0.324 : 0.312);
+      ctx.beginPath();
+      ctx.moveTo(astroX + Math.cos(ang) * r0, astroY + Math.sin(ang) * r0);
+      ctx.lineTo(astroX + Math.cos(ang) * r1, astroY + Math.sin(ang) * r1);
+      ctx.stroke();
+    }
+
+    // Luminous star-graph constellation nodes in the upper astral vault
+    const nodes: Array<{ x: number; y: number; r: number; gold: boolean }> = [];
+    for (let i = 0; i < 32; i++) {
+      const nx = w * (0.12 + rand() * 0.76);
+      const ny = h * (0.08 + rand() * 0.46);
+      nodes.push({
+        x: nx,
+        y: ny,
+        r: Math.max(1.1, (w / 680) * (1.1 + rand() * 1.9)),
+        gold: i % 3 === 0,
+      });
+    }
+    ctx.lineWidth = Math.max(0.75, w / 980);
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const dist = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y);
+        if (dist < w * 0.145) {
+          const alpha = (1 - dist / (w * 0.145)) * 0.28;
+          ctx.strokeStyle = `rgba(147, 197, 253, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(nodes[i].x, nodes[i].y);
+          ctx.lineTo(nodes[j].x, nodes[j].y);
+          ctx.stroke();
+        }
+      }
+    }
+    for (const nd of nodes) {
+      const ng = ctx.createRadialGradient(nd.x, nd.y, 0.3, nd.x, nd.y, nd.r * 4.0);
+      ng.addColorStop(
+        0,
+        nd.gold ? 'rgba(254, 243, 199, 0.96)' : 'rgba(224, 242, 254, 0.94)'
+      );
+      ng.addColorStop(
+        0.4,
+        nd.gold ? 'rgba(245, 158, 11, 0.38)' : 'rgba(56, 189, 248, 0.36)'
+      );
+      ng.addColorStop(1, 'rgba(6, 20, 48, 0)');
+      ctx.fillStyle = ng;
+      ctx.beginPath();
+      ctx.arc(nd.x, nd.y, nd.r * 4.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Layered atmospheric twilight fjord ridges framing a serene reflective astral mirror lake
+    const horizonY = h * 0.72;
+    for (let layer = 0; layer < 3; layer++) {
+      const baseY = h * (0.63 + layer * 0.045);
+      ctx.beginPath();
+      ctx.moveTo(0, horizonY + h * 0.04);
+      for (let s = 0; s <= 48; s++) {
+        const u = s / 48;
+        const valley = Math.pow(Math.abs(u - 0.5) * 2, 1.45);
+        const ridge =
+          Math.sin(u * Math.PI * 6 + layer * 1.7) * 0.026 +
+          Math.cos(u * Math.PI * 13 - layer * 1.1) * 0.013;
+        const py = baseY - valley * h * (0.17 - layer * 0.038) - ridge * h;
+        ctx.lineTo(u * w, py);
+      }
+      ctx.lineTo(w, horizonY + h * 0.04);
+      ctx.closePath();
+      ctx.fillStyle =
+        layer === 0
+          ? 'rgba(12, 38, 76, 0.68)'
+          : layer === 1
+            ? 'rgba(8, 26, 56, 0.84)'
+            : 'rgba(5, 16, 38, 0.94)';
+      ctx.fill();
+    }
+
+    // 4. Calm dark-sapphire mirror lake (`y = 0.72h .. 1.0h`) with shimmering golden & cyan starlight ripples
+    const lakeGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+    lakeGrad.addColorStop(0.0, 'rgba(14, 58, 98, 0.85)');
+    lakeGrad.addColorStop(0.35, 'rgba(8, 30, 62, 0.92)');
+    lakeGrad.addColorStop(1.0, 'rgba(4, 13, 30, 0.97)');
+    ctx.fillStyle = lakeGrad;
+    ctx.fillRect(0, horizonY, w, h - horizonY);
+
+    // Horizon mist glow along water's edge
+    const mistGrad = ctx.createLinearGradient(0, horizonY - h * 0.04, 0, horizonY + h * 0.06);
+    mistGrad.addColorStop(0, 'rgba(125, 211, 252, 0)');
+    mistGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.34)');
+    mistGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = mistGrad;
+    ctx.fillRect(0, horizonY - h * 0.04, w, h * 0.1);
+
+    // Horizontal water-shimmer reflections of the central celestial astrolabe & horizon stars
+    for (let r = 0; r < 42; r++) {
+      const t = r / 41;
+      const ry = horizonY + h * 0.012 + Math.pow(t, 1.25) * (h - horizonY - h * 0.02);
+      const spread = w * (0.07 + t * 0.26);
+      const rw = w * (0.04 + rand() * 0.11) * (0.55 + t * 0.75);
+      const rx = w * 0.5 + (rand() - 0.5) * spread;
+      const isGold = r % 3 === 0;
+      const alpha = (1 - t * 0.55) * (0.16 + rand() * 0.22);
+      ctx.fillStyle = isGold
+        ? `rgba(243, 201, 121, ${alpha.toFixed(3)})`
+        : `rgba(103, 232, 249, ${alpha.toFixed(3)})`;
+      ctx.fillRect(rx - rw * 0.5, ry, rw, Math.max(1.1, h * (0.0022 + t * 0.0025)));
+    }
+
+    ctx.restore();
+  } else if (subjectId === 'math') {
+    ctx.save();
+
+    // Rich celestial aurora & golden-ratio harmonic astrolabe observatory reflection (replaces crude 2D grid)
+    const skyTint = ctx.createLinearGradient(0, 0, 0, h);
+    skyTint.addColorStop(0.0, 'rgba(6, 20, 48, 0.26)');
+    skyTint.addColorStop(0.55, 'rgba(12, 74, 110, 0.18)');
+    skyTint.addColorStop(1.0, 'rgba(5, 22, 46, 0.48)');
+    ctx.fillStyle = skyTint;
+    ctx.fillRect(0, 0, w, h);
+
+    // Shimmering vertical aurora curtains in the upper sky
+    for (let i = 0; i < 18; i++) {
+      const ax = w * (0.06 + (i / 17) * 0.88) + (rand() - 0.5) * w * 0.04;
+      const aw = w * (0.045 + rand() * 0.05);
+      const ag = ctx.createLinearGradient(0, h * 0.06, 0, h * 0.52);
+      const isGold = i % 5 === 0;
+      ag.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      ag.addColorStop(
+        0.45,
+        isGold ? 'rgba(243, 201, 121, 0.18)' : 'rgba(45, 212, 191, 0.20)'
+      );
+      ag.addColorStop(
+        0.75,
+        isGold ? 'rgba(253, 230, 138, 0.12)' : 'rgba(103, 232, 249, 0.16)'
+      );
+      ag.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = ag;
+      ctx.fillRect(ax - aw * 0.5, h * 0.06, aw, h * 0.46);
+    }
+
+    // Delicate golden-ratio celestial astrolabe rings gleaming softly above the aurora fjord horizon
+    const cx = w * 0.5;
+    const cy = h * 0.42;
+    for (const [rFrac, col, alpha] of [
+      [0.16, '243, 201, 121', 0.44],
+      [0.26, '103, 232, 249', 0.34],
+      [0.37, '243, 201, 121', 0.24],
+    ] as const) {
+      ctx.strokeStyle = `rgba(${col}, ${alpha})`;
+      ctx.lineWidth = Math.max(1.0, w / 760);
+      ctx.beginPath();
+      ctx.arc(cx, cy, w * rFrac, Math.PI * 1.06, Math.PI * 1.94);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+/**
+ * Paints the unified full-sphere (`360° x 180°`) equirectangular Subject World environment dome.
+ *
+ * Key visual upgrades:
+ *   1. ZERO Rorschach mirror seam ahead (`sampleSeamlessPanoramaPanels` renders pure un-mirrored
+ *      forward panorama centered at `-Z` with raised-cosine flank crossfades).
+ *   2. Rich, continuous upper-hemisphere & `+90°` zenith sky art (galactic cores, dense multi-magnitude
+ *      starfields right through the zenith pole, volumetric internally-lit storm clouds + multi-branch
+ *      fractal lightning for `ee`, faceted bioluminescent crystal cavern ceiling for `chemistry`,
+ *      overarching sunlit rainforest canopy for `biology`, and luminous quantum citadels for `cs`).
+ *   3. Zero ugly 2D equirectangular sine stripes, stick-figure zigzags, or blurry 2D wireframe grids.
+ */
+export function paintHighCraftSeamless360SubjectDome(
+  canvas: HTMLCanvasElement,
+  subjectId: SubjectId,
+  palette: SubjectDomePaletteSpec,
+  vistaImg: HTMLImageElement | null
+): void {
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d')!;
+
+  const cZenith = new THREE.Color(palette.zenithHex);
+  const cSky = new THREE.Color(palette.skyHex);
+  const cFog = new THREE.Color(palette.fogHex);
+  const cAccent = new THREE.Color(palette.accentHex);
+  const cSecondary = new THREE.Color(palette.secondaryHex);
+
+  // Richer luminous zenith base (never dead muddy brown-black!)
+  const richZenith = cZenith.clone().lerp(cSky, 0.52);
+
+  // 1. Continuous zenith-to-nadir atmospheric base gradient
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, h);
+  baseGrad.addColorStop(0.0, `#${richZenith.getHexString()}`);
+  baseGrad.addColorStop(0.2, `#${cSky.getHexString()}`);
+  baseGrad.addColorStop(0.5, `#${cFog.getHexString()}`);
+  baseGrad.addColorStop(0.76, `#${cFog.getHexString()}`);
+  baseGrad.addColorStop(1.0, `#${cZenith.getHexString()}`);
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. Un-mirrored 360° Seamless Horizon-to-Upper-Dome Panorama
+  //    Biology waterfalls & sunlit cliff mist extend cleanly up to `0.035h` (`+83.7°` elevation) with ZERO green haze overlay!
+  const bandTop = subjectId === 'biology' ? Math.round(h * 0.035) : Math.round(h * 0.07);
+  const bandH = subjectId === 'biology' ? Math.round(h * 0.685) : Math.round(h * 0.65);
+  if (vistaImg && vistaImg.naturalWidth > 0) {
+    const srcW = vistaImg.naturalWidth;
+    const srcH = vistaImg.naturalHeight;
+    const stripCols = 256;
+    const stripDstW = Math.ceil(w / stripCols) + 1;
+    const srcSliceW = Math.max(2, (srcW / stripCols) * (1 / 0.64) * 1.15);
+
+    for (let s = 0; s < stripCols; s++) {
+      const domeU = (s + 0.5) / stripCols;
+      const dx = Math.floor((s / stripCols) * w);
+      const panels = sampleSeamlessPanoramaPanels(domeU);
+
+      if (panels.rear.weight > 0.002) {
+        const sx = Math.max(
+          0,
+          Math.min(srcW - srcSliceW, panels.rear.sourceU * (srcW - srcSliceW))
+        );
+        ctx.globalAlpha = panels.rear.weight;
+        ctx.drawImage(vistaImg, sx, 0, srcSliceW, srcH, dx, bandTop, stripDstW, bandH);
+      }
+      if (panels.forward.weight > 0.002) {
+        const sx = Math.max(
+          0,
+          Math.min(srcW - srcSliceW, panels.forward.sourceU * (srcW - srcSliceW))
+        );
+        ctx.globalAlpha = panels.forward.weight;
+        ctx.drawImage(vistaImg, sx, 0, srcSliceW, srcH, dx, bandTop, stripDstW, bandH);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // 3. Soft, short upper-sky transition feather:
+  //    For Biology, blend into warm sunlit ivory-celadon daylight strictly inside the high zenith oculus (`y = 0 .. 0.10h`),
+  //    keeping 100% of the waterfalls, cliffs, and mid-dome completely crystal-clear and free of green haze!
+  if (subjectId === 'biology') {
+    const bioFeatherEnd = Math.round(h * 0.105);
+    const bioSeamGrad = ctx.createLinearGradient(0, 0, 0, bioFeatherEnd);
+    bioSeamGrad.addColorStop(0.0, '#D4E9DC');
+    bioSeamGrad.addColorStop(0.38, 'rgba(222, 240, 228, 0.88)');
+    bioSeamGrad.addColorStop(0.72, 'rgba(238, 246, 232, 0.34)');
+    bioSeamGrad.addColorStop(1.0, 'rgba(238, 246, 232, 0)');
+    ctx.fillStyle = bioSeamGrad;
+    ctx.fillRect(0, 0, w, bioFeatherEnd);
+  } else {
+    const skyR = Math.round(cSky.r * 255);
+    const skyG = Math.round(cSky.g * 255);
+    const skyB = Math.round(cSky.b * 255);
+    const featherEnd = Math.round(h * 0.19);
+    const bandStop = Math.min(0.42, (bandTop + 2) / featherEnd);
+    const upperSeamGrad = ctx.createLinearGradient(0, 0, 0, featherEnd);
+    upperSeamGrad.addColorStop(0.0, `#${richZenith.getHexString()}`);
+    upperSeamGrad.addColorStop(bandStop, `rgba(${skyR}, ${skyG}, ${skyB}, 0.94)`);
+    upperSeamGrad.addColorStop(
+      bandStop + (1 - bandStop) * 0.48,
+      `rgba(${skyR}, ${skyG}, ${skyB}, 0.38)`
+    );
+    upperSeamGrad.addColorStop(1.0, `rgba(${skyR}, ${skyG}, ${skyB}, 0)`);
+    ctx.fillStyle = upperSeamGrad;
+    ctx.fillRect(0, 0, w, featherEnd);
+  }
+
+  // Smooth lower-skirt blend below the `39.5m` stone floor (`y >= 0.61h` is strictly below the horizon floor)
+  const lowerSeamGrad = ctx.createLinearGradient(0, Math.round(h * 0.61), 0, Math.round(h * 0.77));
+  lowerSeamGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0)');
+  lowerSeamGrad.addColorStop(1.0, `#${cFog.getHexString()}`);
+  ctx.fillStyle = lowerSeamGrad;
+  ctx.fillRect(0, Math.round(h * 0.61), w, Math.round(h * 0.39));
+
+  // 4. Domain-Specific Full-Zenith Ceiling & Upper-Hemisphere Masterwork
+  const rand = createSeededRng(731941 + subjectId.charCodeAt(0) * 317 + subjectId.length * 113);
+  const ar = Math.round(cAccent.r * 255);
+  const ag = Math.round(cAccent.g * 255);
+  const ab = Math.round(cAccent.b * 255);
+  const sr = Math.round(cSecondary.r * 255);
+  const sg = Math.round(cSecondary.g * 255);
+  const sb = Math.round(cSecondary.b * 255);
+
+  // Fast pole-safe horizontal wrapping cloud painter (uses `fillRect` at fixed `64px` local gradient scale — zero path arc tessellation!)
+  const drawWrappedPolarCloud = (
+    cx: number,
+    cy: number,
+    baseRadiusPx: number,
+    rCol: number,
+    gCol: number,
+    bCol: number,
+    alpha: number,
+    aspect = 1.2
+  ) => {
+    const poleSafe = Math.min(1, Math.max(0, (cy - h * 0.032) / (h * 0.058)));
+    const effAlpha = alpha * poleSafe;
+    if (effAlpha <= 0.004) return;
+
+    const sinPolar = Math.max(0.2, Math.sin((Math.max(2, cy) / h) * Math.PI));
+    const ry = Math.max(2, baseRadiusPx);
+    const rx = Math.min(w * 0.46, (ry * aspect) / sinPolar);
+    for (const shiftX of [-w, 0, w]) {
+      const px = cx + shiftX;
+      if (px + rx < 0 || px - rx > w) continue;
+      ctx.save();
+      ctx.translate(px, cy);
+      ctx.scale(rx / 64, ry / 64);
+      const g = ctx.createRadialGradient(0, 0, 0.5, 0, 0, 64);
+      g.addColorStop(0.0, `rgba(${rCol}, ${gCol}, ${bCol}, ${effAlpha.toFixed(3)})`);
+      g.addColorStop(0.5, `rgba(${rCol}, ${gCol}, ${bCol}, ${(effAlpha * 0.46).toFixed(3)})`);
+      g.addColorStop(1.0, `rgba(${rCol}, ${gCol}, ${bCol}, 0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(-64, -64, 128, 128);
+      ctx.restore();
+    }
+  };
+
+  // Horizontally-uniform zenith cap glow — 100% seamless across `u = 0/1` at the pole!
+  const crownHeight = subjectId === 'biology' ? Math.round(h * 0.12) : Math.round(h * 0.22);
+  const zenithCrown = ctx.createLinearGradient(0, 0, 0, crownHeight);
+  if (subjectId === 'biology') {
+    // Warm sunlit golden-ivory & sky-celadon daylight inside the zenith oculus (zero murky green haze!)
+    zenithCrown.addColorStop(0.0, 'rgba(254, 249, 224, 0.58)');
+    zenithCrown.addColorStop(0.55, 'rgba(214, 241, 228, 0.26)');
+    zenithCrown.addColorStop(1.0, 'rgba(214, 241, 228, 0)');
+  } else if (subjectId === 'chemistry') {
+    zenithCrown.addColorStop(0.0, 'rgba(45, 212, 191, 0.36)');
+    zenithCrown.addColorStop(0.52, 'rgba(15, 118, 110, 0.24)');
+    zenithCrown.addColorStop(1.0, 'rgba(7, 30, 38, 0)');
+  } else if (subjectId === 'ee') {
+    zenithCrown.addColorStop(0.0, 'rgba(76, 58, 156, 0.44)');
+    zenithCrown.addColorStop(0.52, 'rgba(55, 48, 128, 0.28)');
+    zenithCrown.addColorStop(1.0, 'rgba(19, 16, 46, 0)');
+  } else if (subjectId === 'physics') {
+    zenithCrown.addColorStop(0.0, 'rgba(168, 118, 224, 0.42)');
+    zenithCrown.addColorStop(0.52, 'rgba(124, 58, 196, 0.26)');
+    zenithCrown.addColorStop(1.0, 'rgba(18, 13, 40, 0)');
+  } else if (subjectId === 'bighistory') {
+    zenithCrown.addColorStop(0.0, 'rgba(192, 132, 252, 0.36)');
+    zenithCrown.addColorStop(0.55, 'rgba(56, 189, 248, 0.22)');
+    zenithCrown.addColorStop(1.0, 'rgba(26, 16, 38, 0)');
+  } else if (subjectId === 'ce') {
+    zenithCrown.addColorStop(0.0, 'rgba(56, 189, 248, 0.28)');
+    zenithCrown.addColorStop(0.55, 'rgba(245, 158, 11, 0.18)');
+    zenithCrown.addColorStop(1.0, 'rgba(23, 19, 13, 0)');
+  } else {
+    // cs & math
+    zenithCrown.addColorStop(0.0, 'rgba(96, 165, 250, 0.36)');
+    zenithCrown.addColorStop(0.55, 'rgba(37, 99, 235, 0.22)');
+    zenithCrown.addColorStop(1.0, 'rgba(7, 24, 48, 0)');
+  }
+  ctx.fillStyle = zenithCrown;
+  ctx.fillRect(0, 0, w, crownHeight);
+
+  if (subjectId === 'biology') {
+    // Pure Warm Golden Daylight Sunbeams & High-Altitude Sun-Mist strictly near the zenith oculus (`y = 0.02h .. 0.17h`)
+    // — ZERO green cloud/haze bands over the waterfalls or lower/mid dome!
+    for (let beam = 0; beam < 10; beam++) {
+      const bx = (beam / 10) * w + (rand() - 0.5) * (w / 16);
+      const bw = w * (0.032 + rand() * 0.03);
+      const bg = ctx.createLinearGradient(0, h * 0.015, 0, h * 0.17);
+      bg.addColorStop(0.0, 'rgba(255, 251, 230, 0)');
+      bg.addColorStop(0.3, 'rgba(255, 248, 214, 0.22)');
+      bg.addColorStop(1.0, 'rgba(255, 248, 214, 0)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(bx - bw * 0.5, h * 0.015, bw, h * 0.155);
+    }
+    for (let c = 0; c < 18; c++) {
+      const cy = h * (0.04 + rand() * 0.075);
+      const cx = rand() * w;
+      const ry = h * (0.022 + rand() * 0.028);
+      drawWrappedPolarCloud(cx, cy, ry, 248, 246, 228, 0.22, 1.5);
+    }
+  } else if (subjectId === 'chemistry') {
+    // Deep Bioluminescent Emerald, Aquamarine & Amethyst Crystalline Cavern Caustic Mist
+    for (let i = 0; i < 46; i++) {
+      const cy = h * (0.04 + rand() * 0.30);
+      const cx = rand() * w;
+      const ry = h * (0.038 + rand() * 0.068);
+      const isAmethyst = i % 5 === 0;
+      const isGoldVein = i % 8 === 0;
+      const isDeepRib = i % 3 === 1;
+      drawWrappedPolarCloud(
+        cx,
+        cy,
+        ry,
+        isGoldVein ? 251 : isAmethyst ? 139 : isDeepRib ? 11 : 45,
+        isGoldVein ? 191 : isAmethyst ? 92 : isDeepRib ? 56 : 212,
+        isGoldVein ? 36 : isAmethyst ? 246 : isDeepRib ? 66 : 191,
+        isDeepRib ? 0.36 : 0.20 + rand() * 0.14,
+        1.35
+      );
+    }
+  } else if (subjectId === 'ee') {
+    // Volumetric Stratospheric Bruised-Violet/Indigo Storm-Anvil Clouds + Multi-Branch Fractal Lightning
+    for (let i = 0; i < 44; i++) {
+      const cy = h * (0.04 + rand() * 0.32);
+      const cx = rand() * w;
+      const ry = h * (0.044 + rand() * 0.072);
+      const isLitHeart = i % 5 === 0;
+      const isDarkAnvil = i % 3 === 1;
+      drawWrappedPolarCloud(
+        cx,
+        cy,
+        ry,
+        isLitHeart ? 167 : isDarkAnvil ? 18 : 88,
+        isLitHeart ? 139 : isDarkAnvil ? 14 : 62,
+        isLitHeart ? 250 : isDarkAnvil ? 48 : 186,
+        isLitHeart ? 0.30 : isDarkAnvil ? 0.46 : 0.28,
+        1.45
+      );
+    }
+
+    // 12 Multi-Generation Fractal Lightning Discharges projected cleanly on sky tangent planes
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let b = 0; b < 12; b++) {
+      const centerTheta = 0.22 + rand() * 0.52;
+      const centerPhi = (b / 12) * Math.PI * 2 + (rand() - 0.5) * 0.32;
+      const spanX = (rand() - 0.5) * 0.22;
+      const spanY = 0.17 + rand() * 0.15;
+
+      const originUv = projectSkyTangentOffsetToEquirectUv(centerTheta, centerPhi, 0, -spanY * 0.4);
+      drawWrappedPolarCloud(
+        originUv.u * w,
+        originUv.v * h,
+        h * 0.046,
+        196,
+        181,
+        253,
+        0.34,
+        1.2
+      );
+
+      const segments = generateFractalLightningBolt(
+        8100 + b * 491,
+        -spanX * 0.4,
+        -spanY * 0.5,
+        spanX * 0.6,
+        spanY * 0.5,
+        4
+      );
+
+      const passes = [
+        { widthMul: 5.0, col: 'rgba(167, 139, 250, 0.22)' },
+        { widthMul: 2.3, col: 'rgba(147, 197, 253, 0.52)' },
+        { widthMul: 0.95, col: 'rgba(248, 250, 252, 0.94)' },
+      ];
+      for (const pass of passes) {
+        for (const seg of segments) {
+          const p0 = projectSkyTangentOffsetToEquirectUv(centerTheta, centerPhi, seg.x0, seg.y0);
+          const p1 = projectSkyTangentOffsetToEquirectUv(centerTheta, centerPhi, seg.x1, seg.y1);
+          if (
+            Math.abs(p0.u - p1.u) > 0.35 ||
+            p0.v < 0.035 ||
+            p1.v < 0.035
+          ) {
+            continue;
+          }
+          const genScale = seg.generation === 0 ? 1.0 : seg.generation === 1 ? 0.62 : 0.38;
+          ctx.strokeStyle = pass.col;
+          ctx.lineWidth = Math.max(0.75, (w / 2048) * pass.widthMul * genScale);
+          ctx.beginPath();
+          ctx.moveTo(p0.u * w, p0.v * h);
+          ctx.lineTo(p1.u * w, p1.v * h);
+          ctx.stroke();
+        }
+      }
+    }
+  } else {
+    // `physics`, `bighistory`, `cs`, `math`, `ce`:
+    // Rich Luminous Overhead Milky Way Galactic Core & Nebula Dust Stream sweeping seamlessly from
+    // the horizon vista all the way across the upper dome!
+    const isGalacticWarm = subjectId === 'physics' || subjectId === 'bighistory';
+    const bandTilt = subjectId === 'physics' ? 0.36 : subjectId === 'cs' ? 0.32 : 0.38;
+    const cloudCount = isGalacticWarm ? 78 : 56;
+
+    for (let n = 0; n < cloudCount; n++) {
+      const along = (n / cloudCount) * Math.PI * 2;
+      const gx = Math.cos(along);
+      const gy = Math.abs(Math.cos(along * 0.5)) * 0.84 + 0.14;
+      const gz = Math.sin(along) * Math.cos(bandTilt);
+      const len = Math.hypot(gx, gy, gz);
+      const theta = Math.acos(Math.min(1, gy / len));
+      const phi = Math.atan2(gz / len, gx / len);
+
+      const jitterT = Math.max(0.04, theta + (rand() - 0.5) * 0.28);
+      const jitterP = phi + (rand() - 0.5) * 0.42;
+      const cy = (jitterT / Math.PI) * h;
+      const cx = (((jitterP / (Math.PI * 2)) + 1) % 1) * w;
+      const ry = h * (0.038 + rand() * 0.072);
+
+      let rCol: number;
+      let gCol: number;
+      let bCol: number;
+      let alpha: number;
+      if (isGalacticWarm) {
+        // Match the warm rose-gold, violet-magenta & starlight-cream hues of the lower Milky Way panorama!
+        const pick = n % 4;
+        rCol = pick === 0 ? 192 : pick === 1 ? 244 : pick === 2 ? 139 : 248;
+        gCol = pick === 0 ? 132 : pick === 1 ? 178 : pick === 2 ? 92 : 236;
+        bCol = pick === 0 ? 252 : pick === 1 ? 142 : pick === 2 ? 246 : 228;
+        alpha = 0.16 + rand() * 0.15;
+      } else {
+        const pick = n % 3;
+        rCol = pick === 0 ? ar : pick === 1 ? sr : 191;
+        gCol = pick === 0 ? ag : pick === 1 ? sg : 219;
+        bCol = pick === 0 ? ab : pick === 1 ? sb : 254;
+        alpha = 0.13 + rand() * 0.13;
+      }
+      drawWrappedPolarCloud(cx, cy, ry, rCol, gCol, bCol, alpha, 1.45);
+    }
+
+    // Dense Milky Way star-dust micro-cluster concentration along the overhead galactic arc
+    const galacticDustStars = isGalacticWarm ? 1100 : 520;
+    for (let gs = 0; gs < galacticDustStars; gs++) {
+      const along = rand() * Math.PI * 2;
+      const gx = Math.cos(along);
+      const gy = Math.abs(Math.cos(along * 0.5)) * 0.84 + 0.14;
+      const gz = Math.sin(along) * Math.cos(bandTilt);
+      const len = Math.hypot(gx, gy, gz);
+      const theta = Math.max(0.035, Math.acos(Math.min(1, gy / len)) + (rand() - 0.5) * 0.24);
+      const phi = Math.atan2(gz / len, gx / len) + (rand() - 0.5) * 0.36;
+
+      const sy = (theta / Math.PI) * h;
+      if (sy > h * 0.38) continue;
+      const sx = (((phi / (Math.PI * 2)) + 1) % 1) * w;
+      const sinTheta = Math.max(0.09, Math.sin(theta));
+      const srPx = Math.max(0.65, (w / 4096) * (0.7 + rand() * 1.35));
+      const rxPx = Math.min(w * 0.035, srPx / sinTheta);
+      const a = 0.38 + rand() * 0.54;
+      ctx.fillStyle =
+        gs % 3 === 0
+          ? `rgba(254, 235, 200, ${a.toFixed(3)})`
+          : gs % 4 === 0
+            ? `rgba(216, 180, 254, ${a.toFixed(3)})`
+            : `rgba(248, 250, 252, ${a.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, rxPx, srPx, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // For CS & Math: delicate tangent-projected astronomical constellations in the upper sky (zero 2D grid lines!)
+    if (subjectId === 'cs' || subjectId === 'math') {
+      for (let cluster = 0; cluster < 9; cluster++) {
+        const cTheta = 0.18 + (cluster % 3) * 0.19 + rand() * 0.07;
+        const cPhi = (cluster / 9) * Math.PI * 2 + rand() * 0.25;
+        const pts: Array<{ u: number; v: number }> = [];
+        for (let k = 0; k < 6; k++) {
+          const ox = (rand() - 0.5) * 0.20;
+          const oy = (rand() - 0.5) * 0.16;
+          const uv = projectSkyTangentOffsetToEquirectUv(cTheta, cPhi, ox, oy);
+          pts.push({ u: uv.u, v: uv.v });
+        }
+        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.22)`;
+        ctx.lineWidth = Math.max(0.8, w / 2400);
+        for (let k = 0; k < pts.length - 1; k++) {
+          if (Math.abs(pts[k].u - pts[k + 1].u) > 0.3 || pts[k].v < 0.04 || pts[k + 1].v < 0.04) {
+            continue;
+          }
+          ctx.beginPath();
+          ctx.moveTo(pts[k].u * w, pts[k].v * h);
+          ctx.lineTo(pts[k + 1].u * w, pts[k + 1].v * h);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // 5. Full-Zenith Multi-Magnitude Celestial Starfield / Bioluminescent Spores (`cosTheta` up to `0.996`)
+  const starTotal =
+    subjectId === 'biology' ? 320 : subjectId === 'chemistry' ? 520 : 1550;
+  for (let s = 0; s < starTotal; s++) {
+    const cosTheta = 0.12 + rand() * 0.876;
+    const theta = Math.acos(cosTheta);
+    const sy = (theta / Math.PI) * h;
+    const sinTheta = Math.max(0.09, Math.sin(theta));
+    const sx = rand() * w;
+    const isBeacon = s < 36 && subjectId !== 'biology';
+    const srPx = Math.max(
+      0.7,
+      (w / 4096) * (isBeacon ? 2.4 + rand() * 1.4 : 0.85 + rand() * 1.45)
+    );
+    const rxPx = Math.min(w * 0.035, srPx / sinTheta);
+    const horizonFade = Math.min(1, Math.max(0, (0.45 * h - sy) / (0.14 * h)));
+    const alpha = (isBeacon ? 0.94 : 0.36 + rand() * 0.58) * horizonFade;
+    if (alpha <= 0.02) continue;
+
+    if (isBeacon) {
+      drawWrappedPolarCloud(sx, sy, srPx * 4.5, ar, ag, ab, alpha * 0.36, 1.0);
+    }
+
+    ctx.fillStyle =
+      s % 4 === 0
+        ? `rgba(254, 240, 138, ${alpha.toFixed(3)})`
+        : s % 5 === 0
+          ? `rgba(${ar}, ${ag}, ${ab}, ${alpha.toFixed(3)})`
+          : `rgba(248, 250, 252, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, rxPx, srPx, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function createRadialContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  g.addColorStop(0, 'rgba(4, 8, 16, 0.62)');
+  g.addColorStop(0.55, 'rgba(4, 8, 16, 0.26)');
+  g.addColorStop(1, 'rgba(4, 8, 16, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Generates high-resolution (`512x512`) procedural albedo + emissive detail `CanvasTexture`s
+ * for intricate architectural/scientific surfaces (CE silicon IC lithography wafer, CS sapphire
+ * binary/DAG matrix, Big History carved star-glyph obelisk, EE wound copper secondary resonator).
+ */
+function createSubjectDetailTextureSet(
+  subjectId: SubjectId,
+  maxAnisotropy: number
+): {
+  albedo: THREE.CanvasTexture;
+  emissive: THREE.CanvasTexture | null;
+} {
+  const size = 512;
+  const ac = document.createElement('canvas');
+  ac.width = size;
+  ac.height = size;
+  const aCtx = ac.getContext('2d')!;
+
+  const ec = document.createElement('canvas');
+  ec.width = size;
+  ec.height = size;
+  const eCtx = ec.getContext('2d')!;
+  let hasEmissive = false;
+
+  const rand = createSeededRng(10923 + subjectId.charCodeAt(0) * 71);
+
+  if (subjectId === 'ce') {
+    hasEmissive = true;
+    // Obsidian-graphite silicon die substrate with fine gold lithography bus traces, cache SRAM arrays & logic pads
+    aCtx.fillStyle = '#14171F';
+    aCtx.fillRect(0, 0, size, size);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, size, size);
+
+    // Micro-grid SRAM cache blocks
+    for (let bx = 0; bx < 4; bx++) {
+      for (let by = 0; by < 6; by++) {
+        const x0 = 28 + bx * 118;
+        const y0 = 24 + by * 82;
+        aCtx.fillStyle = '#1D2330';
+        aCtx.fillRect(x0, y0, 92, 58);
+        aCtx.strokeStyle = '#C99A45';
+        aCtx.lineWidth = 2;
+        aCtx.strokeRect(x0, y0, 92, 58);
+
+        // Internal sub-cell transistor rows
+        for (let r = 1; r <= 5; r++) {
+          const ry = y0 + r * 9.5;
+          aCtx.strokeStyle = r % 2 === 0 ? '#E8BF70' : '#38BDF8';
+          aCtx.lineWidth = 1.2;
+          aCtx.beginPath();
+          aCtx.moveTo(x0 + 8, ry);
+          aCtx.lineTo(x0 + 84, ry);
+          aCtx.stroke();
+
+          eCtx.strokeStyle = r % 3 === 0 ? 'rgba(56, 189, 248, 0.65)' : 'rgba(245, 158, 11, 0.72)';
+          eCtx.lineWidth = 1.4;
+          eCtx.beginPath();
+          eCtx.moveTo(x0 + 10, ry);
+          eCtx.lineTo(x0 + 82, ry);
+          eCtx.stroke();
+        }
+      }
+    }
+
+    // Vertical & 45-degree routed gold highway data buses + glowing solder via pins
+    for (let lane = 0; lane < 16; lane++) {
+      const lx = 16 + lane * 31;
+      const isCyan = lane % 5 === 0;
+      aCtx.strokeStyle = isCyan ? '#38BDF8' : '#F3C979';
+      aCtx.lineWidth = lane % 4 === 0 ? 3.2 : 1.6;
+      aCtx.beginPath();
+      aCtx.moveTo(lx, 0);
+      aCtx.lineTo(lx, size);
+      aCtx.stroke();
+
+      eCtx.strokeStyle = isCyan ? 'rgba(56, 189, 248, 0.85)' : 'rgba(245, 158, 11, 0.85)';
+      eCtx.lineWidth = lane % 4 === 0 ? 2.6 : 1.2;
+      eCtx.beginPath();
+      eCtx.moveTo(lx, 0);
+      eCtx.lineTo(lx, size);
+      eCtx.stroke();
+
+      for (let v = 0; v < 7; v++) {
+        const vy = ((v * 73 + lane * 29) % (size - 24)) + 12;
+        aCtx.fillStyle = '#FEF08A';
+        aCtx.beginPath();
+        aCtx.arc(lx, vy, 3.2, 0, Math.PI * 2);
+        aCtx.fill();
+
+        eCtx.fillStyle = isCyan ? '#7DD3FC' : '#FDE68A';
+        eCtx.beginPath();
+        eCtx.arc(lx, vy, 3.0, 0, Math.PI * 2);
+        eCtx.fill();
+      }
+    }
+  } else if (subjectId === 'cs') {
+    hasEmissive = true;
+    // Deep sapphire crystal matrix with engraved brass framing & glowing cyan algorithmic graph circuits
+    const bg = aCtx.createLinearGradient(0, 0, 0, size);
+    bg.addColorStop(0, '#082042');
+    bg.addColorStop(0.5, '#0B2E5E');
+    bg.addColorStop(1, '#061836');
+    aCtx.fillStyle = bg;
+    aCtx.fillRect(0, 0, size, size);
+
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, size, size);
+
+    // 6 vertical faceted panel bays with brushed-gold architectural dividers
+    const cols = 6;
+    const colW = size / cols;
+    for (let c = 0; c < cols; c++) {
+      const x0 = c * colW;
+      aCtx.strokeStyle = '#E8BF70';
+      aCtx.lineWidth = 3;
+      aCtx.beginPath();
+      aCtx.moveTo(x0, 0);
+      aCtx.lineTo(x0, size);
+      aCtx.stroke();
+
+      // Binary search tree / directed graph trace inside each sapphire facet
+      const cx = x0 + colW * 0.5;
+      for (let tier = 0; tier < 7; tier++) {
+        const ty = 36 + tier * 68;
+        const leftX = cx - colW * 0.24;
+        const rightX = cx + colW * 0.24;
+
+        aCtx.strokeStyle = '#38BDF8';
+        aCtx.lineWidth = 2;
+        aCtx.beginPath();
+        aCtx.moveTo(cx, ty);
+        aCtx.lineTo(leftX, ty + 32);
+        aCtx.moveTo(cx, ty);
+        aCtx.lineTo(rightX, ty + 32);
+        aCtx.stroke();
+
+        eCtx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        eCtx.lineWidth = 2;
+        eCtx.beginPath();
+        eCtx.moveTo(cx, ty);
+        eCtx.lineTo(leftX, ty + 32);
+        eCtx.moveTo(cx, ty);
+        eCtx.lineTo(rightX, ty + 32);
+        eCtx.stroke();
+
+        for (const [nx, ny, gold] of [
+          [cx, ty, tier % 2 === 0],
+          [leftX, ty + 32, false],
+          [rightX, ty + 32, tier % 3 === 0],
+        ] as const) {
+          aCtx.fillStyle = gold ? '#FDE68A' : '#BAE6FD';
+          aCtx.beginPath();
+          aCtx.arc(nx, ny, 4.2, 0, Math.PI * 2);
+          aCtx.fill();
+
+          eCtx.fillStyle = gold ? '#F59E0B' : '#38BDF8';
+          eCtx.beginPath();
+          eCtx.arc(nx, ny, 4.0, 0, Math.PI * 2);
+          eCtx.fill();
+        }
+      }
+    }
+  } else if (subjectId === 'ee') {
+    // Precision helically-wound enameled copper secondary resonator coil texture
+    aCtx.fillStyle = '#8C411E';
+    aCtx.fillRect(0, 0, size, size);
+    for (let y = 0; y < size; y += 4) {
+      const sheen = 0.5 + 0.5 * Math.sin((y / 4) * Math.PI);
+      const r = Math.round(165 + sheen * 78);
+      const g = Math.round(84 + sheen * 64);
+      const b = Math.round(38 + sheen * 36);
+      aCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      aCtx.fillRect(0, y, size, 3);
+    }
+    // Brass tap-collar bands
+    for (const bandY of [84, 254, 424]) {
+      aCtx.fillStyle = '#E8BF70';
+      aCtx.fillRect(0, bandY - 8, size, 16);
+    }
+  } else {
+    // Carved Cotswold limestone & gilded celestial inscription relief (`bighistory`, `physics`, `math`, `biology`, `chemistry`)
+    hasEmissive = true;
+    aCtx.fillStyle = '#C6B89E';
+    aCtx.fillRect(0, 0, size, size);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, size, size);
+
+    // Ashlar masonry courses + inlaid gold astronomical medallions
+    for (let row = 0; row < 8; row++) {
+      const y0 = row * 64;
+      aCtx.strokeStyle = 'rgba(72, 58, 40, 0.45)';
+      aCtx.lineWidth = 2;
+      aCtx.strokeRect(2, y0 + 2, size - 4, 60);
+
+      if (row % 2 === 1) {
+        for (let m = 0; m < 4; m++) {
+          const mx = 64 + m * 128;
+          const my = y0 + 32;
+          aCtx.strokeStyle = '#D9A84E';
+          aCtx.lineWidth = 2.4;
+          aCtx.beginPath();
+          aCtx.arc(mx, my, 18, 0, Math.PI * 2);
+          aCtx.stroke();
+
+          eCtx.strokeStyle = 'rgba(245, 158, 11, 0.42)';
+          eCtx.lineWidth = 2.0;
+          eCtx.beginPath();
+          eCtx.arc(mx, my, 18, 0, Math.PI * 2);
+          eCtx.stroke();
+          if ((row + m) % 2 === 0) {
+            const dotCol =
+              subjectId === 'biology'
+                ? '#34D399'
+                : subjectId === 'chemistry'
+                  ? '#2DD4BF'
+                  : subjectId === 'physics'
+                    ? '#A78BFA'
+                    : '#38BDF8';
+            aCtx.fillStyle = dotCol;
+            eCtx.fillStyle = dotCol;
+            aCtx.beginPath();
+            aCtx.arc(mx, my, 4.5, 0, Math.PI * 2);
+            aCtx.fill();
+            eCtx.beginPath();
+            eCtx.arc(mx, my, 4.5, 0, Math.PI * 2);
+            eCtx.fill();
+          }
+        }
+      }
+    }
+    void rand;
+  }
+
+  const albedo = new THREE.CanvasTexture(ac);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.wrapS = THREE.RepeatWrapping;
+  albedo.wrapT = THREE.RepeatWrapping;
+  albedo.anisotropy = maxAnisotropy;
+
+  let emissive: THREE.CanvasTexture | null = null;
+  if (hasEmissive) {
+    emissive = new THREE.CanvasTexture(ec);
+    emissive.colorSpace = THREE.SRGBColorSpace;
+    emissive.wrapS = THREE.RepeatWrapping;
+    emissive.wrapT = THREE.RepeatWrapping;
+    emissive.anisotropy = maxAnisotropy;
+  }
+
+  return { albedo, emissive };
+}
+
+/**
+ * Builds the True 3D Architectural Observatory Ribbed Dome Vault, Celestial Astrolabe Oculus Crown,
+ * and Circular Stone Arena Parapet Balustrade & Beacon Colonnade.
+ *
+ * Completely eliminates any "empty ceiling" or abrupt floor-edge cutoff, giving dramatic 3D parallax
+ * when tilting the camera upward while keeping ~82% of the upper sky open to view the rich zenith world!
+ */
+export function buildSubjectObservatoryVaultAndParapet3D(options: {
+  subjectId: SubjectId;
+  palette: SubjectDomePaletteSpec;
+  disposables: DisposableTracker;
+  stoneAlbedoMap: THREE.Texture;
+  stoneBumpMap: THREE.Texture | null;
+  isSoftwareGl: boolean;
+}): THREE.Group {
+  const { subjectId, palette, disposables, stoneAlbedoMap, stoneBumpMap, isSoftwareGl } = options;
+  const root = new THREE.Group();
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    disposables.geos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    disposables.mats.push(m);
+    return m;
+  };
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    disposables.texs.push(t);
+    return t;
+  };
+
+  // Shared PBR architectural materials with warm architectural uplight bounce so undersides of
+  // stone vault ribs, piers, purlins, and zenith oculus read as floodlit limestone & burnished gold!
+  const carvedLimestoneMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe2d6c1,
+      map: stoneAlbedoMap,
+      bumpMap: stoneBumpMap,
+      bumpScale: 0.026,
+      roughness: 0.62,
+      metalness: 0.08,
+      emissive: new THREE.Color(0x544736),
+      emissiveIntensity: 0.36,
+    })
+  );
+  const upperVaultStoneMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe8dcc6,
+      map: stoneAlbedoMap,
+      roughness: 0.56,
+      metalness: 0.1,
+      emissive: new THREE.Color(0x8e7c62),
+      emissiveIntensity: 0.54,
+      fog: false,
+    })
+  );
+  const gildedBrassVaultMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xf7d894,
+      roughness: 0.24,
+      metalness: 0.84,
+      emissive: new THREE.Color(0xd99b38),
+      emissiveIntensity: 0.54,
+      fog: false,
+    })
+  );
+  const accentCelestialMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: palette.accentHex,
+      roughness: 0.18,
+      metalness: 0.24,
+      emissive: new THREE.Color(palette.accentHex),
+      emissiveIntensity: 0.78,
+      fog: false,
+    })
+  );
+  const secondaryCelestialMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: palette.secondaryHex,
+      roughness: 0.2,
+      metalness: 0.26,
+      emissive: new THREE.Color(palette.secondaryHex),
+      emissiveIntensity: 0.68,
+      fog: false,
+    })
+  );
+  const warmBeaconMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      roughness: 0.16,
+      metalness: 0.12,
+      emissive: new THREE.Color(0xf59e0b),
+      emissiveIntensity: 0.9,
+    })
+  );
+
+  // ============================================================================
+  // A. CIRCULAR ARENA PARAPET CURB & 32 CARVED BALUSTRADE BOLLARDS (`r = 35.8..36.6m`)
+  //    Replaces the old PS1-style low-poly `DodecahedronGeometry(1.6, 0)` lumps!
+  // ============================================================================
+  const curbLowerRing = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(36.6, 37.3, 0.38, 72, 1, true)),
+    carvedLimestoneMat
+  );
+  curbLowerRing.position.y = 0.19;
+  root.add(curbLowerRing);
+
+  const curbCopingTorus = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(36.35, 0.34, 10, 84)),
+    carvedLimestoneMat
+  );
+  curbCopingTorus.rotation.x = Math.PI * 0.5;
+  curbCopingTorus.position.y = 0.42;
+  root.add(curbCopingTorus);
+
+  const curbBrassTrim = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(36.02, 0.065, 8, 84)),
+    gildedBrassVaultMat
+  );
+  curbBrassTrim.rotation.x = Math.PI * 0.5;
+  curbBrassTrim.position.y = 0.54;
+  root.add(curbBrassTrim);
+
+  // 32 Instanced Carved Classical Observatory Balustrade Bollards around `r = 36.15m`
+  const bollardProfile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.46, 0.0),
+    new THREE.Vector2(0.44, 0.22),
+    new THREE.Vector2(0.31, 0.34),
+    new THREE.Vector2(0.26, 0.92),
+    new THREE.Vector2(0.38, 1.08),
+    new THREE.Vector2(0.36, 1.24),
+    new THREE.Vector2(0.0, 1.24),
+  ];
+  const bollardGeo = trackGeo(new THREE.LatheGeometry(bollardProfile, 14));
+  const bollardCount = 32;
+  const bollardInst = new THREE.InstancedMesh(bollardGeo, carvedLimestoneMat, bollardCount);
+
+  const lanternOrbGeo = trackGeo(new THREE.OctahedronGeometry(0.19, 1));
+  const lanternCageGeo = trackGeo(new THREE.TorusGeometry(0.25, 0.025, 8, 18));
+  const lanternCount = 16;
+  const lanternOrbInst = new THREE.InstancedMesh(lanternOrbGeo, warmBeaconMat, lanternCount);
+  const lanternCageInst = new THREE.InstancedMesh(
+    lanternCageGeo,
+    gildedBrassVaultMat,
+    lanternCount
+  );
+
+  let lanternIdx = 0;
+  for (let i = 0; i < bollardCount; i++) {
+    const a = (i / bollardCount) * Math.PI * 2;
+    const bx = Math.sin(a) * 36.15;
+    const bz = -Math.cos(a) * 36.15;
+    _instDummy.position.set(bx, 0.32, bz);
+    _instDummy.rotation.set(0, -a, 0);
+    _instDummy.scale.setScalar(1);
+    _instDummy.updateMatrix();
+    bollardInst.setMatrixAt(i, _instDummy.matrix);
+
+    if (i % 2 === 0 && lanternIdx < lanternCount) {
+      _instDummy.position.set(bx, 1.82, bz);
+      _instDummy.rotation.set(0, -a, 0);
+      _instDummy.updateMatrix();
+      lanternOrbInst.setMatrixAt(lanternIdx, _instDummy.matrix);
+      lanternCageInst.setMatrixAt(lanternIdx, _instDummy.matrix);
+      lanternIdx++;
+    }
+  }
+  bollardInst.computeBoundingSphere();
+  lanternOrbInst.computeBoundingSphere();
+  lanternCageInst.computeBoundingSphere();
+  root.add(bollardInst, lanternOrbInst, lanternCageInst);
+
+  // ============================================================================
+  // B. 8 TALL SCULPTED PERIMETER VAULT BUTTRESS PIERS & 8 SWEEPING 3D DOME RIBS
+  // ============================================================================
+  const ribAngles = getObservatoryVaultRibAnglesDeg();
+
+  const vaultGroup = new THREE.Group();
+  vaultGroup.position.set(0, 0, OBSERVATORY_VAULT_CENTER_Z_M);
+  root.add(vaultGroup);
+
+  const ribSampleCount = 24;
+  const stoneRibPts: THREE.Vector3[] = [];
+  const goldRibPts: THREE.Vector3[] = [];
+  for (let s = 0; s <= ribSampleCount; s++) {
+    const pt = sampleObservatoryVaultRibPoint(0, s / ribSampleCount);
+    const localZ = pt.z - OBSERVATORY_VAULT_CENTER_Z_M;
+    stoneRibPts.push(new THREE.Vector3(pt.x, pt.y, localZ));
+    // Inner gilded spine molding offset slightly toward arena interior & downward
+    goldRibPts.push(new THREE.Vector3(pt.x * 0.982, pt.y - 0.32, localZ * 0.982));
+  }
+  const stoneRibCurve = new THREE.CatmullRomCurve3(stoneRibPts);
+  const goldRibCurve = new THREE.CatmullRomCurve3(goldRibPts);
+
+  const stoneRibGeo = trackGeo(
+    new THREE.TubeGeometry(stoneRibCurve, isSoftwareGl ? 24 : 36, 0.46, 10, false)
+  );
+  const goldRibGeo = trackGeo(
+    new THREE.TubeGeometry(goldRibCurve, isSoftwareGl ? 24 : 36, 0.16, 8, false)
+  );
+
+  // Shared perimeter buttress pier geometries
+  const pierPlinthGeo = trackGeo(new THREE.CylinderGeometry(1.34, 1.62, 1.15, 8));
+  const pierShaftGeo = trackGeo(
+    new THREE.CylinderGeometry(0.82, 1.04, OBSERVATORY_VAULT_SPRING_HEIGHT_M - 1.15, 12)
+  );
+  const pierBandCollarGeo = trackGeo(new THREE.TorusGeometry(0.98, 0.085, 8, 24));
+  const pierCapitalGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0, 0),
+        new THREE.Vector2(0.84, 0),
+        new THREE.Vector2(1.18, 0.42),
+        new THREE.Vector2(1.28, 0.68),
+        new THREE.Vector2(0, 0.68),
+      ],
+      12
+    )
+  );
+  const pierFinialSpireGeo = trackGeo(new THREE.ConeGeometry(0.62, 2.35, 8));
+  const bossMedallionGeo = trackGeo(new THREE.OctahedronGeometry(0.58, 0));
+
+  // Optional domain-specific 3D vault ceiling geometry (Chemistry hanging 3D crystal stalactites / EE 3D plasma arcs)
+  const chemShaftGeo =
+    subjectId === 'chemistry' ? trackGeo(new THREE.CylinderGeometry(0.22, 0.52, 2.6, 6)) : null;
+  const chemTipGeo =
+    subjectId === 'chemistry' ? trackGeo(new THREE.ConeGeometry(0.52, 1.45, 6)) : null;
+
+  let eeVaultArcGeo: THREE.BufferGeometry | null = null;
+  if (subjectId === 'ee') {
+    const hiPt = sampleObservatoryVaultRibPoint(0, 0.76);
+    const hiR = Math.abs(hiPt.z - OBSERVATORY_VAULT_CENTER_Z_M);
+    const ocR = OBSERVATORY_VAULT_OCULUS_RADIUS_M;
+    const arcPts = [
+      new THREE.Vector3(0, hiPt.y - 0.1, -hiR),
+      new THREE.Vector3(0.85, (hiPt.y + OBSERVATORY_VAULT_ZENITH_HEIGHT_M) * 0.5 + 0.4, -(hiR * 0.66 + ocR * 0.34)),
+      new THREE.Vector3(-0.7, (hiPt.y + OBSERVATORY_VAULT_ZENITH_HEIGHT_M) * 0.5 - 0.3, -(hiR * 0.35 + ocR * 0.65)),
+      new THREE.Vector3(0, OBSERVATORY_VAULT_ZENITH_HEIGHT_M - 0.15, -ocR),
+    ];
+    eeVaultArcGeo = trackGeo(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arcPts), 14, 0.085, 6, false)
+    );
+  }
+
+  const shadowTex = trackTex(createRadialContactShadowTexture());
+  const shadowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+  const pierShadowGeo = trackGeo(new THREE.CircleGeometry(2.5, 20));
+
+  for (let idx = 0; idx < ribAngles.length; idx++) {
+    const deg = ribAngles[idx];
+    const rad = (deg * Math.PI) / 180;
+    const bay = new THREE.Group();
+    bay.rotation.y = -rad;
+
+    // Sweeping warm-limestone & gilded inner arch ribs
+    const stoneRib = new THREE.Mesh(stoneRibGeo, upperVaultStoneMat);
+    const goldRib = new THREE.Mesh(goldRibGeo, gildedBrassVaultMat);
+    bay.add(stoneRib, goldRib);
+
+    // Grounded perimeter buttress pier at local `(0, y, -OBSERVATORY_VAULT_PIER_RADIUS_M)`
+    const pz = -OBSERVATORY_VAULT_PIER_RADIUS_M;
+    const shadow = new THREE.Mesh(pierShadowGeo, shadowMat);
+    shadow.rotation.x = -Math.PI * 0.5;
+    shadow.position.set(0, 0.02, pz);
+
+    const plinth = new THREE.Mesh(pierPlinthGeo, carvedLimestoneMat);
+    plinth.position.set(0, 0.575, pz);
+
+    const shaft = new THREE.Mesh(pierShaftGeo, carvedLimestoneMat);
+    shaft.position.set(0, 1.15 + (OBSERVATORY_VAULT_SPRING_HEIGHT_M - 1.15) * 0.5, pz);
+
+    const midPierCollar = new THREE.Mesh(pierBandCollarGeo, gildedBrassVaultMat);
+    midPierCollar.rotation.x = Math.PI * 0.5;
+    midPierCollar.position.set(0, 3.6, pz);
+
+    const capital = new THREE.Mesh(pierCapitalGeo, gildedBrassVaultMat);
+    capital.position.set(0, OBSERVATORY_VAULT_SPRING_HEIGHT_M - 0.15, pz);
+
+    const pinnacle = new THREE.Mesh(pierFinialSpireGeo, carvedLimestoneMat);
+    pinnacle.position.set(0, OBSERVATORY_VAULT_SPRING_HEIGHT_M + 1.5, pz - 0.55);
+
+    const midPt = sampleObservatoryVaultRibPoint(0, 0.46);
+    const midBoss = new THREE.Mesh(bossMedallionGeo, gildedBrassVaultMat);
+    midBoss.position.set(0, midPt.y, midPt.z - OBSERVATORY_VAULT_CENTER_Z_M);
+
+    const hiPt = sampleObservatoryVaultRibPoint(0, 0.76);
+    const hiBoss = new THREE.Mesh(bossMedallionGeo, accentCelestialMat);
+    hiBoss.position.set(0, hiPt.y, hiPt.z - OBSERVATORY_VAULT_CENTER_Z_M);
+
+    bay.add(shadow, plinth, shaft, midPierCollar, capital, pinnacle, midBoss, hiBoss);
+
+    // Chemistry: Real 3D Hanging Bioluminescent Hexagonal Crystal Stalactite Clusters suspended from the vault!
+    if (subjectId === 'chemistry' && chemShaftGeo && chemTipGeo) {
+      for (const [ptSample, scaleS, useSecondary] of [
+        [midPt, 1.05, idx % 2 === 1],
+        [hiPt, 0.86, idx % 3 === 0],
+      ] as const) {
+        const stalactite = new THREE.Group();
+        stalactite.position.set(
+          idx % 2 === 0 ? 0.9 : -0.9,
+          ptSample.y - 0.3,
+          (ptSample.z - OBSERVATORY_VAULT_CENTER_Z_M) * 0.94
+        );
+        stalactite.rotation.set(0.12, idx * 0.7, idx % 2 === 0 ? -0.14 : 0.14);
+        stalactite.scale.setScalar(scaleS);
+
+        const cMat = useSecondary ? secondaryCelestialMat : accentCelestialMat;
+        const cShaft = new THREE.Mesh(chemShaftGeo, cMat);
+        cShaft.position.y = -1.3;
+        const cTip = new THREE.Mesh(chemTipGeo, cMat);
+        cTip.rotation.x = Math.PI;
+        cTip.position.y = -3.32;
+
+        // Flanking mini crystal sprout
+        const sideTip = new THREE.Mesh(chemTipGeo, gildedBrassVaultMat);
+        sideTip.rotation.set(Math.PI * 0.88, 0.4, 0.28);
+        sideTip.scale.setScalar(0.55);
+        sideTip.position.set(0.42, -1.5, 0.2);
+
+        stalactite.add(cShaft, cTip, sideTip);
+        bay.add(stalactite);
+      }
+    }
+
+    // Electrical Engineering: Real 3D Luminous Plasma Arcs jumping from upper purlin bosses to the zenith oculus!
+    if (subjectId === 'ee' && eeVaultArcGeo && idx % 2 === 0) {
+      const plasmaArc = new THREE.Mesh(eeVaultArcGeo, accentCelestialMat);
+      bay.add(plasmaArc);
+    }
+
+    vaultGroup.add(bay);
+  }
+
+  // ============================================================================
+  // C. CONCENTRIC CLERESTORY PURLIN RINGS & GRAND 3D ZENITH CELESTIAL OCULUS CROWN
+  // ============================================================================
+  for (const [tRing, tubeR, mat] of [
+    [0.46, 0.19, gildedBrassVaultMat],
+    [0.76, 0.22, gildedBrassVaultMat],
+  ] as const) {
+    const sample = sampleObservatoryVaultRibPoint(0, tRing);
+    const ringRadius = Math.abs(sample.z - OBSERVATORY_VAULT_CENTER_Z_M);
+    const purlin = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(ringRadius, tubeR, 10, 64)),
+      mat
+    );
+    purlin.rotation.x = Math.PI * 0.5;
+    purlin.position.y = sample.y;
+    vaultGroup.add(purlin);
+  }
+
+  // Zenith Oculus Crown Group at `y = OBSERVATORY_VAULT_ZENITH_HEIGHT_M` (`33.4m`)
+  const oculusGroup = new THREE.Group();
+  oculusGroup.position.y = OBSERVATORY_VAULT_ZENITH_HEIGHT_M;
+  vaultGroup.add(oculusGroup);
+
+  const outerOculusStone = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(OBSERVATORY_VAULT_OCULUS_RADIUS_M, 0.56, 12, 64)),
+    upperVaultStoneMat
+  );
+  outerOculusStone.rotation.x = Math.PI * 0.5;
+
+  const outerOculusGold = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(OBSERVATORY_VAULT_OCULUS_RADIUS_M - 0.44, 0.22, 10, 64)),
+    gildedBrassVaultMat
+  );
+  outerOculusGold.rotation.x = Math.PI * 0.5;
+  outerOculusGold.position.y = -0.22;
+
+  const midAstrolabeRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(OBSERVATORY_VAULT_OCULUS_RADIUS_M * 0.62, 0.18, 10, 56)),
+    gildedBrassVaultMat
+  );
+  midAstrolabeRing.rotation.x = Math.PI * 0.5;
+  midAstrolabeRing.position.y = 0.22;
+
+  // Soft translucent stained-glass / astral rose glow annulus between mid & inner rings
+  const astralRoseGlassMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: palette.accentHex,
+      transparent: true,
+      opacity: 0.18,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const astralRoseDisc = new THREE.Mesh(
+    trackGeo(
+      new THREE.RingGeometry(
+        OBSERVATORY_VAULT_OCULUS_RADIUS_M * 0.33,
+        OBSERVATORY_VAULT_OCULUS_RADIUS_M * 0.61,
+        48
+      )
+    ),
+    astralRoseGlassMat
+  );
+  astralRoseDisc.rotation.x = Math.PI * 0.5;
+  astralRoseDisc.position.y = 0.26;
+
+  const innerSunRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(OBSERVATORY_VAULT_OCULUS_RADIUS_M * 0.32, 0.16, 10, 40)),
+    accentCelestialMat
+  );
+  innerSunRing.rotation.x = Math.PI * 0.5;
+  innerSunRing.position.y = 0.48;
+
+  oculusGroup.add(
+    outerOculusStone,
+    outerOculusGold,
+    midAstrolabeRing,
+    astralRoseDisc,
+    innerSunRing
+  );
+
+  // 8 Sculptural Gilded Cardinal/Ordinal Astrolabe Bars + 8 Jewel Bosses (crisp & anti-aliased on all GPUs!)
+  const spokeLen = OBSERVATORY_VAULT_OCULUS_RADIUS_M - 0.42;
+  const spokeGeo = trackGeo(new THREE.CylinderGeometry(0.145, 0.145, spokeLen, 8));
+  spokeGeo.rotateZ(Math.PI * 0.5);
+  const oculusJewelGeo = trackGeo(new THREE.OctahedronGeometry(0.36, 0));
+
+  for (let s = 0; s < 8; s++) {
+    const a = ((s + 0.5) / 8) * Math.PI * 2; // align cleanly with the 8 incoming vault arch ribs!
+    const spoke = new THREE.Mesh(spokeGeo, gildedBrassVaultMat);
+    spoke.position.set(Math.cos(a) * spokeLen * 0.5, 0.24, Math.sin(a) * spokeLen * 0.5);
+    spoke.rotation.y = -a;
+
+    const jewel = new THREE.Mesh(
+      oculusJewelGeo,
+      s % 2 === 0 ? accentCelestialMat : secondaryCelestialMat
+    );
+    const jr = OBSERVATORY_VAULT_OCULUS_RADIUS_M * 0.62;
+    jewel.position.set(Math.cos(a) * jr, 0.22, Math.sin(a) * jr);
+
+    oculusGroup.add(spoke, jewel);
+  }
+
+  // Sculpted 3D Zenith Keystone / Suspended Celestial Star Core
+  const zenithCore = new THREE.Mesh(
+    trackGeo(new THREE.OctahedronGeometry(1.12, 0)),
+    accentCelestialMat
+  );
+  zenithCore.position.y = 0.52;
+
+  const zenithGimbalA = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(1.72, 0.11, 10, 36)),
+    gildedBrassVaultMat
+  );
+  zenithGimbalA.position.y = 0.52;
+  zenithGimbalA.rotation.set(0.65, 0.3, 0.2);
+
+  const zenithGimbalB = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(1.72, 0.11, 10, 36)),
+    gildedBrassVaultMat
+  );
+  zenithGimbalB.position.y = 0.52;
+  zenithGimbalB.rotation.set(-0.65, -0.4, 0.5);
+
+  oculusGroup.add(zenithCore, zenithGimbalA, zenithGimbalB);
+
+  return root;
+}
+
+/**
+ * Builds all 10 Subject Perimeter Hero Monuments around the full 360° arena using SHARED
+ * high-detail `BufferGeometry`, PBR `Material`, and `512x512` procedural `CanvasTexture` assets.
+ *
+ * Replaces the simplistic 4-6 primitive monuments (`IMG_2415` CE box, `IMG_2414` CS cone) with
+ * 14–22 part architectural & scientific sculptures grounded on radial contact shadows.
+ */
+export function buildSubjectPerimeterLandmarksGroup(options: {
+  subjectId: SubjectId;
+  palette: SubjectDomePaletteSpec;
+  disposables: DisposableTracker;
+  stoneAlbedoMap: THREE.Texture;
+  stoneBumpMap: THREE.Texture | null;
+  maxAnisotropy: number;
+  isSoftwareGl: boolean;
+}): THREE.Group {
+  const {
+    subjectId,
+    palette,
+    disposables,
+    stoneAlbedoMap,
+    stoneBumpMap,
+    maxAnisotropy,
+    isSoftwareGl,
+  } = options;
+
+  const container = new THREE.Group();
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    disposables.geos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    disposables.mats.push(m);
+    return m;
+  };
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    disposables.texs.push(t);
+    return t;
+  };
+
+  // Shared texture detail maps & contact shadow
+  const detailMaps = createSubjectDetailTextureSet(subjectId, maxAnisotropy);
+  trackTex(detailMaps.albedo);
+  if (detailMaps.emissive) trackTex(detailMaps.emissive);
+
+  const shadowTex = trackTex(createRadialContactShadowTexture());
+  const contactShadowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+  const contactShadowGeo = trackGeo(new THREE.CircleGeometry(3.5, 24));
+
+  // Shared PBR Materials across all 10 perimeter monuments with warm uplight fill
+  const brushedGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xf4cf7b,
+      roughness: 0.24,
+      metalness: 0.86,
+      emissive: new THREE.Color(0x9a6412),
+      emissiveIntensity: 0.36,
+    })
+  );
+  const darkGraniteMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x454e61,
+      map: stoneAlbedoMap,
+      bumpMap: stoneBumpMap,
+      bumpScale: 0.028,
+      roughness: 0.72,
+      metalness: 0.16,
+      emissive: new THREE.Color(0x1c2230),
+      emissiveIntensity: 0.28,
+    })
+  );
+  const carvedLimestoneMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6dbc7,
+      map: stoneAlbedoMap,
+      bumpMap: stoneBumpMap,
+      bumpScale: 0.024,
+      roughness: 0.54,
+      metalness: 0.06,
+      emissive: new THREE.Color(0x4c4030),
+      emissiveIntensity: 0.3,
+    })
+  );
+  const accentGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: palette.accentHex,
+      roughness: 0.16,
+      metalness: 0.22,
+      emissive: new THREE.Color(palette.accentHex),
+      emissiveIntensity: 0.82,
+    })
+  );
+  const secondaryGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: palette.secondaryHex,
+      roughness: 0.2,
+      metalness: 0.3,
+      emissive: new THREE.Color(palette.secondaryHex),
+      emissiveIntensity: 0.68,
+    })
+  );
+  const detailMappedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: detailMaps.albedo,
+      emissiveMap: detailMaps.emissive,
+      emissive: new THREE.Color(detailMaps.emissive ? 0xffffff : 0x261d14),
+      emissiveIntensity: detailMaps.emissive ? 0.84 : 0.22,
+      bumpMap: stoneBumpMap,
+      bumpScale: 0.014,
+      roughness: subjectId === 'cs' || subjectId === 'ce' ? 0.22 : 0.42,
+      metalness: subjectId === 'ee' ? 0.82 : subjectId === 'ce' ? 0.45 : 0.22,
+    })
+  );
+
+  // Shared Molded Octagonal Observatory Plinth (`LatheGeometry`, `y = 0 .. 1.12m`)
+  const moldedPlinthGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0, 0.0),
+        new THREE.Vector2(2.38, 0.0),
+        new THREE.Vector2(2.32, 0.28),
+        new THREE.Vector2(1.98, 0.42),
+        new THREE.Vector2(1.9, 0.78),
+        new THREE.Vector2(1.58, 0.96),
+        new THREE.Vector2(1.5, 1.12),
+        new THREE.Vector2(0.0, 1.12),
+      ],
+      8
+    )
+  );
+  const plinthBrassCollarGeo = trackGeo(new THREE.TorusGeometry(1.68, 0.08, 10, 32));
+
+  // Pre-build subject-specific shared geometries ONCE before the 10-instance loop!
+  const buildMonumentTemplate = buildSubjectMonumentBuilder({
+    subjectId,
+    trackGeo,
+    trackMat,
+    brushedGoldMat,
+    darkGraniteMat,
+    carvedLimestoneMat,
+    accentGlowMat,
+    secondaryGlowMat,
+    detailMappedMat,
+    moldedPlinthGeo,
+    plinthBrassCollarGeo,
+    contactShadowGeo,
+    contactShadowMat,
+    isSoftwareGl,
+  });
+
+  for (let i = 0; i < CHAMBER_MONUMENT_ANGLES_DEG.length; i++) {
+    const rad = (CHAMBER_MONUMENT_ANGLES_DEG[i] * Math.PI) / 180;
+    const dist = CHAMBER_MONUMENT_INNER_RING_M + (i % 2) * CHAMBER_MONUMENT_OUTER_STEP_M;
+    const lx = Math.sin(rad) * dist;
+    const lz = -Math.cos(rad) * dist;
+
+    const landmark = buildMonumentTemplate(i);
+    const scaleJitter = 1.14 + ((i * 37) % 12) * 0.012;
+    landmark.position.set(lx, 0, lz);
+    landmark.rotation.y = -rad;
+    landmark.scale.setScalar(scaleJitter);
+    container.add(landmark);
+  }
+
+  return container;
+}
+
+function buildSubjectMonumentBuilder(ctx: {
+  subjectId: SubjectId;
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
+  trackMat: <T extends THREE.Material>(m: T) => T;
+  brushedGoldMat: THREE.MeshStandardMaterial;
+  darkGraniteMat: THREE.MeshStandardMaterial;
+  carvedLimestoneMat: THREE.MeshStandardMaterial;
+  accentGlowMat: THREE.MeshStandardMaterial;
+  secondaryGlowMat: THREE.MeshStandardMaterial;
+  detailMappedMat: THREE.MeshStandardMaterial;
+  moldedPlinthGeo: THREE.BufferGeometry;
+  plinthBrassCollarGeo: THREE.BufferGeometry;
+  contactShadowGeo: THREE.BufferGeometry;
+  contactShadowMat: THREE.Material;
+  isSoftwareGl: boolean;
+}): (index: number) => THREE.Group {
+  const {
+    subjectId,
+    trackGeo,
+    trackMat,
+    brushedGoldMat,
+    darkGraniteMat,
+    carvedLimestoneMat,
+    accentGlowMat,
+    secondaryGlowMat,
+    detailMappedMat,
+    moldedPlinthGeo,
+    plinthBrassCollarGeo,
+    contactShadowGeo,
+    contactShadowMat,
+    isSoftwareGl,
+  } = ctx;
+
+  // Helper: adds the grounded contact shadow + molded stepped stone-and-brass plinth (`y = 0..1.12m`)
+  const addGroundedBase = (group: THREE.Group, useLightStone = false) => {
+    const shadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+    shadow.rotation.x = -Math.PI * 0.5;
+    shadow.position.y = 0.018;
+
+    const plinth = new THREE.Mesh(
+      moldedPlinthGeo,
+      useLightStone ? carvedLimestoneMat : darkGraniteMat
+    );
+    plinth.rotation.y = Math.PI / 8;
+
+    const collar = new THREE.Mesh(plinthBrassCollarGeo, brushedGoldMat);
+    collar.rotation.x = Math.PI * 0.5;
+    collar.position.y = 0.98;
+
+    group.add(shadow, plinth, collar);
+  };
+
+  switch (subjectId) {
+    case 'ce': {
+      // SILICON WAFER & QUANTUM PROCESSOR SPIRE (18 parts — directly replaces the plain box in IMG_2415!)
+      const coreShape = new THREE.Shape();
+      const s = 0.86;
+      const c = 0.22;
+      coreShape.moveTo(-s + c, -s);
+      coreShape.lineTo(s - c, -s);
+      coreShape.lineTo(s, -s + c);
+      coreShape.lineTo(s, s - c);
+      coreShape.lineTo(s - c, s);
+      coreShape.lineTo(-s + c, s);
+      coreShape.lineTo(-s, s - c);
+      coreShape.lineTo(-s, -s + c);
+      coreShape.closePath();
+
+      const waferTowerGeo = trackGeo(
+        new THREE.BoxGeometry(1.56, 4.45, 1.56)
+      );
+      const cornerRibGeo = trackGeo(new THREE.CylinderGeometry(0.085, 0.105, 4.55, 8));
+      const louverCollarGeo = trackGeo(
+        new THREE.ExtrudeGeometry(coreShape, {
+          depth: 0.1,
+          bevelEnabled: true,
+          bevelThickness: 0.03,
+          bevelSize: 0.03,
+          bevelSegments: 2,
+        })
+      );
+      louverCollarGeo.rotateX(Math.PI * 0.5);
+
+      const conduitCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.55, 0.85, 0),
+        new THREE.Vector3(1.42, 2.1, 0),
+        new THREE.Vector3(1.02, 3.4, 0),
+        new THREE.Vector3(0.88, 5.3, 0),
+      ]);
+      const conduitGeo = trackGeo(new THREE.TubeGeometry(conduitCurve, 18, 0.055, 8, false));
+      const terminalPylonGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.24, 0.85, 6));
+      const terminalOrbGeo = trackGeo(new THREE.OctahedronGeometry(0.16, 0));
+      const crownCapGeo = trackGeo(new THREE.CylinderGeometry(0.95, 1.18, 0.34, 8));
+      const dieCoreGeo = trackGeo(new THREE.OctahedronGeometry(0.56, 0));
+      const dieCageGeo = trackGeo(new THREE.IcosahedronGeometry(0.82, 0));
+      const cageWireMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xf3c979,
+          roughness: 0.2,
+          metalness: 0.88,
+          wireframe: true,
+        })
+      );
+      const gyroRingOuterGeo = trackGeo(new THREE.TorusGeometry(1.28, 0.055, 10, 36));
+      const gyroRingInnerGeo = trackGeo(new THREE.TorusGeometry(0.98, 0.045, 10, 32));
+
+      return (index: number) => {
+        const g = new THREE.Group();
+        addGroundedBase(g, false);
+
+        // Microprocessor IC lithography tower (`detailMappedMat` carries gold/cyan silicon wafer circuits!)
+        const tower = new THREE.Mesh(waferTowerGeo, detailMappedMat);
+        tower.position.y = 3.32;
+        g.add(tower);
+
+        // 4 Brushed-Gold Structural Corner Bus Columns
+        for (const [cx, cz] of [
+          [-0.78, -0.78],
+          [0.78, -0.78],
+          [-0.78, 0.78],
+          [0.78, 0.78],
+        ]) {
+          const rib = new THREE.Mesh(cornerRibGeo, brushedGoldMat);
+          rib.position.set(cx, 3.34, cz);
+          g.add(rib);
+        }
+
+        // 4 Tiered Anodized Gold Heat-Dissipation Cooling Fin Collars
+        for (const ly of [1.85, 2.82, 3.78, 4.74]) {
+          const fin = new THREE.Mesh(louverCollarGeo, brushedGoldMat);
+          fin.position.y = ly;
+          g.add(fin);
+        }
+
+        // 4 Sweeping 3D Optical Data Conduits + Base Bus Terminal Pylons
+        for (let q = 0; q < 4; q++) {
+          const arm = new THREE.Group();
+          arm.rotation.y = q * Math.PI * 0.5;
+          const conduit = new THREE.Mesh(
+            conduitGeo,
+            q % 2 === 0 ? accentGlowMat : secondaryGlowMat
+          );
+          const pylon = new THREE.Mesh(terminalPylonGeo, darkGraniteMat);
+          pylon.position.set(1.58, 0.56, 0);
+          const orb = new THREE.Mesh(
+            terminalOrbGeo,
+            q % 2 === 0 ? secondaryGlowMat : accentGlowMat
+          );
+          orb.position.set(1.58, 1.08, 0);
+          arm.add(conduit, pylon, orb);
+          g.add(arm);
+        }
+
+        // Stepped Processor Crown + Levitating Dual-Gimbal Quantum Clock Die
+        const crown = new THREE.Mesh(crownCapGeo, brushedGoldMat);
+        crown.position.y = 5.68;
+        crown.rotation.y = Math.PI / 8;
+
+        const dieCore = new THREE.Mesh(dieCoreGeo, secondaryGlowMat);
+        dieCore.position.y = 6.72;
+        dieCore.rotation.y = index * 0.5;
+
+        const dieCage = new THREE.Mesh(dieCageGeo, cageWireMat);
+        dieCage.position.y = 6.72;
+        dieCage.rotation.set(0.3, index * 0.4, 0.2);
+
+        const ringA = new THREE.Mesh(gyroRingOuterGeo, brushedGoldMat);
+        ringA.position.y = 6.72;
+        ringA.rotation.set(0.62, index * 0.45, 0.28);
+
+        const ringB = new THREE.Mesh(gyroRingInnerGeo, secondaryGlowMat);
+        ringB.position.y = 6.72;
+        ringB.rotation.set(-0.55, -index * 0.35, 0.45);
+
+        g.add(crown, dieCore, dieCage, ringA, ringB);
+        return g;
+      };
+    }
+
+    case 'cs': {
+      // ALGORITHMIC ASTROLABE & SAPPHIRE DATA RELIQUARY (17 parts — directly replaces the plain blue cone in IMG_2414!)
+      const reliquaryShaftGeo = trackGeo(new THREE.CylinderGeometry(0.64, 0.88, 3.85, 6));
+      const buttressShape = new THREE.Shape();
+      buttressShape.moveTo(0, 0);
+      buttressShape.lineTo(0.82, 0);
+      buttressShape.quadraticCurveTo(0.45, 1.25, 0.16, 2.65);
+      buttressShape.lineTo(0, 2.85);
+      buttressShape.closePath();
+      const buttressFinGeo = trackGeo(
+        new THREE.ExtrudeGeometry(buttressShape, {
+          depth: 0.12,
+          bevelEnabled: true,
+          bevelThickness: 0.025,
+          bevelSize: 0.025,
+          bevelSegments: 2,
+        })
+      );
+      buttressFinGeo.translate(0, 0, -0.06);
+
+      const capitalCrownGeo = trackGeo(
+        new THREE.LatheGeometry(
+          [
+            new THREE.Vector2(0, 0),
+            new THREE.Vector2(0.66, 0),
+            new THREE.Vector2(1.06, 0.36),
+            new THREE.Vector2(1.14, 0.54),
+            new THREE.Vector2(0, 0.54),
+          ],
+          6
+        )
+      );
+      const innerOctaGeo = trackGeo(new THREE.OctahedronGeometry(0.62, 0));
+      const outerPolyWireMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xf3c979,
+          roughness: 0.22,
+          metalness: 0.88,
+          wireframe: true,
+        })
+      );
+      const outerDodecaGeo = trackGeo(new THREE.DodecahedronGeometry(0.96, 0));
+      const gimbalLargeGeo = trackGeo(new THREE.TorusGeometry(1.48, 0.055, 10, 40));
+      const gimbalMidGeo = trackGeo(new THREE.TorusGeometry(1.22, 0.045, 10, 36));
+      const orbitalNodeGeo = trackGeo(new THREE.SphereGeometry(0.14, 12, 10));
+
+      return (index: number) => {
+        const g = new THREE.Group();
+        addGroundedBase(g, false);
+
+        // Engraved Sapphire & Binary-Graph Circuit Column (`detailMappedMat`)
+        const shaft = new THREE.Mesh(reliquaryShaftGeo, detailMappedMat);
+        shaft.position.y = 3.02;
+        shaft.castShadow = !isSoftwareGl;
+        g.add(shaft);
+
+        // 4 Beveled Brushed-Gold Gothic Flying Buttress Fins + Glowing Cyan Node Jewels
+        for (let b = 0; b < 4; b++) {
+          const finWrap = new THREE.Group();
+          finWrap.rotation.y = b * Math.PI * 0.5 + Math.PI * 0.25;
+          const fin = new THREE.Mesh(buttressFinGeo, brushedGoldMat);
+          fin.position.set(0.68, 1.08, 0);
+          const nodeOrb = new THREE.Mesh(orbitalNodeGeo, accentGlowMat);
+          nodeOrb.position.set(1.42, 1.32, 0);
+          finWrap.add(fin, nodeOrb);
+          g.add(finWrap);
+        }
+
+        // Hexagonal Flared Astrolabe Capital
+        const capital = new THREE.Mesh(capitalCrownGeo, brushedGoldMat);
+        capital.position.y = 4.92;
+        g.add(capital);
+
+        // Nested Polyhedral Quantum Core + 3 Intersecting Gimbal Rings + Orbiting Data Nodes
+        const coreY = 6.65;
+        const innerCore = new THREE.Mesh(innerOctaGeo, accentGlowMat);
+        innerCore.position.y = coreY;
+        innerCore.rotation.y = index * 0.6;
+
+        const outerCage = new THREE.Mesh(outerDodecaGeo, outerPolyWireMat);
+        outerCage.position.y = coreY;
+        outerCage.rotation.set(0.25, index * 0.4, 0.35);
+
+        const gimA = new THREE.Mesh(gimbalLargeGeo, brushedGoldMat);
+        gimA.position.y = coreY;
+        gimA.rotation.set(0.45, index * 0.5, 0.2);
+
+        const gimB = new THREE.Mesh(gimbalMidGeo, accentGlowMat);
+        gimB.position.y = coreY;
+        gimB.rotation.set(-0.72, -index * 0.35, 0.48);
+
+        const gimC = new THREE.Mesh(gimbalLargeGeo, secondaryGlowMat);
+        gimC.position.y = coreY;
+        gimC.rotation.set(1.38, index * 0.25, -0.32);
+
+        for (let n = 0; n < 3; n++) {
+          const na = (n / 3) * Math.PI * 2 + index;
+          const sat = new THREE.Mesh(
+            orbitalNodeGeo,
+            n % 2 === 0 ? secondaryGlowMat : accentGlowMat
+          );
+          sat.position.set(
+            Math.cos(na) * 1.48,
+            coreY + Math.sin(na * 1.5) * 0.38,
+            Math.sin(na) * 1.48
+          );
+          g.add(sat);
+        }
+
+        g.add(innerCore, outerCage, gimA, gimB, gimC);
+        return g;
+      };
+    }
+
+    case 'ee': {
+      // HIGH-VOLTAGE WARDENCLYFFE TESLA RESONATOR & MULTI-SHED INSULATOR TOWER (18 parts)
+      const porcelainMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xdbeafe,
+          roughness: 0.16,
+          metalness: 0.12,
+        })
+      );
+      const copperMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xd97742,
+          roughness: 0.24,
+          metalness: 0.88,
+        })
+      );
+      const chromeToroidMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xe2e8f0,
+          roughness: 0.16,
+          metalness: 0.92,
+        })
+      );
+
+      // Multi-shed high-voltage porcelain stand-off insulator (`LatheGeometry`)
+      const shedPts: THREE.Vector2[] = [new THREE.Vector2(0, 0), new THREE.Vector2(0.28, 0)];
+      for (let s = 0; s < 5; s++) {
+        const y0 = s * 0.36;
+        shedPts.push(
+          new THREE.Vector2(0.2, y0 + 0.08),
+          new THREE.Vector2(0.36, y0 + 0.2),
+          new THREE.Vector2(0.18, y0 + 0.3)
+        );
+      }
+      shedPts.push(new THREE.Vector2(0.22, 1.88), new THREE.Vector2(0, 1.88));
+      const bushingGeo = trackGeo(new THREE.LatheGeometry(shedPts, 16));
+
+      const resonatorCoilGeo = trackGeo(new THREE.CylinderGeometry(0.54, 0.64, 3.7, 20));
+      const primaryTurnRings = [1.55, 1.38, 1.22].map((r) =>
+        trackGeo(new THREE.TorusGeometry(r, 0.065, 10, 32))
+      );
+      const lowerToroidGeo = trackGeo(new THREE.TorusGeometry(1.06, 0.24, 14, 32));
+      const upperToroidGeo = trackGeo(new THREE.TorusGeometry(1.34, 0.32, 16, 36));
+      const domeCapGeo = trackGeo(
+        new THREE.SphereGeometry(0.66, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55)
+      );
+
+      const busbarCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.48, 2.95, 0),
+        new THREE.Vector3(1.25, 3.6, 0),
+        new THREE.Vector3(0.62, 4.45, 0),
+      ]);
+      const busbarGeo = trackGeo(new THREE.TubeGeometry(busbarCurve, 14, 0.042, 8, false));
+
+      const arcCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.95, 5.85, 0),
+        new THREE.Vector3(1.42, 6.45, 0.22),
+        new THREE.Vector3(1.12, 6.95, -0.18),
+        new THREE.Vector3(1.56, 7.45, 0.14),
+      ]);
+      const plasmaArcGeo = trackGeo(new THREE.TubeGeometry(arcCurve, 14, 0.036, 6, false));
+
+      return (index: number) => {
+        const g = new THREE.Group();
+        addGroundedBase(g, false);
+
+        // 3 Conical Copper Primary Induction Windings
+        for (let p = 0; p < primaryTurnRings.length; p++) {
+          const ring = new THREE.Mesh(primaryTurnRings[p], copperMat);
+          ring.rotation.x = Math.PI * 0.5;
+          ring.position.y = 1.32 + p * 0.22;
+          g.add(ring);
+        }
+
+        // Helically-wound Enameled Copper Secondary Resonator Column (`detailMappedMat`)
+        const resonator = new THREE.Mesh(resonatorCoilGeo, detailMappedMat);
+        resonator.position.y = 3.15;
+        g.add(resonator);
+
+        // 3 Ribbed Porcelain High-Voltage Stand-Off Bushings + Curved Copper Busbars
+        for (let b = 0; b < 3; b++) {
+          const arm = new THREE.Group();
+          arm.rotation.y = (b / 3) * Math.PI * 2 + index * 0.3;
+          const bushing = new THREE.Mesh(bushingGeo, porcelainMat);
+          bushing.position.set(1.48, 1.08, 0);
+          const busbar = new THREE.Mesh(busbarGeo, copperMat);
+          arm.add(bushing, busbar);
+          g.add(arm);
+        }
+
+        // Dual Brushed-Brass & Polished-Chrome Corona Discharge Toroids + Dome Crown
+        const lowToroid = new THREE.Mesh(lowerToroidGeo, brushedGoldMat);
+        lowToroid.rotation.x = Math.PI * 0.5;
+        lowToroid.position.y = 5.15;
+
+        const hiToroid = new THREE.Mesh(upperToroidGeo, chromeToroidMat);
+        hiToroid.rotation.x = Math.PI * 0.5;
+        hiToroid.position.y = 5.75;
+
+        const crownDome = new THREE.Mesh(domeCapGeo, brushedGoldMat);
+        crownDome.position.y = 5.82;
+
+        g.add(lowToroid, hiToroid, crownDome);
+
+        // 2 Sculpted 3D Plasma Corona Filaments leaping upward
+        for (let a = 0; a < 2; a++) {
+          const arcWrap = new THREE.Group();
+          arcWrap.rotation.y = a * Math.PI + index * 0.85;
+          const arc = new THREE.Mesh(plasmaArcGeo, accentGlowMat);
+          arcWrap.add(arc);
+          g.add(arcWrap);
+        }
+
+        return g;
+      };
+    }
+
+    case 'biology': {
+      // BOTANICAL CONSERVATORY DOUBLE-HELIX ARCH & BIOLUMINESCENT CASCADE SHRINE (18 parts)
+      const waterPoolMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x34d399,
+          roughness: 0.16,
+          metalness: 0.18,
+          emissive: new THREE.Color(0x059669),
+          emissiveIntensity: 0.48,
+          transparent: true,
+          opacity: 0.84,
+        })
+      );
+
+      const basinRimGeo = trackGeo(
+        new THREE.LatheGeometry(
+          [
+            new THREE.Vector2(0.0, 0.0),
+            new THREE.Vector2(2.65, 0.0),
+            new THREE.Vector2(2.72, 0.38),
+            new THREE.Vector2(2.38, 0.54),
+            new THREE.Vector2(2.26, 0.18),
+            new THREE.Vector2(0.0, 0.18),
+          ],
+          20
+        )
+      );
+      const poolDiscGeo = trackGeo(new THREE.CircleGeometry(2.34, 20));
+      const flutedPillarGeo = trackGeo(
+        new THREE.LatheGeometry(
+          [
+            new THREE.Vector2(0, 0),
+            new THREE.Vector2(0.68, 0),
+            new THREE.Vector2(0.54, 0.45),
+            new THREE.Vector2(0.46, 4.35),
+            new THREE.Vector2(0.66, 4.78),
+            new THREE.Vector2(0, 4.78),
+          ],
+          12
+        )
+      );
+
+      // Pointed Gothic Conservatory Arch Crown (`TubeGeometry`)
+      const leftArchCurve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(-1.55, 5.05, 0),
+        new THREE.Vector3(-1.32, 6.45, 0),
+        new THREE.Vector3(0, 7.05, 0)
+      );
+      const rightArchCurve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(1.55, 5.05, 0),
+        new THREE.Vector3(1.32, 6.45, 0),
+        new THREE.Vector3(0, 7.05, 0)
+      );
+      const leftArchGeo = trackGeo(new THREE.TubeGeometry(leftArchCurve, 16, 0.28, 8, false));
+      const rightArchGeo = trackGeo(new THREE.TubeGeometry(rightArchCurve, 16, 0.28, 8, false));
+
+      // 3D DNA Double-Helix Vine wrapping vertically inside the waterfall sanctuary!
+      const helixPtsA: THREE.Vector3[] = [];
+      const helixPtsB: THREE.Vector3[] = [];
+      for (let s = 0; s <= 28; s++) {
+        const u = s / 28;
+        const ang = u * Math.PI * 3.5;
+        const y = 0.55 + u * 4.85;
+        helixPtsA.push(new THREE.Vector3(Math.cos(ang) * 0.62, y, Math.sin(ang) * 0.36));
+        helixPtsB.push(
+          new THREE.Vector3(Math.cos(ang + Math.PI) * 0.62, y, Math.sin(ang + Math.PI) * 0.36)
+        );
+      }
+      const helixGeoA = trackGeo(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(helixPtsA), 32, 0.055, 8, false)
+      );
+      const helixGeoB = trackGeo(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(helixPtsB), 32, 0.055, 8, false)
+      );
+      const rungGeo = trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 1.2, 6));
+      rungGeo.rotateZ(Math.PI * 0.5);
+
+      const cascadeVeilGeo = trackGeo(new THREE.BoxGeometry(2.05, 4.85, 0.12));
+      const seedSphereGeo = trackGeo(new THREE.OctahedronGeometry(0.38, 1));
+      const haloRingGeo = trackGeo(new THREE.TorusGeometry(0.76, 0.055, 10, 28));
+
+      return (index: number) => {
+        const g = new THREE.Group();
+        const shadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+        shadow.rotation.x = -Math.PI * 0.5;
+        shadow.position.y = 0.018;
+
+        const basin = new THREE.Mesh(basinRimGeo, carvedLimestoneMat);
+        const pool = new THREE.Mesh(poolDiscGeo, waterPoolMat);
+        pool.rotation.x = -Math.PI * 0.5;
+        pool.position.y = 0.36;
+
+        const lPillar = new THREE.Mesh(flutedPillarGeo, detailMappedMat);
+        lPillar.position.set(-1.55, 0.32, 0);
+        const rPillar = new THREE.Mesh(flutedPillarGeo, detailMappedMat);
+        rPillar.position.set(1.55, 0.32, 0);
+
+        const lArch = new THREE.Mesh(leftArchGeo, carvedLimestoneMat);
+        const rArch = new THREE.Mesh(rightArchGeo, carvedLimestoneMat);
+
+        const cascade = new THREE.Mesh(cascadeVeilGeo, waterPoolMat);
+        cascade.position.set(0, 2.78, -0.08);
+
+        // 3D DNA Double Helix + Base-Pair Rungs
+        const strandA = new THREE.Mesh(helixGeoA, accentGlowMat);
+        const strandB = new THREE.Mesh(helixGeoB, brushedGoldMat);
+        g.add(shadow, basin, pool, lPillar, rPillar, lArch, rArch, cascade, strandA, strandB);
+
+        for (let r = 1; r <= 7; r++) {
+          const u = r / 8;
+          const ang = u * Math.PI * 3.5;
+          const rung = new THREE.Mesh(rungGeo, brushedGoldMat);
+          rung.position.set(0, 0.55 + u * 4.85, 0);
+          rung.rotation.y = -ang * 0.6;
+          g.add(rung);
+        }
+
+        const apexSeed = new THREE.Mesh(seedSphereGeo, accentGlowMat);
+        apexSeed.position.set(0, 6.05, 0);
+        apexSeed.rotation.y = index * 0.5;
+
+        const apexHalo = new THREE.Mesh(haloRingGeo, brushedGoldMat);
+        apexHalo.position.set(0, 6.05, 0);
+        apexHalo.rotation.y = index * 0.3;
+
+        g.add(apexSeed, apexHalo);
+        return g;
+      };
+    }
+
+    case 'chemistry': {
+      // ALCHEMICAL GEODE SHRINE & MOLECULAR ASTROLABE CLUSTER (16 parts)
+      const amethystGlowMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xc084fc,
+          roughness: 0.16,
+          metalness: 0.24,
+          emissive: new THREE.Color(0x7e22ce),
+          emissiveIntensity: 0.52,
+        })
+      );
+
+      // True hexagonal crystal prism + pyramidal termination (`LatheGeometry` with `6` segments!)
+      const buildCrystalGeo = (rad: number, shaftH: number, tipH: number) =>
+        trackGeo(
+          new THREE.LatheGeometry(
+            [
+              new THREE.Vector2(0, 0),
+              new THREE.Vector2(rad * 0.92, 0),
+              new THREE.Vector2(rad, shaftH),
+              new THREE.Vector2(0, shaftH + tipH),
+            ],
+            6
+          )
+        );
+
+      const crystalSpecs = [
+        { geo: buildCrystalGeo(0.54, 4.1, 1.35), x: 0, z: 0, rx: 0.03, rz: -0.02, mat: 'accent' },
+        { geo: buildCrystalGeo(0.4, 3.0, 1.05), x: -0.78, z: 0.34, rx: 0.14, rz: 0.24, mat: 'accent' },
+        { geo: buildCrystalGeo(0.42, 3.2, 1.1), x: 0.82, z: -0.26, rx: -0.12, rz: -0.25, mat: 'amethyst' },
+        { geo: buildCrystalGeo(0.33, 2.35, 0.85), x: 0.24, z: 0.82, rx: 0.26, rz: -0.08, mat: 'accent' },
+        { geo: buildCrystalGeo(0.31, 2.15, 0.78), x: -0.35, z: -0.82, rx: -0.24, rz: 0.14, mat: 'secondary' },
+        { geo: buildCrystalGeo(0.25, 1.55, 0.62), x: 0.98, z: 0.55, rx: 0.22, rz: -0.34, mat: 'amethyst' },
+        { geo: buildCrystalGeo(0.24, 1.48, 0.58), x: -0.96, z: -0.45, rx: -0.2, rz: 0.34, mat: 'accent' },
+      ] as const;
+
+      const retortCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.52, 0.96, 0),
+        new THREE.Vector3(1.78, 1.65, 0),
+        new THREE.Vector3(1.24, 2.15, 0),
+      ]);
+      const retortTubeGeo = trackGeo(new THREE.TubeGeometry(retortCurve, 14, 0.055, 8, false));
+      const orbitalRingGeo = trackGeo(new THREE.TorusGeometry(1.72, 0.05, 10, 36));
+      const atomOrbGeo = trackGeo(new THREE.SphereGeometry(0.18, 12, 10));
+
+      return (index: number) => {
+        const g = new THREE.Group();
+        addGroundedBase(g, false);
+
+        for (const sp of crystalSpecs) {
+          const mat =
+            sp.mat === 'amethyst'
+              ? amethystGlowMat
+              : sp.mat === 'secondary'
+                ? secondaryGlowMat
+                : accentGlowMat;
+          const mesh = new THREE.Mesh(sp.geo, mat);
+          mesh.position.set(sp.x, 1.02, sp.z);
+          mesh.rotation.set(sp.rx, index * 0.65, sp.rz);
+          g.add(mesh);
+        }
+
+        // 4 Alchemical Brass Retort Manifolds anchoring the crystal cluster
+        for (let q = 0; q < 4; q++) {
+          const arm = new THREE.Group();
+          arm.rotation.y = q * Math.PI * 0.5 + Math.PI * 0.25;
+          arm.add(new THREE.Mesh(retortTubeGeo, brushedGoldMat));
+          g.add(arm);
+        }
+
+        // Tilted Molecular Electron-Shell Orbital Ring + Bonded Valence Spheres
+        const orbitWrap = new THREE.Group();
+        orbitWrap.position.y = 3.85;
+        orbitWrap.rotation.set(0.48, index * 0.5, -0.32);
+        orbitWrap.add(new THREE.Mesh(orbitalRingGeo, brushedGoldMat));
+        for (let a = 0; a < 3; a++) {
+          const ang = (a / 3) * Math.PI * 2;
+          const atom = new THREE.Mesh(
+            atomOrbGeo,
+            a === 0 ? secondaryGlowMat : accentGlowMat
+          );
+          atom.position.set(Math.cos(ang) * 1.72, 0, Math.sin(ang) * 1.72);
+          orbitWrap.add(atom);
+        }
+        g.add(orbitWrap);
+
+        return g;
+      };
+    }
+
+    case 'physics': {
+      // GRAND CELESTIAL ORRERY & MULTI-AXIS ARMILLARY SPHERE (17 parts)
+      const flutedColumnGeo = trackGeo(
+        new THREE.LatheGeometry(
+          [
+            new THREE.Vector2(0, 0),
+            new THREE.Vector2(0.88, 0),
+            new THREE.Vector2(0.56, 0.35),
+            new THREE.Vector2(0.42, 1.85),
+            new THREE.Vector2(0.76, 2.22),
+            new THREE.Vector2(0, 2.22),
+          ],
+          16
+        )
+      );
+      const cradleArcGeo = trackGeo(
+        new THREE.TorusGeometry(2.15, 0.085, 10, 36, Math.PI)
+      );
+      const planetCoreGeo = trackGeo(new THREE.SphereGeometry(0.96, 24, 18));
+      const planetBandGeo = trackGeo(new THREE.TorusGeometry(1.36, 0.09, 8, 36));
+      const meridianRingGeo = trackGeo(new THREE.TorusGeometry(1.78, 0.055, 10, 40));
+      const eclipticRingGeo = trackGeo(new THREE.TorusGeometry(2.04, 0.065, 10, 44));
+      const moonGeo = trackGeo(new THREE.SphereGeometry(0.2, 14, 12));
+
+      return (index: number) => {
+        const g = new THREE.Group();
+        addGroundedBase(g, true);
+
+        const col = new THREE.Mesh(flutedColumnGeo, detailMappedMat);
+        col.position.y = 1.08;
+        g.add(col);
+
+        const centerY = 5.15;
+
+        // U-shaped Meridian Brass Cradle & Polar Axis Spindle
+        const cradle = new THREE.Mesh(cradleArcGeo, brushedGoldMat);
+        cradle.position.y = centerY;
+        cradle.rotation.z = Math.PI;
+
+        const planet = new THREE.Mesh(planetCoreGeo, accentGlowMat);
+        planet.position.y = centerY;
+
+        const saturnBand = new THREE.Mesh(planetBandGeo, secondaryGlowMat);
+        saturnBand.position.y = centerY;
+        saturnBand.rotation.set(1.18, index * 0.3, 0.28);
+
+        const meridianA = new THREE.Mesh(meridianRingGeo, brushedGoldMat);
+        meridianA.position.y = centerY;
+        meridianA.rotation.set(0.35, index * 0.45, 0.72);
+
+        const meridianB = new THREE.Mesh(meridianRingGeo, carvedLimestoneMat);
+        meridianB.position.y = centerY;
+        meridianB.rotation.set(-0.62, -index * 0.35, -0.44);
+
+        const ecliptic = new THREE.Mesh(eclipticRingGeo, brushedGoldMat);
+        ecliptic.position.y = centerY;
+        ecliptic.rotation.set(1.32, index * 0.2, -0.18);
+
+        for (let m = 0; m < 3; m++) {
+          const ma = (m / 3) * Math.PI * 2 + index * 0.8;
+          const r = 1.68 + m * 0.24;
+          const moon = new THREE.Mesh(
+            moonGeo,
+            m === 1 ? accentGlowMat : brushedGoldMat
+          );
+          moon.position.set(
+            Math.cos(ma) * r,
+            centerY + Math.sin(ma * 1.3) * 0.45,
+            Math.sin(ma) * r
+          );
+          g.add(moon);
+        }
+
+        g.add(cradle, planet, saturnBand, meridianA, meridianB, ecliptic);
+        return g;
+      };
+    }
+
+    case 'bighistory': {
+      // COSMIC THRESHOLD ZIGGURAT OBELISK, CAVETTO CORNICE, FLUSH PYRAMIDION & CELESTIAL ARMILLARY ORRERY CROWN (22 parts)
+      const tierGeos = [
+        { geo: trackGeo(new THREE.BoxGeometry(4.9, 0.68, 4.9)), y: 0.34 },
+        { geo: trackGeo(new THREE.BoxGeometry(3.8, 0.66, 3.8)), y: 1.01 },
+        { geo: trackGeo(new THREE.BoxGeometry(2.75, 0.64, 2.75)), y: 1.66 },
+      ];
+      const stairGeo = trackGeo(new THREE.BoxGeometry(0.95, 1.95, 2.85));
+      const cornerBrazierGeo = trackGeo(new THREE.OctahedronGeometry(0.22, 0));
+
+      // Tapered 4-sided inscribed obelisk shaft (`y = 1.98 .. 5.20m`, top radius `0.58` -> `0.82m` square side)
+      const obeliskShaftGeo = trackGeo(new THREE.CylinderGeometry(0.58, 0.9, 3.22, 4));
+      // Classical molded Egyptian cavetto cornice & gilded astragal collar (`y = 5.20 .. 5.60m`)
+      const astragalCollarGeo = trackGeo(new THREE.BoxGeometry(0.92, 0.12, 0.92));
+      const cavettoCorniceGeo = trackGeo(new THREE.CylinderGeometry(0.75, 0.62, 0.2, 4));
+      const pyramidionSeatGeo = trackGeo(new THREE.BoxGeometry(0.82, 0.08, 0.82));
+      // Flush-mated burnished-gold pyramidion (`radius 0.58 -> 0.82m` square base, `y = 5.60 .. 6.38m` — zero overhang!)
+      const pyramidionGeo = trackGeo(new THREE.ConeGeometry(0.58, 0.78, 4));
+
+      // Gilded brass pedestal finial & upward-cupping meridian cradle arc mounted cleanly ABOVE the pyramidion apex (`y = 6.38 .. 7.30m`)
+      const apexFinialPostGeo = trackGeo(new THREE.CylinderGeometry(0.085, 0.135, 0.32, 8));
+      const meridianCradleGeo = trackGeo(new THREE.TorusGeometry(0.88, 0.055, 10, 28, Math.PI));
+
+      // Regal Horizontal Celestial Sundial-Orrery & Radiant Supernova Core (`y = 7.30m`)
+      const supernovaSphereGeo = trackGeo(new THREE.SphereGeometry(0.36, 18, 14));
+      const supernovaStarGeo = trackGeo(new THREE.OctahedronGeometry(0.48, 0));
+      const zodiacHorizonRingGeo = trackGeo(new THREE.TorusGeometry(1.18, 0.055, 10, 40));
+      const eclipticOrbitBandGeo = trackGeo(new THREE.TorusGeometry(0.88, 0.036, 10, 32));
+      const epochPlanetGeo = trackGeo(new THREE.SphereGeometry(0.105, 10, 8));
+
+      return (index: number) => {
+        const g = new THREE.Group();
+        const shadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+        shadow.rotation.x = -Math.PI * 0.5;
+        shadow.position.y = 0.018;
+        g.add(shadow);
+
+        for (const t of tierGeos) {
+          const tier = new THREE.Mesh(t.geo, carvedLimestoneMat);
+          tier.position.y = t.y;
+          g.add(tier);
+        }
+
+        // Ceremonial Gilded Processional Stairway Ramp + 4 Corner Star-Braziers
+        const stair = new THREE.Mesh(stairGeo, brushedGoldMat);
+        stair.position.set(0, 0.98, 1.25);
+        g.add(stair);
+
+        for (const [cx, cz] of [
+          [-1.65, -1.65],
+          [1.65, -1.65],
+          [-1.65, 1.65],
+          [1.65, 1.65],
+        ]) {
+          const brazier = new THREE.Mesh(cornerBrazierGeo, accentGlowMat);
+          brazier.position.set(cx, 1.56, cz);
+          g.add(brazier);
+        }
+
+        // Star-Glyph Engraved Obelisk Shaft (`detailMappedMat`)
+        const obelisk = new THREE.Mesh(obeliskShaftGeo, detailMappedMat);
+        obelisk.position.y = 3.59;
+        obelisk.rotation.y = Math.PI * 0.25;
+
+        // Molded Cavetto Cornice & Flush-Mated Burnished-Gold Pyramidion
+        const astragal = new THREE.Mesh(astragalCollarGeo, brushedGoldMat);
+        astragal.position.y = 5.26;
+
+        const cavetto = new THREE.Mesh(cavettoCorniceGeo, carvedLimestoneMat);
+        cavetto.position.y = 5.42;
+        cavetto.rotation.y = Math.PI * 0.25;
+
+        const seat = new THREE.Mesh(pyramidionSeatGeo, brushedGoldMat);
+        seat.position.y = 5.56;
+
+        const pyramidion = new THREE.Mesh(pyramidionGeo, brushedGoldMat);
+        pyramidion.position.y = 5.99;
+        pyramidion.rotation.y = Math.PI * 0.25;
+
+        const finialPost = new THREE.Mesh(apexFinialPostGeo, brushedGoldMat);
+        finialPost.position.y = 6.32;
+
+        // Upward-cupping Gilded Meridian U-Cradle supporting the Horizontal Celestial Orrery Crown
+        const crownGroup = new THREE.Group();
+        crownGroup.position.y = 7.3;
+        crownGroup.rotation.y = index * 0.38;
+
+        const cradle = new THREE.Mesh(meridianCradleGeo, brushedGoldMat);
+        cradle.rotation.z = Math.PI;
+        crownGroup.add(cradle);
+
+        const supernovaSphere = new THREE.Mesh(supernovaSphereGeo, accentGlowMat);
+        const supernovaStar = new THREE.Mesh(supernovaStarGeo, brushedGoldMat);
+        supernovaStar.rotation.set(0.35, 0.45, 0.2);
+        crownGroup.add(supernovaSphere, supernovaStar);
+
+        // Wide horizontal/equatorial engraved brass zodiac ring (reads as a regal celestial horizon disc, NEVER vertical bunny ears!)
+        const zodiacRing = new THREE.Mesh(zodiacHorizonRingGeo, brushedGoldMat);
+        zodiacRing.rotation.set(Math.PI * 0.5 + 0.17, 0, 0.11);
+        crownGroup.add(zodiacRing);
+
+        // Gently-cantilevered luminous cyan ecliptic ring
+        const eclipticBand = new THREE.Mesh(eclipticOrbitBandGeo, secondaryGlowMat);
+        eclipticBand.rotation.set(Math.PI * 0.5 - 0.32, 0.24, -0.22);
+        crownGroup.add(eclipticBand);
+
+        // 4 Orbiting Epoch Planetesimals perched along the horizontal zodiac & ecliptic rings
+        const planetOffsets: [number, number, number, boolean][] = [
+          [1.18, 0.04, 0.12, true],
+          [-1.16, -0.05, -0.18, false],
+          [0.14, 0.22, 0.86, false],
+          [-0.18, -0.21, -0.85, true],
+        ];
+        for (const [px, py, pz, useGold] of planetOffsets) {
+          const planet = new THREE.Mesh(
+            epochPlanetGeo,
+            useGold ? brushedGoldMat : secondaryGlowMat
+          );
+          planet.position.set(px, py, pz);
+          crownGroup.add(planet);
+        }
+
+        g.add(obelisk, astragal, cavetto, seat, pyramidion, finialPost, crownGroup);
+        return g;
+      };
+    }
+
+    case 'math':
+    default: {
+      // SACRED GEOMETRY GEODESIC PAVILION & HARMONIC TORUS SHRINE (16 parts)
+      const classicalColGeo = trackGeo(
+        new THREE.LatheGeometry(
+          [
+            new THREE.Vector2(0, 0),
+            new THREE.Vector2(0.95, 0),
+            new THREE.Vector2(0.84, 0.24),
+            new THREE.Vector2(0.62, 0.42),
+            new THREE.Vector2(0.54, 2.35),
+            new THREE.Vector2(0.88, 2.68),
+            new THREE.Vector2(0.96, 2.86),
+            new THREE.Vector2(0, 2.86),
+          ],
+          18
+        )
+      );
+      const torusKnotGeo = trackGeo(new THREE.TorusKnotGeometry(0.66, 0.18, 64, 12, 2, 3));
+      const icosaSolidGeo = trackGeo(new THREE.IcosahedronGeometry(0.76, 0));
+      const geodesicWireMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x67e8f9,
+          roughness: 0.18,
+          metalness: 0.45,
+          emissive: new THREE.Color(0x0891b2),
+          emissiveIntensity: 0.55,
+          wireframe: true,
+        })
+      );
+      const geodesicCageGeo = trackGeo(new THREE.IcosahedronGeometry(1.18, 1));
+      const astrolabeRingAGeo = trackGeo(new THREE.TorusGeometry(1.56, 0.055, 10, 40));
+      const astrolabeRingBGeo = trackGeo(new THREE.TorusGeometry(1.36, 0.045, 10, 36));
+      const scrollBracketGeo = trackGeo(
+        new THREE.TorusGeometry(0.42, 0.055, 8, 18, Math.PI * 0.75)
+      );
+
+      return (index: number) => {
+        const g = new THREE.Group();
+        addGroundedBase(g, true);
+
+        const col = new THREE.Mesh(classicalColGeo, detailMappedMat);
+        col.position.y = 1.08;
+        g.add(col);
+
+        for (let b = 0; b < 4; b++) {
+          const br = new THREE.Mesh(scrollBracketGeo, brushedGoldMat);
+          const ang = b * Math.PI * 0.5;
+          br.position.set(Math.cos(ang) * 0.78, 3.65, Math.sin(ang) * 0.78);
+          br.rotation.y = -ang;
+          g.add(br);
+        }
+
+        const crownY = 5.65;
+        const innerManifold = new THREE.Mesh(
+          index % 2 === 0 ? torusKnotGeo : icosaSolidGeo,
+          brushedGoldMat
+        );
+        innerManifold.position.y = crownY;
+        innerManifold.rotation.set(0.35, index * 0.5, 0.2);
+
+        const geodesicShell = new THREE.Mesh(geodesicCageGeo, geodesicWireMat);
+        geodesicShell.position.y = crownY;
+        geodesicShell.rotation.y = index * 0.35;
+
+        const ringA = new THREE.Mesh(astrolabeRingAGeo, brushedGoldMat);
+        ringA.position.y = crownY;
+        ringA.rotation.set(0.55, index * 0.45, 0.32);
+
+        const ringB = new THREE.Mesh(astrolabeRingBGeo, accentGlowMat);
+        ringB.position.y = crownY;
+        ringB.rotation.set(-0.68, -index * 0.35, 0.48);
+
+        g.add(innerManifold, geodesicShell, ringA, ringB);
+        return g;
+      };
+    }
+  }
+}

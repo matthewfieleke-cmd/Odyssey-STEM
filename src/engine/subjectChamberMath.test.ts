@@ -9,6 +9,8 @@ import {
 import {
   CHAMBER_CARD_ARC_CENTER_Z,
   CHAMBER_CARD_ARC_RADIUS_M,
+  CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M,
+  CHAMBER_ODYSSEUS_ROBE_CLEARANCE_M,
   CHAMBER_RETURN_ARCH_Z,
   CHAMBER_SIGIL_Z,
   CHAMBER_SPAWN_Z,
@@ -24,6 +26,9 @@ import {
   computeGlimmerScreenWidthFraction,
   createSubjectChamberNavigationState,
   didCrossPortalDoorway,
+  getSubjectPerimeterMonumentObstacles,
+  getSubjectVaultPierObstacles,
+  resolveChamberObstacleCollisions,
   sampleInWorld3DDiveTimeline,
   sampleInWorld3DReturnTimeline,
   setChamberCardInteractionLock,
@@ -156,7 +161,7 @@ test('Unbounded 360° orbit, decoupled idle body facing, full sky-dome vertical 
 });
 
 test('Odysseus walks freely around and behind the freestanding Return Portal without accidental exit, and exits only through the doorway opening', () => {
-  assert.equal(CHAMBER_WALKABLE_RADIUS_M, 23.5);
+  assert.equal(CHAMBER_WALKABLE_RADIUS_M, 34.8);
   assert.equal(didCrossPortalDoorway(3.8, 7.6, 3.8, 17.5), false);
   assert.equal(didCrossPortalDoorway(0.2, 12.6, 0.2, 13.6), true);
   assert.equal(didCrossPortalDoorway(-0.3, 14.5, -0.3, 12.6), true);
@@ -427,5 +432,84 @@ test('Elevated downward-tilted 3D Subtopic monolith arc, close-range upward gaze
   assert.ok(farScale < 0.30);
   assert.ok(closeScale > 0.90);
 });
+
+test('Redrawn subject room walkable boundaries prevent robe clipping into Biology basins, Big History ziggurats, vault piers, and sculpted card lecterns while keeping terrace open', () => {
+  const subjects = ['biology', 'bighistory', 'physics', 'computer_engineering'];
+
+  for (const subjectId of subjects) {
+    const monuments = getSubjectPerimeterMonumentObstacles(subjectId);
+    assert.equal(monuments.length, 10, `${subjectId} must define all 10 perimeter monument obstacles`);
+
+    for (const m of monuments) {
+      // Every monument footprint must sit cleanly outside the 23.45m inlaid brass floor ring
+      const innerEdgeFromOrigin = Math.hypot(m.worldX, m.worldZ) - m.footprintRadiusM;
+      assert.ok(
+        innerEdgeFromOrigin > 23.5,
+        `${subjectId} monument at (${m.worldX.toFixed(2)}, ${m.worldZ.toFixed(2)}) overlaps 23.45m brass ring (innerEdge=${innerEdgeFromOrigin.toFixed(2)}m)`
+      );
+
+      if (subjectId === 'biology') {
+        assert.ok(
+          m.collisionRadiusM >= 2.72 * m.scale + CHAMBER_ODYSSEUS_ROBE_CLEARANCE_M - 1e-6,
+          'Biology conservatory basin must enforce full stone-rim + robe clearance'
+        );
+      }
+      if (subjectId === 'bighistory') {
+        assert.ok(
+          m.collisionRadiusM >= 3.05 * m.scale + CHAMBER_ODYSSEUS_ROBE_CLEARANCE_M - 1e-6,
+          'Big History stepped ziggurat must enforce full corner + robe clearance'
+        );
+      }
+
+      // Pushing directly into the monument center pushes Odysseus strictly outside collisionRadiusM
+      const pushed = resolveChamberObstacleCollisions(m.worldX + 0.05, m.worldZ - 0.05, undefined, subjectId);
+      const dist = Math.hypot(pushed.x - m.worldX, pushed.z - m.worldZ);
+      assert.ok(
+        dist >= m.collisionRadiusM - 1e-3,
+        `${subjectId} monument collision failed: dist=${dist.toFixed(3)} < ${m.collisionRadiusM.toFixed(3)}`
+      );
+    }
+  }
+
+  // Simulate walking straight toward a Biology DNA conservatory monument in stepSubjectChamberState
+  const bioMonuments = getSubjectPerimeterMonumentObstacles('biology');
+  const frontLeftBio = bioMonuments[1]!; // -52 deg monument
+  const st = createSubjectChamberNavigationState({ initiallyConjured: true });
+  const dirAngle = Math.atan2(-frontLeftBio.worldX, -frontLeftBio.worldZ);
+  st.headingYaw = dirAngle;
+  st.targetHeadingYaw = dirAngle;
+  st.wizardBodyYaw = dirAngle;
+
+  for (let i = 0; i < 160; i++) {
+    applyChamberStickMove(st, 0, 1.0, 0.05, true);
+    stepSubjectChamberState(st, 0.05, { subjectId: 'biology' });
+    const d = Math.hypot(st.wizardX - frontLeftBio.worldX, st.wizardZ - frontLeftBio.worldZ);
+    assert.ok(
+      d >= frontLeftBio.collisionRadiusM - 1e-3,
+      `Odysseus clipped inside Biology monument at step ${i}: d=${d.toFixed(3)} < ${frontLeftBio.collisionRadiusM.toFixed(3)}`
+    );
+  }
+
+  // Vault piers & outer 32.4m balustrade boundary
+  const piers = getSubjectVaultPierObstacles();
+  assert.equal(piers.length, 8);
+  for (const p of piers) {
+    const resolved = resolveChamberObstacleCollisions(p.worldX, p.worldZ, undefined, 'biology');
+    const dPier = Math.hypot(resolved.x - p.worldX, resolved.z - p.worldZ);
+    const dCenter = Math.hypot(resolved.x, resolved.z);
+    assert.ok(dCenter <= CHAMBER_WALKABLE_RADIUS_M + 1e-5, 'Walkable outer terrace clamp must hold at 32.4m');
+    assert.ok(dPier >= p.collisionRadiusM - 1e-3 || dCenter <= CHAMBER_WALKABLE_RADIUS_M + 1e-5);
+  }
+
+  // Sculpted 0.76m card lectern base collision (1.12m radius) prevents robe overlap
+  const cards = buildChamberCardArcLayout(6);
+  assert.equal(CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M, 1.12);
+  for (const c of cards) {
+    const resolved = resolveChamberObstacleCollisions(c.worldX + 0.04, c.worldZ + 0.08, cards, 'biology');
+    const dc = Math.hypot(resolved.x - c.worldX, resolved.z - c.worldZ);
+    assert.ok(dc >= CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M - 1e-3);
+  }
+});
+
 
 

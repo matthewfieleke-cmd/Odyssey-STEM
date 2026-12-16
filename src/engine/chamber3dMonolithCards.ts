@@ -716,12 +716,65 @@ export function createChamber3DMonolithDeck(
     new THREE.BoxGeometry(MONOLITH_WIDTH_M + 0.08, MONOLITH_HEIGHT_M + 0.08, 0.18)
   );
 
-  const plinthBaseGeo = trackGeo(new THREE.CylinderGeometry(0.56, 0.72, 0.2, 24));
-  const plinthCapGeo = trackGeo(new THREE.CylinderGeometry(0.44, 0.56, 0.14, 24));
-  const plinthPillarGeo = trackGeo(new THREE.CylinderGeometry(0.13, 0.19, 0.34, 16));
-  const plinthBrassRingGeo = trackGeo(new THREE.TorusGeometry(0.51, 0.026, 8, 26));
-  const plinthUpperRingGeo = trackGeo(new THREE.TorusGeometry(0.28, 0.018, 8, 22));
-  const shadowDiscGeo = trackGeo(new THREE.CircleGeometry(1.06, 24));
+  // Sculpted classical warm-limestone & gilded-brass astronomical lectern pedestal (`y = 0..0.72m`)
+  const lecternProfile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.76, 0.0),
+    new THREE.Vector2(0.74, 0.11),
+    new THREE.Vector2(0.58, 0.19),
+    new THREE.Vector2(0.52, 0.27),
+    new THREE.Vector2(0.32, 0.34),
+    new THREE.Vector2(0.27, 0.56),
+    new THREE.Vector2(0.46, 0.65),
+    new THREE.Vector2(0.5, 0.72),
+    new THREE.Vector2(0.0, 0.72),
+  ];
+  const plinthLecternGeo = trackGeo(new THREE.LatheGeometry(lecternProfile, 20));
+  const plinthBrassRingGeo = trackGeo(new THREE.TorusGeometry(0.57, 0.028, 8, 28));
+  const plinthUpperRingGeo = trackGeo(new THREE.TorusGeometry(0.49, 0.024, 8, 28));
+  const plinthCradleArcGeo = trackGeo(
+    new THREE.TorusGeometry(0.56, 0.024, 8, 24, Math.PI * 0.72)
+  );
+  const plinthRuneDiscGeo = trackGeo(new THREE.CircleGeometry(0.44, 24));
+  const idleCrystalBeaconGeo = trackGeo(new THREE.OctahedronGeometry(0.13, 0));
+  const shadowDiscGeo = trackGeo(new THREE.CircleGeometry(1.16, 24));
+
+  // Procedural warm carved limestone fluting/grain texture for the pedestals
+  const stoneCanvas = document.createElement('canvas');
+  stoneCanvas.width = 128;
+  stoneCanvas.height = 128;
+  const sCtx = stoneCanvas.getContext('2d')!;
+  sCtx.fillStyle = '#CFC3AE';
+  sCtx.fillRect(0, 0, 128, 128);
+  for (let x = 0; x < 128; x += 8) {
+    sCtx.fillStyle = x % 16 === 0 ? 'rgba(92, 78, 58, 0.18)' : 'rgba(255, 250, 240, 0.16)';
+    sCtx.fillRect(x, 0, 3, 128);
+  }
+  const plinthStoneTex = trackTex(new THREE.CanvasTexture(stoneCanvas));
+  plinthStoneTex.colorSpace = THREE.SRGBColorSpace;
+  plinthStoneTex.wrapS = THREE.RepeatWrapping;
+  plinthStoneTex.wrapT = THREE.RepeatWrapping;
+  plinthStoneTex.repeat.set(3, 1);
+
+  // Inlaid glowing astronomical rune dial texture on top of each lectern
+  const runeCanvas = document.createElement('canvas');
+  runeCanvas.width = 128;
+  runeCanvas.height = 128;
+  const rCtx = runeCanvas.getContext('2d')!;
+  const rg = rCtx.createRadialGradient(64, 64, 4, 64, 64, 60);
+  rg.addColorStop(0, 'rgba(254, 243, 199, 0.92)');
+  rg.addColorStop(0.5, 'rgba(45, 212, 191, 0.55)');
+  rg.addColorStop(1, 'rgba(15, 23, 42, 0.15)');
+  rCtx.fillStyle = rg;
+  rCtx.fillRect(0, 0, 128, 128);
+  rCtx.strokeStyle = '#F3C979';
+  rCtx.lineWidth = 3;
+  rCtx.beginPath();
+  rCtx.arc(64, 64, 52, 0, Math.PI * 2);
+  rCtx.arc(64, 64, 34, 0, Math.PI * 2);
+  rCtx.stroke();
+  const runeDiscTex = trackTex(new THREE.CanvasTexture(runeCanvas));
+  runeDiscTex.colorSpace = THREE.SRGBColorSpace;
 
   const contactShadowTex = trackTex(createContactShadowTexture());
   const contactShadowMat = trackMat(
@@ -738,18 +791,38 @@ export function createChamber3DMonolithDeck(
 
   const plinthStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x222936,
-      roughness: 0.74,
-      metalness: 0.12,
+      color: 0xffffff,
+      map: plinthStoneTex,
+      roughness: 0.62,
+      metalness: 0.08,
     })
   );
   const plinthBrassMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xe6be74,
-      roughness: 0.28,
-      metalness: 0.84,
-      emissive: new THREE.Color(0x4b3108),
-      emissiveIntensity: 0.18,
+      color: 0xedc678,
+      roughness: 0.24,
+      metalness: 0.86,
+      emissive: new THREE.Color(0x5c3b09),
+      emissiveIntensity: 0.22,
+    })
+  );
+  const plinthRuneMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: runeDiscTex,
+      transparent: true,
+      opacity: 0.88,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+  const idleBeaconMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: accentHex,
+      roughness: 0.16,
+      metalness: 0.22,
+      emissive: new THREE.Color(accentHex),
+      emissiveIntensity: 0.78,
     })
   );
   const proxyInvisibleMat = trackMat(
@@ -779,6 +852,7 @@ export function createChamber3DMonolithDeck(
     rimMat: THREE.MeshBasicMaterial;
     rimMesh: THREE.Mesh;
     proxyMesh: THREE.Mesh;
+    idleBeaconMesh: THREE.Mesh;
     renderedFocused: boolean;
   }
 
@@ -790,37 +864,43 @@ export function createChamber3DMonolithDeck(
     const node = nodes[i];
     const item = currentItems[i] ?? currentItems[0];
 
-    // 1. Grounded 3-part stone-and-brass pedestal (`y = 0..0.65m`) + soft contact shadow
+    // 1. Sculpted classical warm-limestone & gilded-brass observatory lectern (`y = 0..0.72m`) + cradle arc
     const shadowDisc = new THREE.Mesh(shadowDiscGeo, contactShadowMat);
     shadowDisc.rotation.x = -Math.PI * 0.5;
     shadowDisc.position.set(node.worldX, 0.015, node.worldZ);
     rootGroup.add(shadowDisc);
 
-    const plinthBase = new THREE.Mesh(plinthBaseGeo, plinthStoneMat);
-    plinthBase.position.set(node.worldX, 0.1, node.worldZ);
-    plinthBase.castShadow = !isSoftwareGl;
-    plinthBase.receiveShadow = !isSoftwareGl;
-
-    const plinthCap = new THREE.Mesh(plinthCapGeo, plinthStoneMat);
-    plinthCap.position.set(node.worldX, 0.27, node.worldZ);
-
-    const plinthPillar = new THREE.Mesh(plinthPillarGeo, plinthStoneMat);
-    plinthPillar.position.set(node.worldX, 0.48, node.worldZ);
+    const plinthLectern = new THREE.Mesh(plinthLecternGeo, plinthStoneMat);
+    plinthLectern.position.set(node.worldX, 0, node.worldZ);
+    plinthLectern.castShadow = !isSoftwareGl;
+    plinthLectern.receiveShadow = !isSoftwareGl;
 
     const plinthRing = new THREE.Mesh(plinthBrassRingGeo, plinthBrassMat);
     plinthRing.rotation.x = Math.PI * 0.5;
-    plinthRing.position.set(node.worldX, 0.205, node.worldZ);
+    plinthRing.position.set(node.worldX, 0.21, node.worldZ);
 
     const plinthUpperRing = new THREE.Mesh(plinthUpperRingGeo, plinthBrassMat);
     plinthUpperRing.rotation.x = Math.PI * 0.5;
-    plinthUpperRing.position.set(node.worldX, 0.65, node.worldZ);
+    plinthUpperRing.position.set(node.worldX, 0.71, node.worldZ);
+
+    const runeDisc = new THREE.Mesh(plinthRuneDiscGeo, plinthRuneMat);
+    runeDisc.rotation.x = -Math.PI * 0.5;
+    runeDisc.position.set(node.worldX, 0.724, node.worldZ);
+
+    const cradleArc = new THREE.Mesh(plinthCradleArcGeo, plinthBrassMat);
+    cradleArc.position.set(node.worldX, 1.02, node.worldZ);
+    cradleArc.rotation.set(0, node.facingYawRad, Math.PI * 1.14);
+
+    const idleBeaconMesh = new THREE.Mesh(idleCrystalBeaconGeo, idleBeaconMat);
+    idleBeaconMesh.position.set(node.worldX, 1.04, node.worldZ);
 
     rootGroup.add(
-      plinthBase,
-      plinthCap,
-      plinthPillar,
+      plinthLectern,
       plinthRing,
-      plinthUpperRing
+      plinthUpperRing,
+      runeDisc,
+      cradleArc,
+      idleBeaconMesh
     );
 
     // 2. Rotating 3D Monolith Pivot Group at `(node.worldX, node.worldY, node.worldZ)`
@@ -933,6 +1013,7 @@ export function createChamber3DMonolithDeck(
       rimMat,
       rimMesh,
       proxyMesh,
+      idleBeaconMesh,
       renderedFocused: false,
     });
   }
@@ -957,8 +1038,13 @@ export function createChamber3DMonolithDeck(
         const reveal = Math.max(0, Math.min(1, sync.conjureReveals[i] ?? 0));
         if (reveal <= 0.004) {
           slot.pivotGroup.visible = false;
+          slot.idleBeaconMesh.visible = true;
+          slot.idleBeaconMesh.position.y =
+            1.02 + Math.sin(sync.timeSec * 2.1 + i * 0.85) * 0.04;
+          slot.idleBeaconMesh.rotation.y = sync.timeSec * 0.9 + i * 0.7;
           continue;
         }
+        slot.idleBeaconMesh.visible = false;
         slot.pivotGroup.visible = true;
 
         const isFocused = i === sync.focusedIndex;

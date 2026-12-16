@@ -123,6 +123,7 @@ export type Motion = {
   turning?: boolean;
   measured?: boolean;
   approach?: number; // distance to the entrance zone only when intentionally approaching it
+  maxPace?: number; // optional brisk walk/sprint pace override (defaults to 1.8 when omitted)
 };
 
 export function createTravel() {
@@ -212,14 +213,26 @@ export function createTravel() {
     const left = path ? (m.remaining ?? 0) : roll ? Math.abs(queue) : Infinity;
     const input = sat(m.amount ?? 1);
     if (!(left > 1e-6) || (path && !Number.isFinite(left)) || !(input > 0)) return stop();
-    let pace = m.measured ? 1 : 1.8;
+    const customPace =
+      !m.measured && m.maxPace !== undefined && Number.isFinite(m.maxPace) && m.maxPace > 0
+        ? m.maxPace
+        : undefined;
+    let pace = m.measured ? 1 : (customPace ?? 1.8);
     // Only slow down at the chosen entrance, never while passing adjacent archways.
     if (m.approach !== undefined && Number.isFinite(m.approach))
       pace = Math.min(pace, 0.88 + 0.92 * ease((m.approach - 0.1) / 0.68));
-    if (path) pace = Math.min(pace, 0.8 + ease((left - 0.09) / 0.48), Math.sqrt(2 * 16 * left));
+    if (path) {
+      const pathCap = customPace !== undefined ? Math.max(0.8, customPace * 0.55) : 0.8;
+      pace = Math.min(
+        pace,
+        pathCap + (pace - pathCap) * ease((left - 0.09) / 0.68),
+        Math.sqrt(2 * 16 * left)
+      );
+    }
     const target = pace * input;
-    if (speed === 0) speed = Math.min(target, 0.48);
-    speed = Math.min(target, speed + 10 * dt);
+    if (speed === 0) speed = Math.min(target, customPace !== undefined ? Math.max(0.48, pace * 0.34) : 0.48);
+    const accel = customPace !== undefined && pace > 1.8 ? Math.max(10, pace * 5.2) : 10;
+    speed = Math.min(target, speed + accel * dt);
     const meters = Math.min(left, speed * dt);
     if (roll) queue = sign * Math.max(0, left - meters);
     if (path && meters >= left - 1e-6) reset();
@@ -691,33 +704,39 @@ export type GroundState = {
   targetWizardZ: number;
 };
 
+export interface V4TouchRouteOpts {
+  isTouchWheel?: boolean;
+  isDesktopWheel?: boolean;
+  sprintHeld?: boolean;
+}
+
 export interface V4TouchRoute {
-  push: (units: number) => void;
+  push: (units: number, opts?: V4TouchRouteOpts) => void;
   afterNavigation: () => void;
   end: (clearManualTarget: boolean) => void;
   readonly active: boolean;
 }
 
 /**
- * Separates mobile virtual thumb-wheel movement ownership from custom v4 travel
- * so touch-wheel drags run through the exact original scroll & target navigation
+ * Separates mobile virtual thumb-wheel & desktop scroll-wheel target glide ownership
+ * from custom v4 travel so wheel input runs through the smooth damped target navigation
  * while keeping Odysseus v4 as the sole visible animated player.
  */
 export function createV4TouchRoute(
   nav: GroundState,
   clearV4Input: () => void,
-  originalTouchThrust: (units: number) => void
+  originalTouchThrust: (units: number, opts?: V4TouchRouteOpts) => void
 ): V4TouchRoute {
   let ownsMove = false;
 
-  function push(units: number) {
+  function push(units: number, opts?: V4TouchRouteOpts) {
     if (!Number.isFinite(units) || units === 0) return;
     if (!ownsMove) {
       // Clear only stale v4 commands. Keep the original navigation target intact.
       clearV4Input();
       ownsMove = true;
     }
-    originalTouchThrust(units);
+    originalTouchThrust(units, opts);
   }
 
   function afterNavigation() {

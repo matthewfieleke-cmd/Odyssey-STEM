@@ -25,6 +25,8 @@ export interface VirtualHapticScrollWheelProps {
   ariaLabel?: string;
   /** Enables fine-grained meter-scale thrust & prompt stopping for on-foot 3D character walking. */
   walkingMode?: boolean;
+  /** Optional ref to the underlying slider element for zero-rerender imperative aria-valuenow updates. */
+  sliderRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 /**
@@ -43,6 +45,7 @@ export const VirtualHapticScrollWheel: React.FC<VirtualHapticScrollWheelProps> =
   hidden = false,
   ariaLabel = 'Virtual haptic scroll wheel: roll upward to fly deeper into space, roll downward to fly back out',
   walkingMode = false,
+  sliderRef,
 }) => {
   const wheelStateRef = useRef(createVirtualScrollWheelState());
   const pointerSessionRef = useRef<{
@@ -228,6 +231,7 @@ export const VirtualHapticScrollWheel: React.FC<VirtualHapticScrollWheelProps> =
       }`}
     >
       <div
+        ref={sliderRef}
         data-testid="virtual-haptic-scroll-wheel"
         role="slider"
         tabIndex={0}

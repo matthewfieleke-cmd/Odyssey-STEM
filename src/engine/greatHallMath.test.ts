@@ -283,3 +283,50 @@ test('Luna / Xbox dual-stick applyGreatHallStickMove drives 360° camera-relativ
   assert.ok(state.wizardX > 0.8, `Expected rightward strafe component, got x=${state.wizardX}`);
 });
 
+test('Desktop wheel scroll gives fine bounded steps without runaway sprint, supports live mid-walk turning, and clamps rear camera strictly inside entrance wall', () => {
+  const state = createGreatHallNavigationState();
+  const startZ = state.wizardZ;
+
+  // 1. Single physical desktop scroll notch (~100px -> ~0.85 thrustUnits) stays crisp & bounded (< 1.15m)
+  applyGreatHallScrollThrust(state, 100 / 118, null, { isDesktopWheel: true, sprintHeld: false });
+  for (let i = 0; i < 45; i++) {
+    stepGreatHallState(state, 1 / 60);
+  }
+  const singleStepDist = Math.abs(state.wizardZ - startZ);
+  assert.ok(
+    singleStepDist > 0.35 && singleStepDist < 1.15,
+    `Single desktop scroll notch should step finely without overshooting, got ${singleStepDist.toFixed(2)}m`
+  );
+  assert.equal(state.sprintBoostTimerSec, 0, 'Desktop wheel should not auto-trigger sprint boost');
+
+  // 2. Live mid-walk steering: scroll forward while smoothly turning left -> Odysseus curves laterally (-X) mid-stride!
+  const xBeforeTurn = state.wizardX;
+  applyGreatHallScrollThrust(state, 1.0, null, { isDesktopWheel: true, sprintHeld: false });
+  setGreatHallCursorSteer(state, -0.75, 0);
+  for (let i = 0; i < 25; i++) {
+    if (i % 6 === 0) {
+      applyGreatHallScrollThrust(state, 0.9, null, { isDesktopWheel: true, sprintHeld: false });
+    }
+    stepGreatHallState(state, 1 / 60);
+  }
+  setGreatHallCursorSteer(state, null, null);
+  assert.ok(
+    state.wizardX < xBeforeTurn - 0.35,
+    `Turning cursor left mid-scroll must curve Odysseus smoothly toward -X, got dx=${(state.wizardX - xBeforeTurn).toFixed(2)}m`
+  );
+
+  // 3. Rear camera Z stays strictly in front of the entrance wall (backWallGroup at z=+3.25, trim at z=+2.89)
+  state.wizardX = 0;
+  state.wizardZ = HALL_MAX_Z;
+  state.targetWizardX = 0;
+  state.targetWizardZ = HALL_MAX_Z;
+  state.gazeYaw = 0;
+  state.targetGazeYaw = 0;
+  const rearStep = stepGreatHallState(state, 1 / 60);
+  assert.ok(
+    rearStep.camera.camZ <= 2.36,
+    `Rear camera Z must stay strictly inside the entrance doorway (<= 2.35m), got ${rearStep.camera.camZ.toFixed(2)}m`
+  );
+});
+
+
