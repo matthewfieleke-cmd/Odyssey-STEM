@@ -1,0 +1,2383 @@
+/**
+ * Unified development-only imperative Three.js runtime for testing a user-selected local
+ * GLB character across BOTH the Great Hall and all 8 Subject Chambers (`#/dev/hall-glb-test`).
+ *
+ * Supported model paths:
+ *   1. `Odysseus-Explorer-v4.glb` (`Odysseus.userData.gestureRevision === 4`):
+ *      - 61 skin joints, `OdysseusSkin` skinned mesh with 7 facial shapes, separate animated
+ *        `SunStaff`, `SunCore`, `RightHandSocket`, `Head`, and 9 in-place clips (`Idle`, `Walk`,
+ *        `Explore`, `IdleBeard`, `IdleStaff`, `IdleHat`, `IdleBack`, `StaffConjure`,
+ *        `TransfigureSpread`).
+ *      - Parsed ONCE into `devGlbTestSession.parsedTemplate` and mounted synchronously on stage
+ *        switches via `SkeletonUtils.clone` BEFORE the first draw/prewarm.
+ *      - Driven strictly by `createExplorer` from `odysseusExplorerV4.ts` (sole `AnimationMixer`),
+ *        advancing strictly once per simulation tick.
+ *      - ZERO fallback to the original procedural wizard once v4 is selected — v4 handles
+ *        arrival, walking, faster travel, center-circle `StaffConjure`, `Odysseus -> Odie ->
+ *        Odysseus` `TransfigureSpread` + complementary `bindExplorerView` dissolve, and return
+ *        to the Great Hall. Original wizard returns ONLY on explicit `Restore Original` / `Exit`
+ *        or A/B toggle.
+ *   2. `Odysseus-Explorer-v3.glb` (`Odysseus.userData.gestureRevision === 3`):
+ *      - Preserved untouched on its v3 path.
+ *   3. Earlier models (`Odysseus-Long-Stride.glb`, `Odysseus-Walk-Preview.glb`, legacy):
+ *      - Preserved untouched on their own 2-clip distance-matched `Idle` / `Walk` mixer path.
+ *
+ * Guarantees:
+ *   - Local-only `file.arrayBuffer()` + `GLTFLoader.parseAsync(buffer, '')` with strict
+ *     `LoadingManager` URL blocking (zero external fetches, uploads, or persistent URLs).
+ *   - If replacing a file fails while a valid character is active, keeps the last good selection
+ *     active and reports the failure clearly.
+ *   - Grounded character attachment at `(wizardX, 0, wizardZ)` and `rotation.y = wizardBodyYaw`
+ *     before any procedural bob. No 180-degree flip, no procedural bone/cloth writes, no second
+ *     staff, no duplicated lights, no frustum culling on animated meshes/staff/SunCore.
+ */
+
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
+import {
+  clearDevGlbSessionFile,
+  getDevGlbSessionState,
+  isDevGlbSessionActive,
+  setDevGlbSessionAsset,
+  setDevGlbSessionMeasuredPace,
+  setDevGlbSessionUniformScale,
+  setDevGlbSessionUserEnabled,
+  type ParsedLocalGlbTemplate,
+} from './devGlbTestSession';
+import {
+  inspectGlbArrayBuffer,
+  isAllowedLocalGltfResourceUrl,
+  type AnimationDiagnostic,
+  type RawBoundsSummary,
+  type RightHandSocketDiagnostic,
+  type SkinDiagnostic,
+  type SkinnedMeshDiagnostic,
+} from './glbPreviewUtils';
+import {
+  HALL_MEASURED_PACE_MODEL_MPS,
+  HALL_WORLD_UNITS_PER_METER,
+  clampUniformCharacterScale,
+  computeHallGlbLocomotionState,
+  evaluateHallWalkGlbContract,
+  extractGestureRevisionFromUserDataCandidates,
+  extractWalkCycleMetersFromUserDataCandidates,
+  type ExplorerV3RigInspection,
+  type GestureRevisionUserDataCandidate,
+  type HallGlbFallbackReason,
+  type HallWalkGlbContractReport,
+  type WalkCycleSource,
+  type WalkCycleUserDataCandidate,
+} from './greatHallGlbWalkTest';
+import {
+  applyEmissiveDissolveShader,
+  type DissolveUniformBag,
+} from './odyssey3dActors';
+import {
+  ODYSSEUS_EXPLORER_V3_GESTURES,
+  ODYSSEUS_EXPLORER_V3_MORPH_NAMES,
+  approachSpeed,
+  createExplorer as createExplorerV3,
+  type ExplorerPlayer as ExplorerV3Player,
+  type ExplorerSample as ExplorerV3Sample,
+  type Focus,
+  type Gesture,
+} from './odysseusExplorerV3';
+import {
+  ODYSSEUS_EXPLORER_V4_INTERACTION_CLIPS,
+  ODYSSEUS_EXPLORER_V4_SKIN_NAME,
+  bindExplorerView,
+  createExplorer as createExplorerV4,
+  hideLegacy,
+  type ExplorerV4Player,
+  type ExplorerV4Sample,
+  type ExplorerViewBinding,
+} from './odysseusExplorerV4';
+import {
+  APPROVED_ODYSSEUS_V4_FILE_NAME,
+  createSingleFlightAssetController,
+  validateBundledGlbFetchPayload,
+  type BundledAssetLoadState,
+} from './odysseusV4Release';
+
+export type CanTestGesturesMap = Record<Gesture, boolean>;
+
+export interface GreatHallGlbRuntimeOptions {
+  /** Dedicated visual roots of the legacy procedural wizard (never the scene or shared ancestor). */
+  legacyRoots?: readonly THREE.Object3D[];
+  /** Subject Chamber Odie visual root for `bindExplorerView` complementary dissolve. */
+  birdRoot?: THREE.Object3D;
+  /** Subject Chamber Odie dissolve setter (`amountGone`: 0 = visible, 1 = gone). */
+  setBirdCut?: (amountGone: number, clock: number) => void;
+  /** Base point-light intensity for the v4 SunCore light (multiplied by `v` in `setSunStrength`). */
+  sunLightBaseIntensity?: number;
+  /** Base halo sprite opacity for the v4 SunCore halo (multiplied by `v` in `setSunStrength`). */
+  sunHaloBaseOpacity?: number;
+}
+
+export interface HallGlbRuntimeSnapshot {
+  status: 'idle' | 'loading' | 'loaded' | 'error';
+  fileName: string | null;
+  fileSizeBytes: number;
+  errorMessage: string | null;
+  errorDetails: string[];
+  /** User A/B toggle preference (`true` = show GLB when eligible, `false` = force original wizard). */
+  userEnabled: boolean;
+  /** Dev-only reversible "Measured pace" toggle (`false` = Explorer pace default for v3/v4; `true` = 1.0 model m/s). */
+  measuredPaceEnabled: boolean;
+  /** Uniform character scale applied to the GLB root (default 1.0). */
+  characterScale: number;
+  /** Currently rendered single wizard (`'original'` is default & fallback for pre-v4 models). */
+  activeVisual: 'original' | 'glb';
+  fallbackReason: HallGlbFallbackReason | null;
+  /** True when the loaded asset is `Odysseus-Explorer-v4.glb` (`gestureRevision === 4`). */
+  isExplorerV4: boolean;
+  /** True when the loaded asset is `Odysseus-Explorer-v3.glb` (`gestureRevision === 3`). */
+  isExplorerV3: boolean;
+  gestureRevision: number | null;
+  /** Ground speed in world meters/sec. */
+  actualGroundSpeedMps: number;
+  /** Ground speed in model meters/sec (`worldSpeed / effectiveUniformScale`). */
+  actualGroundSpeedModelMps: number;
+  /** Active Walk playback rate (legacy 2-clip mode) or effective gait rate (Explorer v3/v4). */
+  walkTimeScale: number;
+  /** Live step cadence (steps/minute; 1 cycle = 2 steps). */
+  stepsPerMinute: number;
+  idleWeight01: number;
+  walkWeight01: number;
+  exploreWeight01: number;
+  explorerFast01: number;
+  explorerStride01: number;
+  explorerPhase01: number;
+  activeGesture: Gesture | null;
+  gestureTimeSec: number;
+  gestureWeight01: number;
+  staffRaise01: number;
+  transfigureSpread01: number;
+  odie01: number;
+  hatClear: boolean;
+  wideClear: boolean;
+  focusId: string | null;
+  arrivedCount: number;
+  canTestGestures: CanTestGesturesMap;
+  /** Render-time assertion counter: must remain 0 whenever v4 is active. */
+  legacyWizardDrawAttemptsInV4: number;
+  /** Resolved meters per full Walk cycle (2 steps) and where it came from. */
+  walkCycleMeters: number;
+  walkCycleSource: WalkCycleSource;
+  walkCycleSourceNode: string | null;
+  walkClipDurationSec: number;
+  /** Cumulative model meters traveled and stride cycles advanced since load. */
+  totalDistanceModelMeters: number;
+  totalWalkCycles: number;
+  mixerTickCount: number;
+  rawBounds: RawBoundsSummary | null;
+  skins: SkinDiagnostic[];
+  skinnedMeshes: SkinnedMeshDiagnostic[];
+  animations: AnimationDiagnostic[];
+  rightHandSocket: RightHandSocketDiagnostic | null;
+  contract: HallWalkGlbContractReport | null;
+}
+
+export interface HallGlbSimulationTickInput {
+  simDtSec: number;
+  /** Actual horizontal floor distance traveled this tick in world coordinates, after collisions. */
+  horizontalWorldDistance: number;
+  wizardX: number;
+  wizardZ: number;
+  wizardBodyYaw: number;
+  /** True ONLY for intentional player sprint (e.g. Shift / gamepad sprint) while moving. */
+  intentionalSprintActive: boolean;
+  /** Sprint blend from intentional sprint (and legacy auto-glide). */
+  intentionalSprintBlend01: number;
+  autoGlideActive: boolean;
+  portalCrossingActive: boolean;
+  unsupportedGestureActive?: boolean;
+  /** Explorer v3/v4 frame inputs. */
+  steering?: boolean;
+  busy?: boolean;
+  focus?: Focus;
+  arrived?: boolean;
+  hatClear?: boolean;
+  wideClear?: boolean;
+  reducedMotion?: boolean;
+  /** v4 interaction clip drives (`[0..1]`, sampled over first half to peak at 1.0 s). */
+  staffRaise01?: number;
+  transfigureSpread01?: number;
+  /** v4 complementary Odysseus <-> Odie reveal cut (`0` = Odysseus, `1` = Odie). */
+  odie01?: number;
+  /** Shared dissolve shader clock (seconds) so both Odysseus and Odie stay synchronized. */
+  effectClockSec?: number;
+  /** Whether avatar/bird should be on stage (`false` during lesson/hidden states). */
+  onStage?: boolean;
+}
+
+export interface HallGlbSimulationTickResult {
+  /** True when the original procedural `odysseusRig` should be visible and updated. */
+  showOriginalWizard: boolean;
+  snapshot: HallGlbRuntimeSnapshot;
+}
+
+interface V4SunRig {
+  sunCoreNode: THREE.Object3D | null;
+  sunLight: THREE.PointLight;
+  sunLightBaseIntensity: number;
+  sunHaloSprite: THREE.Sprite;
+  sunHaloMat: THREE.SpriteMaterial;
+  sunHaloTexture: THREE.Texture | null;
+  sunHaloBaseOpacity: number;
+  sunHaloBaseScale: number;
+  lastRaise01: number;
+  lastSunStrength: number;
+  worldPos: THREE.Vector3;
+}
+
+type ActiveGlbInstance =
+  | {
+      kind: 'explorer-v4';
+      root: THREE.Object3D;
+      ownsGeometryAndMaterials: boolean;
+      player: ExplorerV4Player;
+      viewBinding: ExplorerViewBinding | null;
+      wizardDissolveBag: DissolveUniformBag | null;
+      sunRig: V4SunRig;
+      walkClipDurationSec: number;
+      walkCycleMeters: number;
+      lastSample: ExplorerV4Sample | null;
+    }
+  | {
+      kind: 'explorer-v3';
+      root: THREE.Object3D;
+      ownsGeometryAndMaterials: boolean;
+      player: ExplorerV3Player;
+      walkClipDurationSec: number;
+      walkCycleMeters: number;
+      lastSample: ExplorerV3Sample | null;
+    }
+  | {
+      kind: 'legacy-walk';
+      root: THREE.Object3D;
+      ownsGeometryAndMaterials: boolean;
+      mixer: THREE.AnimationMixer;
+      idleAction: THREE.AnimationAction;
+      walkAction: THREE.AnimationAction;
+      walkClipDurationSec: number;
+      walkCycleMeters: number;
+    };
+
+const EMPTY_CAN_TEST_GESTURES: CanTestGesturesMap = {
+  IdleBeard: false,
+  IdleStaff: false,
+  IdleHat: false,
+  IdleBack: false,
+};
+
+function createV4SunHaloTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255, 248, 214, 1.0)');
+    grad.addColorStop(0.28, 'rgba(251, 191, 36, 0.72)');
+    grad.addColorStop(0.65, 'rgba(245, 158, 11, 0.20)');
+    grad.addColorStop(1, 'rgba(245, 158, 11, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createFreshDissolveBag(): DissolveUniformBag {
+  return {
+    uDissolve01: { value: 0 },
+    uDissolveTime: { value: 0 },
+    uEdgeGold: { value: new THREE.Color(0xfbbf24) },
+    uEdgeTeal: { value: new THREE.Color(0x2dd4bf) },
+  };
+}
+
+function disposeMaterial(mat: THREE.Material): void {
+  const rec = mat as unknown as Record<string, unknown>;
+  for (const value of Object.values(rec)) {
+    if (value && typeof value === 'object' && (value as THREE.Texture).isTexture) {
+      try {
+        (value as THREE.Texture).dispose();
+      } catch {
+        // Ignore already-disposed textures
+      }
+    }
+  }
+  try {
+    mat.dispose();
+  } catch {
+    // Ignore
+  }
+}
+
+function disposeObjectSubtree(root: THREE.Object3D): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) {
+      geometries.add(mesh.geometry);
+    }
+    if (mesh.material) {
+      if (Array.isArray(mesh.material)) {
+        mesh.material.forEach((m) => materials.add(m));
+      } else {
+        materials.add(mesh.material);
+      }
+    }
+  });
+
+  geometries.forEach((g) => {
+    try {
+      g.dispose();
+    } catch {
+      // Ignore
+    }
+  });
+  materials.forEach((m) => disposeMaterial(m));
+}
+
+function measureRawBounds(root: THREE.Object3D): RawBoundsSummary {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  if (box.isEmpty()) {
+    return {
+      min: { x: 0, y: 0, z: 0 },
+      max: { x: 0, y: 0, z: 0 },
+      size: { x: 0, y: 0, z: 0 },
+      center: { x: 0, y: 0, z: 0 },
+      isEmpty: true,
+    };
+  }
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+  return {
+    min: { x: box.min.x, y: box.min.y, z: box.min.z },
+    max: { x: box.max.x, y: box.max.y, z: box.max.z },
+    size: { x: size.x, y: size.y, z: size.z },
+    center: { x: center.x, y: center.y, z: center.z },
+    isEmpty: false,
+  };
+}
+
+function hasEmissiveMaterial(obj: THREE.Object3D): boolean {
+  let found = false;
+  obj.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      const std = mat as THREE.MeshStandardMaterial;
+      if (
+        std.emissive &&
+        (std.emissive.r > 1e-3 || std.emissive.g > 1e-3 || std.emissive.b > 1e-3) &&
+        (std.emissiveIntensity === undefined || std.emissiveIntensity > 0)
+      ) {
+        found = true;
+      } else if (std.emissiveMap) {
+        found = true;
+      }
+    }
+  });
+  return found;
+}
+
+function prepareDisplayRoot(root: THREE.Object3D, isSoftwareGl: boolean): void {
+  root.position.set(0, 0, 0);
+  root.rotation.set(0, 0, 0);
+  root.scale.set(1, 1, 1);
+
+  // Reuse stage lighting & shadow caster; disable embedded GLB lights so there are never duplicate
+  // lights; disable frustum culling on ALL meshes (body, SunStaff, SunCore) so raised staff/hat never clip!
+  root.traverse((obj) => {
+    if ((obj as THREE.Light).isLight) {
+      obj.visible = false;
+      (obj as THREE.Light).intensity = 0;
+      return;
+    }
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      mesh.castShadow = !isSoftwareGl;
+      mesh.receiveShadow = !isSoftwareGl;
+      mesh.frustumCulled = false;
+    }
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      obj.frustumCulled = false;
+    }
+  });
+}
+
+/**
+ * Inspects the raw parsed `GLTF` BEFORE wrapping, reparenting, or cloning any nodes,
+ * capturing `userData.gestureRevision` and `userData.walkCycleMeters` on the `Odysseus` node
+ * as well as Explorer v3/v4 rig parts (`OdysseusSkin`, `SunStaff`, `SunCore`, `Head`,
+ * `RightHandSocket`, 7 morphs, and facial morph tracks on idle + interaction clips).
+ */
+function inspectLoadedGltf(gltf: GLTF): {
+  rawBounds: RawBoundsSummary;
+  skins: SkinDiagnostic[];
+  skinnedMeshes: SkinnedMeshDiagnostic[];
+  animations: AnimationDiagnostic[];
+  rightHandSocket: RightHandSocketDiagnostic;
+  userDataWalkCycle: { walkCycleMeters: number; nodeName: string } | null;
+  explorerV3: ExplorerV3RigInspection;
+} {
+  const root = gltf.scene;
+  const rawBounds = measureRawBounds(root);
+
+  const skeletonMap = new Map<THREE.Skeleton, { meshNames: string[]; jointNames: string[] }>();
+  const skinnedMeshes: SkinnedMeshDiagnostic[] = [];
+  const walkCycleCandidates: WalkCycleUserDataCandidate[] = [];
+  const gestureRevCandidates: GestureRevisionUserDataCandidate[] = [];
+
+  let socketNode: THREE.Object3D | null = null;
+  let odysseusNode: THREE.Object3D | null = null;
+  let odysseusSkinPresent = false;
+  let headNode: THREE.Object3D | null = null;
+  let sunStaffNode: THREE.Object3D | null = null;
+  let sunCoreNode: THREE.Object3D | null = null;
+  let faceMorphMesh: THREE.SkinnedMesh | null = null;
+
+  if (gltf.userData && typeof gltf.userData === 'object') {
+    const ud = gltf.userData as Record<string, unknown>;
+    if ('walkCycleMeters' in ud) {
+      walkCycleCandidates.push({
+        nodeName: root.name || 'gltf.userData',
+        walkCycleMeters: ud.walkCycleMeters,
+      });
+    }
+    if ('gestureRevision' in ud) {
+      gestureRevCandidates.push({
+        nodeName: root.name || 'Odysseus',
+        gestureRevision: ud.gestureRevision,
+      });
+    }
+  }
+
+  root.traverse((obj) => {
+    if (obj.userData && typeof obj.userData === 'object') {
+      const ud = obj.userData as Record<string, unknown>;
+      if ('walkCycleMeters' in ud) {
+        walkCycleCandidates.push({
+          nodeName: obj.name || '(unnamed node)',
+          walkCycleMeters: ud.walkCycleMeters,
+        });
+      }
+      if ('gestureRevision' in ud) {
+        gestureRevCandidates.push({
+          nodeName: obj.name || '(unnamed node)',
+          gestureRevision: ud.gestureRevision,
+        });
+      }
+    }
+
+    if (!odysseusNode && obj.name === 'Odysseus') odysseusNode = obj;
+    if (!headNode && obj.name === 'Head') headNode = obj;
+    if (!sunStaffNode && obj.name === 'SunStaff') sunStaffNode = obj;
+    if (!sunCoreNode && obj.name === 'SunCore') sunCoreNode = obj;
+    if (!socketNode && obj.name === 'RightHandSocket') socketNode = obj;
+
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      const sm = obj as THREE.SkinnedMesh;
+      if (sm.name === ODYSSEUS_EXPLORER_V4_SKIN_NAME) {
+        odysseusSkinPresent = true;
+      }
+      if (sm.morphTargetDictionary && sm.morphTargetInfluences) {
+        if (
+          !faceMorphMesh ||
+          sm.name === ODYSSEUS_EXPLORER_V4_SKIN_NAME ||
+          sm.morphTargetDictionary.Curious !== undefined
+        ) {
+          faceMorphMesh = sm;
+        }
+      }
+
+      const geom = sm.geometry;
+      const posAttr = geom?.getAttribute('position');
+      const vertexCount = posAttr ? posAttr.count : 0;
+      const triangleCount = geom?.index
+        ? Math.floor(geom.index.count / 3)
+        : Math.floor(vertexCount / 3);
+      const jointCount = sm.skeleton ? sm.skeleton.bones.length : 0;
+
+      skinnedMeshes.push({
+        name: sm.name || '(unnamed SkinnedMesh)',
+        jointCount,
+        vertexCount,
+        triangleCount,
+      });
+
+      if (sm.skeleton) {
+        let entry = skeletonMap.get(sm.skeleton);
+        if (!entry) {
+          entry = {
+            meshNames: [],
+            jointNames: sm.skeleton.bones.map((b, i) => b.name || `joint_${i}`),
+          };
+          skeletonMap.set(sm.skeleton, entry);
+        }
+        entry.meshNames.push(sm.name || '(unnamed SkinnedMesh)');
+      }
+    }
+  });
+
+  const userDataWalkCycle = extractWalkCycleMetersFromUserDataCandidates(walkCycleCandidates);
+  const gestureRev = extractGestureRevisionFromUserDataCandidates(gestureRevCandidates);
+
+  const skins: SkinDiagnostic[] = [];
+  let skinIdx = 0;
+  for (const [, info] of skeletonMap.entries()) {
+    skins.push({
+      skinIndex: skinIdx++,
+      jointCount: info.jointNames.length,
+      meshNames: info.meshNames,
+      jointNames: info.jointNames,
+    });
+  }
+
+  const rawClips = gltf.animations ?? [];
+  const animations: AnimationDiagnostic[] = rawClips.map((clip, idx) => ({
+    index: idx,
+    name: clip.name || `(clip_${idx})`,
+    durationSec: Number.isFinite(clip.duration) ? clip.duration : 0,
+    trackCount: clip.tracks.length,
+  }));
+
+  const morphDict = (faceMorphMesh as THREE.SkinnedMesh | null)?.morphTargetDictionary ?? null;
+  const morphTargetNames = morphDict ? Object.keys(morphDict) : [];
+  const missingMorphTargetNames = ODYSSEUS_EXPLORER_V3_MORPH_NAMES.filter(
+    (name) => !morphDict || morphDict[name] === undefined
+  );
+
+  const gestureClipsMissingFacialTracks: string[] = [];
+  for (const gName of ODYSSEUS_EXPLORER_V3_GESTURES) {
+    const clip = rawClips.find((c) => c.name === gName);
+    if (clip && !clip.tracks.some((t) => t.name.includes('morphTargetInfluences'))) {
+      gestureClipsMissingFacialTracks.push(gName);
+    }
+  }
+
+  const interactionClipsMissingFacialTracks: string[] = [];
+  for (const iName of ODYSSEUS_EXPLORER_V4_INTERACTION_CLIPS) {
+    const clip = rawClips.find((c) => c.name === iName);
+    if (clip && !clip.tracks.some((t) => t.name.includes('morphTargetInfluences'))) {
+      interactionClipsMissingFacialTracks.push(iName);
+    }
+  }
+
+  let rightHandSocket: RightHandSocketDiagnostic = {
+    present: false,
+    nodeName: null,
+    parentName: null,
+    worldPosition: null,
+  };
+  if (socketNode) {
+    const found = socketNode as THREE.Object3D;
+    const wp = new THREE.Vector3();
+    found.getWorldPosition(wp);
+    rightHandSocket = {
+      present: true,
+      nodeName: found.name,
+      parentName: found.parent ? found.parent.name || '(unnamed)' : null,
+      worldPosition: { x: wp.x, y: wp.y, z: wp.z },
+    };
+  }
+
+  const foundStaff = sunStaffNode as THREE.Object3D | null;
+  const foundCore = sunCoreNode as THREE.Object3D | null;
+
+  const explorerV3: ExplorerV3RigInspection = {
+    gestureRevision: gestureRev?.gestureRevision ?? null,
+    gestureRevisionNodeName: gestureRev?.nodeName ?? null,
+    odysseusNodePresent: odysseusNode !== null,
+    odysseusSkinPresent,
+    headNodePresent: headNode !== null,
+    sunStaffPresent: foundStaff !== null,
+    sunStaffParentName: foundStaff?.parent ? foundStaff.parent.name || '(root)' : null,
+    sunCorePresent: foundCore !== null,
+    sunCoreEmissive: foundCore ? hasEmissiveMaterial(foundCore) : false,
+    morphTargetNames,
+    missingMorphTargetNames,
+    gestureClipsMissingFacialTracks,
+    interactionClipsMissingFacialTracks,
+  };
+
+  return {
+    rawBounds,
+    skins,
+    skinnedMeshes,
+    animations,
+    rightHandSocket,
+    userDataWalkCycle,
+    explorerV3,
+  };
+}
+
+export class GreatHallGlbCharacterRuntime {
+  private readonly scene: THREE.Scene;
+  private readonly isSoftwareGl: boolean;
+  private readonly onRequestRender: () => void;
+  private readonly options: GreatHallGlbRuntimeOptions;
+  private readonly mountGroup: THREE.Group;
+
+  private disposed = false;
+  private loadGeneration = 0;
+  private activeInstance: ActiveGlbInstance | null = null;
+  private activeTemplate: ParsedLocalGlbTemplate | null = null;
+  private walkBlendProgress01 = 0;
+  private explorerSpeedModelMps = 0;
+  private pendingTestOnce: Gesture | null = null;
+  private skipNextDistanceSample = false;
+  private legacyWizardDrawAttemptsInV4 = 0;
+  private snapshot: HallGlbRuntimeSnapshot;
+
+  constructor(
+    scene: THREE.Scene,
+    isSoftwareGl: boolean,
+    onRequestRender: () => void,
+    options?: GreatHallGlbRuntimeOptions
+  ) {
+    this.scene = scene;
+    this.isSoftwareGl = isSoftwareGl;
+    this.onRequestRender = onRequestRender;
+    this.options = options ?? {};
+
+    // Grounded mount attached directly to the stage scene at (wizardX, 0, wizardZ)
+    // and rotation.y = wizardBodyYaw. Zero 180-degree default flip, zero pelvis bob.
+    this.mountGroup = new THREE.Group();
+    this.mountGroup.name = 'OdysseyDevGlbCharacterMount';
+    this.mountGroup.visible = false;
+    this.scene.add(this.mountGroup);
+
+    this.snapshot = this.createEmptySnapshot();
+  }
+
+  private createEmptySnapshot(): HallGlbRuntimeSnapshot {
+    return {
+      status: 'idle',
+      fileName: null,
+      fileSizeBytes: 0,
+      errorMessage: null,
+      errorDetails: [],
+      userEnabled: true,
+      measuredPaceEnabled: false,
+      characterScale: 1.0,
+      activeVisual: 'original',
+      fallbackReason: null,
+      isExplorerV4: false,
+      isExplorerV3: false,
+      gestureRevision: null,
+      actualGroundSpeedMps: 0,
+      actualGroundSpeedModelMps: 0,
+      walkTimeScale: 0,
+      stepsPerMinute: 0,
+      idleWeight01: 1,
+      walkWeight01: 0,
+      exploreWeight01: 0,
+      explorerFast01: 0,
+      explorerStride01: 0,
+      explorerPhase01: 0,
+      activeGesture: null,
+      gestureTimeSec: 0,
+      gestureWeight01: 0,
+      staffRaise01: 0,
+      transfigureSpread01: 0,
+      odie01: 0,
+      hatClear: false,
+      wideClear: false,
+      focusId: null,
+      arrivedCount: 0,
+      canTestGestures: { ...EMPTY_CAN_TEST_GESTURES },
+      legacyWizardDrawAttemptsInV4: 0,
+      walkCycleMeters: 1.4,
+      walkCycleSource: 'legacy-fallback',
+      walkCycleSourceNode: null,
+      walkClipDurationSec: 1.4,
+      totalDistanceModelMeters: 0,
+      totalWalkCycles: 0,
+      mixerTickCount: 0,
+      rawBounds: null,
+      skins: [],
+      skinnedMeshes: [],
+      animations: [],
+      rightHandSocket: null,
+      contract: null,
+    };
+  }
+
+  private createV4SunRig(root: THREE.Object3D): V4SunRig {
+    const sunCoreNode = root.getObjectByName('SunCore') ?? null;
+    const sunLightBaseIntensity = this.options.sunLightBaseIntensity ?? 1.65;
+    const sunHaloBaseOpacity = this.options.sunHaloBaseOpacity ?? 0.56;
+    const sunHaloBaseScale = 0.84;
+
+    const sunLight = new THREE.PointLight(0xffd27d, 0, 9.5, 2.0);
+    sunLight.name = 'OdysseusV4SunCoreLight';
+    sunLight.visible = false;
+    this.scene.add(sunLight);
+
+    const sunHaloTexture = createV4SunHaloTexture();
+    const sunHaloMat = new THREE.SpriteMaterial({
+      map: sunHaloTexture ?? undefined,
+      color: 0xffdf8e,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const sunHaloSprite = new THREE.Sprite(sunHaloMat);
+    sunHaloSprite.name = 'OdysseusV4SunCoreHalo';
+    sunHaloSprite.scale.set(sunHaloBaseScale, sunHaloBaseScale, 1);
+    sunHaloSprite.visible = false;
+    sunHaloSprite.frustumCulled = false;
+    this.scene.add(sunHaloSprite);
+
+    return {
+      sunCoreNode,
+      sunLight,
+      sunLightBaseIntensity,
+      sunHaloSprite,
+      sunHaloMat,
+      sunHaloTexture,
+      sunHaloBaseOpacity,
+      sunHaloBaseScale,
+      lastRaise01: 0,
+      lastSunStrength: 1,
+      worldPos: new THREE.Vector3(),
+    };
+  }
+
+  private applyV4SunStrength(sunRig: V4SunRig, amountVisible: number): void {
+    const v = Math.max(0, Math.min(1, Number.isFinite(amountVisible) ? amountVisible : 0));
+    sunRig.lastSunStrength = v;
+    const conjureBoost = 1 + sunRig.lastRaise01 * 1.45;
+    sunRig.sunLight.intensity = sunRig.sunLightBaseIntensity * v * conjureBoost;
+    sunRig.sunLight.visible = v > 0.001 && !this.isSoftwareGl;
+    sunRig.sunHaloMat.opacity = Math.min(
+      0.95,
+      sunRig.sunHaloBaseOpacity * v * (1 + sunRig.lastRaise01 * 0.65)
+    );
+    const haloScale = (sunRig.sunHaloBaseScale + sunRig.lastRaise01 * 0.48) * Math.max(0.2, v);
+    sunRig.sunHaloSprite.scale.set(haloScale, haloScale, 1);
+    sunRig.sunHaloSprite.visible = v > 0.001;
+  }
+
+  private syncV4SunCorePosition(inst: Extract<ActiveGlbInstance, { kind: 'explorer-v4' }>): void {
+    this.mountGroup.updateMatrixWorld(true);
+    if (inst.sunRig.sunCoreNode) {
+      inst.sunRig.sunCoreNode.getWorldPosition(inst.sunRig.worldPos);
+    } else {
+      inst.sunRig.worldPos.set(
+        this.mountGroup.position.x,
+        this.mountGroup.position.y + 1.55 * this.mountGroup.scale.y,
+        this.mountGroup.position.z
+      );
+    }
+    inst.sunRig.sunLight.position.copy(inst.sunRig.worldPos);
+    inst.sunRig.sunHaloSprite.position.copy(inst.sunRig.worldPos);
+  }
+
+  private disposeV4SunRig(sunRig: V4SunRig): void {
+    if (sunRig.sunLight.parent === this.scene) {
+      this.scene.remove(sunRig.sunLight);
+    }
+    if (sunRig.sunHaloSprite.parent === this.scene) {
+      this.scene.remove(sunRig.sunHaloSprite);
+    }
+    try {
+      sunRig.sunHaloMat.dispose();
+    } catch {
+      // Ignore
+    }
+    try {
+      sunRig.sunHaloTexture?.dispose();
+    } catch {
+      // Ignore
+    }
+  }
+
+  private clearActiveInstance(): void {
+    if (!this.activeInstance) return;
+    const inst = this.activeInstance;
+    if (inst.kind === 'explorer-v4') {
+      try {
+        inst.viewBinding?.dispose();
+      } catch {
+        // Ignore teardown errors
+      }
+      try {
+        inst.player.dispose();
+      } catch {
+        // Ignore teardown errors
+      }
+      this.disposeV4SunRig(inst.sunRig);
+    } else if (inst.kind === 'explorer-v3') {
+      try {
+        inst.player.dispose();
+      } catch {
+        // Ignore teardown errors
+      }
+    } else {
+      try {
+        inst.mixer.stopAllAction();
+        inst.mixer.uncacheRoot(inst.root);
+      } catch {
+        // Ignore teardown errors
+      }
+    }
+    if (inst.root.parent === this.mountGroup) {
+      this.mountGroup.remove(inst.root);
+    }
+    if (inst.ownsGeometryAndMaterials) {
+      disposeObjectSubtree(inst.root);
+    }
+    this.activeInstance = null;
+    this.activeTemplate = null;
+    this.mountGroup.visible = false;
+    this.walkBlendProgress01 = 0;
+    this.explorerSpeedModelMps = 0;
+    this.pendingTestOnce = null;
+  }
+
+  public getSnapshot(): HallGlbRuntimeSnapshot {
+    return {
+      ...this.snapshot,
+      canTestGestures: { ...this.snapshot.canTestGestures },
+    };
+  }
+
+  public getEffectiveUnitsPerModelMeter(): number {
+    return clampUniformCharacterScale(this.snapshot.characterScale) * HALL_WORLD_UNITS_PER_METER;
+  }
+
+  /**
+   * True when `Odysseus-Explorer-v4.glb` (`gestureRevision === 4`) is loaded and active.
+   * When true, there is ZERO fallback to the legacy procedural wizard.
+   */
+  public isExplorerV4Active(): boolean {
+    return (
+      !this.disposed &&
+      this.activeInstance !== null &&
+      this.activeInstance.kind === 'explorer-v4' &&
+      this.snapshot.userEnabled
+    );
+  }
+
+  /**
+   * True when `Odysseus-Explorer-v3.glb` (`gestureRevision === 3`) is loaded and active.
+   */
+  public isExplorerV3Active(): boolean {
+    return (
+      !this.disposed &&
+      this.activeInstance !== null &&
+      this.activeInstance.kind === 'explorer-v3' &&
+      this.snapshot.userEnabled
+    );
+  }
+
+  /**
+   * True when either Explorer v4 or v3 is continuously animating while stationary
+   * (so idle breathing, eye gaze, blinking, and gestures animate cleanly on software WebGL too).
+   */
+  public isContinuousAnimationActive(): boolean {
+    return (
+      !this.disposed &&
+      this.activeInstance !== null &&
+      (this.activeInstance.kind === 'explorer-v4' || this.activeInstance.kind === 'explorer-v3') &&
+      this.snapshot.userEnabled &&
+      this.snapshot.activeVisual === 'glb'
+    );
+  }
+
+  /**
+   * Returns true while any local GLB is loaded and enabled in the dev test so ordinary
+   * desktop scroll-wheel bursts do not silently fire legacy sprint boost.
+   */
+  public shouldSuppressScrollSprintBoost(): boolean {
+    return !this.disposed && this.activeInstance !== null && this.snapshot.userEnabled;
+  }
+
+  /**
+   * Reads the displayed v4 `SunCore` world position after animation updates & matrix refresh.
+   */
+  public getDisplayedSunCoreWorldPosition(out: THREE.Vector3): boolean {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind !== 'explorer-v4' ||
+      !this.snapshot.userEnabled
+    ) {
+      return false;
+    }
+    out.copy(this.activeInstance.sunRig.worldPos);
+    return true;
+  }
+
+  /**
+   * Render-time assertion in the dev test: guarantees NO legacy wizard visual object is visible
+   * right before `renderer.render(...)` when v4 is active. If any legacy root slipped visible,
+   * increments `legacyWizardDrawAttemptsInV4` and hides it immediately.
+   */
+  public assertNoLegacyWizardDraw(legacyRoots?: readonly THREE.Object3D[]): boolean {
+    if (!this.isExplorerV4Active()) return true;
+    const roots = legacyRoots ?? this.options.legacyRoots ?? [];
+    let clean = true;
+    for (const root of roots) {
+      if (root.visible) {
+        clean = false;
+        this.legacyWizardDrawAttemptsInV4 += 1;
+        root.visible = false;
+      }
+    }
+    if (!clean) {
+      this.snapshot = {
+        ...this.snapshot,
+        legacyWizardDrawAttemptsInV4: this.legacyWizardDrawAttemptsInV4,
+      };
+      if (import.meta.env.DEV) {
+        console.error(
+          `[Odysseus v4] Blocked unexpected legacy wizard draw attempt (count=${this.legacyWizardDrawAttemptsInV4}).`
+        );
+      }
+    }
+    return clean;
+  }
+
+  /**
+   * Prewarms the v4 `applyEmissiveDissolveShader` pipeline on an ISOLATED offscreen clone
+   * with its own `DissolveUniformBag`, temporary `THREE.Scene`, and cloned camera, then
+   * disposes it before normal frames begin. Never mutates live avatar pose, shader time,
+   * camera, or legacy visibility.
+   */
+  public prewarmV4DissolveShader(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    if (this.disposed || !this.activeInstance || this.activeInstance.kind !== 'explorer-v4') {
+      return;
+    }
+    const sess = getDevGlbSessionState();
+    const template =
+      this.activeTemplate ??
+      sess.cachedAsset?.parsedTemplate ??
+      getBundledOdysseusV4TemplateSync();
+    if (!template) return;
+
+    const isolatedBag = createFreshDissolveBag();
+    isolatedBag.uDissolve01.value = 0.42;
+    isolatedBag.uDissolveTime.value = 0.5;
+
+    const offscreenScene = new THREE.Scene();
+    const offscreenLight = new THREE.AmbientLight(0xffffff, 1.0);
+    offscreenScene.add(offscreenLight);
+
+    const offscreenClone = cloneSkeleton(template.scene);
+    const clonedMaterials: THREE.Material[] = [];
+    offscreenClone.traverse((obj) => {
+      if ((obj as THREE.Light).isLight) {
+        obj.visible = false;
+        (obj as THREE.Light).intensity = 0;
+        return;
+      }
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      mesh.frustumCulled = false;
+      const patchMat = (src: THREE.Material): THREE.Material => {
+        const cloned = src.clone();
+        clonedMaterials.push(cloned);
+        const pbr = cloned as THREE.MeshStandardMaterial;
+        if (pbr.isMeshStandardMaterial) {
+          applyEmissiveDissolveShader(pbr, isolatedBag, 'explorer-v4');
+        }
+        cloned.needsUpdate = true;
+        return cloned;
+      };
+      mesh.material = Array.isArray(mesh.material)
+        ? mesh.material.map(patchMat)
+        : patchMat(mesh.material);
+    });
+    offscreenScene.add(offscreenClone);
+
+    const offscreenCam = camera.clone();
+    offscreenCam.position.set(0, 1.2, -3.2);
+    offscreenCam.lookAt(0, 1.0, 0);
+    offscreenCam.updateMatrixWorld(true);
+
+    const prevRt = renderer.getRenderTarget();
+    const prevAutoClear = renderer.autoClear;
+    const rt = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: true, stencilBuffer: false });
+    try {
+      renderer.autoClear = true;
+      renderer.setRenderTarget(rt);
+      renderer.compile(offscreenScene, offscreenCam);
+      renderer.render(offscreenScene, offscreenCam);
+    } catch {
+      // Ignore software/headless shader compile quirks during prewarm
+    } finally {
+      renderer.setRenderTarget(prevRt);
+      renderer.autoClear = prevAutoClear;
+      offscreenScene.remove(offscreenClone);
+      offscreenScene.remove(offscreenLight);
+      for (const mat of clonedMaterials) {
+        try {
+          mat.dispose();
+        } catch {
+          // Ignore
+        }
+      }
+      rt.dispose();
+    }
+  }
+
+  /**
+   * For legacy models only: returns Measured pace cap in world m/s when ON.
+   */
+  public getActiveMeasuredPaceMaxSpeedWorldMps(): number | undefined {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind === 'explorer-v4' ||
+      this.activeInstance.kind === 'explorer-v3' ||
+      !this.snapshot.userEnabled ||
+      !this.snapshot.measuredPaceEnabled
+    ) {
+      return undefined;
+    }
+    return HALL_MEASURED_PACE_MODEL_MPS * this.getEffectiveUnitsPerModelMeter();
+  }
+
+  /**
+   * Step 1 & 2 of the Explorer v3 movement contract (used for v3 only; v4 uses `createTravel()`).
+   */
+  public computeExplorerStepSpeed(
+    dtSec: number,
+    intent01: number,
+    remainingWorldM: number
+  ): { speedWorldMps: number; stepWorldM: number } {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind !== 'explorer-v3' ||
+      !(dtSec > 0) ||
+      !Number.isFinite(dtSec)
+    ) {
+      return { speedWorldMps: 0, stepWorldM: 0 };
+    }
+
+    const unitsPerModelM = this.getEffectiveUnitsPerModelMeter();
+    const remainingModelM = Number.isFinite(remainingWorldM)
+      ? Math.max(0, remainingWorldM) / unitsPerModelM
+      : Infinity;
+
+    const targetModelMps = this.activeInstance.player.desiredSpeed(
+      dtSec,
+      intent01,
+      remainingModelM,
+      this.snapshot.measuredPaceEnabled
+    );
+    this.explorerSpeedModelMps = approachSpeed(this.explorerSpeedModelMps, targetModelMps, dtSec);
+    const speedWorldMps = this.explorerSpeedModelMps * unitsPerModelM;
+    const rawStepWorldM = speedWorldMps * dtSec;
+    const stepWorldM = Number.isFinite(remainingWorldM)
+      ? Math.min(Math.max(0, remainingWorldM), rawStepWorldM)
+      : rawStepWorldM;
+
+    return { speedWorldMps, stepWorldM };
+  }
+
+  public syncExplorerRealizedSpeed(realizedWorldDist: number, dtSec: number): void {
+    if (!(dtSec > 0) || !Number.isFinite(dtSec)) return;
+    const unitsPerModelM = this.getEffectiveUnitsPerModelMeter();
+    const realizedModelMps = Math.max(0, realizedWorldDist) / unitsPerModelM / dtSec;
+    if (realizedModelMps < this.explorerSpeedModelMps) {
+      this.explorerSpeedModelMps = realizedModelMps;
+    }
+  }
+
+  public resetExplorerSpeed(): void {
+    this.explorerSpeedModelMps = 0;
+  }
+
+  public markPositionReset(): void {
+    this.skipNextDistanceSample = true;
+    this.explorerSpeedModelMps = 0;
+  }
+
+  public queueTestGesture(gesture: Gesture): boolean {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      (this.activeInstance.kind !== 'explorer-v4' && this.activeInstance.kind !== 'explorer-v3') ||
+      !this.snapshot.canTestGestures[gesture]
+    ) {
+      return false;
+    }
+    this.pendingTestOnce = gesture;
+    this.onRequestRender();
+    return true;
+  }
+
+  public setEnabled(enabled: boolean): void {
+    if (this.disposed) return;
+    const next = Boolean(enabled);
+    setDevGlbSessionUserEnabled(next);
+    this.snapshot = {
+      ...this.snapshot,
+      userEnabled: next,
+    };
+    if (!next) {
+      this.explorerSpeedModelMps = 0;
+      if (this.activeInstance?.kind === 'explorer-v4') {
+        this.applyV4SunStrength(this.activeInstance.sunRig, 0);
+      }
+      this.mountGroup.visible = false;
+    } else if (this.activeInstance?.kind === 'explorer-v4') {
+      hideLegacy(this.options.legacyRoots ?? []);
+    }
+    this.onRequestRender();
+  }
+
+  public setMeasuredPaceEnabled(enabled: boolean): void {
+    if (this.disposed) return;
+    const next = Boolean(enabled);
+    setDevGlbSessionMeasuredPace(next);
+    this.snapshot = {
+      ...this.snapshot,
+      measuredPaceEnabled: next,
+    };
+    this.onRequestRender();
+  }
+
+  public setUniformScale(scale: number): void {
+    if (this.disposed) return;
+    const nextScale = clampUniformCharacterScale(scale);
+    setDevGlbSessionUniformScale(nextScale);
+    this.mountGroup.scale.setScalar(nextScale);
+    this.snapshot = {
+      ...this.snapshot,
+      characterScale: nextScale,
+    };
+    this.onRequestRender();
+  }
+
+  public restoreOriginal(clearSession = true): void {
+    if (this.disposed) return;
+    // Invalidate any in-flight async parseAsync so late completions are discarded cleanly
+    this.loadGeneration += 1;
+    if (clearSession) {
+      clearDevGlbSessionFile();
+    }
+    this.clearActiveInstance();
+    this.mountGroup.scale.setScalar(1.0);
+    this.skipNextDistanceSample = true;
+    this.legacyWizardDrawAttemptsInV4 = 0;
+    this.snapshot = this.createEmptySnapshot();
+    this.onRequestRender();
+  }
+
+  /**
+   * Synchronously mounts an already-parsed session GLB template via `SkeletonUtils.clone`
+   * BEFORE the first draw/prewarm of a newly mounted stage (zero async gap, zero legacy flash!).
+   * Returns `true` if mounted synchronously, `false` if no parsed template is cached yet.
+   */
+  public mountFromSessionTemplateIfAvailable(): boolean {
+    if (this.disposed) return false;
+    const sess = getDevGlbSessionState();
+    const asset = sess.cachedAsset;
+    if (!sess.sessionActive || !asset?.parsedTemplate) {
+      return false;
+    }
+    return this.mountParsedTemplate(
+      asset.fileName,
+      asset.fileSizeBytes,
+      asset.parsedTemplate,
+      {
+        sessionScale: sess.characterScale,
+        sessionUserEnabled: sess.userEnabled,
+        sessionMeasuredOverride: sess.measuredPaceOverride,
+      }
+    );
+  }
+
+  /**
+   * Synchronously mounts the permanent bundled `Odysseus-Explorer-v4.glb` template via
+   * `SkeletonUtils.clone` BEFORE frame 0 / prewarm whenever already cached in memory
+   * (zero repeated network downloads across Great Hall <-> Subject Chamber transitions,
+   * zero legacy procedural wizard flash).
+   */
+  public mountFromBundledTemplateIfAvailable(): boolean {
+    if (this.disposed) return false;
+    const template = getBundledOdysseusV4TemplateSync();
+    if (!template) return false;
+    const devOverrideActive = import.meta.env.DEV && isDevGlbSessionActive();
+    const sess = getDevGlbSessionState();
+    if (devOverrideActive && sess.forceLegacyOriginal) {
+      return false;
+    }
+    return this.mountParsedTemplate(
+      APPROVED_ODYSSEUS_V4_FILE_NAME,
+      getBundledOdysseusV4ByteLength(),
+      template,
+      {
+        sessionScale: devOverrideActive ? sess.characterScale : 1.0,
+        sessionUserEnabled: devOverrideActive ? sess.userEnabled : true,
+        sessionMeasuredOverride: devOverrideActive ? sess.measuredPaceOverride : null,
+      }
+    );
+  }
+
+  /**
+   * Mounts the in-memory GLB already chosen earlier in this session.
+   * Uses the synchronous parsed template when available; falls back to async parse only if
+   * a buffer exists without a template.
+   */
+  public async hydrateFromSession(): Promise<HallGlbRuntimeSnapshot | null> {
+    if (this.disposed) return null;
+    const sess = getDevGlbSessionState();
+    if (!sess.sessionActive || !sess.cachedAsset) {
+      return null;
+    }
+    if (sess.cachedAsset.parsedTemplate) {
+      if (!this.activeInstance) {
+        this.mountFromSessionTemplateIfAvailable();
+      }
+      return this.getSnapshot();
+    }
+    return this.loadFromArrayBuffer(
+      sess.cachedAsset.fileName,
+      sess.cachedAsset.fileSizeBytes,
+      sess.cachedAsset.buffer,
+      {
+        updateSessionCache: true,
+        sessionScale: sess.characterScale,
+        sessionUserEnabled: sess.userEnabled,
+        sessionMeasuredOverride: sess.measuredPaceOverride,
+      }
+    );
+  }
+
+  private mountParsedTemplate(
+    fileName: string,
+    fileSizeBytes: number,
+    template: ParsedLocalGlbTemplate,
+    opts: {
+      sessionScale: number;
+      sessionUserEnabled: boolean;
+      sessionMeasuredOverride: boolean | null;
+    }
+  ): boolean {
+    const { contract } = template;
+    const clonedRoot = cloneSkeleton(template.scene);
+    prepareDisplayRoot(clonedRoot, this.isSoftwareGl);
+
+    const walkClip = template.animations.find((c) => c.name === 'Walk')!;
+    const walkClipDurationSec =
+      Number.isFinite(walkClip.duration) && walkClip.duration > 1e-4 ? walkClip.duration : 1.4;
+
+    let nextInstance: ActiveGlbInstance;
+    if (contract.isExplorerV4) {
+      let player: ExplorerV4Player;
+      try {
+        player = createExplorerV4(clonedRoot, template.animations);
+      } catch (err) {
+        this.reportFailurePreservingLastGood(
+          fileName,
+          fileSizeBytes,
+          opts.sessionScale,
+          `Explorer v4 initialization failed: ${err instanceof Error ? err.message : String(err)}`,
+          contract.notes
+        );
+        return false;
+      }
+
+      const sunRig = this.createV4SunRig(clonedRoot);
+      const legacyRoots = this.options.legacyRoots ?? [];
+      if (opts.sessionUserEnabled) {
+        hideLegacy(legacyRoots);
+      }
+
+      let viewBinding: ExplorerViewBinding | null = null;
+      let wizardDissolveBag: DissolveUniformBag | null = null;
+      if (this.options.birdRoot && this.options.setBirdCut) {
+        wizardDissolveBag = createFreshDissolveBag();
+        const bag = wizardDissolveBag;
+        const setBirdCut = this.options.setBirdCut;
+        try {
+          viewBinding = bindExplorerView({
+            avatar: clonedRoot,
+            bird: this.options.birdRoot,
+            legacy: legacyRoots,
+            patch: (material) => {
+              applyEmissiveDissolveShader(material, bag, 'explorer-v4');
+            },
+            setWizardCut: (amountGone, clock) => {
+              bag.uDissolve01.value = amountGone;
+              bag.uDissolveTime.value = clock;
+            },
+            setBirdCut,
+            setSunStrength: (amountVisible) => {
+              this.applyV4SunStrength(sunRig, amountVisible);
+            },
+          });
+        } catch (err) {
+          player.dispose();
+          this.disposeV4SunRig(sunRig);
+          this.reportFailurePreservingLastGood(
+            fileName,
+            fileSizeBytes,
+            opts.sessionScale,
+            `Explorer v4 dissolve view binding failed: ${err instanceof Error ? err.message : String(err)}`,
+            contract.notes
+          );
+          return false;
+        }
+      }
+
+      nextInstance = {
+        kind: 'explorer-v4',
+        root: clonedRoot,
+        ownsGeometryAndMaterials: false,
+        player,
+        viewBinding,
+        wizardDissolveBag,
+        sunRig,
+        walkClipDurationSec,
+        walkCycleMeters: contract.walkCycle.walkCycleMeters,
+        lastSample: null,
+      };
+    } else if (contract.isExplorerV3) {
+      let player: ExplorerV3Player;
+      try {
+        player = createExplorerV3(clonedRoot, template.animations);
+      } catch (err) {
+        this.reportFailurePreservingLastGood(
+          fileName,
+          fileSizeBytes,
+          opts.sessionScale,
+          `Explorer v3 initialization failed: ${err instanceof Error ? err.message : String(err)}`,
+          contract.notes
+        );
+        return false;
+      }
+      nextInstance = {
+        kind: 'explorer-v3',
+        root: clonedRoot,
+        ownsGeometryAndMaterials: false,
+        player,
+        walkClipDurationSec,
+        walkCycleMeters: contract.walkCycle.walkCycleMeters,
+        lastSample: null,
+      };
+    } else {
+      const idleClip = template.animations.find((c) => c.name === 'Idle')!;
+      const mixer = new THREE.AnimationMixer(clonedRoot);
+      mixer.timeScale = 1.0;
+      const idleAction = mixer.clipAction(idleClip);
+      const walkAction = mixer.clipAction(walkClip);
+
+      idleAction.setLoop(THREE.LoopRepeat, Infinity);
+      idleAction.clampWhenFinished = false;
+      idleAction.enabled = true;
+      idleAction.setEffectiveTimeScale(1.0);
+      idleAction.setEffectiveWeight(1.0);
+      idleAction.play();
+
+      walkAction.setLoop(THREE.LoopRepeat, Infinity);
+      walkAction.clampWhenFinished = false;
+      walkAction.enabled = true;
+      walkAction.setEffectiveTimeScale(0.0);
+      walkAction.setEffectiveWeight(0.0);
+      walkAction.play();
+
+      mixer.update(0);
+      nextInstance = {
+        kind: 'legacy-walk',
+        root: clonedRoot,
+        ownsGeometryAndMaterials: false,
+        mixer,
+        idleAction,
+        walkAction,
+        walkClipDurationSec,
+        walkCycleMeters: contract.walkCycle.walkCycleMeters,
+      };
+    }
+
+    // Cleanly dispose any previous GLB instance before mounting the validated new clone
+    this.clearActiveInstance();
+
+    const appliedScale = clampUniformCharacterScale(opts.sessionScale);
+    this.mountGroup.scale.setScalar(appliedScale);
+    this.mountGroup.add(clonedRoot);
+    this.mountGroup.visible = opts.sessionUserEnabled;
+
+    this.activeInstance = nextInstance;
+    this.activeTemplate = template;
+    this.walkBlendProgress01 = 0;
+    this.explorerSpeedModelMps = 0;
+    this.pendingTestOnce = null;
+    this.skipNextDistanceSample = true;
+
+    if (nextInstance.kind === 'explorer-v4') {
+      this.syncV4SunCorePosition(nextInstance);
+      if (opts.sessionUserEnabled) {
+        hideLegacy(this.options.legacyRoots ?? []);
+        if (nextInstance.viewBinding) {
+          nextInstance.viewBinding.present(0, 0, true);
+        } else {
+          this.applyV4SunStrength(nextInstance.sunRig, 1);
+        }
+      } else {
+        this.applyV4SunStrength(nextInstance.sunRig, 0);
+      }
+    }
+
+    const measuredPaceEnabled =
+      opts.sessionMeasuredOverride !== null
+        ? opts.sessionMeasuredOverride
+        : contract.walkCycle.defaultMeasuredPace;
+
+    this.snapshot = {
+      status: 'loaded',
+      fileName,
+      fileSizeBytes,
+      errorMessage: null,
+      errorDetails: [],
+      userEnabled: opts.sessionUserEnabled,
+      measuredPaceEnabled,
+      characterScale: appliedScale,
+      activeVisual: opts.sessionUserEnabled ? 'glb' : 'original',
+      fallbackReason: opts.sessionUserEnabled ? null : 'user-ab-original',
+      isExplorerV4: contract.isExplorerV4,
+      isExplorerV3: contract.isExplorerV3,
+      gestureRevision: contract.gestureRevision,
+      actualGroundSpeedMps: 0,
+      actualGroundSpeedModelMps: 0,
+      walkTimeScale: 0,
+      stepsPerMinute: 0,
+      idleWeight01: 1,
+      walkWeight01: 0,
+      exploreWeight01: 0,
+      explorerFast01: 0,
+      explorerStride01: 0,
+      explorerPhase01: 0,
+      activeGesture: null,
+      gestureTimeSec: 0,
+      gestureWeight01: 0,
+      staffRaise01: 0,
+      transfigureSpread01: 0,
+      odie01: 0,
+      hatClear: false,
+      wideClear: false,
+      focusId: null,
+      arrivedCount: 0,
+      canTestGestures: { ...EMPTY_CAN_TEST_GESTURES },
+      legacyWizardDrawAttemptsInV4: this.legacyWizardDrawAttemptsInV4,
+      walkCycleMeters: contract.walkCycle.walkCycleMeters,
+      walkCycleSource: contract.walkCycle.source,
+      walkCycleSourceNode: contract.walkCycle.sourceNodeName,
+      walkClipDurationSec,
+      totalDistanceModelMeters: 0,
+      totalWalkCycles: 0,
+      mixerTickCount: 0,
+      rawBounds: template.rawBounds,
+      skins: template.skins,
+      skinnedMeshes: template.skinnedMeshes,
+      animations: template.animationDiagnostics,
+      rightHandSocket: template.rightHandSocket,
+      contract,
+    };
+
+    this.onRequestRender();
+    return true;
+  }
+
+  /**
+   * When replacing a file fails while a valid character is already active, keep the last good
+   * selection active and report the failure clearly without flashing or reverting to legacy!
+   */
+  private reportFailurePreservingLastGood(
+    failedFileName: string,
+    failedFileSizeBytes: number,
+    prevScale: number,
+    errorMessage: string,
+    errorDetails: string[] = [],
+    diagnostics?: {
+      rawBounds?: RawBoundsSummary;
+      skins?: SkinDiagnostic[];
+      skinnedMeshes?: SkinnedMeshDiagnostic[];
+      animations?: AnimationDiagnostic[];
+      rightHandSocket?: RightHandSocketDiagnostic;
+      contract?: HallWalkGlbContractReport;
+    }
+  ): void {
+    if (this.activeInstance) {
+      // Keep last good selection active; surface concise error message clearly in the panel
+      this.snapshot = {
+        ...this.snapshot,
+        status: 'loaded',
+        errorMessage: `Kept "${this.snapshot.fileName}" active — failed to load "${failedFileName}": ${errorMessage}`,
+        errorDetails,
+      };
+      this.onRequestRender();
+      return;
+    }
+
+    this.clearActiveInstance();
+    this.snapshot = {
+      ...this.createEmptySnapshot(),
+      status: 'error',
+      fileName: failedFileName,
+      fileSizeBytes: failedFileSizeBytes,
+      characterScale: prevScale,
+      fallbackReason: 'load-failure',
+      errorMessage,
+      errorDetails,
+      rawBounds: diagnostics?.rawBounds ?? null,
+      skins: diagnostics?.skins ?? [],
+      skinnedMeshes: diagnostics?.skinnedMeshes ?? [],
+      animations: diagnostics?.animations ?? [],
+      rightHandSocket: diagnostics?.rightHandSocket ?? null,
+      contract: diagnostics?.contract ?? null,
+    };
+    this.onRequestRender();
+  }
+
+  public async loadLocalFile(file: File): Promise<HallGlbRuntimeSnapshot> {
+    if (this.disposed) {
+      return this.getSnapshot();
+    }
+
+    const gen = ++this.loadGeneration;
+    const prevScale = this.snapshot.characterScale;
+    const hadActiveGood = this.activeInstance !== null;
+    if (!hadActiveGood) {
+      this.snapshot = {
+        ...this.snapshot,
+        status: 'loading',
+        fileName: file.name,
+        fileSizeBytes: file.size,
+        errorMessage: null,
+        errorDetails: [],
+      };
+    } else {
+      // Keep active character live while parsing replacement
+      this.snapshot = {
+        ...this.snapshot,
+        errorMessage: null,
+        errorDetails: [],
+      };
+    }
+    this.onRequestRender();
+
+    let arrayBuffer: ArrayBuffer;
+    try {
+      arrayBuffer = await file.arrayBuffer();
+    } catch (err) {
+      if (this.disposed || gen !== this.loadGeneration) return this.getSnapshot();
+      this.reportFailurePreservingLastGood(
+        file.name,
+        file.size,
+        prevScale,
+        `Could not read local file: ${err instanceof Error ? err.message : String(err)}`
+      );
+      return this.getSnapshot();
+    }
+
+    if (this.disposed || gen !== this.loadGeneration) {
+      return this.getSnapshot();
+    }
+
+    return this.loadFromArrayBuffer(file.name, file.size, arrayBuffer, {
+      updateSessionCache: true,
+      existingGen: gen,
+      sessionScale: prevScale,
+      sessionUserEnabled: true,
+      sessionMeasuredOverride: null,
+    });
+  }
+
+  private async loadFromArrayBuffer(
+    fileName: string,
+    fileSizeBytes: number,
+    sourceBuffer: ArrayBuffer,
+    opts: {
+      updateSessionCache: boolean;
+      existingGen?: number;
+      sessionScale: number;
+      sessionUserEnabled: boolean;
+      sessionMeasuredOverride: boolean | null;
+    }
+  ): Promise<HallGlbRuntimeSnapshot> {
+    if (this.disposed) return this.getSnapshot();
+    const gen = opts.existingGen ?? ++this.loadGeneration;
+    const prevScale = clampUniformCharacterScale(opts.sessionScale);
+
+    if (opts.existingGen === undefined && !this.activeInstance) {
+      this.snapshot = {
+        ...this.snapshot,
+        status: 'loading',
+        fileName,
+        fileSizeBytes,
+        errorMessage: null,
+        errorDetails: [],
+      };
+      this.onRequestRender();
+    }
+
+    // Strict local-only preflight (rejects external buffers/textures, plain .gltf, Draco/Meshopt/BasisU)
+    const preflight = inspectGlbArrayBuffer(sourceBuffer);
+    if (!preflight.ok) {
+      this.reportFailurePreservingLastGood(
+        fileName,
+        fileSizeBytes,
+        prevScale,
+        preflight.message,
+        preflight.details ?? []
+      );
+      return this.getSnapshot();
+    }
+
+    // Defense-in-depth LoadingManager that blocks any non-local resource URL during parseAsync
+    const blockedUrls: string[] = [];
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier((url) => {
+      if (!isAllowedLocalGltfResourceUrl(url)) {
+        blockedUrls.push(url);
+        throw new Error(
+          `Blocked external GLTF dependency "${url}". Only self-contained local .glb files are permitted.`
+        );
+      }
+      return url;
+    });
+
+    // Always parse from a fresh slice so the in-memory session buffer stays immutable
+    const parseBuffer = sourceBuffer.slice(0);
+    const loader = new GLTFLoader(manager);
+    let gltf: GLTF;
+    try {
+      gltf = await loader.parseAsync(parseBuffer, '');
+    } catch (err) {
+      if (this.disposed || gen !== this.loadGeneration) return this.getSnapshot();
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const isCompressionHint = /DRACO|Meshopt|KTX2|Basis/i.test(rawMsg);
+      this.reportFailurePreservingLastGood(
+        fileName,
+        fileSizeBytes,
+        prevScale,
+        isCompressionHint
+          ? `Unsupported compression in GLB: ${rawMsg}`
+          : `Failed to parse local GLB: ${rawMsg}`,
+        blockedUrls
+      );
+      return this.getSnapshot();
+    }
+
+    // Late/superseded async load guard (React Strict Mode, rapid replacement, Restore, or unmount)
+    if (this.disposed || gen !== this.loadGeneration) {
+      if (gltf.scene) {
+        disposeObjectSubtree(gltf.scene);
+      }
+      return this.getSnapshot();
+    }
+
+    // Inspect raw loaded scene & capture `userData.gestureRevision` + `userData.walkCycleMeters` BEFORE wrapping
+    const inspected = inspectLoadedGltf(gltf);
+    const contract = evaluateHallWalkGlbContract(
+      inspected.rawBounds,
+      inspected.skins,
+      inspected.skinnedMeshes,
+      inspected.animations,
+      inspected.rightHandSocket,
+      {
+        fileName,
+        userDataWalkCycleMeters: inspected.userDataWalkCycle?.walkCycleMeters ?? null,
+        userDataNodeName: inspected.userDataWalkCycle?.nodeName ?? null,
+        explorerV3: inspected.explorerV3,
+      }
+    );
+
+    if (!contract.compatible) {
+      disposeObjectSubtree(gltf.scene);
+      this.reportFailurePreservingLastGood(
+        fileName,
+        fileSizeBytes,
+        prevScale,
+        contract.blockingError ?? 'GLB is incompatible with the dev character test.',
+        contract.notes,
+        {
+          rawBounds: inspected.rawBounds,
+          skins: inspected.skins,
+          skinnedMeshes: inspected.skinnedMeshes,
+          animations: inspected.animations,
+          rightHandSocket: inspected.rightHandSocket,
+          contract,
+        }
+      );
+      return this.getSnapshot();
+    }
+
+    // Parse once into an immutable session template so stage switches mount synchronously via SkeletonUtils.clone!
+    const template: ParsedLocalGlbTemplate = {
+      scene: gltf.scene,
+      animations: gltf.animations ?? [],
+      rawBounds: inspected.rawBounds,
+      skins: inspected.skins,
+      skinnedMeshes: inspected.skinnedMeshes,
+      animationDiagnostics: inspected.animations,
+      rightHandSocket: inspected.rightHandSocket,
+      contract,
+      dispose: () => {
+        disposeObjectSubtree(gltf.scene);
+      },
+    };
+
+    const mounted = this.mountParsedTemplate(fileName, fileSizeBytes, template, {
+      sessionScale: prevScale,
+      sessionUserEnabled: opts.sessionUserEnabled,
+      sessionMeasuredOverride: opts.sessionMeasuredOverride,
+    });
+
+    if (!mounted) {
+      template.dispose();
+      return this.getSnapshot();
+    }
+
+    if (opts.updateSessionCache) {
+      setDevGlbSessionAsset(fileName, fileSizeBytes, sourceBuffer, template);
+      setDevGlbSessionUniformScale(clampUniformCharacterScale(prevScale));
+    }
+
+    return this.getSnapshot();
+  }
+
+  /**
+   * Advances the active imported GLB character transform and single `AnimationMixer`
+   * STRICTLY ONCE per simulation tick (never per render/prewarm pass).
+   * Skips advancing when `simDtSec <= 0`.
+   */
+  public stepSimulationTick(input: HallGlbSimulationTickInput): HallGlbSimulationTickResult {
+    if (this.disposed || !this.activeInstance) {
+      this.mountGroup.visible = false;
+      return {
+        showOriginalWizard: true,
+        snapshot: this.snapshot,
+      };
+    }
+
+    const skipDistance = this.skipNextDistanceSample;
+    this.skipNextDistanceSample = false;
+
+    // Grounded world transform: exact (wizardX, 0, wizardZ) and heading rotation.y = wizardBodyYaw.
+    // No 180-degree rotation, no pelvis bob, no procedural bone writes, no root motion.
+    this.mountGroup.position.set(input.wizardX, 0, input.wizardZ);
+    this.mountGroup.rotation.set(0, input.wizardBodyYaw, 0);
+
+    if (this.activeInstance.kind === 'explorer-v4') {
+      return this.stepExplorerV4Tick(this.activeInstance, input, skipDistance);
+    }
+
+    if (this.activeInstance.kind === 'explorer-v3') {
+      return this.stepExplorerV3Tick(this.activeInstance, input, skipDistance);
+    }
+
+    return this.stepLegacyWalkTick(this.activeInstance, input, skipDistance);
+  }
+
+  private stepExplorerV4Tick(
+    inst: Extract<ActiveGlbInstance, { kind: 'explorer-v4' }>,
+    input: HallGlbSimulationTickInput,
+    skipDistance: boolean
+  ): HallGlbSimulationTickResult {
+    // v4 contract: ZERO fallback to legacy procedural wizard once v4 is selected!
+    // Only explicit A/B toggle (`userEnabled === false`) or Restore Original hides v4.
+    if (!this.snapshot.userEnabled) {
+      this.mountGroup.visible = false;
+      this.applyV4SunStrength(inst.sunRig, 0);
+      this.pendingTestOnce = null;
+      this.snapshot = {
+        ...this.snapshot,
+        activeVisual: 'original',
+        fallbackReason: 'user-ab-original',
+        canTestGestures: { ...EMPTY_CAN_TEST_GESTURES },
+      };
+      return {
+        showOriginalWizard: true,
+        snapshot: this.snapshot,
+      };
+    }
+
+    const legacyRoots = this.options.legacyRoots ?? [];
+    hideLegacy(legacyRoots);
+
+    const onStage = input.onStage ?? true;
+    const odie01 = Math.max(0, Math.min(1, Number.isFinite(input.odie01) ? (input.odie01 as number) : 0));
+    const effectClockSec =
+      Number.isFinite(input.effectClockSec) ? (input.effectClockSec as number) : 0;
+    const hatClear = Boolean(input.hatClear);
+    const wideClear = Boolean(input.wideClear);
+    const steering = Boolean(input.steering);
+    const busy = Boolean(input.busy);
+    const reducedMotion = Boolean(input.reducedMotion);
+    const staffRaise01 = Math.max(
+      0,
+      Math.min(1, Number.isFinite(input.staffRaise01) ? (input.staffRaise01 as number) : 0)
+    );
+    const transfigureSpread01 = Math.max(
+      0,
+      Math.min(
+        1,
+        Number.isFinite(input.transfigureSpread01) ? (input.transfigureSpread01 as number) : 0
+      )
+    );
+
+    // Skip paused / zero-dt ticks cleanly without advancing mixer, while keeping view presentation accurate
+    if (!Number.isFinite(input.simDtSec) || input.simDtSec <= 0) {
+      this.mountGroup.visible = onStage;
+      inst.sunRig.lastRaise01 = staffRaise01;
+      this.syncV4SunCorePosition(inst);
+      if (inst.viewBinding) {
+        inst.viewBinding.present(odie01, effectClockSec, onStage);
+      } else {
+        inst.root.visible = onStage;
+        this.applyV4SunStrength(inst.sunRig, onStage ? 1 : 0);
+      }
+      this.snapshot = {
+        ...this.snapshot,
+        activeVisual: 'glb',
+        fallbackReason: null,
+        hatClear,
+        wideClear,
+        staffRaise01,
+        transfigureSpread01,
+        odie01,
+      };
+      return {
+        showOriginalWizard: false,
+        snapshot: this.snapshot,
+      };
+    }
+
+    const unitsPerModelM = this.getEffectiveUnitsPerModelMeter();
+    const maxPlausibleWorldDist = Math.max(3.0, 14.0 * input.simDtSec * unitsPerModelM);
+    const safeWorldDist =
+      skipDistance ||
+      !Number.isFinite(input.horizontalWorldDistance) ||
+      input.horizontalWorldDistance <= 0 ||
+      input.horizontalWorldDistance > maxPlausibleWorldDist
+        ? 0
+        : input.horizontalWorldDistance;
+    const distanceModelM = safeWorldDist / unitsPerModelM;
+
+    const testOnce = this.pendingTestOnce ?? undefined;
+    this.pendingTestOnce = null;
+
+    // 1. Pose Odysseus FIRST strictly once per simulation tick
+    const sample = inst.player.update({
+      dt: input.simDtSec,
+      distance: distanceModelM,
+      steering,
+      busy,
+      focus: input.focus,
+      arrived: Boolean(input.arrived),
+      hatClear,
+      wideClear,
+      reducedMotion,
+      staffRaise01,
+      transfigureSpread01,
+      testOnce,
+    });
+
+    if (sample) {
+      inst.lastSample = sample;
+    }
+    const s = sample ?? inst.lastSample;
+
+    // 2. Refresh world matrices and read the displayed SunCore world position
+    inst.sunRig.lastRaise01 = s?.raise ?? staffRaise01;
+    this.mountGroup.visible = onStage;
+    this.syncV4SunCorePosition(inst);
+
+    // 3. Present Odysseus + Odie complementary dissolve / visibility / sun strength AFTER posing
+    if (inst.viewBinding) {
+      inst.viewBinding.present(odie01, effectClockSec, onStage);
+    } else {
+      hideLegacy(legacyRoots);
+      inst.root.visible = onStage;
+      this.applyV4SunStrength(inst.sunRig, onStage ? 1 : 0);
+    }
+
+    const speedModelMps = distanceModelM / input.simDtSec;
+    const speedWorldMps = safeWorldDist / input.simDtSec;
+    // v4 gait formula: phase += distance / (1.4 + 0.22 * fast)
+    const effectiveCycleM = s ? 1.4 + 0.22 * s.fast : 1.4;
+    const cyclesAdvanced = distanceModelM / effectiveCycleM;
+    const stepsPerMinute = (speedModelMps / effectiveCycleM) * 2 * 60;
+    const effectiveRate = speedModelMps / (effectiveCycleM / (s && s.fast > 0.5 ? 0.9 : 1.4));
+
+    const stride = s?.stride ?? 0;
+    const fast = s?.fast ?? 0;
+    const idleWeight01 = 1 - stride;
+    const walkWeight01 = stride * (1 - fast);
+    const exploreWeight01 = stride * fast;
+
+    const settledStationary =
+      onStage &&
+      odie01 < 0.01 &&
+      !busy &&
+      !steering &&
+      !reducedMotion &&
+      staffRaise01 < 0.01 &&
+      transfigureSpread01 < 0.01 &&
+      speedModelMps < 0.012 &&
+      stride === 0 &&
+      !s?.gesture;
+
+    const canTestGestures: CanTestGesturesMap = {
+      IdleBeard: settledStationary,
+      IdleStaff: settledStationary,
+      IdleHat: settledStationary && hatClear,
+      IdleBack: settledStationary && wideClear,
+    };
+
+    this.snapshot = {
+      ...this.snapshot,
+      activeVisual: 'glb',
+      fallbackReason: null,
+      actualGroundSpeedMps: speedWorldMps,
+      actualGroundSpeedModelMps: speedModelMps,
+      walkTimeScale: effectiveRate,
+      stepsPerMinute,
+      idleWeight01,
+      walkWeight01,
+      exploreWeight01,
+      explorerFast01: fast,
+      explorerStride01: stride,
+      explorerPhase01: s?.phase ?? 0,
+      activeGesture: s?.gesture ?? null,
+      gestureTimeSec: s?.g ?? 0,
+      gestureWeight01: s?.weight ?? 0,
+      staffRaise01: s?.raise ?? staffRaise01,
+      transfigureSpread01: s?.spread ?? transfigureSpread01,
+      odie01,
+      hatClear,
+      wideClear,
+      focusId: input.focus?.id ?? null,
+      arrivedCount: this.snapshot.arrivedCount + (input.arrived ? 1 : 0),
+      canTestGestures,
+      legacyWizardDrawAttemptsInV4: this.legacyWizardDrawAttemptsInV4,
+      totalDistanceModelMeters: this.snapshot.totalDistanceModelMeters + distanceModelM,
+      totalWalkCycles: this.snapshot.totalWalkCycles + cyclesAdvanced,
+      mixerTickCount: this.snapshot.mixerTickCount + 1,
+    };
+
+    return {
+      showOriginalWizard: false,
+      snapshot: this.snapshot,
+    };
+  }
+
+  private stepExplorerV3Tick(
+    inst: Extract<ActiveGlbInstance, { kind: 'explorer-v3' }>,
+    input: HallGlbSimulationTickInput,
+    skipDistance: boolean
+  ): HallGlbSimulationTickResult {
+    let fallbackReason: HallGlbFallbackReason | null = null;
+    if (this.snapshot.status !== 'loaded') {
+      fallbackReason = 'load-failure';
+    } else if (!this.snapshot.userEnabled) {
+      fallbackReason = 'user-ab-original';
+    } else if (input.unsupportedGestureActive) {
+      fallbackReason = 'unsupported-gesture';
+    } else if (input.intentionalSprintActive) {
+      fallbackReason = 'running-sprint';
+    }
+
+    const showGlb = fallbackReason === null;
+    this.mountGroup.visible = showGlb;
+
+    const hatClear = Boolean(input.hatClear);
+    const wideClear = Boolean(input.wideClear);
+    const steering = Boolean(input.steering);
+    const busy = Boolean(input.busy);
+    const reducedMotion = Boolean(input.reducedMotion);
+
+    if (!Number.isFinite(input.simDtSec) || input.simDtSec <= 0) {
+      this.snapshot = {
+        ...this.snapshot,
+        activeVisual: showGlb ? 'glb' : 'original',
+        fallbackReason,
+        hatClear,
+        wideClear,
+      };
+      return {
+        showOriginalWizard: !showGlb,
+        snapshot: this.snapshot,
+      };
+    }
+
+    if (!showGlb) {
+      this.explorerSpeedModelMps = 0;
+      this.pendingTestOnce = null;
+      this.snapshot = {
+        ...this.snapshot,
+        activeVisual: 'original',
+        fallbackReason,
+        hatClear,
+        wideClear,
+        canTestGestures: { ...EMPTY_CAN_TEST_GESTURES },
+      };
+      return {
+        showOriginalWizard: true,
+        snapshot: this.snapshot,
+      };
+    }
+
+    const unitsPerModelM = this.getEffectiveUnitsPerModelMeter();
+    const maxPlausibleWorldDist = Math.max(3.0, 14.0 * input.simDtSec * unitsPerModelM);
+    const safeWorldDist =
+      skipDistance ||
+      !Number.isFinite(input.horizontalWorldDistance) ||
+      input.horizontalWorldDistance <= 0 ||
+      input.horizontalWorldDistance > maxPlausibleWorldDist
+        ? 0
+        : input.horizontalWorldDistance;
+    const distanceModelM = safeWorldDist / unitsPerModelM;
+
+    const testOnce = this.pendingTestOnce ?? undefined;
+    this.pendingTestOnce = null;
+
+    const sample = inst.player.update({
+      dt: input.simDtSec,
+      distance: distanceModelM,
+      steering,
+      busy,
+      focus: input.focus,
+      arrived: Boolean(input.arrived),
+      hatClear,
+      wideClear,
+      reducedMotion,
+      testOnce,
+    });
+
+    if (sample) {
+      inst.lastSample = sample;
+    }
+    const s = sample ?? inst.lastSample;
+
+    const speedModelMps = distanceModelM / input.simDtSec;
+    const speedWorldMps = safeWorldDist / input.simDtSec;
+    const effectiveCycleM = s ? 1.4 + 0.18 * s.fast : 1.4;
+    const cyclesAdvanced = distanceModelM / effectiveCycleM;
+    const stepsPerMinute = (speedModelMps / effectiveCycleM) * 2 * 60;
+    const effectiveRate = speedModelMps / (effectiveCycleM / (s && s.fast > 0.5 ? 1.04 : 1.4));
+
+    const stride = s?.stride ?? 0;
+    const fast = s?.fast ?? 0;
+    const idleWeight01 = 1 - stride;
+    const walkWeight01 = stride * (1 - fast);
+    const exploreWeight01 = stride * fast;
+
+    const settledStationary =
+      showGlb &&
+      !busy &&
+      !steering &&
+      !reducedMotion &&
+      speedModelMps < 0.022 &&
+      stride === 0 &&
+      !s?.gesture;
+
+    const canTestGestures: CanTestGesturesMap = {
+      IdleBeard: settledStationary,
+      IdleStaff: settledStationary,
+      IdleHat: settledStationary && hatClear,
+      IdleBack: settledStationary && wideClear,
+    };
+
+    this.snapshot = {
+      ...this.snapshot,
+      activeVisual: 'glb',
+      fallbackReason: null,
+      actualGroundSpeedMps: speedWorldMps,
+      actualGroundSpeedModelMps: speedModelMps,
+      walkTimeScale: effectiveRate,
+      stepsPerMinute,
+      idleWeight01,
+      walkWeight01,
+      exploreWeight01,
+      explorerFast01: fast,
+      explorerStride01: stride,
+      explorerPhase01: s?.phase ?? 0,
+      activeGesture: s?.gesture ?? null,
+      gestureTimeSec: s?.g ?? 0,
+      gestureWeight01: s?.weight ?? 0,
+      hatClear,
+      wideClear,
+      focusId: input.focus?.id ?? null,
+      arrivedCount: this.snapshot.arrivedCount + (input.arrived ? 1 : 0),
+      canTestGestures,
+      totalDistanceModelMeters: this.snapshot.totalDistanceModelMeters + distanceModelM,
+      totalWalkCycles: this.snapshot.totalWalkCycles + cyclesAdvanced,
+      mixerTickCount: this.snapshot.mixerTickCount + 1,
+    };
+
+    return {
+      showOriginalWizard: false,
+      snapshot: this.snapshot,
+    };
+  }
+
+  private stepLegacyWalkTick(
+    inst: Extract<ActiveGlbInstance, { kind: 'legacy-walk' }>,
+    input: HallGlbSimulationTickInput,
+    skipDistance: boolean
+  ): HallGlbSimulationTickResult {
+    const effectiveUniformScale = this.mountGroup.scale.x;
+    const locomotion = computeHallGlbLocomotionState({
+      horizontalWorldDistance: input.horizontalWorldDistance,
+      dtSec: input.simDtSec,
+      prevWalkBlendProgress01: this.walkBlendProgress01,
+      effectiveUniformScale,
+      walkClipDurationSec: inst.walkClipDurationSec,
+      walkCycleMeters: inst.walkCycleMeters,
+      worldUnitsPerMeter: HALL_WORLD_UNITS_PER_METER,
+      intentionalSprintActive: input.intentionalSprintActive,
+      intentionalSprintBlend01: input.intentionalSprintBlend01,
+      autoGlideActive: input.autoGlideActive,
+      portalCrossingActive: input.portalCrossingActive,
+      unsupportedGestureActive: Boolean(input.unsupportedGestureActive),
+      userForcedOriginal: !this.snapshot.userEnabled,
+      loadFailed: this.snapshot.status !== 'loaded',
+      skipDistanceThisTick: skipDistance,
+    });
+
+    const showGlb = locomotion.activeVisual === 'glb';
+    this.mountGroup.visible = showGlb;
+
+    if (locomotion.skipTick) {
+      this.snapshot = {
+        ...this.snapshot,
+        activeVisual: locomotion.activeVisual,
+        fallbackReason: locomotion.fallbackReason,
+      };
+      return {
+        showOriginalWizard: !showGlb,
+        snapshot: this.snapshot,
+      };
+    }
+
+    this.walkBlendProgress01 = locomotion.walkBlendProgress01;
+
+    let nextMixerTickCount = this.snapshot.mixerTickCount;
+    let nextTotalDist = this.snapshot.totalDistanceModelMeters;
+    let nextTotalCycles = this.snapshot.totalWalkCycles;
+
+    if (showGlb) {
+      const { mixer, idleAction, walkAction } = inst;
+      mixer.timeScale = 1.0;
+
+      idleAction.enabled = true;
+      idleAction.setEffectiveWeight(locomotion.idleWeight01);
+      idleAction.setEffectiveTimeScale(1.0);
+
+      walkAction.enabled = true;
+      walkAction.setEffectiveWeight(locomotion.walkWeight01);
+      walkAction.setEffectiveTimeScale(locomotion.walkTimeScale);
+
+      mixer.update(input.simDtSec);
+      nextMixerTickCount += 1;
+      nextTotalDist += locomotion.distanceInModelMeters;
+      nextTotalCycles += locomotion.cyclesAdvanced;
+    }
+
+    this.snapshot = {
+      ...this.snapshot,
+      activeVisual: locomotion.activeVisual,
+      fallbackReason: locomotion.fallbackReason,
+      actualGroundSpeedMps: locomotion.actualGroundSpeedWorldMps,
+      actualGroundSpeedModelMps: locomotion.actualGroundSpeedModelMps,
+      walkTimeScale: locomotion.walkTimeScale,
+      stepsPerMinute: locomotion.stepsPerMinute,
+      idleWeight01: locomotion.idleWeight01,
+      walkWeight01: locomotion.walkWeight01,
+      exploreWeight01: 0,
+      explorerFast01: 0,
+      explorerStride01: locomotion.walkWeight01,
+      totalDistanceModelMeters: nextTotalDist,
+      totalWalkCycles: nextTotalCycles,
+      mixerTickCount: nextMixerTickCount,
+    };
+
+    return {
+      showOriginalWizard: !showGlb,
+      snapshot: this.snapshot,
+    };
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.loadGeneration += 1;
+    this.clearActiveInstance();
+    if (this.mountGroup.parent === this.scene) {
+      this.scene.remove(this.mountGroup);
+    }
+  }
+}
+
+async function parseBundledV4TemplateFromBuffer(
+  fileName: string,
+  sourceBuffer: ArrayBuffer
+): Promise<ParsedLocalGlbTemplate> {
+  const blockedUrls: string[] = [];
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier((url) => {
+    if (!isAllowedLocalGltfResourceUrl(url)) {
+      blockedUrls.push(url);
+      throw new Error(
+        `Blocked external GLTF dependency "${url}". Only self-contained .glb files are permitted.`
+      );
+    }
+    return url;
+  });
+
+  const parseBuffer = sourceBuffer.slice(0);
+  const loader = new GLTFLoader(manager);
+  let gltf: GLTF;
+  try {
+    gltf = await loader.parseAsync(parseBuffer, '');
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const wrapped = new Error(`Failed to parse ${fileName}: ${rawMsg}`) as Error & {
+      details?: string[];
+    };
+    wrapped.details = blockedUrls;
+    throw wrapped;
+  }
+
+  const inspected = inspectLoadedGltf(gltf);
+  const contract = evaluateHallWalkGlbContract(
+    inspected.rawBounds,
+    inspected.skins,
+    inspected.skinnedMeshes,
+    inspected.animations,
+    inspected.rightHandSocket,
+    {
+      fileName,
+      userDataWalkCycleMeters: inspected.userDataWalkCycle?.walkCycleMeters ?? null,
+      userDataNodeName: inspected.userDataWalkCycle?.nodeName ?? null,
+      explorerV3: inspected.explorerV3,
+    }
+  );
+
+  if (!contract.compatible || !contract.isExplorerV4) {
+    disposeObjectSubtree(gltf.scene);
+    const reason =
+      contract.blockingError ??
+      `Bundled ${fileName} did not match the approved Odysseus v4 contract (gestureRevision=${String(
+        contract.gestureRevision
+      )}).`;
+    const err = new Error(reason) as Error & { details?: string[] };
+    err.details = contract.notes;
+    throw err;
+  }
+
+  return {
+    scene: gltf.scene,
+    animations: gltf.animations ?? [],
+    rawBounds: inspected.rawBounds,
+    skins: inspected.skins,
+    skinnedMeshes: inspected.skinnedMeshes,
+    animationDiagnostics: inspected.animations,
+    rightHandSocket: inspected.rightHandSocket,
+    contract,
+    dispose: () => {
+      disposeObjectSubtree(gltf.scene);
+    },
+  };
+}
+
+let cachedBundledByteLength = 0;
+
+const bundledOdysseusV4Controller = createSingleFlightAssetController<ParsedLocalGlbTemplate>(
+  async (url, { forceReload }) => {
+    let response: Response;
+    try {
+      response = await fetch(url, forceReload ? { cache: 'reload' } : undefined);
+    } catch (netErr) {
+      const msg = netErr instanceof Error ? netErr.message : String(netErr);
+      throw new Error(`Network error loading ${APPROVED_ODYSSEUS_V4_FILE_NAME}: ${msg}`);
+    }
+
+    let buffer: ArrayBuffer;
+    try {
+      buffer = await response.arrayBuffer();
+    } catch (readErr) {
+      const msg = readErr instanceof Error ? readErr.message : String(readErr);
+      throw new Error(`Interrupted download for ${APPROVED_ODYSSEUS_V4_FILE_NAME}: ${msg}`);
+    }
+
+    const validation = validateBundledGlbFetchPayload(buffer, {
+      status: response.status,
+      ok: response.ok,
+      contentType: response.headers.get('content-type'),
+      url,
+    });
+
+    if (!validation.ok) {
+      const err = new Error(validation.message) as Error & { details?: string[] };
+      err.details = validation.details;
+      throw err;
+    }
+
+    const template = await parseBundledV4TemplateFromBuffer(
+      APPROVED_ODYSSEUS_V4_FILE_NAME,
+      buffer
+    );
+    cachedBundledByteLength = buffer.byteLength;
+    return template;
+  },
+  (tpl) => {
+    try {
+      tpl.dispose();
+    } catch {
+      // Ignore teardown errors
+    }
+  }
+);
+
+export function getBundledOdysseusV4State(): Readonly<BundledAssetLoadState> {
+  return bundledOdysseusV4Controller.getState();
+}
+
+export function getBundledOdysseusV4ByteLength(): number {
+  return cachedBundledByteLength;
+}
+
+export function getBundledOdysseusV4TemplateSync(): ParsedLocalGlbTemplate | null {
+  return bundledOdysseusV4Controller.getReadyValueSync();
+}
+
+export function ensureBundledOdysseusV4Loaded(
+  url: string,
+  options?: { forceReload?: boolean }
+): Promise<ParsedLocalGlbTemplate> {
+  return bundledOdysseusV4Controller.ensureLoaded(url, options);
+}
+
+export function retryBundledOdysseusV4Load(url: string): Promise<ParsedLocalGlbTemplate> {
+  return bundledOdysseusV4Controller.retry(url);
+}
+
+export function subscribeBundledOdysseusV4(listener: () => void): () => void {
+  return bundledOdysseusV4Controller.subscribe(listener);
+}
+

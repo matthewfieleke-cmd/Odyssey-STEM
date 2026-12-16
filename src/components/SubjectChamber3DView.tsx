@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,14 +9,27 @@ import {
 import type { SubjectId } from '../types/curriculum';
 import type { RectBox } from '../engine/birdFlightMath';
 import {
+  exitDevGlbSession,
+  isDevGlbSessionActive,
+  subscribeDevGlbSession,
+} from '../engine/devGlbTestSession';
+import {
   GreatHallSoundscapeController,
   playTernToWizardAudioSequence,
   playWizardToTernAudioSequence,
 } from '../engine/greatHallAudio';
 import {
+  getBundledOdysseusV4State,
+  getBundledOdysseusV4TemplateSync,
+  retryBundledOdysseusV4Load,
+  subscribeBundledOdysseusV4,
+  type HallGlbRuntimeSnapshot,
+} from '../engine/greatHallGlbCharacterRuntime';
+import {
   createOdysseyGamepadTracker,
   sampleOdysseyGamepad,
 } from '../engine/odysseyGamepad';
+import type { Gesture } from '../engine/odysseusExplorerV3';
 import {
   applyCardPointerDrag,
   beginCardGrab,
@@ -42,14 +55,20 @@ import {
   type SubjectChamberFrameTelemetry,
   type SubjectChamberWebglStageHandle,
 } from '../engine/subjectChamberWebglStage';
+import { OdysseusAvatarCover } from './OdysseusAvatarCover';
 import { FlightSoundToggle } from './OdysseyBrand';
 import type { SpatialRoomItem } from './SpatialRoomStage';
 import {
+  BUILT_IN_ODYSSEUS_V4_MODEL_URL,
   GREAT_HALL_TEXTURE_URLS,
   SUBJECT_WORLD_IMAGE_URLS,
   loadSubjectWorldImage,
 } from './spatialWorldAssets';
 import { VirtualHapticScrollWheel } from './VirtualHapticScrollWheel';
+
+const LazyGreatHallDevGlbPanel = import.meta.env.DEV
+  ? React.lazy(() => import('./GreatHallDevGlbPanel'))
+  : null;
 
 export interface SubjectChamber3DViewProps {
   subjectId: SubjectId;
@@ -155,6 +174,54 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     initiallyConjuredRef.current ? 0.85 : 0
   );
   const [hudCollapsed, setHudCollapsed] = useState(false);
+
+  const [devGlbSessionActive, setDevGlbSessionActive] = useState<boolean>(
+    () => import.meta.env.DEV && isDevGlbSessionActive()
+  );
+  const devGlbSessionActiveRef = useRef<boolean>(devGlbSessionActive);
+  devGlbSessionActiveRef.current = devGlbSessionActive;
+  const [devGlbSnapshot, setDevGlbSnapshot] = useState<HallGlbRuntimeSnapshot | null>(null);
+
+  const [bundledV4State, setBundledV4State] = useState(() => getBundledOdysseusV4State());
+  const [stageAvatarReady, setStageAvatarReady] = useState<boolean>(
+    () =>
+      !wizardPresenceVisible ||
+      Boolean(getBundledOdysseusV4TemplateSync()) ||
+      (import.meta.env.DEV && isDevGlbSessionActive())
+  );
+  const stageAvatarReadyRef = useRef<boolean>(stageAvatarReady);
+  stageAvatarReadyRef.current = stageAvatarReady;
+
+  useEffect(() => {
+    setBundledV4State(getBundledOdysseusV4State());
+    return subscribeBundledOdysseusV4(() => {
+      setBundledV4State(getBundledOdysseusV4State());
+    });
+  }, []);
+
+  const avatarCoverVisible =
+    wizardPresenceVisible &&
+    !devGlbSessionActive &&
+    (bundledV4State.status !== 'ready' || !stageAvatarReady);
+  const avatarCoverVisibleRef = useRef<boolean>(avatarCoverVisible);
+  avatarCoverVisibleRef.current = avatarCoverVisible;
+
+  const handleRetryBundledAvatar = useCallback(() => {
+    void retryBundledOdysseusV4Load(BUILT_IN_ODYSSEUS_V4_MODEL_URL).catch(() => {
+      // Error message surfaced via bundledV4State subscription
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    return subscribeDevGlbSession(() => {
+      const active = isDevGlbSessionActive();
+      setDevGlbSessionActive(active);
+      if (!active) {
+        setDevGlbSnapshot(null);
+      }
+    });
+  }, []);
 
   const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const spinBodiesRef = useRef<CardSpinBodyState[]>([]);
@@ -399,7 +466,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   // Single-stage continuous in-world 3D `Odysseus -> Golden-Teal Vortex -> 3D Odie -> Card Dive` launcher
   const triggerInWorld3DSubtopicDive = useCallback(
     (cardIdx: number) => {
-      if (diveInProgressRef.current) return;
+      if (diveInProgressRef.current || avatarCoverVisibleRef.current) return;
       const clampedIdx = Math.max(0, Math.min(itemsRef.current.length - 1, cardIdx));
       const item = itemsRef.current[clampedIdx];
       if (!item) return;
@@ -442,6 +509,11 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     }
 
     let lastUiSyncMs = 0;
+    let lastDevGlbSyncMs = 0;
+    let lastDevGlbVisual = 'original';
+    let lastDevGlbFallback = 'none';
+    let lastDevGlbStatus = 'idle';
+    let lastDevGlbGesture = 'none';
 
     const preloadedVista = loadSubjectWorldImage(subjectId, 'subtopics');
 
@@ -453,6 +525,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       worldVistaUrl: SUBJECT_WORLD_IMAGE_URLS[subjectId],
       preloadedVistaImage: preloadedVista,
       hallTextureUrls: GREAT_HALL_TEXTURE_URLS,
+      bundledV4ModelUrl: BUILT_IN_ODYSSEUS_V4_MODEL_URL,
       initiallyConjured: initiallyConjuredRef.current,
       returningFromCardIndex: initialReturnCardIdx >= 0 ? initialReturnCardIdx : null,
       onReturnTransfigurationComplete: () => {
@@ -461,6 +534,10 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       wizardVisible: wizardPresenceVisible,
       reducedMotion: prefersReduced,
       onFrame: (telemetry: SubjectChamberFrameTelemetry) => {
+        if (telemetry.avatarReady !== stageAvatarReadyRef.current) {
+          stageAvatarReadyRef.current = telemetry.avatarReady;
+          setStageAvatarReady(telemetry.avatarReady);
+        }
         projectedCardsRef.current = telemetry.cards;
         syncAllA11yCardProxies();
 
@@ -488,6 +565,59 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
           rootRef.current.dataset.wizardVisible = telemetry.wizardRenderedVisible
             ? 'true'
             : 'false';
+          rootRef.current.dataset.avatarReady = telemetry.avatarReady ? 'true' : 'false';
+          rootRef.current.dataset.avatarV4 = telemetry.isV4Active ? 'true' : 'false';
+          if (import.meta.env.DEV && devGlbSessionActiveRef.current) {
+            rootRef.current.dataset.chamberGlbVisual = telemetry.devGlb?.activeVisual ?? 'original';
+            rootRef.current.dataset.chamberGlbFallback =
+              telemetry.devGlb?.fallbackReason ?? 'none';
+            rootRef.current.dataset.chamberGlbGesture = telemetry.devGlb?.activeGesture ?? 'none';
+            rootRef.current.dataset.chamberGlbPace = telemetry.devGlb?.measuredPaceEnabled
+              ? 'measured'
+              : 'explorer';
+            rootRef.current.dataset.chamberGlbIsV4 = telemetry.devGlb?.isExplorerV4
+              ? 'true'
+              : 'false';
+            rootRef.current.dataset.chamberGlbIsV3 = telemetry.devGlb?.isExplorerV3
+              ? 'true'
+              : 'false';
+            rootRef.current.dataset.chamberGlbLegacyDraws = String(
+              telemetry.devGlb?.legacyWizardDrawAttemptsInV4 ?? 0
+            );
+            rootRef.current.dataset.chamberGlbHatClear = telemetry.devGlb?.hatClear
+              ? 'true'
+              : 'false';
+            rootRef.current.dataset.chamberGlbWideClear = telemetry.devGlb?.wideClear
+              ? 'true'
+              : 'false';
+          }
+        }
+
+        if (import.meta.env.DEV && devGlbSessionActiveRef.current && telemetry.devGlb) {
+          const nowDev = performance.now();
+          const visualChanged = telemetry.devGlb.activeVisual !== lastDevGlbVisual;
+          const fallbackChanged =
+            (telemetry.devGlb.fallbackReason ?? 'none') !== lastDevGlbFallback;
+          const statusChanged = telemetry.devGlb.status !== lastDevGlbStatus;
+          const gestureChanged =
+            (telemetry.devGlb.activeGesture ?? 'none') !== lastDevGlbGesture;
+          if (
+            visualChanged ||
+            fallbackChanged ||
+            statusChanged ||
+            gestureChanged ||
+            nowDev - lastDevGlbSyncMs > 120
+          ) {
+            lastDevGlbSyncMs = nowDev;
+            lastDevGlbVisual = telemetry.devGlb.activeVisual;
+            lastDevGlbFallback = telemetry.devGlb.fallbackReason ?? 'none';
+            lastDevGlbStatus = telemetry.devGlb.status;
+            lastDevGlbGesture = telemetry.devGlb.activeGesture ?? 'none';
+            setDevGlbSnapshot({
+              ...telemetry.devGlb,
+              canTestGestures: { ...telemetry.devGlb.canTestGestures },
+            });
+          }
         }
 
         const hovIdx = hoveredCloseCardIdxRef.current;
@@ -567,7 +697,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       const dt = Math.min(0.08, Math.max(0.005, (now - lastTs) / 1000));
       lastTs = now;
       const handle = stageHandleRef.current;
-      if (handle && keysDown.size > 0 && !diveInProgressRef.current) {
+      if (handle && keysDown.size > 0 && !diveInProgressRef.current && !avatarCoverVisibleRef.current) {
         const sprintHeld = keysDown.has('ShiftLeft') || keysDown.has('ShiftRight');
         const stickX = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
         const stickY =
@@ -580,20 +710,27 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         if (keysDown.has('KeyQ') || keysDown.has('PageUp')) pitch += 1.45 * dt;
         if (keysDown.has('KeyE') || keysDown.has('PageDown')) pitch -= 1.45 * dt;
 
+        const isV4 = Boolean(handle.isV4Active());
         if (stickX !== 0 || stickY !== 0) {
           const mag = Math.hypot(stickX, stickY);
-          handle.applyStickMove(
-            mag > 1 ? stickX / mag : stickX,
-            mag > 1 ? stickY / mag : stickY,
-            dt,
-            sprintHeld
-          );
+          const nx = mag > 1 ? stickX / mag : stickX;
+          const ny = mag > 1 ? stickY / mag : stickY;
+          if (isV4) {
+            handle.setV4Drive(nx, ny, true);
+          } else {
+            handle.applyStickMove(nx, ny, dt, sprintHeld);
+          }
+        } else if (isV4) {
+          handle.setV4Drive(0, 0, false);
         }
         if (Math.abs(yaw) > 0.0001 || Math.abs(pitch) > 0.0001) {
           handle.applyLookDelta(yaw, pitch);
         }
         keyRaf = window.requestAnimationFrame(stepHeldKeys);
       } else {
+        if (stageHandleRef.current?.isV4Active()) {
+          stageHandleRef.current.setV4Drive(0, 0, false);
+        }
         keyRaf = 0;
       }
     };
@@ -602,6 +739,13 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       if (e.defaultPrevented || diveInProgressRef.current) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        onBackRef.current();
+        return;
+      }
+      if (avatarCoverVisibleRef.current) return;
 
       unlockAudioAndStartScore();
 
@@ -629,12 +773,6 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
           lastTs = performance.now();
           keyRaf = window.requestAnimationFrame(stepHeldKeys);
         }
-        return;
-      }
-
-      if (e.code === 'Escape') {
-        e.preventDefault();
-        onBackRef.current();
         return;
       }
 
@@ -676,17 +814,42 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
 
     const onKeyUp = (e: KeyboardEvent) => {
       keysDown.delete(e.code);
+      const handle = stageHandleRef.current;
+      if (handle?.isV4Active()) {
+        const stickX = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
+        const stickY =
+          (keysDown.has('KeyW') || keysDown.has('ArrowUp') ? 1 : 0) -
+          (keysDown.has('KeyS') || keysDown.has('ArrowDown') ? 1 : 0);
+        if (stickX === 0 && stickY === 0) {
+          handle.setV4Drive(0, 0, false);
+        }
+      }
     };
 
-    const clearKeys = () => keysDown.clear();
+    const clearKeys = () => {
+      keysDown.clear();
+      const handle = stageHandleRef.current;
+      if (handle?.isV4Active()) {
+        handle.setV4Drive(0, 0, false);
+        handle.resetV4Travel();
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        clearKeys();
+      }
+    };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', clearKeys);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearKeys);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (keyRaf) window.cancelAnimationFrame(keyRaf);
     };
   }, [items.length, triggerInWorld3DSubtopicDive, unlockAudioAndStartScore]);
@@ -717,16 +880,23 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       }
 
       const handle = stageHandleRef.current;
-      if (handle && !diveInProgressRef.current) {
+      if (handle && !diveInProgressRef.current && !avatarCoverVisibleRef.current) {
         // Left Stick: 360° camera-relative movement across the Subject World
+        const isV4 = Boolean(handle.isV4Active());
         if (Math.hypot(sample.moveRight, sample.moveForward) > 0.01) {
           unlockAudioAndStartScore();
-          handle.applyStickMove(
-            sample.moveRight,
-            sample.moveForward,
-            dt,
-            sample.sprintHeld
-          );
+          if (isV4) {
+            handle.setV4Drive(sample.moveRight, sample.moveForward, true);
+          } else {
+            handle.applyStickMove(
+              sample.moveRight,
+              sample.moveForward,
+              dt,
+              sample.sprintHeld
+            );
+          }
+        } else if (isV4) {
+          handle.setV4Drive(0, 0, false);
         }
 
         // Right Stick: 3D Subtopic Card Spin (while holding LT or X) OR 360° Camera Yaw & Pitch!
@@ -822,11 +992,27 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     const el = rootRef.current;
     if (!el) return;
     const onNativeWheel = (e: WheelEvent) => {
+      if (
+        (e.target as HTMLElement | null)?.closest(
+          '[data-chamber-hud="true"], [data-hall-hud="true"], header, footer, aside'
+        )
+      ) {
+        return;
+      }
       e.preventDefault();
-      if (diveInProgressRef.current) return;
+      if (diveInProgressRef.current || avatarCoverVisibleRef.current) return;
       unlockAudioAndStartScore();
       const rawAxis = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
       const forwardDelta = -rawAxis;
+      if (stageHandleRef.current?.isV4Active()) {
+        const modeScale = e.deltaMode === 1 ? 28 : e.deltaMode === 2 ? 240 : 1;
+        const normalized = Math.max(-2.6, Math.min(2.6, (forwardDelta * modeScale) / 92));
+        stageHandleRef.current.applyV4Wheel(
+          normalized * 0.085,
+          (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000
+        );
+        return;
+      }
       const thrustUnits = Math.max(-2.4, Math.min(2.4, forwardDelta / 110));
       stageHandleRef.current?.applyScrollThrust(thrustUnits, {
         sprintHeld: e.shiftKey,
@@ -845,7 +1031,11 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     (e: React.PointerEvent<HTMLDivElement>) => {
       unlockAudioAndStartScore();
       if (diveInProgressRef.current) return;
-      if ((e.target as HTMLElement | null)?.closest('button, header, [data-chamber-hud="true"]')) {
+      if (
+        (e.target as HTMLElement | null)?.closest(
+          'button, header, footer, aside, [data-chamber-hud="true"], [data-hall-hud="true"]'
+        )
+      ) {
         return;
       }
 
@@ -948,7 +1138,11 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       // 3. Desktop Mouse Hover Raycast (throttled to 25Hz) + 360° Cursor Steering
       if (e.pointerType === 'mouse') {
         const targetEl = e.target as HTMLElement | null;
-        if (targetEl?.closest('header, aside, [data-chamber-hud="true"]')) {
+        if (
+          targetEl?.closest(
+            'header, footer, aside, [data-chamber-hud="true"], [data-hall-hud="true"]'
+          )
+        ) {
           if (hoveredCloseCardIdxRef.current !== -1) {
             hoveredCloseCardIdxRef.current = -1;
             syncCardInteractionLock();
@@ -1069,7 +1263,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   );
 
   const handlePrimaryExploreClick = useCallback(() => {
-    if (diveInProgressRef.current) return;
+    if (diveInProgressRef.current || avatarCoverVisibleRef.current) return;
     unlockAudioAndStartScore();
     if (conjureStateRef.current === 'glimmer') {
       conjureStateRef.current = 'conjuring';
@@ -1082,11 +1276,72 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
 
   const handleVirtualWheelThrust = useCallback(
     (thrustUnits: number) => {
+      if (avatarCoverVisibleRef.current) return;
       unlockAudioAndStartScore();
       stageHandleRef.current?.applyScrollThrust(thrustUnits, { isTouchWheel: true });
     },
     [unlockAudioAndStartScore]
   );
+
+  const handleSelectDevGlbFile = useCallback((file: File) => {
+    if (!import.meta.env.DEV) return;
+    const handle = stageHandleRef.current;
+    if (!handle?.loadDevGlbFile) return;
+    void handle.loadDevGlbFile(file).then((snap) => {
+      if (snap) setDevGlbSnapshot(snap);
+    });
+  }, []);
+
+  const handleToggleDevGlbAb = useCallback(() => {
+    if (!import.meta.env.DEV) return;
+    const handle = stageHandleRef.current;
+    if (!handle?.setDevGlbEnabled || !handle.getDevGlbSnapshot) return;
+    const curr = handle.getDevGlbSnapshot();
+    if (!curr || curr.status !== 'loaded') return;
+    handle.setDevGlbEnabled(!curr.userEnabled);
+    const next = handle.getDevGlbSnapshot();
+    if (next) setDevGlbSnapshot(next);
+  }, []);
+
+  const handleToggleDevGlbMeasuredPace = useCallback(() => {
+    if (!import.meta.env.DEV) return;
+    const handle = stageHandleRef.current;
+    if (!handle?.setDevGlbMeasuredPace || !handle.getDevGlbSnapshot) return;
+    const curr = handle.getDevGlbSnapshot();
+    if (!curr || curr.status !== 'loaded') return;
+    handle.setDevGlbMeasuredPace(!curr.measuredPaceEnabled);
+    const next = handle.getDevGlbSnapshot();
+    if (next) setDevGlbSnapshot(next);
+  }, []);
+
+  const handleSetDevGlbScale = useCallback((scale: number) => {
+    if (!import.meta.env.DEV) return;
+    const handle = stageHandleRef.current;
+    if (!handle?.setDevGlbUniformScale || !handle.getDevGlbSnapshot) return;
+    handle.setDevGlbUniformScale(scale);
+    const next = handle.getDevGlbSnapshot();
+    if (next) setDevGlbSnapshot(next);
+  }, []);
+
+  const handleTriggerDevGlbGesture = useCallback((gesture: Gesture) => {
+    if (!import.meta.env.DEV) return;
+    stageHandleRef.current?.triggerDevGlbGesture?.(gesture);
+  }, []);
+
+  const handleRestoreDevOriginal = useCallback(() => {
+    if (!import.meta.env.DEV) return;
+    const handle = stageHandleRef.current;
+    handle?.restoreDevOriginalWizard?.();
+    setDevGlbSnapshot(handle?.getDevGlbSnapshot?.() ?? null);
+  }, []);
+
+  const handleExitDevGlbTest = useCallback(() => {
+    if (!import.meta.env.DEV) return;
+    exitDevGlbSession();
+    stageHandleRef.current?.restoreDevOriginalWizard?.();
+    setDevGlbSnapshot(null);
+    setDevGlbSessionActive(false);
+  }, []);
 
   const activeItem = items[activeIndex] ?? items[0];
 
@@ -1121,6 +1376,15 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
             'radial-gradient(circle at 50% 48%, rgba(254, 243, 199, 0.96) 0%, rgba(45, 212, 191, 0.72) 38%, rgba(7, 11, 19, 0.98) 100%)',
         }}
         className="pointer-events-none absolute inset-0 z-25"
+      />
+
+      {/* World-Matched Transition Cover & Retry Overlay until Permanent Default Odysseus v4 is Ready */}
+      <OdysseusAvatarCover
+        visible={avatarCoverVisible}
+        status={bundledV4State.status}
+        errorMessage={bundledV4State.errorMessage}
+        onRetry={handleRetryBundledAvatar}
+        onBackToHall={onBack}
       />
 
       {/* Seamless Warm Obsidian-Gold Arrival Curtain matching Great Hall portal threshold fade */}
@@ -1276,6 +1540,23 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         </div>
       </header>
 
+      {/* Opt-in Development-Only Local GLB Character Test Controls (Session-Persisted from Great Hall) */}
+      {import.meta.env.DEV && LazyGreatHallDevGlbPanel && devGlbSessionActive && (
+        <Suspense fallback={null}>
+          <LazyGreatHallDevGlbPanel
+            stageLabel={roomTitle}
+            snapshot={devGlbSnapshot}
+            onSelectFile={handleSelectDevGlbFile}
+            onToggleAb={handleToggleDevGlbAb}
+            onToggleMeasuredPace={handleToggleDevGlbMeasuredPace}
+            onSetUniformScale={handleSetDevGlbScale}
+            onTriggerGesture={handleTriggerDevGlbGesture}
+            onRestoreOriginal={handleRestoreDevOriginal}
+            onExitTest={handleExitDevGlbTest}
+          />
+        </Suspense>
+      )}
+
       {/* Right-Edge Tactile Virtual Haptic Scroll Wheel (calibrated walkingMode) */}
       <VirtualHapticScrollWheel
         onThrust={handleVirtualWheelThrust}
@@ -1283,6 +1564,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         tactileController={tactileRef.current}
         soundMuted={soundMuted}
         depthProgress01={roomProgress01}
+        hidden={avatarCoverVisible}
         ariaLabel="Subject room walking wheel: roll upward to walk Odysseus forward toward the floor sigil and 3D monolith cards, roll downward to step back"
       />
 

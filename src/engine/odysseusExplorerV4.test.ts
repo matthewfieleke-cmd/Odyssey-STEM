@@ -1,0 +1,1667 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {
+  archwayChoice,
+  bindExplorerView,
+  computeExplorerV4DiveOdie01,
+  computeExplorerV4ReturnOdie01,
+  createExplorer,
+  createTravel,
+  createV4TouchRoute,
+  explorerState,
+  hideLegacy,
+  ODYSSEUS_EXPLORER_V4_ALL_CLIPS,
+  ODYSSEUS_EXPLORER_V4_MORPH_NAMES,
+  type Gesture,
+} from './odysseusExplorerV4';
+import {
+  applyEmissiveDissolveShader,
+  type DissolveUniformBag,
+} from './odyssey3dActors';
+import {
+  applyGreatHallScrollThrust,
+  clampToGreatHallFloor,
+  commitManualCrossing,
+  createGreatHallNavigationState,
+  GREAT_HALL_ARCHWAYS,
+  stepGreatHallState,
+  type GreatHallArchwaySpec,
+} from './greatHallMath';
+import {
+  applyChamberScrollThrust,
+  CHAMBER_SIGIL_X,
+  CHAMBER_SIGIL_Z,
+  createSubjectChamberNavigationState,
+  stepSubjectChamberState,
+} from './subjectChamberMath';
+import {
+  createVirtualScrollWheelState,
+  dragVirtualScrollWheel,
+  grabVirtualScrollWheel,
+  releaseVirtualScrollWheel,
+  stepVirtualScrollWheel,
+} from './virtualScrollWheelMath';
+
+function makeDissolveBag(): DissolveUniformBag {
+  return {
+    uDissolve01: { value: 0 },
+    uDissolveTime: { value: 0 },
+    uEdgeGold: { value: new THREE.Color(0xffd266) },
+    uEdgeTeal: { value: new THREE.Color(0x2dd4bf) },
+  };
+}
+
+function isInsidePad(x: number, z: number, arch: GreatHallArchwaySpec): boolean {
+  const inZ = Math.abs(z - arch.worldZ) <= 1.85;
+  if (!inZ) return false;
+  return arch.side === 'left' ? x <= -4.4 : x >= 4.4;
+}
+
+function buildSyntheticV4Rig(): {
+  root: THREE.Group;
+  clips: THREE.AnimationClip[];
+  head: THREE.Bone;
+  leftThigh: THREE.Bone;
+  leftArm: THREE.Bone;
+  sunStaff: THREE.Group;
+  sunCore: THREE.Mesh;
+  skinMesh: THREE.SkinnedMesh;
+} {
+  const root = new THREE.Group();
+  root.name = 'Odysseus';
+  root.userData = { gestureRevision: 4, walkCycleMeters: 1.4 };
+
+  const pelvis = new THREE.Bone();
+  pelvis.name = 'Pelvis';
+  pelvis.position.set(0, 0.96, 0);
+  root.add(pelvis);
+
+  const spine = new THREE.Bone();
+  spine.name = 'Spine';
+  spine.position.set(0, 0.2, 0);
+  pelvis.add(spine);
+
+  const chest = new THREE.Bone();
+  chest.name = 'Chest';
+  chest.position.set(0, 0.2, 0);
+  spine.add(chest);
+
+  const neck = new THREE.Bone();
+  neck.name = 'Neck';
+  neck.position.set(0, 0.16, 0);
+  chest.add(neck);
+
+  const head = new THREE.Bone();
+  head.name = 'Head';
+  head.position.set(0, 0.12, 0);
+  neck.add(head);
+
+  const leftArm = new THREE.Bone();
+  leftArm.name = 'LeftUpperArm';
+  leftArm.position.set(-0.2, 0.14, 0);
+  chest.add(leftArm);
+
+  const rightArm = new THREE.Bone();
+  rightArm.name = 'RightUpperArm';
+  rightArm.position.set(0.2, 0.14, 0);
+  chest.add(rightArm);
+
+  const rightHand = new THREE.Bone();
+  rightHand.name = 'RightHand';
+  rightHand.position.set(0, -0.45, 0);
+  rightArm.add(rightHand);
+
+  const rightHandSocket = new THREE.Object3D();
+  rightHandSocket.name = 'RightHandSocket';
+  rightHand.add(rightHandSocket);
+
+  const leftThigh = new THREE.Bone();
+  leftThigh.name = 'LeftThigh';
+  leftThigh.position.set(-0.12, -0.05, 0);
+  pelvis.add(leftThigh);
+
+  const rightThigh = new THREE.Bone();
+  rightThigh.name = 'RightThigh';
+  rightThigh.position.set(0.12, -0.05, 0);
+  pelvis.add(rightThigh);
+
+  const bones: THREE.Bone[] = [
+    pelvis,
+    spine,
+    chest,
+    neck,
+    head,
+    leftArm,
+    rightArm,
+    rightHand,
+    leftThigh,
+    rightThigh,
+  ];
+  while (bones.length < 61) {
+    const b = new THREE.Bone();
+    b.name = `ExtraBone_${bones.length}`;
+    pelvis.add(b);
+    bones.push(b);
+  }
+
+  const geo = new THREE.BoxGeometry(0.4, 1.903, 0.3);
+  geo.translate(0, 1.903 / 2, 0);
+  const posCount = geo.attributes.position.count;
+  const skinIndices = new Uint16Array(posCount * 4);
+  const skinWeights = new Float32Array(posCount * 4);
+  for (let i = 0; i < posCount; i++) {
+    skinWeights[i * 4] = 1;
+  }
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+
+  const mat = new THREE.MeshStandardMaterial({ color: 0x224466 });
+  const skinMesh = new THREE.SkinnedMesh(geo, mat);
+  skinMesh.name = 'OdysseusSkin';
+  skinMesh.morphTargetDictionary = {};
+  skinMesh.morphTargetInfluences = [];
+  ODYSSEUS_EXPLORER_V4_MORPH_NAMES.forEach((m, idx) => {
+    skinMesh.morphTargetDictionary![m] = idx;
+    skinMesh.morphTargetInfluences!.push(0);
+  });
+  skinMesh.bind(new THREE.Skeleton(bones));
+  root.add(skinMesh);
+
+  const sunStaff = new THREE.Group();
+  sunStaff.name = 'SunStaff';
+  const shaftMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.02, 0.02, 1.6, 8),
+    new THREE.MeshStandardMaterial({ color: 0x6b4423 })
+  );
+  sunStaff.add(shaftMesh);
+  const sunCore = new THREE.Mesh(
+    new THREE.SphereGeometry(0.08, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0xffd266, emissive: 0xffb320, emissiveIntensity: 1.4 })
+  );
+  sunCore.name = 'SunCore';
+  sunCore.position.set(0, 0.88, 0);
+  sunStaff.add(sunCore);
+  root.add(sunStaff);
+
+  const durations: Record<string, number> = {
+    Idle: 4.35,
+    Walk: 1.4,
+    Explore: 0.9,
+    IdleBeard: 5.45,
+    IdleStaff: 3.4,
+    IdleHat: 9.0,
+    IdleBack: 5.85,
+    StaffConjure: 2.0,
+    TransfigureSpread: 2.0,
+  };
+
+  const q0 = new THREE.Quaternion();
+  const qLeg = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.45, 0, 0));
+  const qArmUp = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.2, 0, 0.3));
+  const qStaffUp = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.9, 0, 0));
+
+  const clips: THREE.AnimationClip[] = ODYSSEUS_EXPLORER_V4_ALL_CLIPS.map((name) => {
+    const dur = durations[name];
+    const tracks: THREE.KeyframeTrack[] = [];
+
+    const legQ = name === 'Walk' || name === 'Explore' ? qLeg : q0;
+    tracks.push(
+      new THREE.QuaternionKeyframeTrack(
+        'LeftThigh.quaternion',
+        [0, dur * 0.5, dur],
+        [q0.x, q0.y, q0.z, q0.w, legQ.x, legQ.y, legQ.z, legQ.w, q0.x, q0.y, q0.z, q0.w]
+      )
+    );
+
+    const armQ =
+      name.startsWith('Idle') && name !== 'Idle'
+        ? qArmUp
+        : name === 'StaffConjure' || name === 'TransfigureSpread'
+          ? qStaffUp
+          : q0;
+    tracks.push(
+      new THREE.QuaternionKeyframeTrack(
+        'LeftUpperArm.quaternion',
+        [0, dur * 0.5, dur],
+        [q0.x, q0.y, q0.z, q0.w, armQ.x, armQ.y, armQ.z, armQ.w, q0.x, q0.y, q0.z, q0.w]
+      )
+    );
+
+    const staffRot = name === 'StaffConjure' ? qStaffUp : q0;
+    tracks.push(
+      new THREE.QuaternionKeyframeTrack(
+        'SunStaff.quaternion',
+        [0, dur * 0.5, dur],
+        [q0.x, q0.y, q0.z, q0.w, staffRot.x, staffRot.y, staffRot.z, staffRot.w, q0.x, q0.y, q0.z, q0.w]
+      )
+    );
+
+    if (name !== 'Idle' && name !== 'Walk' && name !== 'Explore') {
+      const zeroMorphs = new Array(ODYSSEUS_EXPLORER_V4_MORPH_NAMES.length).fill(0);
+      const midMorphs = [...zeroMorphs];
+      midMorphs[0] = 0.85; // Curious
+      tracks.push(
+        new THREE.NumberKeyframeTrack(
+          'OdysseusSkin.morphTargetInfluences',
+          [0, dur * 0.5, dur],
+          [...zeroMorphs, ...midMorphs, ...zeroMorphs]
+        )
+      );
+    }
+
+    return new THREE.AnimationClip(name, dur, tracks);
+  });
+
+  return { root, clips, head, leftThigh, leftArm, sunStaff, sunCore, skinMesh };
+}
+
+test('createTravel handles short wheel pulse, decaying trackpad tail rejection, 85ms expiry, 0.105m cap, direct release, 90° turn, reversal, and Explorer vs Measured pace', () => {
+  const travel = createTravel();
+
+  // 1. Short wheel pulse: moves forward briefly then stops cleanly after 85 ms expiry
+  travel.wheel(0.08, 1.0);
+  let pulseDist = 0;
+  for (let i = 0; i < 30; i++) {
+    const t = 1.0 + i * 0.016;
+    const step = travel.step({ dt: 0.016, now: t, mode: 'wheel', x: 0, z: -1 });
+    pulseDist += step.meters;
+  }
+  assert.ok(pulseDist > 0.02 && pulseDist <= 0.106, `Short pulse should be short & bounded, got ${pulseDist}`);
+  // After 85 ms with no fresh wheel input, must return 0
+  const afterExpiry = travel.step({ dt: 0.016, now: 1.5, mode: 'wheel', x: 0, z: -1 });
+  assert.equal(afterExpiry.meters, 0);
+
+  // 2. Decaying trackpad inertia tail is rejected (`falling >= 3 && a < 0.34 * peak`)
+  travel.reset();
+  travel.wheel(0.09, 2.0);
+  travel.wheel(0.06, 2.02);
+  travel.wheel(0.04, 2.04);
+  travel.wheel(0.02, 2.06); // 3rd falling delta < 0.34 * 0.09 => triggers brakeWheel()
+  const tailStep = travel.step({ dt: 0.016, now: 2.07, mode: 'wheel', x: 0, z: -1 });
+  assert.equal(tailStep.meters, 0, 'Decaying trackpad inertia tail must brake immediately');
+
+  // 3. Single wheel cap: huge wheel burst never stacks beyond 0.105 m reserve
+  travel.reset();
+  travel.wheel(5.0, 3.0);
+  let cappedDist = 0;
+  for (let i = 0; i < 40; i++) {
+    const s = travel.step({ dt: 0.016, now: 3.0 + i * 0.016, mode: 'wheel', x: 0, z: -1 });
+    cappedDist += s.meters;
+  }
+  assert.ok(cappedDist <= 0.106, `Single burst must stay capped at 0.105 m, got ${cappedDist}`);
+
+  // 4. Direct hold builds to Explorer pace (~1.8 m/s) and Measured pace caps at 1.0 m/s; direct release drops to 0 immediately
+  travel.reset();
+  const dt = 0.016;
+  let maxExplorerSpeed = 0;
+  for (let i = 0; i < 120; i++) {
+    const s = travel.step({ dt, now: 4.0 + i * dt, mode: 'drive', x: 0, z: -1, amount: 1 });
+    const speed = s.meters / dt;
+    if (speed > maxExplorerSpeed) maxExplorerSpeed = speed;
+  }
+  assert.ok(maxExplorerSpeed > 1.72 && maxExplorerSpeed <= 1.805, `Expected ~1.8 m/s, got ${maxExplorerSpeed}`);
+
+  // Direct release -> mode 'stop' drops cleanly to 0 with zero residual
+  const stopStep = travel.step({ dt, now: 6.0, mode: 'stop', x: 0, z: 0 });
+  assert.equal(stopStep.meters, 0);
+
+  // Measured pace caps at 1.0 m/s
+  travel.reset();
+  let maxMeasuredSpeed = 0;
+  for (let i = 0; i < 120; i++) {
+    const s = travel.step({
+      dt,
+      now: 7.0 + i * dt,
+      mode: 'drive',
+      x: 0,
+      z: -1,
+      amount: 1,
+      measured: true,
+    });
+    const speed = s.meters / dt;
+    if (speed > maxMeasuredSpeed) maxMeasuredSpeed = speed;
+  }
+  assert.ok(maxMeasuredSpeed > 0.96 && maxMeasuredSpeed <= 1.005, `Expected ~1.0 m/s, got ${maxMeasuredSpeed}`);
+
+  // 5. 90° turn (`dot < 0.25`) resets speed down to initial launch speed (0.48 m/s)
+  travel.reset();
+  for (let i = 0; i < 100; i++) {
+    travel.step({ dt, now: 9.0 + i * dt, mode: 'drive', x: 0, z: -1, amount: 1 });
+  }
+  const sharpTurn = travel.step({ dt, now: 11.0, mode: 'drive', x: 1, z: 0, amount: 1 });
+  const turnSpeed = sharpTurn.meters / dt;
+  assert.ok(turnSpeed <= 0.68, `Sharp 90° turn should reset speed near launch pace, got ${turnSpeed}`);
+
+  // 6. Wheel mode + `turning: true` brakes cleanly to 0
+  travel.reset();
+  travel.wheel(0.08, 12.0);
+  const wheelTurn = travel.step({ dt, now: 12.01, mode: 'wheel', x: 0, z: -1, turning: true });
+  assert.equal(wheelTurn.meters, 0);
+
+  // 7. Reversal in wheel mode resets prior forward queue immediately
+  travel.reset();
+  travel.wheel(0.09, 13.0);
+  travel.wheel(-0.05, 13.02);
+  const revStep = travel.step({ dt, now: 13.03, mode: 'wheel', x: 0, z: -1 });
+  assert.ok(revStep.z > 0, `Wheel reversal should move backward (+Z), got z=${revStep.z}`);
+
+  // 8. Precision approach slows down smoothly inside approach distance
+  travel.reset();
+  let approachSpeed = 1.8;
+  for (let i = 0; i < 40; i++) {
+    const s = travel.step({
+      dt,
+      now: 14.0 + i * dt,
+      mode: 'drive',
+      x: 0,
+      z: -1,
+      amount: 1,
+      approach: 0.2,
+    });
+    approachSpeed = s.meters / dt;
+  }
+  assert.ok(approachSpeed < 1.05, `Close precision approach should slow below 1.05 m/s, got ${approachSpeed}`);
+});
+
+test('archwayChoice locks Biology pad over incidental look changes, clears on leave, and preserves all 8 subjects', () => {
+  const biologyArch = GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === 'biology')!;
+  assert.ok(biologyArch, 'Biology archway must exist');
+  assert.equal(GREAT_HALL_ARCHWAYS.length, 8);
+
+  const padX = biologyArch.side === 'left' ? -5.55 : 5.55;
+  const padPositions = [
+    { x: padX, z: biologyArch.worldZ + 0.4 },
+    { x: padX, z: biologyArch.worldZ - 0.4 },
+  ];
+  for (const pos of padPositions) {
+    assert.equal(isInsidePad(pos.x, pos.z, biologyArch), true);
+    const pads = GREAT_HALL_ARCHWAYS.map((arch) => ({
+      id: arch.subjectId,
+      insidePad: isInsidePad(pos.x, pos.z, arch),
+      distance: Math.hypot(arch.worldX - pos.x, arch.worldZ - pos.z),
+    }));
+    // Incidental cursor look sweeping toward Big History never steals Biology pad!
+    assert.equal(archwayChoice('biology', 'bighistory', pads), 'biology');
+    assert.equal(archwayChoice(undefined, 'bighistory', pads), 'biology');
+  }
+
+  // Leaving pad into center aisle clears pad lock and respects current look/explicit selection
+  const aislePads = GREAT_HALL_ARCHWAYS.map((arch) => ({
+    id: arch.subjectId,
+    insidePad: isInsidePad(0, 0, arch),
+    distance: Math.hypot(arch.worldX, arch.worldZ),
+  }));
+  assert.equal(archwayChoice(undefined, 'physics', aislePads), 'physics');
+  assert.equal(archwayChoice('biology', 'chemistry', aislePads), 'chemistry');
+});
+
+test('createExplorer (v4) runs idle gestures, mid-action IdleHat walk interruption, StaffConjure peak at 1s, and TransfigureSpread peak at 1s', () => {
+  const rig = buildSyntheticV4Rig();
+  const player = createExplorer(rig.root, rig.clips);
+
+  // Settle stationary until moving === 0
+  let sample = player.update({
+    dt: 0.05,
+    distance: 0,
+    steering: false,
+    busy: false,
+    hatClear: true,
+    wideClear: true,
+  });
+  for (let i = 0; i < 20; i++) {
+    sample = player.update({
+      dt: 0.05,
+      distance: 0,
+      steering: false,
+      busy: false,
+      hatClear: true,
+      wideClear: true,
+    });
+  }
+
+  // 1. Trigger IdleHat via testOnce and advance into mid-action (~4.5 s)
+  sample = player.update({
+    dt: 0.05,
+    distance: 0,
+    steering: false,
+    busy: false,
+    hatClear: true,
+    wideClear: true,
+    testOnce: 'IdleHat',
+  });
+  for (let i = 0; i < 89; i++) {
+    sample = player.update({
+      dt: 0.05,
+      distance: 0,
+      steering: false,
+      busy: false,
+      hatClear: true,
+      wideClear: true,
+    });
+  }
+  assert.ok(sample);
+  assert.equal(sample.gesture, 'IdleHat');
+  assert.ok(sample.g >= 3.5 && sample.g <= 6.5, `Expected mid-action IdleHat, got ${sample.g}`);
+  assert.ok(sample.idleWeight > 0.7);
+
+  // Interrupt mid-action IdleHat by walking: legs respond immediately while upper body exits gracefully
+  sample = player.update({
+    dt: 0.05,
+    distance: 0.05,
+    steering: true,
+    busy: false,
+    hatClear: true,
+    wideClear: true,
+  });
+  assert.ok(sample);
+  assert.ok(sample.stride > 0, 'Legs/stride must engage immediately on walk interruption');
+  for (let i = 0; i < 50; i++) {
+    sample = player.update({
+      dt: 0.05,
+      distance: 0.05,
+      steering: true,
+      busy: false,
+      hatClear: true,
+      wideClear: true,
+    });
+  }
+  assert.ok(sample);
+  assert.equal(sample.gesture, undefined);
+  assert.ok(sample.stride > 0.85);
+
+  // 2. StaffConjure driven by staffRaise01 peaks at 1.0 s (half of 2.0 s clip)
+  for (let i = 0; i < 15; i++) {
+    sample = player.update({
+      dt: 0.05,
+      distance: 0,
+      steering: false,
+      busy: true,
+      wideClear: true,
+      staffRaise01: 1.0,
+    });
+  }
+  assert.ok(sample);
+  assert.ok(sample.cast > 0.95, `Expected StaffConjure full weight, got ${sample.cast}`);
+  assert.ok(Math.abs(rig.sunStaff.quaternion.x) > 0.3, 'Expected SunStaff rotated at StaffConjure peak');
+  assert.ok(rig.skinMesh.morphTargetInfluences![0] > 0.5, 'Expected facial morph active at StaffConjure peak');
+
+  // Release staffRaise01 back to 0 -> returns cleanly to idle
+  for (let i = 0; i < 15; i++) {
+    sample = player.update({
+      dt: 0.05,
+      distance: 0,
+      steering: false,
+      busy: false,
+      wideClear: true,
+      staffRaise01: 0,
+    });
+  }
+  assert.ok(sample);
+  assert.equal(sample.cast, 0);
+
+  // 3. TransfigureSpread driven by transfigureSpread01 peaks at 1.0 s
+  for (let i = 0; i < 15; i++) {
+    sample = player.update({
+      dt: 0.05,
+      distance: 0,
+      steering: false,
+      busy: true,
+      wideClear: true,
+      transfigureSpread01: 1.0,
+    });
+  }
+  assert.ok(sample);
+  assert.ok(sample.wing > 0.95, `Expected TransfigureSpread full weight, got ${sample.wing}`);
+  assert.ok(rig.skinMesh.morphTargetInfluences![0] > 0.5, 'Expected facial morph active at TransfigureSpread peak');
+
+  player.dispose();
+});
+
+test('bindExplorerView patches standard materials with dissolve, synchronizes complementary Odysseus <-> Odie cuts, drives SunCore strength, and hides legacy roots', () => {
+  const rig = buildSyntheticV4Rig();
+  const legacyGroup = new THREE.Group();
+  const legacyMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.5, 1.8, 0.5),
+    new THREE.MeshStandardMaterial()
+  );
+  legacyGroup.add(legacyMesh);
+
+  const birdGroup = new THREE.Group();
+  const birdBag = makeDissolveBag();
+  const wizardBag = makeDissolveBag();
+
+  let lastSunStrength = -1;
+
+  const view = bindExplorerView({
+    avatar: rig.root,
+    bird: birdGroup,
+    legacy: [legacyGroup],
+    patch: (mat: THREE.MeshStandardMaterial) => {
+      applyEmissiveDissolveShader(mat, wizardBag, 'test-v4');
+    },
+    setWizardCut: (gone, clock) => {
+      wizardBag.uDissolve01.value = gone;
+      wizardBag.uDissolveTime.value = clock;
+    },
+    setBirdCut: (gone, clock) => {
+      birdBag.uDissolve01.value = gone;
+      birdBag.uDissolveTime.value = clock;
+    },
+    setSunStrength: (v) => {
+      lastSunStrength = v;
+    },
+  });
+
+  // Legacy root is hidden on bind
+  assert.equal(legacyGroup.visible, false);
+
+  // At odie01 = 0 (pure Odysseus): wizard cut = 0 (visible), bird cut = 1 (gone), sun = 1
+  view.present(0, 12.5, true);
+  assert.equal(rig.root.visible, true);
+  assert.equal(birdGroup.visible, false);
+  assert.equal(wizardBag.uDissolve01.value, 0);
+  assert.equal(birdBag.uDissolve01.value, 1);
+  assert.equal(wizardBag.uDissolveTime.value, 12.5);
+  assert.equal(birdBag.uDissolveTime.value, 12.5);
+  assert.equal(lastSunStrength, 1);
+
+  // Mid-dissolve (odie01 = 0.4): complementary cuts sum to 1, same clock, both visible, sun = 0.6
+  view.present(0.4, 13.2, true);
+  assert.equal(rig.root.visible, true);
+  assert.equal(birdGroup.visible, true);
+  assert.ok(Math.abs(wizardBag.uDissolve01.value - 0.4) < 1e-9);
+  assert.ok(Math.abs(birdBag.uDissolve01.value - 0.6) < 1e-9);
+  assert.equal(wizardBag.uDissolveTime.value, 13.2);
+  assert.equal(birdBag.uDissolveTime.value, 13.2);
+  assert.ok(Math.abs(lastSunStrength - 0.6) < 1e-9);
+
+  // Full Odie (odie01 = 1): wizard hidden, bird visible with cut 0, sun = 0
+  view.present(1, 14.0, true);
+  assert.equal(rig.root.visible, false);
+  assert.equal(birdGroup.visible, true);
+  assert.equal(wizardBag.uDissolve01.value, 1);
+  assert.equal(birdBag.uDissolve01.value, 0);
+  assert.equal(lastSunStrength, 0);
+
+  // Lesson hidden (onStage = false): both hidden, sun = 0
+  view.present(0, 15.0, false);
+  assert.equal(rig.root.visible, false);
+  assert.equal(birdGroup.visible, false);
+  assert.equal(lastSunStrength, 0);
+
+  // Helper dive & return curves
+  assert.equal(computeExplorerV4DiveOdie01(0), 0);
+  assert.ok(computeExplorerV4DiveOdie01(0.32) > 0 && computeExplorerV4DiveOdie01(0.32) < 1);
+  assert.equal(computeExplorerV4DiveOdie01(0.6), 1);
+
+  assert.equal(computeExplorerV4ReturnOdie01(0), 1);
+  assert.ok(computeExplorerV4ReturnOdie01(0.7) > 0 && computeExplorerV4ReturnOdie01(0.7) < 1);
+  assert.equal(computeExplorerV4ReturnOdie01(1), 0);
+
+  // hideLegacy utility hides all provided roots
+  legacyGroup.visible = true;
+  hideLegacy([legacyGroup]);
+  assert.equal(legacyGroup.visible, false);
+
+  view.dispose();
+});
+
+test('createV4TouchRoute manages ownership, ignores zero/non-finite input, clears stale v4 commands once, and supports end(true) vs end(false)', () => {
+  const nav = {
+    wizardX: 0,
+    wizardZ: 0,
+    targetWizardX: 0,
+    targetWizardZ: 0,
+  };
+  let clearCount = 0;
+  const pushed: number[] = [];
+
+  const route = createV4TouchRoute(
+    nav,
+    () => {
+      clearCount++;
+    },
+    (u) => {
+      pushed.push(u);
+      nav.targetWizardZ -= u * 2.35;
+    }
+  );
+
+  assert.equal(route.active, false);
+
+  // Ignores 0, NaN, Infinity without taking ownership
+  route.push(0);
+  route.push(Number.NaN);
+  route.push(Number.POSITIVE_INFINITY);
+  assert.equal(route.active, false);
+  assert.equal(clearCount, 0);
+  assert.equal(pushed.length, 0);
+
+  // Acquires ownership on first real input, calls clearV4Input once across repeated pushes
+  route.push(0.25);
+  route.push(0.25);
+  assert.equal(route.active, true);
+  assert.equal(clearCount, 1);
+  assert.deepEqual(pushed, [0.25, 0.25]);
+  assert.ok(Math.abs(nav.targetWizardZ - -1.175) < 1e-9);
+
+  // Remains active across idle frames while target is not yet reached
+  route.afterNavigation();
+  assert.equal(route.active, true);
+
+  // Releases ownership once arrived within 1e-6
+  nav.wizardZ = nav.targetWizardZ;
+  route.afterNavigation();
+  assert.equal(route.active, false);
+
+  // Re-acquiring calls clearV4Input again; end(true) snaps manual target to wizard pos
+  route.push(0.4);
+  assert.equal(clearCount, 2);
+  assert.equal(route.active, true);
+  route.end(true);
+  assert.equal(route.active, false);
+  assert.equal(nav.targetWizardZ, nav.wizardZ);
+
+  // end(false) preserves a newly written scripted target
+  route.push(0.4);
+  assert.equal(route.active, true);
+  route.end(false);
+  nav.targetWizardZ = -12.5;
+  assert.equal(route.active, false);
+  assert.equal(nav.targetWizardZ, -12.5);
+});
+
+interface WheelDragScenarioResult {
+  distanceM: number;
+  endX: number;
+  endZ: number;
+  peakStride: number;
+  finalStride: number;
+  triggeredConjure: boolean;
+  crossingSubjectId: string | null;
+}
+
+function simulateVirtualWheelDrag(opts: {
+  scene: 'hall' | 'chamber';
+  mode: 'original' | 'v4';
+  hz: 60 | 30;
+  dragPx: number;
+  dragDurationSec: number;
+  settleSec?: number;
+  reverseDragPx?: number;
+  reverseDurationSec?: number;
+  startZOverride?: number;
+  startXOverride?: number;
+  startYawOverride?: number;
+}): WheelDragScenarioResult {
+  const dt = 1 / opts.hz;
+  const moveSteps = Math.max(1, Math.round(opts.dragDurationSec * opts.hz));
+  const settleSteps = Math.round((opts.settleSec ?? 3.0) * opts.hz);
+  const wheelState = createVirtualScrollWheelState();
+  const v4Travel = createTravel();
+
+  const rig = opts.mode === 'v4' ? buildSyntheticV4Rig() : null;
+  const player = rig ? createExplorer(rig.root, rig.clips) : null;
+
+  let peakStride = 0;
+  let finalStride = 0;
+  let triggeredConjure = false;
+
+  if (opts.scene === 'hall') {
+    const nav = createGreatHallNavigationState();
+    if (opts.startXOverride !== undefined) {
+      nav.wizardX = opts.startXOverride;
+      nav.targetWizardX = opts.startXOverride;
+    }
+    if (opts.startZOverride !== undefined) {
+      nav.wizardZ = opts.startZOverride;
+      nav.targetWizardZ = opts.startZOverride;
+    }
+    if (opts.startYawOverride !== undefined) {
+      nav.gazeYaw = opts.startYawOverride;
+      nav.targetGazeYaw = opts.startYawOverride;
+      nav.wizardBodyYaw = opts.startYawOverride;
+    }
+
+    const startX = nav.wizardX;
+    const startZ = nav.wizardZ;
+    const v4Route = createV4TouchRoute(
+      nav,
+      () => v4Travel.reset(),
+      (u) => applyGreatHallScrollThrust(nav, u, null, { isTouchWheel: true })
+    );
+
+    const pushThrust = (thrustUnits: number) => {
+      if (Math.abs(thrustUnits) < 1e-4) return;
+      if (opts.mode === 'v4') {
+        if (nav.crossingSubjectId) return;
+        v4Route.push(thrustUnits);
+      } else {
+        applyGreatHallScrollThrust(nav, thrustUnits, null, { isTouchWheel: true });
+      }
+    };
+
+    const stepFrame = () => {
+      const prevX = nav.wizardX;
+      const prevZ = nav.wizardZ;
+      const useTouch = opts.mode === 'v4' && v4Route.active && !nav.crossingSubjectId;
+      stepGreatHallState(nav, dt, {
+        isPortraitMobile: true,
+        reducedMotion: false,
+        v4TravelMotion:
+          opts.mode === 'v4' && !useTouch
+            ? {
+                stepGoal: (_d, wx, wz) => ({ nextX: wx, nextZ: wz, requestedWorldDist: 0 }),
+                stepFree: (_d, wx, wz) => ({ nextX: wx, nextZ: wz, requestedWorldDist: 0 }),
+              }
+            : undefined,
+      });
+      if (nav.crossingSubjectId && opts.mode === 'v4') {
+        v4Route.end(false);
+        v4Travel.reset();
+      }
+      const moved = Math.hypot(nav.wizardX - prevX, nav.wizardZ - prevZ);
+      if (useTouch && !nav.crossingSubjectId) {
+        v4Route.afterNavigation();
+      }
+      if (player) {
+        const rem = Math.hypot(nav.targetWizardX - nav.wizardX, nav.targetWizardZ - nav.wizardZ);
+        const s = player.update({
+          dt,
+          distance: moved,
+          steering: (v4Route.active && rem > 0.002) || moved > 1e-4,
+          busy: false,
+          hatClear: true,
+          wideClear: true,
+        });
+        if (s) {
+          peakStride = Math.max(peakStride, s.stride);
+          finalStride = s.stride;
+        }
+      }
+    };
+
+    grabVirtualScrollWheel(wheelState);
+    for (let i = 0; i < moveSteps; i++) {
+      const out = dragVirtualScrollWheel(wheelState, -opts.dragPx / moveSteps, dt, {
+        walkingMode: true,
+      });
+      pushThrust(out.thrustUnits);
+      stepFrame();
+    }
+    releaseVirtualScrollWheel(wheelState, { walkingMode: true });
+
+    if (opts.reverseDragPx && opts.reverseDurationSec) {
+      // Allow 2 frames of forward coasting, then reverse immediately
+      for (let i = 0; i < 2; i++) {
+        const coast = stepVirtualScrollWheel(wheelState, dt, { walkingMode: true });
+        pushThrust(coast.thrustUnits);
+        stepFrame();
+      }
+      grabVirtualScrollWheel(wheelState);
+      const revSteps = Math.max(1, Math.round(opts.reverseDurationSec * opts.hz));
+      for (let i = 0; i < revSteps; i++) {
+        const out = dragVirtualScrollWheel(wheelState, opts.reverseDragPx / revSteps, dt, {
+          walkingMode: true,
+        });
+        pushThrust(out.thrustUnits);
+        stepFrame();
+      }
+      releaseVirtualScrollWheel(wheelState, { walkingMode: true });
+    }
+
+    for (let i = 0; i < settleSteps; i++) {
+      const coast = stepVirtualScrollWheel(wheelState, dt, { walkingMode: true });
+      pushThrust(coast.thrustUnits);
+      stepFrame();
+    }
+
+    player?.dispose();
+    return {
+      distanceM: Math.hypot(nav.wizardX - startX, nav.wizardZ - startZ),
+      endX: nav.wizardX,
+      endZ: nav.wizardZ,
+      peakStride,
+      finalStride,
+      triggeredConjure: false,
+      crossingSubjectId: nav.crossingSubjectId,
+    };
+  }
+
+  // Subject Chamber
+  const nav = createSubjectChamberNavigationState();
+  if (opts.startXOverride !== undefined) {
+    nav.wizardX = opts.startXOverride;
+    nav.targetWizardX = opts.startXOverride;
+  }
+  if (opts.startZOverride !== undefined) {
+    nav.wizardZ = opts.startZOverride;
+    nav.targetWizardZ = opts.startZOverride;
+  }
+  if (opts.startYawOverride !== undefined) {
+    nav.headingYaw = opts.startYawOverride;
+    nav.targetHeadingYaw = opts.startYawOverride;
+    nav.wizardBodyYaw = opts.startYawOverride;
+  }
+
+  const startX = nav.wizardX;
+  const startZ = nav.wizardZ;
+  const v4Route = createV4TouchRoute(
+    nav,
+    () => v4Travel.reset(),
+    (u) => applyChamberScrollThrust(nav, u, { isTouchWheel: true })
+  );
+
+  const pushThrust = (thrustUnits: number) => {
+    if (Math.abs(thrustUnits) < 1e-4) return;
+    if (opts.mode === 'v4') {
+      v4Route.push(thrustUnits);
+    } else {
+      applyChamberScrollThrust(nav, thrustUnits, { isTouchWheel: true });
+    }
+  };
+
+  const stepFrame = () => {
+    const prevX = nav.wizardX;
+    const prevZ = nav.wizardZ;
+    const useTouch = opts.mode === 'v4' && v4Route.active;
+    const stepRes = stepSubjectChamberState(nav, dt, {
+      isPortraitMobile: true,
+      reducedMotion: false,
+      v4TravelMotion:
+        opts.mode === 'v4' && !useTouch
+          ? {
+              stepFree: (_d, wx, wz) => ({ nextX: wx, nextZ: wz, requestedWorldDist: 0 }),
+            }
+          : undefined,
+    });
+    if (stepRes.justTriggeredConjure) {
+      triggeredConjure = true;
+      if (useTouch) v4Route.end(true);
+    }
+    const moved = Math.hypot(nav.wizardX - prevX, nav.wizardZ - prevZ);
+    if (useTouch) {
+      v4Route.afterNavigation();
+    }
+    if (player) {
+      const rem = Math.hypot(nav.targetWizardX - nav.wizardX, nav.targetWizardZ - nav.wizardZ);
+      const s = player.update({
+        dt,
+        distance: moved,
+        steering: (v4Route.active && rem > 0.002) || moved > 1e-4,
+        busy: nav.conjureState === 'conjuring',
+        hatClear: true,
+        wideClear: true,
+        staffRaise01: stepRes.staffRaise01,
+      });
+      if (s) {
+        peakStride = Math.max(peakStride, s.stride);
+        finalStride = s.stride;
+      }
+    }
+  };
+
+  grabVirtualScrollWheel(wheelState);
+  for (let i = 0; i < moveSteps; i++) {
+    const out = dragVirtualScrollWheel(wheelState, -opts.dragPx / moveSteps, dt, {
+      walkingMode: true,
+    });
+    pushThrust(out.thrustUnits);
+    stepFrame();
+  }
+  releaseVirtualScrollWheel(wheelState, { walkingMode: true });
+
+  if (opts.reverseDragPx && opts.reverseDurationSec) {
+    for (let i = 0; i < 2; i++) {
+      const coast = stepVirtualScrollWheel(wheelState, dt, { walkingMode: true });
+      pushThrust(coast.thrustUnits);
+      stepFrame();
+    }
+    grabVirtualScrollWheel(wheelState);
+    const revSteps = Math.max(1, Math.round(opts.reverseDurationSec * opts.hz));
+    for (let i = 0; i < revSteps; i++) {
+      const out = dragVirtualScrollWheel(wheelState, opts.reverseDragPx / revSteps, dt, {
+        walkingMode: true,
+      });
+      pushThrust(out.thrustUnits);
+      stepFrame();
+    }
+    releaseVirtualScrollWheel(wheelState, { walkingMode: true });
+  }
+
+  for (let i = 0; i < settleSteps; i++) {
+    const coast = stepVirtualScrollWheel(wheelState, dt, { walkingMode: true });
+    pushThrust(coast.thrustUnits);
+    stepFrame();
+  }
+
+  player?.dispose();
+  return {
+    distanceM: Math.hypot(nav.wizardX - startX, nav.wizardZ - startZ),
+    endX: nav.wizardX,
+    endZ: nav.wizardZ,
+    peakStride,
+    finalStride,
+    triggeredConjure,
+    crossingSubjectId: null,
+  };
+}
+
+test('Mobile VirtualHapticScrollWheel 64px / 0.20s drag: v4 matches original within 5% at 60Hz and 30Hz in both Great Hall and Subject Chamber', () => {
+  const cases: Array<{ scene: 'hall' | 'chamber'; hz: 60 | 30 }> = [
+    { scene: 'hall', hz: 60 },
+    { scene: 'hall', hz: 30 },
+    { scene: 'chamber', hz: 60 },
+    { scene: 'chamber', hz: 30 },
+  ];
+
+  for (const c of cases) {
+    const orig = simulateVirtualWheelDrag({
+      scene: c.scene,
+      mode: 'original',
+      hz: c.hz,
+      dragPx: 64,
+      dragDurationSec: 0.2,
+    });
+    const v4 = simulateVirtualWheelDrag({
+      scene: c.scene,
+      mode: 'v4',
+      hz: c.hz,
+      dragPx: 64,
+      dragDurationSec: 0.2,
+    });
+
+    assert.ok(
+      orig.distanceM > 1.5 && orig.distanceM < 2.2,
+      `${c.scene} ${c.hz}Hz original expected ~1.85m, got ${orig.distanceM.toFixed(4)}m`
+    );
+    const relDiff = Math.abs(v4.distanceM - orig.distanceM) / orig.distanceM;
+    assert.ok(
+      relDiff <= 0.05,
+      `${c.scene} ${c.hz}Hz mismatch: orig=${orig.distanceM.toFixed(4)}m vs v4=${v4.distanceM.toFixed(4)}m (diff ${(relDiff * 100).toFixed(2)}%)`
+    );
+    assert.ok(v4.peakStride > 0.5, `${c.scene} ${c.hz}Hz v4 should enter walk stride, got ${v4.peakStride}`);
+    assert.ok(
+      v4.finalStride < 0.02,
+      `${c.scene} ${c.hz}Hz v4 should return cleanly to idle, got ${v4.finalStride}`
+    );
+  }
+});
+
+test('Mobile VirtualHapticScrollWheel slow drags, short flicks, immediate reversal, archway pad guard, and Subject Chamber center-circle conjure', () => {
+  // 1. Slow drag (16 px over 0.40 s)
+  const slowOrig = simulateVirtualWheelDrag({
+    scene: 'hall',
+    mode: 'original',
+    hz: 60,
+    dragPx: 16,
+    dragDurationSec: 0.4,
+  });
+  const slowV4 = simulateVirtualWheelDrag({
+    scene: 'hall',
+    mode: 'v4',
+    hz: 60,
+    dragPx: 16,
+    dragDurationSec: 0.4,
+  });
+  assert.ok(slowOrig.distanceM > 0.35 && slowOrig.distanceM < 0.6);
+  assert.ok(Math.abs(slowV4.distanceM - slowOrig.distanceM) / slowOrig.distanceM <= 0.05);
+
+  // 2. Short brisk flick (96 px over 0.08 s -> triggers walking flywheel coast)
+  const flickOrig = simulateVirtualWheelDrag({
+    scene: 'hall',
+    mode: 'original',
+    hz: 60,
+    dragPx: 96,
+    dragDurationSec: 0.08,
+  });
+  const flickV4 = simulateVirtualWheelDrag({
+    scene: 'hall',
+    mode: 'v4',
+    hz: 60,
+    dragPx: 96,
+    dragDurationSec: 0.08,
+  });
+  assert.ok(flickOrig.distanceM > 2.2);
+  assert.ok(Math.abs(flickV4.distanceM - flickOrig.distanceM) / flickOrig.distanceM <= 0.05);
+
+  // 3. Immediate reversal during forward glide
+  const revOrig = simulateVirtualWheelDrag({
+    scene: 'hall',
+    mode: 'original',
+    hz: 60,
+    dragPx: 64,
+    dragDurationSec: 0.2,
+    reverseDragPx: 64,
+    reverseDurationSec: 0.2,
+  });
+  const revV4 = simulateVirtualWheelDrag({
+    scene: 'hall',
+    mode: 'v4',
+    hz: 60,
+    dragPx: 64,
+    dragDurationSec: 0.2,
+    reverseDragPx: 64,
+    reverseDurationSec: 0.2,
+  });
+  assert.ok(Math.abs(revV4.endZ - revOrig.endZ) < 0.05);
+
+  // 4. Subject Chamber forward drag into center sigil circle triggers conjure & stops
+  const chamberConjureV4 = simulateVirtualWheelDrag({
+    scene: 'chamber',
+    mode: 'v4',
+    hz: 60,
+    dragPx: 110,
+    dragDurationSec: 0.25,
+    startXOverride: CHAMBER_SIGIL_X,
+    startZOverride: CHAMBER_SIGIL_Z + 3.2,
+    startYawOverride: 0,
+  });
+  assert.equal(chamberConjureV4.triggeredConjure, true, 'Forward mobile drag into center circle should trigger conjure');
+  assert.ok(
+    Math.hypot(chamberConjureV4.endX - CHAMBER_SIGIL_X, chamberConjureV4.endZ - CHAMBER_SIGIL_Z) < 2.1,
+    'Wizard should stop at the center sigil circle after conjure triggers'
+  );
+});
+
+test('commitManualCrossing triggers only on inward sill motion and respects existing locks', () => {
+  const biology = GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === 'biology')!;
+  const bigHistory = GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === 'bighistory')!;
+
+  // Standing still on right sill -> no trigger
+  const navStill = createGreatHallNavigationState();
+  navStill.wizardX = 6.45;
+  navStill.wizardZ = biology.worldZ;
+  commitManualCrossing(navStill, 6.45, biology);
+  assert.equal(navStill.crossingSubjectId, null);
+
+  // Backing away from right sill -> no trigger
+  const navBack = createGreatHallNavigationState();
+  navBack.wizardX = 6.40;
+  navBack.wizardZ = biology.worldZ;
+  commitManualCrossing(navBack, 6.50, biology);
+  assert.equal(navBack.crossingSubjectId, null);
+
+  // Moving inward across right sill -> triggers Biology
+  const navRight = createGreatHallNavigationState();
+  navRight.wizardX = 6.42;
+  navRight.wizardZ = biology.worldZ;
+  commitManualCrossing(navRight, 6.32, biology);
+  assert.equal(navRight.crossingSubjectId, 'biology');
+
+  // Moving inward across left sill -> triggers Big History
+  const navLeft = createGreatHallNavigationState();
+  navLeft.wizardX = -6.42;
+  navLeft.wizardZ = bigHistory.worldZ;
+  commitManualCrossing(navLeft, -6.32, bigHistory);
+  assert.equal(navLeft.crossingSubjectId, 'bighistory');
+
+  // Existing autoGlide lock blocks manual crossing override
+  const navGlide = createGreatHallNavigationState();
+  navGlide.wizardX = 6.42;
+  navGlide.wizardZ = biology.worldZ;
+  navGlide.autoGlideSubjectId = 'physics';
+  commitManualCrossing(navGlide, 6.32, biology);
+  assert.equal(navGlide.crossingSubjectId, null);
+});
+
+function runV4GreatHallWalkThrough(opts: {
+  startX: number;
+  startZ: number;
+  startYaw: number;
+  hz: 60 | 30;
+  drags: Array<{ px: number; durationSec: number; pauseAfterSec?: number }>;
+  returningFromSubjectId?: GreatHallArchwaySpec['subjectId'];
+}) {
+  const dt = 1 / opts.hz;
+  const nav = createGreatHallNavigationState(opts.returningFromSubjectId);
+  nav.wizardX = opts.startX;
+  nav.wizardZ = opts.startZ;
+  nav.targetWizardX = opts.startX;
+  nav.targetWizardZ = opts.startZ;
+  nav.gazeYaw = opts.startYaw;
+  nav.targetGazeYaw = opts.startYaw;
+  nav.wizardBodyYaw = opts.startYaw;
+
+  const wheelState = createVirtualScrollWheelState();
+  const v4Travel = createTravel();
+  const v4Route = createV4TouchRoute(
+    nav,
+    () => v4Travel.reset(),
+    (u) => applyGreatHallScrollThrust(nav, u, null, { isTouchWheel: true })
+  );
+
+  let dispatchedEntry: string | null = null;
+  let dispatchCount = 0;
+  let lastAimed: ReturnType<typeof stepGreatHallState>['aimed'] = null;
+  let routeActiveAfterCrossing: boolean | null = null;
+
+  const pushThrust = (u: number) => {
+    if (Math.abs(u) < 1e-4 || nav.crossingSubjectId) return;
+    v4Route.push(u);
+  };
+
+  const stepOneFrame = () => {
+    const useTouch = v4Route.active && !nav.crossingSubjectId;
+    let remDt = dt;
+    let accCompleted: string | null = null;
+    let res!: ReturnType<typeof stepGreatHallState>;
+    while (remDt > 1e-5) {
+      const subDt = Math.min(0.045, remDt);
+      res = stepGreatHallState(nav, subDt, {
+        isPortraitMobile: true,
+        reducedMotion: false,
+        v4TravelMotion: !useTouch
+          ? {
+              stepGoal: (_d, wx, wz) => ({ nextX: wx, nextZ: wz, requestedWorldDist: 0 }),
+              stepFree: (_d, wx, wz) => ({ nextX: wx, nextZ: wz, requestedWorldDist: 0 }),
+            }
+          : undefined,
+      });
+      if (nav.crossingSubjectId) {
+        v4Route.end(false);
+        v4Travel.reset();
+        routeActiveAfterCrossing = v4Route.active;
+      }
+      if (res.completedEntrySubjectId) accCompleted = res.completedEntrySubjectId;
+      remDt -= subDt;
+    }
+    if (useTouch && !nav.crossingSubjectId) {
+      v4Route.afterNavigation();
+    }
+    lastAimed = res.aimed;
+    if (accCompleted && !dispatchedEntry) {
+      dispatchedEntry = accCompleted;
+      dispatchCount++;
+    }
+  };
+
+  // First keep player still for 0.3s to verify prompt & no premature room entry
+  for (let i = 0; i < Math.round(0.3 * opts.hz); i++) {
+    stepOneFrame();
+  }
+  const stationaryAimed = lastAimed as ReturnType<typeof stepGreatHallState>['aimed'];
+  const stationaryCrossing = nav.crossingSubjectId;
+  const stationaryCompleted = dispatchedEntry as string | null;
+
+  for (const drag of opts.drags) {
+    const moveSteps = Math.max(1, Math.round(drag.durationSec * opts.hz));
+    grabVirtualScrollWheel(wheelState);
+    for (let i = 0; i < moveSteps; i++) {
+      // Negative deltaPxY rolls wheel upward (forward); positive rolls downward (backward)
+      const out = dragVirtualScrollWheel(wheelState, -drag.px / moveSteps, dt, {
+        walkingMode: true,
+      });
+      pushThrust(out.thrustUnits);
+      stepOneFrame();
+    }
+    releaseVirtualScrollWheel(wheelState, { walkingMode: true });
+
+    const pauseSteps = Math.round((drag.pauseAfterSec ?? 1.8) * opts.hz);
+    for (let i = 0; i < pauseSteps; i++) {
+      const coast = stepVirtualScrollWheel(wheelState, dt, { walkingMode: true });
+      pushThrust(coast.thrustUnits);
+      stepOneFrame();
+    }
+  }
+
+  return {
+    nav,
+    stationaryAimed,
+    stationaryCrossing,
+    stationaryCompleted,
+    dispatchedEntry,
+    dispatchCount,
+    routeActiveAfterCrossing,
+  };
+}
+
+test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 archways, continuous/off-center/stop-resume/fast-flick, non-triggers, desktop drive, and return + re-entry', () => {
+  // 1. Biology centered approach (x = 5.55, z = -13.5, gazeYaw = -pi/2) at 60Hz & 30Hz
+  for (const hz of [60, 30] as const) {
+    const bio = runV4GreatHallWalkThrough({
+      startX: 5.55,
+      startZ: -13.5,
+      startYaw: -Math.PI / 2,
+      hz,
+      drags: [{ px: 64, durationSec: 0.2, pauseAfterSec: 2.2 }],
+    });
+    assert.equal(bio.stationaryAimed?.archway.subjectId, 'biology');
+    assert.equal(bio.stationaryAimed?.readyForScrollEntry, true);
+    assert.equal(bio.stationaryCrossing, null, `Biology ${hz}Hz must stay closed while stationary`);
+    assert.equal(bio.stationaryCompleted, null);
+    assert.equal(bio.dispatchedEntry, 'biology', `Biology ${hz}Hz drag must complete Biology entry`);
+    assert.equal(bio.dispatchCount, 1, `Biology ${hz}Hz must dispatch strictly one entry`);
+    assert.equal(bio.routeActiveAfterCrossing, false, 'Touch route must release once crossing begins');
+  }
+
+  // 2. All 8 archways using their actual positions and sides
+  for (const arch of GREAT_HALL_ARCHWAYS) {
+    const padX = arch.side === 'left' ? -5.55 : 5.55;
+    const facingYaw = arch.side === 'left' ? Math.PI / 2 : -Math.PI / 2;
+    const run = runV4GreatHallWalkThrough({
+      startX: padX,
+      startZ: arch.worldZ,
+      startYaw: facingYaw,
+      hz: 60,
+      drags: [{ px: 64, durationSec: 0.2, pauseAfterSec: 2.2 }],
+    });
+    assert.equal(run.stationaryCrossing, null, `${arch.subjectId} must stay closed while standing on pad`);
+    assert.equal(run.dispatchedEntry, arch.subjectId, `${arch.subjectId} must enter on 64px forward wheel drag`);
+    assert.equal(run.dispatchCount, 1);
+  }
+
+  // 3. Continuous approach from outside the pad (x = 2.6 -> straight through pad & sill into Biology)
+  const continuous = runV4GreatHallWalkThrough({
+    startX: 2.6,
+    startZ: -13.5,
+    startYaw: -Math.PI / 2,
+    hz: 60,
+    drags: [
+      { px: 96, durationSec: 0.22, pauseAfterSec: 0.05 },
+      { px: 96, durationSec: 0.22, pauseAfterSec: 2.2 },
+    ],
+  });
+  assert.equal(continuous.dispatchedEntry, 'biology', 'Continuous approach from outside pad must enter without extra tap');
+  assert.equal(continuous.dispatchCount, 1);
+
+  // 4. Stopping short on the pad, then resuming into Biology
+  const stopResume = runV4GreatHallWalkThrough({
+    startX: 4.1,
+    startZ: -13.5,
+    startYaw: -Math.PI / 2,
+    hz: 60,
+    drags: [
+      { px: 52, durationSec: 0.25, pauseAfterSec: 1.5 }, // settles near x = 5.6 (on pad, before sill)
+      { px: 64, durationSec: 0.2, pauseAfterSec: 2.2 }, // resumes across 6.38m sill
+    ],
+  });
+  assert.equal(stopResume.dispatchedEntry, 'biology', 'Stopping short then resuming must complete entry');
+  assert.equal(stopResume.dispatchCount, 1);
+
+  // 5. Slightly off-center approach (z = -13.5 + 0.85 within ±1.85m sill width)
+  const offCenter = runV4GreatHallWalkThrough({
+    startX: 5.55,
+    startZ: -13.5 + 0.85,
+    startYaw: -Math.PI / 2,
+    hz: 60,
+    drags: [{ px: 64, durationSec: 0.2, pauseAfterSec: 2.2 }],
+  });
+  assert.equal(offCenter.dispatchedEntry, 'biology', 'Slightly off-center sill approach must still enter');
+
+  // 6. Fast drag / flick at 30Hz (bounded substeps ensure no tunneling)
+  const fastFlick = runV4GreatHallWalkThrough({
+    startX: 4.9,
+    startZ: -13.5,
+    startYaw: -Math.PI / 2,
+    hz: 30,
+    drags: [{ px: 128, durationSec: 0.08, pauseAfterSec: 2.2 }],
+  });
+  assert.equal(fastFlick.dispatchedEntry, 'biology', 'Fast flick at 30Hz must register sill and enter');
+  assert.equal(fastFlick.dispatchCount, 1);
+
+  // 7. Negative checks: walking past, backing away, pushing into solid wall NEVER trigger entry
+  const walkPast = runV4GreatHallWalkThrough({
+    startX: 5.2,
+    startZ: -10.5,
+    startYaw: 0, // facing -Z along the aisle past Biology (-13.5)
+    hz: 60,
+    drags: [
+      { px: 96, durationSec: 0.25, pauseAfterSec: 0.4 },
+      { px: 96, durationSec: 0.25, pauseAfterSec: 1.5 },
+    ],
+  });
+  assert.equal(walkPast.dispatchedEntry, null, 'Walking past Biology down the aisle must stay in Hall');
+
+  const backAway = runV4GreatHallWalkThrough({
+    startX: 5.55,
+    startZ: -13.5,
+    startYaw: -Math.PI / 2,
+    hz: 60,
+    drags: [{ px: -64, durationSec: 0.2, pauseAfterSec: 1.5 }], // downward drag = backward
+  });
+  assert.equal(backAway.dispatchedEntry, null, 'Backing away from Biology must stay in Hall');
+  assert.ok(backAway.nav.wizardX < 4.5, 'Backing away should move into the nave');
+
+  const solidWall = runV4GreatHallWalkThrough({
+    startX: 5.2,
+    startZ: -20.5, // solid limestone wall midway between Biology (-13.5) and Physics (-27.5)
+    startYaw: -Math.PI / 2, // facing +X directly into solid wall
+    hz: 60,
+    drags: [{ px: 96, durationSec: 0.2, pauseAfterSec: 1.5 }],
+  });
+  assert.equal(solidWall.dispatchedEntry, null, 'Pushing into solid wall must not trigger any room');
+  assert.ok(solidWall.nav.wizardX <= 5.56, 'Solid wall clamp must hold at aisle half-width');
+
+  // 8. Desktop / keyboard / stick v4TravelMotion walk-through across sill
+  const navDrive = createGreatHallNavigationState();
+  navDrive.wizardX = 5.55;
+  navDrive.wizardZ = -13.5;
+  navDrive.targetWizardX = 5.55;
+  navDrive.targetWizardZ = -13.5;
+  navDrive.gazeYaw = -Math.PI / 2;
+  navDrive.targetGazeYaw = -Math.PI / 2;
+  navDrive.wizardBodyYaw = -Math.PI / 2;
+  const driveTravel = createTravel();
+  let driveCompleted: string | null = null;
+  for (let i = 0; i < 180; i++) {
+    const dt = 1 / 60;
+    const nowSec = i * dt;
+    const step = stepGreatHallState(navDrive, dt, {
+      v4TravelMotion: {
+        stepGoal: (_d, wx, wz) => ({ nextX: wx, nextZ: wz, requestedWorldDist: 0 }),
+        stepFree: (dtStep, wx, wz, yaw) => {
+          const s = driveTravel.step({
+            dt: dtStep,
+            now: nowSec,
+            mode: 'drive',
+            x: -Math.sin(yaw),
+            z: -Math.cos(yaw),
+            amount: 1,
+          });
+          return { nextX: wx + s.x, nextZ: wz + s.z, requestedWorldDist: s.meters };
+        },
+      },
+    });
+    if (step.completedEntrySubjectId && !driveCompleted) {
+      driveCompleted = step.completedEntrySubjectId;
+    }
+  }
+  assert.equal(driveCompleted, 'biology', 'Desktop/keyboard v4TravelMotion drive must walk straight into Biology');
+
+  // 9. Return to Hall and re-entry allows a clean fresh crossing
+  const returned = createGreatHallNavigationState('biology');
+  assert.equal(returned.crossingSubjectId, null);
+  assert.equal(clampToGreatHallFloor(returned.wizardX, returned.wizardZ).insidePortalArchway, null);
+  const reentry = runV4GreatHallWalkThrough({
+    startX: 5.55,
+    startZ: -13.5,
+    startYaw: -Math.PI / 2,
+    hz: 60,
+    returningFromSubjectId: 'biology',
+    drags: [{ px: 64, durationSec: 0.2, pauseAfterSec: 2.2 }],
+  });
+  assert.equal(reentry.dispatchedEntry, 'biology', 'Returning to Hall must allow clean re-entry');
+  assert.equal(reentry.dispatchCount, 1);
+});
+
+test('v4 idle gesture scheduler (createExplorer & explorerState): 40 starts = 10 each, no adjacent repeats, 30-35s start-to-start incl. 9s IdleHat, activity reset, clearance, testOnce, and reducedMotion', () => {
+  const durations: Record<Gesture, number> = {
+    IdleBeard: 5.45,
+    IdleStaff: 3.4,
+    IdleHat: 9.0,
+    IdleBack: 5.85,
+  };
+
+  // Deterministic LCG PRNG in [0, 1)
+  const makeRng = (seedInit: number) => {
+    let s = seedInit >>> 0;
+    return () => {
+      s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+      return s / 0x100000000;
+    };
+  };
+
+  const dt = 0.05; // 20 Hz simulation tick
+
+  // 1. Actual createExplorer controller (shared by Great Hall and all 8 Subject rooms) over 40 automatic starts in open space
+  {
+    const origRandom = Math.random;
+    Math.random = makeRng(20261215);
+    try {
+      const { root, clips } = buildSyntheticV4Rig();
+      const player = createExplorer(root, clips);
+      const starts: Array<{ gesture: Gesture; time: number }> = [];
+      let prevGesture: Gesture | undefined;
+      let simTime = 0;
+
+      while (starts.length < 40 && simTime < 2000) {
+        simTime += dt;
+        const sample = player.update({
+          dt,
+          distance: 0,
+          steering: false,
+          busy: false,
+          wideClear: true,
+          hatClear: true,
+          reducedMotion: false,
+        });
+        assert.ok(sample, 'createExplorer.update must return a sample for positive dt');
+        if (sample.gesture && sample.gesture !== prevGesture) {
+          starts.push({ gesture: sample.gesture, time: simTime });
+        }
+        prevGesture = sample.gesture;
+      }
+
+      assert.equal(starts.length, 40, 'Should observe 40 automatic starts in open space');
+
+      // Exact balance: 10 of each gesture
+      const counts: Record<Gesture, number> = {
+        IdleBeard: 0,
+        IdleStaff: 0,
+        IdleHat: 0,
+        IdleBack: 0,
+      };
+      for (const s of starts) counts[s.gesture]++;
+      assert.deepEqual(counts, {
+        IdleBeard: 10,
+        IdleStaff: 10,
+        IdleHat: 10,
+        IdleBack: 10,
+      });
+
+      // Zero adjacent repeats across all 40 starts (including across 4-gesture round boundaries)
+      for (let i = 1; i < starts.length; i++) {
+        assert.notEqual(
+          starts[i]!.gesture,
+          starts[i - 1]!.gesture,
+          `Adjacent repeat at index ${i}: ${starts[i]!.gesture}`
+        );
+      }
+
+      // First wait and every subsequent start-to-start interval within [30, 35] s to the nearest tick
+      assert.ok(
+        starts[0]!.time >= 30 - 1e-6 && starts[0]!.time <= 35 + dt + 1e-6,
+        `First start ${starts[0]!.time.toFixed(3)}s outside 30-35s`
+      );
+      let hatFollowedChecked = 0;
+      for (let i = 1; i < starts.length; i++) {
+        const delta = starts[i]!.time - starts[i - 1]!.time;
+        assert.ok(
+          delta >= 30 - 1e-6 && delta <= 35 + dt + 1e-6,
+          `Interval ${i} after ${starts[i - 1]!.gesture} was ${delta.toFixed(3)}s (expected 30-35s)`
+        );
+        if (starts[i - 1]!.gesture === 'IdleHat') {
+          hatFollowedChecked++;
+          assert.ok(
+            delta <= 35 + dt + 1e-6,
+            `9s IdleHat must not extend start-to-start interval beyond 35s (got ${delta.toFixed(3)}s)`
+          );
+        }
+      }
+      assert.ok(hatFollowedChecked >= 9, 'Must explicitly verify start-to-start intervals following 9s IdleHat');
+    } finally {
+      Math.random = origRandom;
+    }
+  }
+
+  const idleFrame = (
+    overrides: Partial<{
+      dt: number;
+      distance: number;
+      steering: boolean;
+      busy: boolean;
+      wideClear: boolean;
+      hatClear: boolean;
+      reducedMotion: boolean;
+      testOnce: Gesture;
+    }> = {}
+  ) => ({
+    dt,
+    distance: 0,
+    steering: false,
+    busy: false,
+    wideClear: true,
+    hatClear: true,
+    reducedMotion: false,
+    ...overrides,
+  });
+
+  // 2. Any of the 4 gestures can go first (no special first-gesture restriction)
+  {
+    const firstSeen = new Set<Gesture>();
+    for (let seed = 1; seed <= 80 && firstSeen.size < 4; seed++) {
+      const st = explorerState(durations, makeRng(seed * 7919));
+      for (let i = 0; i < 800; i++) {
+        const s = st.sample(idleFrame());
+        if (s?.gesture) {
+          firstSeen.add(s.gesture);
+          break;
+        }
+      }
+    }
+    assert.deepEqual(
+      [...firstSeen].sort(),
+      ['IdleBack', 'IdleBeard', 'IdleHat', 'IdleStaff'],
+      'All four gestures must be eligible to go first'
+    );
+  }
+
+  // 3. Explicit worst-case check: 9-second IdleHat with fixed random starts next gesture at start-to-start interval (not +9s)
+  {
+    const st = explorerState(durations, () => 0.51); // 0.51 -> interval = 32.55s; picks index 2 ('IdleHat') first!
+    let t = 0;
+    const starts: Array<{ gesture: Gesture; time: number }> = [];
+    let prev: Gesture | undefined;
+    while (starts.length < 2 && t < 100) {
+      t += dt;
+      const s = st.sample(idleFrame());
+      if (s?.gesture && s.gesture !== prev) starts.push({ gesture: s.gesture, time: t });
+      prev = s?.gesture;
+    }
+    assert.equal(starts[0]!.gesture, 'IdleHat');
+    const gapAfterHat = starts[1]!.time - starts[0]!.time;
+    assert.ok(
+      Math.abs(gapAfterHat - 32.55) <= dt + 1e-6,
+      `Expected ~32.55s start-to-start after 9s IdleHat, got ${gapAfterHat.toFixed(3)}s`
+    );
+  }
+
+  // 4. Moving before the deadline starts a fresh 30-35s wait (and busy/steering do not queue missed gestures)
+  {
+    const st = explorerState(durations, () => 0.0); // deterministic 30.0s intervals
+    let t = 0;
+    let firstStart: number | null = null;
+    // Stay idle for 25s -> must NOT trigger
+    for (let i = 0; i < Math.round(25 / dt); i++) {
+      t += dt;
+      const s = st.sample(idleFrame());
+      assert.equal(s?.gesture, undefined, `Must not fire at ${t.toFixed(2)}s`);
+    }
+    // Walk for 1s -> resets idle clock and picks fresh interval
+    for (let i = 0; i < Math.round(1 / dt); i++) {
+      t += dt;
+      const s = st.sample(idleFrame({ distance: dt * 1.4 }));
+      assert.equal(s?.gesture, undefined);
+    }
+    const stoppedAt = t;
+    // Remain idle until first gesture fires (must wait fresh ~30s after stopping, NOT fire at t=30s)
+    for (let i = 0; i < Math.round(45 / dt); i++) {
+      t += dt;
+      const s = st.sample(idleFrame());
+      if (s?.gesture) {
+        firstStart = t;
+        break;
+      }
+    }
+    assert.ok(firstStart !== null, 'Gesture should fire after fresh wait');
+    const waitedAfterStop = firstStart - stoppedAt;
+    assert.ok(
+      waitedAfterStop >= 30 - 1e-6 && waitedAfterStop <= 30.5,
+      `Fresh wait after stopping should be ~30s, got ${waitedAfterStop.toFixed(3)}s (total t=${firstStart.toFixed(2)}s)`
+    );
+
+    // Steering/busy over 40s must not queue a missed gesture on release
+    const stBusy = explorerState(durations, () => 0.0);
+    for (let i = 0; i < Math.round(40 / dt); i++) {
+      const s = stBusy.sample(idleFrame({ busy: true }));
+      assert.equal(s?.gesture, undefined);
+    }
+    for (let i = 0; i < Math.round(20 / dt); i++) {
+      const s = stBusy.sample(idleFrame({ busy: false }));
+      assert.equal(s?.gesture, undefined, 'No missed gesture may fire immediately after busy ends');
+    }
+  }
+
+  // 5. Limited space suppresses unsafe gestures and refills safely without consecutive repeats
+  {
+    // Both hatClear=false and wideClear=false -> only IdleBeard & IdleStaff
+    const tight = explorerState(durations, makeRng(42));
+    const tightStarts: Gesture[] = [];
+    let prev: Gesture | undefined;
+    for (let i = 0; i < Math.round(450 / dt) && tightStarts.length < 12; i++) {
+      const s = tight.sample(idleFrame({ wideClear: false, hatClear: false }));
+      if (s?.gesture && s.gesture !== prev) tightStarts.push(s.gesture);
+      prev = s?.gesture;
+    }
+    assert.equal(tightStarts.length, 12);
+    for (let i = 0; i < tightStarts.length; i++) {
+      assert.ok(
+        tightStarts[i] === 'IdleBeard' || tightStarts[i] === 'IdleStaff',
+        `Unsafe gesture ${tightStarts[i]} fired in tight space`
+      );
+      if (i > 0) assert.notEqual(tightStarts[i], tightStarts[i - 1], 'No adjacent repeats in tight space');
+    }
+
+    // hatClear=true, wideClear=false -> IdleBack suppressed, IdleHat allowed
+    const hatOnly = explorerState(durations, makeRng(99));
+    const hatOnlyStarts: Gesture[] = [];
+    let prevHat: Gesture | undefined;
+    for (let i = 0; i < Math.round(500 / dt) && hatOnlyStarts.length < 12; i++) {
+      const s = hatOnly.sample(idleFrame({ wideClear: false, hatClear: true }));
+      if (s?.gesture && s.gesture !== prevHat) hatOnlyStarts.push(s.gesture);
+      prevHat = s?.gesture;
+    }
+    assert.equal(hatOnlyStarts.length, 12);
+    assert.ok(!hatOnlyStarts.includes('IdleBack'), 'IdleBack must be suppressed when wideClear=false');
+    assert.ok(hatOnlyStarts.includes('IdleHat'), 'IdleHat must be allowed when hatClear=true');
+    for (let i = 1; i < hatOnlyStarts.length; i++) {
+      assert.notEqual(hatOnlyStarts[i], hatOnlyStarts[i - 1], 'No adjacent repeats when hatClear=true');
+    }
+  }
+
+  // 6. Developer testOnce immediate previews and reducedMotion suppression
+  {
+    const st = explorerState(durations, makeRng(7));
+    // Unsafe testOnce is ignored
+    const blocked = st.sample(idleFrame({ wideClear: false, hatClear: false, testOnce: 'IdleBack' }));
+    assert.equal(blocked?.gesture, undefined, 'testOnce must still obey clearance checks');
+
+    // Safe testOnce triggers immediately without waiting 30s
+    const immediate = st.sample(idleFrame({ testOnce: 'IdleHat' }));
+    assert.equal(immediate?.gesture, 'IdleHat', 'Safe testOnce must trigger immediately');
+
+    // Reduced motion suppresses automatic gestures and interrupts active gesture smoothly
+    let active: Gesture | undefined = immediate?.gesture;
+    let interruptedCleanly = false;
+    for (let i = 0; i < Math.round(12 / dt); i++) {
+      const s = st.sample(idleFrame({ reducedMotion: true }));
+      if (active && !s?.gesture) {
+        interruptedCleanly = true;
+        break;
+      }
+      active = s?.gesture;
+    }
+    assert.equal(interruptedCleanly, true, 'reducedMotion must smoothly recover active gesture to idle');
+
+    // Stay in reducedMotion for 45s -> zero automatic starts
+    for (let i = 0; i < Math.round(45 / dt); i++) {
+      const s = st.sample(idleFrame({ reducedMotion: true }));
+      assert.equal(s?.gesture, undefined, 'reducedMotion must suppress automatic gestures');
+    }
+  }
+});
+
+
+

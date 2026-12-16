@@ -28,8 +28,33 @@ import {
   GREAT_HALL_ARCHWAYS,
   clampHall,
   shortestAngleDelta,
+  type ExplorerMotionAdapter,
   type PortalNeonIconId,
 } from './greatHallMath';
+import {
+  getDevGlbSessionState,
+  isDevGlbSessionActive,
+} from './devGlbTestSession';
+import {
+  GreatHallGlbCharacterRuntime,
+  ensureBundledOdysseusV4Loaded,
+  subscribeBundledOdysseusV4,
+  type HallGlbRuntimeSnapshot,
+} from './greatHallGlbCharacterRuntime';
+import {
+  computeBodyLocalFocus,
+  computeSubjectChamberClearance,
+  type Focus,
+  type Gesture,
+} from './odysseusExplorerV3';
+import {
+  computeExplorerV4DiveOdie01,
+  computeExplorerV4ReturnOdie01,
+  createTravel,
+  createV4TouchRoute,
+  hideLegacy,
+} from './odysseusExplorerV4';
+import { ODYSSEUS_V4_ASSET_REL_PATH } from './odysseusV4Release';
 import {
   createPortalNeonIconTexture,
   paintSubjectVistaOverlay,
@@ -71,6 +96,7 @@ import {
   type ChamberConjureState,
   type SubjectChamberCameraPose,
   type SubjectChamberNavigationState,
+  type V4ChamberTravelAdapter,
 } from './subjectChamberMath';
 
 export interface ProjectedChamberCardNode {
@@ -123,6 +149,12 @@ export interface SubjectChamberFrameTelemetry {
   transfigurationCardIndex: number | null;
   portalVeilAlpha: number;
   wizardRenderedVisible: boolean;
+  /** True once the active Odysseus v4 avatar (or dev-only override) is mounted and ready to reveal. */
+  avatarReady: boolean;
+  /** True when the Explorer v4 avatar runtime is currently active on this frame. */
+  isV4Active: boolean;
+  /** Present in development builds when the opt-in local GLB test panel is active. */
+  devGlb?: HallGlbRuntimeSnapshot | null;
 }
 
 export interface SubjectChamberWebglStageOptions {
@@ -133,6 +165,7 @@ export interface SubjectChamberWebglStageOptions {
   worldVistaUrl: string;
   preloadedVistaImage?: HTMLImageElement | null;
   hallTextureUrls: GreatHallMaterialUrls;
+  bundledV4ModelUrl?: string;
   initiallyConjured?: boolean;
   returningFromCardIndex?: number | null;
   onReturnTransfigurationComplete?: () => void;
@@ -176,6 +209,19 @@ export interface SubjectChamberWebglStageHandle {
   ) => { cardIndex: number; distanceM: number } | null;
   getState: () => Readonly<SubjectChamberNavigationState>;
   requestRender: () => void;
+  isV4Active: () => boolean;
+  applyV4Wheel: (signedModelMeters: number, nowSec: number) => void;
+  setV4Drive: (right: number, forward: number, active: boolean) => void;
+  resetV4Travel: () => void;
+  /** Dev-only opt-in Subject Chamber GLB character swapper hooks (no-ops outside DEV). */
+  loadDevGlbFile?: (file: File) => Promise<HallGlbRuntimeSnapshot | null>;
+  setDevGlbEnabled?: (enabled: boolean) => void;
+  setDevGlbMeasuredPace?: (enabled: boolean) => void;
+  setDevGlbUniformScale?: (scale: number) => void;
+  triggerDevGlbGesture?: (gesture: Gesture) => boolean;
+  restoreDevOriginalWizard?: () => void;
+  getDevGlbSnapshot?: () => HallGlbRuntimeSnapshot | null;
+  isDevGlbV4Active?: () => boolean;
   dispose: () => void;
 }
 
@@ -1750,8 +1796,56 @@ export function mountSubjectChamberWebglStage(
     timeSec: 0,
   });
 
+  const bundledV4Url = options.bundledV4ModelUrl ?? `./${ODYSSEUS_V4_ASSET_REL_PATH}`;
+  const isDevSessionOverride = () => import.meta.env.DEV && isDevGlbSessionActive();
+  const isDevRollbackToLegacy = () =>
+    isDevSessionOverride() && getDevGlbSessionState().forceLegacyOriginal;
+
   let wizardVisible = options.wizardVisible !== false;
-  odysseusRig.group.visible = wizardVisible;
+  let stageLoopReady = false;
+  let devGlbRuntime: GreatHallGlbCharacterRuntime | null = null;
+  let devGlbRuntimePromise: Promise<GreatHallGlbCharacterRuntime | null> | null = null;
+
+  const createChamberCharacterRuntime = (): GreatHallGlbCharacterRuntime =>
+    new GreatHallGlbCharacterRuntime(
+      scene,
+      isSoftwareGl,
+      () => {
+        if (stageLoopReady) requestRender();
+      },
+      {
+        legacyRoots: [odysseusRig.group],
+        birdRoot: odieRig.group,
+        setBirdCut: (gone: number, clock: number) => {
+          odieRig.dissolveBag.uDissolve01.value = gone;
+          odieRig.dissolveBag.uDissolveTime.value = clock;
+        },
+        sunLightBaseIntensity: 1.55,
+        sunHaloBaseOpacity: 0.72,
+      }
+    );
+
+  // Hide legacy procedural wizard and mount cached bundled v4 (or dev override) SYNCHRONOUSLY
+  // before shader prewarm and frame 0 (zero repeated downloads, zero legacy wizard flash!).
+  const suppressLegacyOnMount = !isDevRollbackToLegacy();
+  devGlbRuntime = createChamberCharacterRuntime();
+  if (suppressLegacyOnMount) {
+    hideLegacy([odysseusRig.group]);
+    if (odysseusRig.staffPointLight) {
+      odysseusRig.staffPointLight.intensity = 0;
+    }
+    if (isDevSessionOverride() && getDevGlbSessionState().cachedAsset) {
+      if (!devGlbRuntime.mountFromSessionTemplateIfAvailable()) {
+        void devGlbRuntime.hydrateFromSession();
+      }
+    } else if (!devGlbRuntime.mountFromBundledTemplateIfAvailable()) {
+      void ensureBundledOdysseusV4Loaded(bundledV4Url).catch(() => {
+        // Handled via reactive bundled loader error state & UI retry cover
+      });
+    }
+  } else {
+    odysseusRig.group.visible = wizardVisible;
+  }
 
   let transfigMode: ChamberTransfigurationMode =
     initialReturnIdx !== null && !options.reducedMotion ? 'return' : 'idle';
@@ -1821,9 +1915,14 @@ export function mountSubjectChamberWebglStage(
     camera.lookAt(0, 1.25, 0);
     camera.updateMatrixWorld(true);
 
-    odysseusRig.group.position.set(0, 0, 0);
-    odysseusRig.group.visible = true;
-    odysseusRig.dissolveBag.uDissolve01.value = 0.5;
+    if (suppressLegacyOnMount) {
+      // Strictly never make the legacy procedural wizard visible when v4 is active or loading
+      hideLegacy([odysseusRig.group]);
+    } else {
+      odysseusRig.group.position.set(0, 0, 0);
+      odysseusRig.group.visible = true;
+      odysseusRig.dissolveBag.uDissolve01.value = 0.5;
+    }
 
     odieRig.group.position.set(0, 1.25, 0);
     odieRig.group.visible = true;
@@ -1859,7 +1958,7 @@ export function mountSubjectChamberWebglStage(
     // Restore clean initial actor states before frame 0 paints to the visible canvas
     odysseusRig.group.position.copy(savedWizPos);
     odysseusRig.group.rotation.y = savedWizRotY;
-    odysseusRig.group.visible = savedWizVis;
+    odysseusRig.group.visible = suppressLegacyOnMount ? false : savedWizVis;
     odysseusRig.dissolveBag.uDissolve01.value = 0;
 
     odieRig.group.visible = false;
@@ -1872,6 +1971,10 @@ export function mountSubjectChamberWebglStage(
       timeSec: 0,
     });
     shockwaveRing.visible = false;
+
+    if (suppressLegacyOnMount && devGlbRuntime?.isExplorerV4Active()) {
+      devGlbRuntime.prewarmV4DissolveShader(renderer, camera);
+    }
   }
 
   // ============================================================================
@@ -1884,6 +1987,89 @@ export function mountSubjectChamberWebglStage(
   let loopRunning = false;
   let lastTickMs = performance.now();
   const conjureRevealsScratch: number[] = new Array(cardWorldNodes.length).fill(0);
+
+  let intentionalSprintLatched = false;
+  let hadFiniteDestination = false;
+  let deliberateFocusCardIdx: number | null = null;
+
+  // v4 travel controller
+  const v4Travel = createTravel();
+  let v4Mode: 'drive' | 'goal' | 'wheel' | 'stop' = 'stop';
+  let v4DriveRight = 0;
+  let v4DriveForward = 0;
+  let v4GoalTarget: { x: number; z: number } | null = null;
+  let v4ArrivedThisTick = false;
+
+  const clearV4ManualInput = () => {
+    v4Travel.reset();
+    v4Mode = 'stop';
+    v4DriveRight = 0;
+    v4DriveForward = 0;
+    v4GoalTarget = null;
+  };
+  const v4TouchRoute = createV4TouchRoute(navState, clearV4ManualInput, (u) =>
+    applyChamberScrollThrust(navState, u, { isTouchWheel: true })
+  );
+
+  const ensureDevGlbRuntime = async (): Promise<GreatHallGlbCharacterRuntime | null> => {
+    if (disposed) return null;
+    if (devGlbRuntime) return devGlbRuntime;
+    if (!devGlbRuntimePromise) {
+      devGlbRuntimePromise = Promise.resolve().then(() => {
+        if (disposed) return null;
+        devGlbRuntime = createChamberCharacterRuntime();
+        return devGlbRuntime;
+      });
+    }
+    return devGlbRuntimePromise;
+  };
+
+  const unsubscribeBundledV4 = subscribeBundledOdysseusV4(() => {
+    if (disposed) return;
+    if (
+      isDevSessionOverride() &&
+      (getDevGlbSessionState().cachedAsset !== null || getDevGlbSessionState().forceLegacyOriginal)
+    ) {
+      return;
+    }
+    if (!devGlbRuntime) {
+      devGlbRuntime = createChamberCharacterRuntime();
+    }
+    if (devGlbRuntime.isExplorerV4Active()) return;
+    if (devGlbRuntime.mountFromBundledTemplateIfAvailable()) {
+      hideLegacy([odysseusRig.group]);
+      if (odysseusRig.staffPointLight) {
+        odysseusRig.staffPointLight.intensity = 0;
+      }
+      if (!isSoftwareGl) {
+        devGlbRuntime.prewarmV4DissolveShader(renderer, camera);
+      }
+      clearV4ManualInput();
+      if (transfigMode === 'return' && !returnCompleted) {
+        transfigElapsedSec = 0;
+        transfigLastFrameMs = null;
+      }
+      requestRender();
+    }
+  });
+
+  const handleVisibilityChange = () => {
+    if (disposed) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      lastTickMs = performance.now();
+    } else if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      v4TouchRoute.end(true);
+      v4Travel.reset();
+      v4DriveRight = 0;
+      v4DriveForward = 0;
+      if (v4Mode === 'drive' || v4Mode === 'wheel') {
+        v4Mode = 'stop';
+      }
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
 
   const canCursorPitchFurther = (): boolean => {
     if (
@@ -1904,6 +2090,9 @@ export function mountSubjectChamberWebglStage(
   };
 
   const isMotionActive = (): boolean => {
+    if (v4TouchRoute.active) return true;
+    if (devGlbRuntime?.isContinuousAnimationActive()) return true;
+    if (v4Mode === 'drive' || v4Mode === 'goal' || v4Mode === 'wheel') return true;
     if (transfigMode === 'dive' && !diveCompleted) return true;
     if (transfigMode === 'return' && !returnCompleted) return true;
 
@@ -1950,47 +2139,376 @@ export function mountSubjectChamberWebglStage(
     timeoutHandle = window.setTimeout(poll, 5);
   }
 
-  const renderSingleFrame = (dtSec: number) => {
+  const renderSingleFrame = (dtSec: number, simDtSec: number) => {
     if (disposed) return;
     const isPortraitMobile = viewportH > viewportW && viewportW < 640;
     const isCompact = viewportW < 640;
+    const allowLegacyFallback = isDevSessionOverride();
+    const isExplorerV4 = Boolean(devGlbRuntime?.isExplorerV4Active());
+    const isExplorerV3 = !isExplorerV4 && Boolean(devGlbRuntime?.isExplorerV3Active());
+    const useV4TouchMove = isExplorerV4 && v4TouchRoute.active;
 
-    const maxStepDt = isSoftwareGl ? 2.4 : 0.45;
+    const maxStepDt = isSoftwareGl
+      ? 2.4
+      : (isExplorerV4 && !useV4TouchMove) || isExplorerV3
+        ? 0.1
+        : 0.45;
     const clampedFrameDt = clampHall(dtSec, 0.004, maxStepDt);
 
     let step: ReturnType<typeof stepSubjectChamberState>;
     let transfigProgress01 = 0;
     let portalVeilAlpha = 0;
+    let showOriginalWizard = allowLegacyFallback && !isExplorerV4;
+    let devGlbSnapshot: HallGlbRuntimeSnapshot | null = null;
+
+    if (isExplorerV4 || !allowLegacyFallback) {
+      hideLegacy([odysseusRig.group]);
+      if (odysseusRig.staffPointLight) {
+        odysseusRig.staffPointLight.intensity = 0;
+      }
+    }
 
     if (transfigMode === 'idle') {
-      let remDt = clampedFrameDt;
-      step = stepSubjectChamberState(navState, Math.min(0.045, remDt), {
-        isPortraitMobile,
-        reducedMotion: options.reducedMotion,
-        cardNodes: cardWorldNodes,
-      });
-      remDt -= Math.min(0.045, remDt);
+      const measuredPaceCapWorldMps =
+        devGlbRuntime && !isExplorerV4
+          ? devGlbRuntime.getActiveMeasuredPaceMaxSpeedWorldMps()
+          : undefined;
 
-      let accFootstep = step.footstepSide;
-      let accConjure = step.justTriggeredConjure;
-      let accExit = step.shouldExitToHall;
+      const explorerMotion: ExplorerMotionAdapter | undefined =
+        isExplorerV3 && !navState.sprintHeld && devGlbRuntime
+          ? {
+              computeStep: (subDt, intent01, remainingWorldM) =>
+                devGlbRuntime!.computeExplorerStepSpeed(subDt, intent01, remainingWorldM),
+              onPostCollision: (realizedWorldDist, subDt) =>
+                devGlbRuntime!.syncExplorerRealizedSpeed(realizedWorldDist, subDt),
+            }
+          : undefined;
 
-      while (remDt > 1e-4) {
-        const subDt = Math.min(0.045, remDt);
-        step = stepSubjectChamberState(navState, subDt, {
+      v4ArrivedThisTick = false;
+      let v4RequestedMoveThisTick = false;
+      const nowSec = performance.now() / 1000;
+      const v4MeasuredPace =
+        isExplorerV4 && Boolean(devGlbRuntime?.getSnapshot().measuredPaceEnabled);
+      const v4UnitsPerModelM =
+        isExplorerV4 && devGlbRuntime ? devGlbRuntime.getEffectiveUnitsPerModelMeter() : 1.0;
+
+      const v4TravelMotion: V4ChamberTravelAdapter | undefined =
+        isExplorerV4 && !useV4TouchMove && devGlbRuntime
+          ? {
+              stepFree: (dtStep, wx, wz, headingYaw, yawDeltaRad) => {
+                const fwdX = -Math.sin(headingYaw);
+                const fwdZ = -Math.cos(headingYaw);
+                const rightX = Math.cos(headingYaw);
+                const rightZ = -Math.sin(headingYaw);
+
+                if (v4Mode === 'drive') {
+                  const dirX = fwdX * v4DriveForward + rightX * v4DriveRight;
+                  const dirZ = fwdZ * v4DriveForward + rightZ * v4DriveRight;
+                  const amount = Math.min(1, Math.hypot(v4DriveRight, v4DriveForward));
+                  const v4Step = v4Travel.step({
+                    dt: dtStep,
+                    now: nowSec,
+                    mode: 'drive',
+                    x: dirX,
+                    z: dirZ,
+                    amount,
+                    measured: v4MeasuredPace,
+                  });
+                  const reqDist = v4Step.meters * v4UnitsPerModelM;
+                  if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
+                  return {
+                    nextX: wx + v4Step.x * v4UnitsPerModelM,
+                    nextZ: wz + v4Step.z * v4UnitsPerModelM,
+                    requestedWorldDist: reqDist,
+                  };
+                }
+
+                if (v4Mode === 'goal' && v4GoalTarget) {
+                  const dx = v4GoalTarget.x - wx;
+                  const dz = v4GoalTarget.z - wz;
+                  const distWorld = Math.hypot(dx, dz);
+                  if (distWorld <= 0.04) {
+                    v4Travel.reset();
+                    v4GoalTarget = null;
+                    v4Mode = 'stop';
+                    v4ArrivedThisTick = true;
+                    return { nextX: wx, nextZ: wz, requestedWorldDist: 0 };
+                  }
+                  const v4Step = v4Travel.step({
+                    dt: dtStep,
+                    now: nowSec,
+                    mode: 'goal',
+                    x: dx,
+                    z: dz,
+                    remaining: distWorld / v4UnitsPerModelM,
+                    measured: v4MeasuredPace,
+                  });
+                  const reqDist = v4Step.meters * v4UnitsPerModelM;
+                  if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
+                  if (reqDist >= distWorld - 0.02) {
+                    v4GoalTarget = null;
+                    v4Mode = 'stop';
+                    v4ArrivedThisTick = true;
+                  }
+                  return {
+                    nextX: wx + v4Step.x * v4UnitsPerModelM,
+                    nextZ: wz + v4Step.z * v4UnitsPerModelM,
+                    requestedWorldDist: reqDist,
+                  };
+                }
+
+                if (v4Mode === 'wheel') {
+                  const yawRate = dtStep > 1e-5 ? Math.abs(yawDeltaRad) / dtStep : 0;
+                  const turning = yawRate > 0.35;
+
+                  // Precision approach slowdown toward the Central Floor Sigil circle when still glimmering
+                  let approachModelM: number | undefined;
+                  let approachingSigil = false;
+                  if (navState.conjureState === 'glimmer') {
+                    const toSigilX = CHAMBER_SIGIL_X - wx;
+                    const toSigilZ = CHAMBER_SIGIL_Z - wz;
+                    const toSigilDist = Math.hypot(toSigilX, toSigilZ);
+                    const headingDot =
+                      toSigilDist > 1e-4
+                        ? (toSigilX * fwdX + toSigilZ * fwdZ) / toSigilDist
+                        : 1;
+                    if (headingDot > 0.55 && toSigilDist <= 3.6) {
+                      approachModelM = toSigilDist / v4UnitsPerModelM;
+                      approachingSigil = true;
+                    }
+                  }
+
+                  const v4Step = v4Travel.step({
+                    dt: dtStep,
+                    now: nowSec,
+                    mode: 'wheel',
+                    x: fwdX,
+                    z: fwdZ,
+                    turning,
+                    measured: v4MeasuredPace,
+                    approach: approachModelM,
+                  });
+                  const nextX = wx + v4Step.x * v4UnitsPerModelM;
+                  const nextZ = wz + v4Step.z * v4UnitsPerModelM;
+                  const reqDist = v4Step.meters * v4UnitsPerModelM;
+                  if (approachingSigil && reqDist > 1e-5) {
+                    const nextSigilDist = Math.hypot(
+                      CHAMBER_SIGIL_X - nextX,
+                      CHAMBER_SIGIL_Z - nextZ
+                    );
+                    if (nextSigilDist <= 1.25) {
+                      v4Travel.brakeWheel();
+                    }
+                  }
+                  if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
+                  return { nextX, nextZ, requestedWorldDist: reqDist };
+                }
+
+                v4Travel.step({
+                  dt: dtStep,
+                  now: nowSec,
+                  mode: 'stop',
+                  x: 0,
+                  z: 0,
+                });
+                return { nextX: wx, nextZ: wz, requestedWorldDist: 0 };
+              },
+              onPostCollision: (requestedWorldDist, realizedWorldDist) => {
+                if (requestedWorldDist > 1e-4 && realizedWorldDist < requestedWorldDist * 0.25) {
+                  v4Travel.reset();
+                  if (v4Mode === 'goal') {
+                    v4GoalTarget = null;
+                    v4Mode = 'stop';
+                  }
+                }
+              },
+            }
+          : undefined;
+
+      const preRemDist = Math.hypot(
+        navState.targetWizardX - navState.wizardX,
+        navState.targetWizardZ - navState.wizardZ
+      );
+      const stickMovingBefore =
+        Boolean(navState.explorerStickActive) && (navState.explorerStickAgeSec ?? 0) < 0.12;
+      if (!isExplorerV4) {
+        if (!stickMovingBefore && preRemDist > 0.025) {
+          hadFiniteDestination = true;
+        }
+        if (stickMovingBefore) {
+          hadFiniteDestination = false;
+          deliberateFocusCardIdx = null;
+        }
+      }
+
+      let frameMovedDist = 0;
+
+      if (isExplorerV4 && !useV4TouchMove) {
+        if (isSoftwareGl && simDtSec > 0.08) {
+          let remDt = simDtSec;
+          const firstDt = Math.min(0.08, remDt);
+          const subPrevX0 = navState.wizardX;
+          const subPrevZ0 = navState.wizardZ;
+          step = stepSubjectChamberState(navState, firstDt, {
+            isPortraitMobile,
+            reducedMotion: options.reducedMotion,
+            cardNodes: cardWorldNodes,
+            v4TravelMotion,
+          });
+          frameMovedDist += Math.hypot(navState.wizardX - subPrevX0, navState.wizardZ - subPrevZ0);
+          remDt -= firstDt;
+          let accFootstep = step.footstepSide;
+          let accConjure = step.justTriggeredConjure;
+          let accExit = step.shouldExitToHall;
+          while (remDt > 1e-4) {
+            const subDt = Math.min(0.08, remDt);
+            const subPrevX = navState.wizardX;
+            const subPrevZ = navState.wizardZ;
+            step = stepSubjectChamberState(navState, subDt, {
+              isPortraitMobile,
+              reducedMotion: options.reducedMotion,
+              cardNodes: cardWorldNodes,
+              v4TravelMotion,
+            });
+            frameMovedDist += Math.hypot(navState.wizardX - subPrevX, navState.wizardZ - subPrevZ);
+            if (step.footstepSide) accFootstep = step.footstepSide;
+            if (step.justTriggeredConjure) accConjure = true;
+            if (step.shouldExitToHall) accExit = true;
+            remDt -= subDt;
+          }
+          step.footstepSide = accFootstep;
+          step.justTriggeredConjure = accConjure;
+          step.shouldExitToHall = accExit;
+        } else {
+          const subPrevX = navState.wizardX;
+          const subPrevZ = navState.wizardZ;
+          step = stepSubjectChamberState(navState, simDtSec > 0 ? simDtSec : 0, {
+            isPortraitMobile,
+            reducedMotion: options.reducedMotion,
+            cardNodes: cardWorldNodes,
+            v4TravelMotion,
+          });
+          frameMovedDist += Math.hypot(navState.wizardX - subPrevX, navState.wizardZ - subPrevZ);
+        }
+        if (step.justTriggeredConjure) {
+          v4Travel.brakeWheel();
+          if (v4Mode === 'wheel') v4Mode = 'stop';
+        }
+      } else if (useV4TouchMove) {
+        // Exact original target-based movement & collision for mobile thumb wheel,
+        // while keeping Odysseus v4 as the sole animated player and stopping cleanly on conjure.
+        if (simDtSec <= 0) {
+          step = stepSubjectChamberState(navState, 0, {
+            isPortraitMobile,
+            reducedMotion: options.reducedMotion,
+            cardNodes: cardWorldNodes,
+          });
+        } else {
+          let remDt = Math.min(maxStepDt, simDtSec);
+          const firstDt = Math.min(0.045, remDt);
+          const subPrevX0 = navState.wizardX;
+          const subPrevZ0 = navState.wizardZ;
+          step = stepSubjectChamberState(navState, firstDt, {
+            isPortraitMobile,
+            reducedMotion: options.reducedMotion,
+            cardNodes: cardWorldNodes,
+          });
+          frameMovedDist += Math.hypot(navState.wizardX - subPrevX0, navState.wizardZ - subPrevZ0);
+          if (step.justTriggeredConjure) {
+            v4TouchRoute.end(true);
+            v4ArrivedThisTick = true;
+          }
+          remDt -= firstDt;
+
+          let accFootstep = step.footstepSide;
+          let accConjure = step.justTriggeredConjure;
+          let accExit = step.shouldExitToHall;
+
+          while (remDt > 1e-4) {
+            const subDt = Math.min(0.045, remDt);
+            const subPrevX = navState.wizardX;
+            const subPrevZ = navState.wizardZ;
+            step = stepSubjectChamberState(navState, subDt, {
+              isPortraitMobile,
+              reducedMotion: options.reducedMotion,
+              cardNodes: cardWorldNodes,
+            });
+            frameMovedDist += Math.hypot(navState.wizardX - subPrevX, navState.wizardZ - subPrevZ);
+            if (step.footstepSide) accFootstep = step.footstepSide;
+            if (step.justTriggeredConjure) {
+              accConjure = true;
+              v4TouchRoute.end(true);
+              v4ArrivedThisTick = true;
+            }
+            if (step.shouldExitToHall) accExit = true;
+            remDt -= subDt;
+          }
+          step.footstepSide = accFootstep;
+          step.justTriggeredConjure = accConjure;
+          step.shouldExitToHall = accExit;
+        }
+
+        if (v4TouchRoute.active && preRemDist > 0.025 && frameMovedDist < 1e-4 && simDtSec > 0.004) {
+          v4TouchRoute.end(true);
+        }
+        const touchWasActive = v4TouchRoute.active;
+        v4TouchRoute.afterNavigation();
+        if (touchWasActive && !v4TouchRoute.active) {
+          v4ArrivedThisTick = true;
+        }
+      } else {
+        let remDt = clampedFrameDt;
+        const firstDt = Math.min(0.045, remDt);
+        const subPrevX0 = navState.wizardX;
+        const subPrevZ0 = navState.wizardZ;
+        step = stepSubjectChamberState(navState, firstDt, {
           isPortraitMobile,
           reducedMotion: options.reducedMotion,
           cardNodes: cardWorldNodes,
+          measuredPaceMaxSpeedMps: measuredPaceCapWorldMps,
+          explorerMotion,
         });
-        if (step.footstepSide) accFootstep = step.footstepSide;
-        if (step.justTriggeredConjure) accConjure = true;
-        if (step.shouldExitToHall) accExit = true;
-        remDt -= subDt;
+        frameMovedDist += Math.hypot(navState.wizardX - subPrevX0, navState.wizardZ - subPrevZ0);
+        remDt -= firstDt;
+
+        let accFootstep = step.footstepSide;
+        let accConjure = step.justTriggeredConjure;
+        let accExit = step.shouldExitToHall;
+
+        while (remDt > 1e-4) {
+          const subDt = Math.min(0.045, remDt);
+          const subPrevX = navState.wizardX;
+          const subPrevZ = navState.wizardZ;
+          step = stepSubjectChamberState(navState, subDt, {
+            isPortraitMobile,
+            reducedMotion: options.reducedMotion,
+            cardNodes: cardWorldNodes,
+            measuredPaceMaxSpeedMps: measuredPaceCapWorldMps,
+            explorerMotion,
+          });
+          frameMovedDist += Math.hypot(navState.wizardX - subPrevX, navState.wizardZ - subPrevZ);
+          if (step.footstepSide) accFootstep = step.footstepSide;
+          if (step.justTriggeredConjure) accConjure = true;
+          if (step.shouldExitToHall) accExit = true;
+          remDt -= subDt;
+        }
+        step.footstepSide = accFootstep;
+        step.justTriggeredConjure = accConjure;
+        step.shouldExitToHall = accExit;
       }
-      step.footstepSide = accFootstep;
-      step.justTriggeredConjure = accConjure;
-      step.shouldExitToHall = accExit;
       lastCameraPose = { ...step.camera };
+      const postRemDist = Math.hypot(
+        navState.targetWizardX - navState.wizardX,
+        navState.targetWizardZ - navState.wizardZ
+      );
+      const stickMovingAfter =
+        Boolean(navState.explorerStickActive) && (navState.explorerStickAgeSec ?? 0) < 0.12;
+      const arrivedThisTick = isExplorerV4
+        ? v4ArrivedThisTick
+        : hadFiniteDestination && !stickMovingAfter && postRemDist <= 0.025;
+      if (!isExplorerV4 && arrivedThisTick) {
+        hadFiniteDestination = false;
+      }
 
       camera.position.set(step.camera.camX, step.camera.camY, step.camera.camZ);
       camera.lookAt(step.camera.lookX, step.camera.lookY, step.camera.lookZ);
@@ -2003,24 +2521,178 @@ export function mountSubjectChamberWebglStage(
       odieRig.group.visible = false;
       vortexVfx.visualsGroup.visible = false;
       if (vortexVfx.vortexLight) vortexVfx.vortexLight.intensity = 0;
-      odysseusRig.group.visible = wizardVisible;
-      if (wizardVisible) {
-        odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
-        odysseusRig.group.rotation.y = navState.wizardBodyYaw;
-        updateOdysseus3DRig(odysseusRig, {
-          stridePhaseRad: navState.stridePhaseRad,
-          strideAmplitude01: step.strideAmplitude01,
-          sprintBlend01: step.sprintBlend01,
-          turnLeanRad: navState.turnLeanRad,
-          idleTimeSec: navState.timeSec,
-          headYawOffsetRad: navState.headLookYawOffsetRad,
-          headPitchOffsetRad: navState.headLookPitchOffsetRad,
-          staffRaise01: step.staffRaise01,
+
+      if (devGlbRuntime) {
+        const movingNow = isExplorerV4
+          ? frameMovedDist > 1e-4 || v4RequestedMoveThisTick || (v4TouchRoute.active && postRemDist > 0.002)
+          : frameMovedDist > 1e-4 || postRemDist > 0.15 || stickMovingAfter;
+        const intentionalSprintActive = !isExplorerV4 && navState.sprintHeld && movingNow;
+        if (intentionalSprintActive) {
+          intentionalSprintLatched = true;
+        } else if (step.sprintBlend01 <= 0.15) {
+          intentionalSprintLatched = false;
+        }
+        const intentionalSprintBlend01 = intentionalSprintLatched ? step.sprintBlend01 : 0;
+
+        let focus: Focus | undefined;
+        if (isExplorerV4 || isExplorerV3) {
+          const unitsPerModelM = devGlbRuntime.getEffectiveUnitsPerModelMeter();
+          const activeCardIdx =
+            cardGrabbedIndex !== -1
+              ? cardGrabbedIndex
+              : cardHoveredIndex !== -1
+                ? cardHoveredIndex
+                : deliberateFocusCardIdx !== null
+                  ? deliberateFocusCardIdx
+                  : navState.conjureState === 'conjured' && cardFocusedIndex >= 0
+                    ? cardFocusedIndex
+                    : -1;
+
+          // Check return portal first if facing it closely
+          const retDist = Math.hypot(
+            CHAMBER_RETURN_ARCH_X - navState.wizardX,
+            CHAMBER_RETURN_ARCH_Z - navState.wizardZ
+          );
+          if (retDist <= 16 && cardGrabbedIndex === -1 && deliberateFocusCardIdx === null) {
+            const retFocus = computeBodyLocalFocus({
+              wizardX: navState.wizardX,
+              wizardZ: navState.wizardZ,
+              wizardBodyYaw: navState.wizardBodyYaw,
+              unitsPerModelMeter: unitsPerModelM,
+              targetId: 'chamber:return-archway',
+              targetX: CHAMBER_RETURN_ARCH_X,
+              targetY: 2.35,
+              targetZ: CHAMBER_RETURN_ARCH_Z,
+            });
+            if (retFocus && Math.abs(retFocus.right) < 0.72) {
+              focus = retFocus;
+            }
+          }
+
+          if (!focus && navState.conjureState !== 'glimmer' && activeCardIdx >= 0) {
+            const cNode = cardWorldNodes[activeCardIdx];
+            if (cNode) {
+              const cardDist = Math.hypot(
+                cNode.worldX - navState.wizardX,
+                cNode.worldZ - navState.wizardZ
+              );
+              if (cardDist <= 16) {
+                focus = computeBodyLocalFocus({
+                  wizardX: navState.wizardX,
+                  wizardZ: navState.wizardZ,
+                  wizardBodyYaw: navState.wizardBodyYaw,
+                  unitsPerModelMeter: unitsPerModelM,
+                  targetId: `card:${subjectId}:${activeCardIdx}`,
+                  targetX: cNode.worldX,
+                  targetY: cNode.worldY,
+                  targetZ: cNode.worldZ,
+                });
+              }
+            }
+          }
+
+          if (!focus && navState.conjureState === 'glimmer') {
+            const shrineDist = Math.hypot(
+              CHAMBER_CARD_ARC_CENTER_X - navState.wizardX,
+              shrineCenterZ - navState.wizardZ
+            );
+            if (shrineDist <= 18) {
+              const shrineFocus = computeBodyLocalFocus({
+                wizardX: navState.wizardX,
+                wizardZ: navState.wizardZ,
+                wizardBodyYaw: navState.wizardBodyYaw,
+                unitsPerModelMeter: unitsPerModelM,
+                targetId: `shrine:${subjectId}`,
+                targetX: CHAMBER_CARD_ARC_CENTER_X,
+                targetY: CHAMBER_CARD_ARC_CENTER_Y + 0.35,
+                targetZ: shrineCenterZ,
+              });
+              if (shrineFocus && Math.abs(shrineFocus.right) < 0.75) {
+                focus = shrineFocus;
+              }
+            }
+          }
+        }
+
+        const yawSteering =
+          (!navState.cardInteractionLocked &&
+            navState.cursorSteerX !== null &&
+            Math.abs(navState.cursorSteerX) > 0.105) ||
+          Math.abs(navState.targetHeadingYaw - navState.headingYaw) > 0.012;
+        const steering = isExplorerV4
+          ? v4RequestedMoveThisTick ||
+            v4Mode === 'drive' ||
+            v4Mode === 'goal' ||
+            (v4TouchRoute.active && postRemDist > 0.002) ||
+            frameMovedDist > 1e-4 ||
+            yawSteering
+          : stickMovingAfter || postRemDist > 0.015 || yawSteering;
+
+        const clearance =
+          isExplorerV4 || isExplorerV3
+            ? computeSubjectChamberClearance(
+                navState.wizardX,
+                navState.wizardZ,
+                devGlbRuntime.getEffectiveUnitsPerModelMeter(),
+                navState.conjureState !== 'glimmer' ? cardWorldNodes : undefined
+              )
+            : { hatClear: false, wideClear: false };
+
+        const glbTick = devGlbRuntime.stepSimulationTick({
+          simDtSec,
+          horizontalWorldDistance: simDtSec > 0 ? frameMovedDist : 0,
+          wizardX: navState.wizardX,
+          wizardZ: navState.wizardZ,
+          wizardBodyYaw: navState.wizardBodyYaw,
+          intentionalSprintActive,
+          intentionalSprintBlend01,
+          autoGlideActive: false,
+          portalCrossingActive: false,
+          unsupportedGestureActive: isExplorerV4
+            ? false
+            : !wizardVisible || navState.conjureState === 'conjuring',
+          steering,
+          busy: cardGrabbedIndex !== -1 || navState.conjureState === 'conjuring',
+          focus,
+          arrived: arrivedThisTick,
+          hatClear: clearance.hatClear,
+          wideClear: clearance.wideClear,
+          reducedMotion: Boolean(options.reducedMotion),
+          staffRaise01: isExplorerV4 ? step.staffRaise01 : 0,
           transfigureSpread01: 0,
-          dissolve01: 0,
-          dtSec: clampedFrameDt,
-          walkSpeedMps: navState.walkSpeedMps,
+          odie01: 0,
+          effectClockSec: navState.timeSec,
+          onStage: wizardVisible,
         });
+        showOriginalWizard = !allowLegacyFallback || isExplorerV4 ? false : glbTick.showOriginalWizard;
+        devGlbSnapshot = glbTick.snapshot;
+      }
+
+      if (showOriginalWizard && !isExplorerV4) {
+        odysseusRig.group.visible = wizardVisible;
+        if (wizardVisible) {
+          odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
+          odysseusRig.group.rotation.y = navState.wizardBodyYaw;
+          updateOdysseus3DRig(odysseusRig, {
+            stridePhaseRad: navState.stridePhaseRad,
+            strideAmplitude01: step.strideAmplitude01,
+            sprintBlend01: step.sprintBlend01,
+            turnLeanRad: navState.turnLeanRad,
+            idleTimeSec: navState.timeSec,
+            headYawOffsetRad: navState.headLookYawOffsetRad,
+            headPitchOffsetRad: navState.headLookPitchOffsetRad,
+            staffRaise01: step.staffRaise01,
+            transfigureSpread01: 0,
+            dissolve01: 0,
+            dtSec: clampedFrameDt,
+            walkSpeedMps: navState.walkSpeedMps,
+          });
+        }
+      } else {
+        hideLegacy([odysseusRig.group]);
+        if (odysseusRig.staffPointLight) {
+          odysseusRig.staffPointLight.intensity = 0;
+        }
       }
     } else if (transfigMode === 'dive') {
       const nowMs = performance.now();
@@ -2047,27 +2719,6 @@ export function mountSubjectChamberWebglStage(
       const sample = sampleInWorld3DDiveTimeline(transfigProgress01, diveOrigin, targetNode);
       portalVeilAlpha = sample.portalVeilAlpha;
 
-      // STRICT ZERO POP-BACK: `sample.wizardVisible` is strictly `false` for 100% of `t01 >= 0.47`!
-      odysseusRig.group.visible = wizardVisible && sample.wizardVisible;
-      if (odysseusRig.group.visible) {
-        odysseusRig.group.position.set(diveOrigin.wizardX, 0, diveOrigin.wizardZ);
-        odysseusRig.group.rotation.y = diveOrigin.wizardBodyYaw;
-        updateOdysseus3DRig(odysseusRig, {
-          stridePhaseRad: navState.stridePhaseRad,
-          strideAmplitude01: 0,
-          sprintBlend01: 0,
-          turnLeanRad: 0,
-          idleTimeSec: navState.timeSec,
-          headYawOffsetRad: 0,
-          headPitchOffsetRad: 0.15,
-          staffRaise01: sample.wizardStaffRaise01,
-          transfigureSpread01: sample.wizardSpread01,
-          dissolve01: sample.wizardDissolve01,
-          dtSec: stepWallSec,
-          walkSpeedMps: 0,
-        });
-      }
-
       vortexVfx.group.position.set(diveOrigin.wizardX, 0, diveOrigin.wizardZ);
       updateVolumetricVortex3DVfx(vortexVfx, {
         active: sample.vortexActive,
@@ -2077,18 +2728,102 @@ export function mountSubjectChamberWebglStage(
         reverse: false,
       });
 
-      odieRig.group.visible = sample.odieVisible;
-      if (sample.odieVisible) {
-        odieRig.group.position.set(sample.odiePos.x, sample.odiePos.y, sample.odiePos.z);
-        updateOdie3DRig(odieRig, {
-          flapPhaseRad: sample.odieFlapPhaseRad,
-          flapAmplitude01: sample.odieFlapAmp01,
-          bankRollRad: sample.odieBankRollRad,
-          pitchRad: sample.odiePitchRad,
-          yawRad: sample.odieYawRad,
-          dissolve01: sample.odieDissolve01,
-          timeSec: navState.timeSec,
+      if (isExplorerV4 && devGlbRuntime) {
+        // ZERO legacy procedural wizard draw during v4 Odysseus -> Odie transformation
+        hideLegacy([odysseusRig.group]);
+        if (odysseusRig.staffPointLight) {
+          odysseusRig.staffPointLight.intensity = 0;
+        }
+
+        const odie01 = computeExplorerV4DiveOdie01(transfigProgress01);
+        // Update Odie's flight path, orientation, wing flap, size, and takeoff point FIRST
+        if (odie01 > 0 || sample.odieVisible) {
+          odieRig.group.position.set(sample.odiePos.x, sample.odiePos.y, sample.odiePos.z);
+          updateOdie3DRig(odieRig, {
+            flapPhaseRad: sample.odieFlapPhaseRad,
+            flapAmplitude01: sample.odieFlapAmp01,
+            bankRollRad: sample.odieBankRollRad,
+            pitchRad: sample.odiePitchRad,
+            yawRad: sample.odieYawRad,
+            dissolve01: 1 - odie01,
+            timeSec: navState.timeSec,
+          });
+        }
+
+        // Advance v4 TransfigureSpread + apply complementary bindExplorerView dissolve atomically
+        const glbTick = devGlbRuntime.stepSimulationTick({
+          simDtSec: stepWallSec,
+          horizontalWorldDistance: 0,
+          wizardX: diveOrigin.wizardX,
+          wizardZ: diveOrigin.wizardZ,
+          wizardBodyYaw: diveOrigin.wizardBodyYaw,
+          intentionalSprintActive: false,
+          intentionalSprintBlend01: 0,
+          autoGlideActive: false,
+          portalCrossingActive: false,
+          unsupportedGestureActive: false,
+          busy: true,
+          staffRaise01: 0,
+          transfigureSpread01: sample.wizardSpread01,
+          odie01,
+          effectClockSec: navState.timeSec,
+          onStage: wizardVisible,
+          reducedMotion: Boolean(options.reducedMotion),
         });
+        showOriginalWizard = false;
+        devGlbSnapshot = glbTick.snapshot;
+      } else {
+        if (devGlbRuntime) {
+          const glbTick = devGlbRuntime.stepSimulationTick({
+            simDtSec: 0,
+            horizontalWorldDistance: 0,
+            wizardX: diveOrigin.wizardX,
+            wizardZ: diveOrigin.wizardZ,
+            wizardBodyYaw: diveOrigin.wizardBodyYaw,
+            intentionalSprintActive: false,
+            intentionalSprintBlend01: 0,
+            autoGlideActive: false,
+            portalCrossingActive: false,
+            unsupportedGestureActive: true,
+            busy: true,
+          });
+          devGlbSnapshot = glbTick.snapshot;
+        }
+
+        // STRICT ZERO POP-BACK: `sample.wizardVisible` is strictly `false` for 100% of `t01 >= 0.47`!
+        odysseusRig.group.visible = allowLegacyFallback && wizardVisible && sample.wizardVisible;
+        if (odysseusRig.group.visible) {
+          odysseusRig.group.position.set(diveOrigin.wizardX, 0, diveOrigin.wizardZ);
+          odysseusRig.group.rotation.y = diveOrigin.wizardBodyYaw;
+          updateOdysseus3DRig(odysseusRig, {
+            stridePhaseRad: navState.stridePhaseRad,
+            strideAmplitude01: 0,
+            sprintBlend01: 0,
+            turnLeanRad: 0,
+            idleTimeSec: navState.timeSec,
+            headYawOffsetRad: 0,
+            headPitchOffsetRad: 0.15,
+            staffRaise01: sample.wizardStaffRaise01,
+            transfigureSpread01: sample.wizardSpread01,
+            dissolve01: sample.wizardDissolve01,
+            dtSec: stepWallSec,
+            walkSpeedMps: 0,
+          });
+        }
+
+        odieRig.group.visible = sample.odieVisible;
+        if (sample.odieVisible) {
+          odieRig.group.position.set(sample.odiePos.x, sample.odiePos.y, sample.odiePos.z);
+          updateOdie3DRig(odieRig, {
+            flapPhaseRad: sample.odieFlapPhaseRad,
+            flapAmplitude01: sample.odieFlapAmp01,
+            bankRollRad: sample.odieBankRollRad,
+            pitchRad: sample.odiePitchRad,
+            yawRad: sample.odieYawRad,
+            dissolve01: sample.odieDissolve01,
+            timeSec: navState.timeSec,
+          });
+        }
       }
 
       camera.position.set(sample.camera.camX, sample.camera.camY, sample.camera.camZ);
@@ -2128,8 +2863,15 @@ export function mountSubjectChamberWebglStage(
         stepWallSec = Math.min(Math.max(0.004, (nowMs - transfigLastFrameMs) / 1000), maxTransfigStep);
         transfigLastFrameMs = nowMs;
       }
-      navState.timeSec += stepWallSec;
-      transfigElapsedSec += stepWallSec;
+      // If bundled v4 is still downloading on a cold return entry, hold elapsed return progress at 0
+      // under the arrival transition cover until v4 mounts so neither legacy wizard nor clipped return flashes!
+      if (!allowLegacyFallback && !isExplorerV4) {
+        transfigElapsedSec = 0;
+        transfigLastFrameMs = null;
+      } else {
+        navState.timeSec += stepWallSec;
+        transfigElapsedSec += stepWallSec;
+      }
       transfigProgress01 = clampHall(transfigElapsedSec / IN_WORLD_3D_RETURN_DURATION_SEC, 0, 1);
 
       const baseStep = stepSubjectChamberState(navState, 0, {
@@ -2152,26 +2894,6 @@ export function mountSubjectChamberWebglStage(
       });
       portalVeilAlpha = sample.portalVeilAlpha;
 
-      odysseusRig.group.visible = wizardVisible && sample.wizardVisible;
-      if (odysseusRig.group.visible) {
-        odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
-        odysseusRig.group.rotation.y = navState.wizardBodyYaw;
-        updateOdysseus3DRig(odysseusRig, {
-          stridePhaseRad: 0,
-          strideAmplitude01: 0,
-          sprintBlend01: 0,
-          turnLeanRad: 0,
-          idleTimeSec: navState.timeSec,
-          headYawOffsetRad: 0,
-          headPitchOffsetRad: 0,
-          staffRaise01: sample.wizardStaffRaise01,
-          transfigureSpread01: sample.wizardSpread01,
-          dissolve01: sample.wizardDissolve01,
-          dtSec: stepWallSec,
-          walkSpeedMps: 0,
-        });
-      }
-
       vortexVfx.group.position.set(navState.wizardX, 0, navState.wizardZ);
       updateVolumetricVortex3DVfx(vortexVfx, {
         active: sample.vortexActive,
@@ -2181,18 +2903,99 @@ export function mountSubjectChamberWebglStage(
         reverse: true,
       });
 
-      odieRig.group.visible = sample.odieVisible;
-      if (sample.odieVisible) {
-        odieRig.group.position.set(sample.odiePos.x, sample.odiePos.y, sample.odiePos.z);
-        updateOdie3DRig(odieRig, {
-          flapPhaseRad: sample.odieFlapPhaseRad,
-          flapAmplitude01: sample.odieFlapAmp01,
-          bankRollRad: sample.odieBankRollRad,
-          pitchRad: sample.odiePitchRad,
-          yawRad: sample.odieYawRad,
-          dissolve01: sample.odieDissolve01,
-          timeSec: navState.timeSec,
+      if (isExplorerV4 && devGlbRuntime) {
+        // ZERO legacy procedural wizard draw during v4 Odie -> Odysseus return transformation
+        hideLegacy([odysseusRig.group]);
+        if (odysseusRig.staffPointLight) {
+          odysseusRig.staffPointLight.intensity = 0;
+        }
+
+        const odie01 = computeExplorerV4ReturnOdie01(transfigProgress01);
+        if (odie01 > 0 || sample.odieVisible) {
+          odieRig.group.position.set(sample.odiePos.x, sample.odiePos.y, sample.odiePos.z);
+          updateOdie3DRig(odieRig, {
+            flapPhaseRad: sample.odieFlapPhaseRad,
+            flapAmplitude01: sample.odieFlapAmp01,
+            bankRollRad: sample.odieBankRollRad,
+            pitchRad: sample.odiePitchRad,
+            yawRad: sample.odieYawRad,
+            dissolve01: 1 - odie01,
+            timeSec: navState.timeSec,
+          });
+        }
+
+        const glbTick = devGlbRuntime.stepSimulationTick({
+          simDtSec: stepWallSec,
+          horizontalWorldDistance: 0,
+          wizardX: navState.wizardX,
+          wizardZ: navState.wizardZ,
+          wizardBodyYaw: navState.wizardBodyYaw,
+          intentionalSprintActive: false,
+          intentionalSprintBlend01: 0,
+          autoGlideActive: false,
+          portalCrossingActive: false,
+          unsupportedGestureActive: false,
+          busy: true,
+          staffRaise01: 0,
+          transfigureSpread01: sample.wizardSpread01,
+          odie01,
+          effectClockSec: navState.timeSec,
+          onStage: wizardVisible,
+          reducedMotion: Boolean(options.reducedMotion),
         });
+        showOriginalWizard = false;
+        devGlbSnapshot = glbTick.snapshot;
+      } else {
+        if (devGlbRuntime) {
+          const glbTick = devGlbRuntime.stepSimulationTick({
+            simDtSec: 0,
+            horizontalWorldDistance: 0,
+            wizardX: navState.wizardX,
+            wizardZ: navState.wizardZ,
+            wizardBodyYaw: navState.wizardBodyYaw,
+            intentionalSprintActive: false,
+            intentionalSprintBlend01: 0,
+            autoGlideActive: false,
+            portalCrossingActive: false,
+            unsupportedGestureActive: true,
+            busy: true,
+          });
+          devGlbSnapshot = glbTick.snapshot;
+        }
+
+        odysseusRig.group.visible = allowLegacyFallback && wizardVisible && sample.wizardVisible;
+        if (odysseusRig.group.visible) {
+          odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
+          odysseusRig.group.rotation.y = navState.wizardBodyYaw;
+          updateOdysseus3DRig(odysseusRig, {
+            stridePhaseRad: 0,
+            strideAmplitude01: 0,
+            sprintBlend01: 0,
+            turnLeanRad: 0,
+            idleTimeSec: navState.timeSec,
+            headYawOffsetRad: 0,
+            headPitchOffsetRad: 0,
+            staffRaise01: sample.wizardStaffRaise01,
+            transfigureSpread01: sample.wizardSpread01,
+            dissolve01: sample.wizardDissolve01,
+            dtSec: stepWallSec,
+            walkSpeedMps: 0,
+          });
+        }
+
+        odieRig.group.visible = sample.odieVisible;
+        if (sample.odieVisible) {
+          odieRig.group.position.set(sample.odiePos.x, sample.odiePos.y, sample.odiePos.z);
+          updateOdie3DRig(odieRig, {
+            flapPhaseRad: sample.odieFlapPhaseRad,
+            flapAmplitude01: sample.odieFlapAmp01,
+            bankRollRad: sample.odieBankRollRad,
+            pitchRad: sample.odiePitchRad,
+            yawRad: sample.odieYawRad,
+            dissolve01: sample.odieDissolve01,
+            timeSec: navState.timeSec,
+          });
+        }
       }
 
       camera.position.set(sample.camera.camX, sample.camera.camY, sample.camera.camZ);
@@ -2222,6 +3025,7 @@ export function mountSubjectChamberWebglStage(
           timeSec: navState.timeSec,
         });
         odysseusRig.dissolveBag.uDissolve01.value = 0;
+        devGlbRuntime?.markPositionReset();
         options.onReturnTransfigurationComplete?.();
       }
     }
@@ -2317,6 +3121,10 @@ export function mountSubjectChamberWebglStage(
       }
     }
 
+    if (isExplorerV4 && devGlbRuntime) {
+      devGlbRuntime.assertNoLegacyWizardDraw([odysseusRig.group]);
+    }
+
     if (!contextLost) {
       renderer.render(scene, camera);
     }
@@ -2364,6 +3172,12 @@ export function mountSubjectChamberWebglStage(
       Math.abs(_projVec.x) <= 0.86 &&
       Math.abs(_projVec.y) <= 0.86;
 
+    const avatarReady =
+      !wizardVisible ||
+      isExplorerV4 ||
+      (allowLegacyFallback &&
+        (showOriginalWizard || devGlbSnapshot?.status === 'loaded'));
+
     options.onFrame({
       cards: projectedCards,
       returnArchway: {
@@ -2391,7 +3205,18 @@ export function mountSubjectChamberWebglStage(
       transfigurationProgress01: transfigProgress01,
       transfigurationCardIndex: transfigCardIdx,
       portalVeilAlpha,
-      wizardRenderedVisible: odysseusRig.group.visible,
+      wizardRenderedVisible: isExplorerV4
+        ? wizardVisible &&
+          (transfigMode === 'idle' ||
+            (transfigMode === 'dive'
+              ? computeExplorerV4DiveOdie01(transfigProgress01) < 1
+              : computeExplorerV4ReturnOdie01(transfigProgress01) < 1))
+        : showOriginalWizard
+          ? odysseusRig.group.visible
+          : false,
+      avatarReady,
+      isV4Active: isExplorerV4,
+      devGlb: import.meta.env.DEV ? devGlbSnapshot : null,
     });
 
     if (transfigMode === 'dive' && transfigProgress01 >= 1 && !diveCompleted) {
@@ -2405,11 +3230,19 @@ export function mountSubjectChamberWebglStage(
   const tick = () => {
     if (disposed) return;
     const now = performance.now();
-    const rawDt = (now - lastTickMs) / 1000;
+    const isTabHidden =
+      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const isExplorerV4OrV3 = Boolean(
+      (devGlbRuntime?.isExplorerV4Active() && !v4TouchRoute.active) ||
+        devGlbRuntime?.isExplorerV3Active()
+    );
+    const maxStepDt = isSoftwareGl ? 2.4 : isExplorerV4OrV3 ? 0.1 : 0.45;
+    const rawDt = isTabHidden ? 0 : (now - lastTickMs) / 1000;
     lastTickMs = now;
-    const dt = clampHall(rawDt, 0.004, isSoftwareGl ? 2.4 : 0.45);
+    const simDtSec = rawDt > 1e-6 ? Math.min(maxStepDt, rawDt) : 0;
+    const dt = simDtSec > 0 ? simDtSec : 0.004;
 
-    renderSingleFrame(dt);
+    renderSingleFrame(dt, simDtSec);
 
     if (isSoftwareGl) {
       if (isMotionActive()) {
@@ -2450,6 +3283,7 @@ export function mountSubjectChamberWebglStage(
 
   void archSpec;
 
+  stageLoopReady = true;
   requestRender();
 
   return {
@@ -2462,7 +3296,20 @@ export function mountSubjectChamberWebglStage(
       }
     ) => {
       if (transfigMode !== 'idle') return;
-      applyChamberScrollThrust(navState, thrustUnits, sprintOpts);
+      if (thrustUnits < 0) {
+        deliberateFocusCardIdx = null;
+      }
+      if (devGlbRuntime?.isExplorerV4Active() && sprintOpts?.isTouchWheel) {
+        v4TouchRoute.push(thrustUnits);
+        requestRender();
+        return;
+      }
+      const suppressScrollSprint = Boolean(devGlbRuntime?.shouldSuppressScrollSprintBoost());
+      applyChamberScrollThrust(
+        navState,
+        thrustUnits,
+        suppressScrollSprint ? { ...sprintOpts, disableScrollSprintBoost: true } : sprintOpts
+      );
       requestRender();
     },
     applyStickMove: (
@@ -2472,11 +3319,18 @@ export function mountSubjectChamberWebglStage(
       sprintHeld = false
     ) => {
       if (transfigMode !== 'idle') return;
-      applyChamberStickMove(navState, moveRight, moveForward, dtSec, sprintHeld);
+      deliberateFocusCardIdx = null;
+      const measuredMaxMps = devGlbRuntime
+        ? devGlbRuntime.getActiveMeasuredPaceMaxSpeedWorldMps()
+        : undefined;
+      applyChamberStickMove(navState, moveRight, moveForward, dtSec, sprintHeld, measuredMaxMps);
       requestRender();
     },
     applyLookDelta: (dYawRad: number, dPitchRad: number) => {
       if (transfigMode !== 'idle') return;
+      if (Math.abs(dYawRad) > 0.01) {
+        deliberateFocusCardIdx = null;
+      }
       applyChamberLookDelta(navState, dYawRad, dPitchRad);
       requestRender();
     },
@@ -2506,13 +3360,20 @@ export function mountSubjectChamberWebglStage(
     },
     walkTowardCard: (cardIndex: number) => {
       if (transfigMode !== 'idle') return;
-      const node = cardWorldNodes[clampHall(cardIndex, 0, cardWorldNodes.length - 1)];
+      v4TouchRoute.end(false);
+      const clampedIdx = clampHall(cardIndex, 0, cardWorldNodes.length - 1);
+      const node = cardWorldNodes[clampedIdx];
       if (!node) return;
+      deliberateFocusCardIdx = clampedIdx;
       const dirX = CHAMBER_CARD_ARC_CENTER_X - node.worldX;
       const dirZ = CHAMBER_CARD_ARC_CENTER_Z - node.worldZ;
       const len = Math.max(0.001, Math.hypot(dirX, dirZ));
       navState.targetWizardX = node.worldX + (dirX / len) * 3.85;
       navState.targetWizardZ = node.worldZ + (dirZ / len) * 3.85;
+      if (devGlbRuntime?.isExplorerV4Active()) {
+        v4GoalTarget = { x: navState.targetWizardX, z: navState.targetWizardZ };
+        v4Mode = 'goal';
+      }
       const lookDx = node.worldX - navState.targetWizardX;
       const lookDz = node.worldZ - navState.targetWizardZ;
       const desiredYaw = Math.atan2(-lookDx, -lookDz);
@@ -2525,6 +3386,7 @@ export function mountSubjectChamberWebglStage(
     triggerConjureNow: () => {
       if (transfigMode !== 'idle') return;
       if (navState.conjureState === 'glimmer') {
+        v4TouchRoute.end(false);
         navState.conjureState = 'conjuring';
         navState.conjureProgress01 = 0;
         navState.justTriggeredConjure = true;
@@ -2532,11 +3394,26 @@ export function mountSubjectChamberWebglStage(
         navState.targetWizardZ = Math.min(navState.wizardZ, 0.2);
         navState.targetHeadingYaw =
           navState.headingYaw + shortestAngleDelta(navState.headingYaw, 0);
+        if (devGlbRuntime?.isExplorerV4Active()) {
+          const distToSigil = Math.hypot(
+            CHAMBER_SIGIL_X - navState.wizardX,
+            Math.min(navState.wizardZ, 0.2) - navState.wizardZ
+          );
+          if (distToSigil > 0.35) {
+            v4GoalTarget = { x: navState.targetWizardX, z: navState.targetWizardZ };
+            v4Mode = 'goal';
+          } else {
+            v4Travel.brakeWheel();
+            v4GoalTarget = null;
+            v4Mode = 'stop';
+          }
+        }
         requestRender();
       }
     },
     startSubtopicDive: (cardIndex: number, onComplete: () => void) => {
       if (transfigMode === 'dive') return;
+      v4TouchRoute.end(true);
       const clampedIdx = clampHall(cardIndex, 0, Math.max(0, cardWorldNodes.length - 1));
       const targetNode = cardWorldNodes[clampedIdx];
       const faceYaw = targetNode
@@ -2560,6 +3437,10 @@ export function mountSubjectChamberWebglStage(
       diveCompleted = false;
       diveCompleteCb = onComplete;
       navState.cardInteractionLocked = false;
+      v4Travel.reset();
+      v4Mode = 'stop';
+      v4GoalTarget = null;
+      devGlbRuntime?.resetExplorerSpeed();
       requestRender();
     },
     updateCardsData: (nextItems: readonly ChamberMonolithCardItem[]) => {
@@ -2583,11 +3464,105 @@ export function mountSubjectChamberWebglStage(
     },
     getState: () => navState,
     requestRender,
+    isV4Active() {
+      return Boolean(devGlbRuntime?.isExplorerV4Active());
+    },
+    applyV4Wheel(signedModelMeters: number, nowSec: number) {
+      if (!devGlbRuntime?.isExplorerV4Active() || transfigMode !== 'idle') return;
+      v4TouchRoute.end(true);
+      v4GoalTarget = null;
+      v4Travel.wheel(signedModelMeters, nowSec);
+      if (v4Mode !== 'drive') {
+        v4Mode = 'wheel';
+      }
+      requestRender();
+    },
+    setV4Drive(right: number, forward: number, active: boolean) {
+      if (!devGlbRuntime?.isExplorerV4Active() || transfigMode !== 'idle') return;
+      if (active && Math.hypot(right, forward) > 1e-3) {
+        v4TouchRoute.end(true);
+        v4DriveRight = right;
+        v4DriveForward = forward;
+        v4GoalTarget = null;
+        v4Mode = 'drive';
+      } else {
+        v4DriveRight = 0;
+        v4DriveForward = 0;
+        if (v4Mode === 'drive') {
+          v4Mode = 'stop';
+        }
+      }
+      requestRender();
+    },
+    resetV4Travel() {
+      v4TouchRoute.end(true);
+      v4Travel.reset();
+      v4DriveRight = 0;
+      v4DriveForward = 0;
+      v4GoalTarget = null;
+      v4Mode = 'stop';
+    },
+    ...(import.meta.env.DEV
+      ? {
+          async loadDevGlbFile(file: File) {
+            const rt = await ensureDevGlbRuntime();
+            if (!rt || disposed) return null;
+            v4TouchRoute.end(true);
+            const snap = await rt.loadLocalFile(file);
+            if (!disposed && rt.isExplorerV4Active()) {
+              hideLegacy([odysseusRig.group]);
+              if (odysseusRig.staffPointLight) {
+                odysseusRig.staffPointLight.intensity = 0;
+              }
+              if (!isSoftwareGl) {
+                rt.prewarmV4DissolveShader(renderer, camera);
+              }
+            }
+            return snap;
+          },
+          setDevGlbEnabled(enabled: boolean) {
+            v4TouchRoute.end(true);
+            v4Travel.reset();
+            v4Mode = 'stop';
+            devGlbRuntime?.setEnabled(enabled);
+          },
+          setDevGlbMeasuredPace(enabled: boolean) {
+            devGlbRuntime?.setMeasuredPaceEnabled(enabled);
+          },
+          setDevGlbUniformScale(scale: number) {
+            devGlbRuntime?.setUniformScale(scale);
+          },
+          triggerDevGlbGesture(gesture: Gesture) {
+            return devGlbRuntime?.queueTestGesture(gesture) ?? false;
+          },
+          restoreDevOriginalWizard() {
+            v4TouchRoute.end(true);
+            intentionalSprintLatched = false;
+            v4Travel.reset();
+            v4Mode = 'stop';
+            v4GoalTarget = null;
+            devGlbRuntime?.restoreOriginal(true);
+          },
+          getDevGlbSnapshot() {
+            return devGlbRuntime?.getSnapshot() ?? null;
+          },
+          isDevGlbV4Active() {
+            return Boolean(devGlbRuntime?.isExplorerV4Active());
+          },
+        }
+      : {}),
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      unsubscribeBundledV4();
+      v4TouchRoute.end(true);
       window.cancelAnimationFrame(frameHandle);
       window.clearTimeout(timeoutHandle);
+      devGlbRuntime?.dispose();
+      devGlbRuntime = null;
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       resizeObserver?.disconnect();
       window.removeEventListener('resize', handleResize);
       monolithDeck.dispose();

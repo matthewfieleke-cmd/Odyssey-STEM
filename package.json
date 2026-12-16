@@ -4,7 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "ensure:model": "node scripts/ensure-odysseus-v4-model.mjs",
+    "predev": "node scripts/ensure-odysseus-v4-model.mjs",
     "dev": "vite --port=3000 --host=0.0.0.0",
+    "prebuild": "node scripts/ensure-odysseus-v4-model.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

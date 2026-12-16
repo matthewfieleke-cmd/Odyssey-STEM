@@ -1,0 +1,68 @@
+Fix the mobile walking wheel regression in our current Odysseus v4 test. Implement this in the project. Keep the existing v4 GLB, gestures, camera, desktop controls and original model path. Keep this change local to the existing test. No deployment.
+
+The original Odysseus responds correctly to the on-screen thumb wheel. With v4 loaded he barely moves. Both models should cover the same ground for the same thumb motion in the Great Hall and all eight Subject rooms. Use the same navigation code for both and keep v4 as the visible animated player.
+
+1. Trace VirtualHapticScrollWheel with walkingMode enabled through GreatHallView.handleTouchWheelThrust and SubjectChamber3DView.handleVirtualWheelThrust. Preserve the isTouchWheel flag all the way to the two stage handles. The emitted values are signed thrust units. They are already scaled for walking. Do not divide by 92, apply deltaMode, multiply by dt, or convert them to meters before calling the existing scroll functions.
+
+2. In greatHallWebglStage.ts and subjectChamberWebglStage.ts route isTouchWheel input before the custom v4 wheel branch. Use the original stage functions exactly once, with the same event handling and render requests as the working original. Bypass v4's travel.wheel, 0.105 m queue, 85 ms timeout, tail muting, turning filter and travel.step for this input. Preserve the actual original wheel drag, haptic clicks, flick, reverse and catch behavior. Preserve existing interaction and transition guards. Do not add a second event listener.
+
+3. Protect the original navigation target while it is being consumed. An event-handler-only change is insufficient if the update loop then overwrites targetWizardX/Z or reapplies the v4 speed cap. Run the existing stepGreatHallState or stepSubjectChamberState exactly once per normal simulation substep, using its original translation and collision logic. Do not add an extra movement pass. Prevent v4 idle, stop, wheel and target-sync code from resetting the target between touch events. Clear stale custom movement once on takeover. Keep the normal motion loop awake until movement settles, including slow mobile frames.
+
+4. Keep the v4 GLB visible. Select the movement logic independently of the avatar renderer. Never restore the old wizard just to get its controls. Feed the existing v4 player.update the actual post-collision horizontal distance traveled, converted to model meters once using the established scale. Sum per-substep distance if the mixer runs once per frame. Exclude teleports. Keep steering active during actual input and outstanding movement, then return to idle normally. Retain the v4 archway focus and arrival guards, Subtopics cards and Odie transformation. Do not increase animation playback speed to compensate for lost movement.
+
+Use the following small helper if your branch needs to separate movement ownership. If you already have a source flag for this, use it instead. Adapt to the current code. Keep unchanged the original path when v4 is off.
+
+// One instance for each mounted stage. Reuse the existing navState.
+type GroundState = {
+  wizardX: number
+  wizardZ: number
+  targetWizardX: number
+  targetWizardZ: number
+}
+
+export function createV4TouchRoute(
+  nav: GroundState,
+  clearV4Input: () => void,
+  originalTouchThrust: (units: number) => void
+) {
+  let ownsMove = false
+  function push(units: number) {
+    if (!Number.isFinite(units) || units === 0) return
+    if (!ownsMove) {
+      // Clear only stale v4 commands. Keep the original navigation target intact.
+      clearV4Input()
+      ownsMove = true
+    }
+    originalTouchThrust(units)
+  }
+
+  function afterNavigation() {
+    if (ownsMove && Math.hypot(nav.targetWizardX - nav.wizardX,
+        nav.targetWizardZ - nav.wizardZ) < .000001) ownsMove = false
+  }
+
+  // Call before a different input takes over. Keep a scripted target if one has taken over.
+  function end(clearManualTarget: boolean) {
+    if (ownsMove && clearManualTarget) {
+      nav.targetWizardX = nav.wizardX
+      nav.targetWizardZ = nav.wizardZ
+    }
+    ownsMove = false
+  }
+
+  return { push, afterNavigation, end, get active() { return ownsMove } }
+}
+
+Wiring for each stage
+
+• Construct one route per stage lifetime. clearV4Input should reset travel and any stale custom manual command only. Do not zero the original target or recreate the mixer.
+• In the Hall supply originalTouchThrust as u => applyGreatHallScrollThrust(navState, u, lastAimedRef, { isTouchWheel: true }). In the Subject room use u => applyChamberScrollThrust(navState, u, { isTouchWheel: true }).
+• When v4 is active and the event is isTouchWheel, call route.push(thrustUnits) and the normal ensureMotionLoop() in the Hall or requestRender() in the room, then return from that input handler. Keep any existing guards and chimes.
+• While route.active, bypass only custom v4 displacement and its target writes. Make sure original navigation still advances. Call route.afterNavigation() after the existing navigation steps. Keep v4 rendering and animation updates running even when route.active is true.
+• On an intentional new drive command, a manual stop, blocked movement, or a deliberate arrival brake, end the manual wheel route before the next owner takes over. Use route.end(true) to discard outstanding manual travel. Use route.end(false) if ownership has already passed to a scripted target. Respect the existing pad stop and center circle rules. Do not clear the target on an ordinary frame with no new wheel event. Reset ownership on blur, stage change, teleport, replacement and Restore Original.
+
+Regression check
+
+Compare the same input trace with the original player and v4. From a clear path facing forward, drag the virtual wheel upward 64 CSS pixels over 0.20 s using 12 equal moves at 60 Hz, release, and allow it to settle. With the checked-in wheel math this produces about 0.786 thrust units, or 1.85 world meters. That is a test expectation only. Use the actual original result in your branch as the baseline. Require v4 travel within 5% of that baseline in both stages. Repeat at 30 Hz with six equal moves. Check slow drags, short flicks, immediate reversal, intentional stops at archways, forward travel to the center circle and return to idle. Check that loading the GLB and Restore Original leave one movement owner and one visible wizard.
+
+Run the available checks and report which lines caused the lost travel and the measured original and v4 distances separately. If the project cannot load my local v4 file, report which checks still need my mobile test. Do not claim a device pass without one.

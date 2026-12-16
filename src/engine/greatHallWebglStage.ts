@@ -24,14 +24,32 @@ import {
   clampHall,
   createGreatHallNavigationState,
   engageArchwayAutoGlide,
+  getArchwayBySubjectId,
   setGreatHallCursorSteer,
   stepGreatHallState,
   type AimedArchwayMatch,
+  type ExplorerMotionAdapter,
   type GreatHallArchwaySpec,
   type GreatHallNavigationState,
   type PortalNeonIconId,
+  type V4GreatHallTravelAdapter,
 } from './greatHallMath';
 import { createOdysseus3DRig, updateOdysseus3DRig } from './odyssey3dActors';
+import { getDevGlbSessionState, isDevGlbSessionActive } from './devGlbTestSession';
+import {
+  GreatHallGlbCharacterRuntime,
+  ensureBundledOdysseusV4Loaded,
+  subscribeBundledOdysseusV4,
+  type HallGlbRuntimeSnapshot,
+} from './greatHallGlbCharacterRuntime';
+import {
+  computeBodyLocalFocus,
+  computeGreatHallClearance,
+  type Focus,
+  type Gesture,
+} from './odysseusExplorerV3';
+import { archwayChoice, createTravel, createV4TouchRoute, hideLegacy } from './odysseusExplorerV4';
+import { ODYSSEUS_V4_ASSET_REL_PATH } from './odysseusV4Release';
 
 export interface ProjectedArchwayPortal {
   subjectId: SubjectId;
@@ -65,6 +83,12 @@ export interface GreatHallFrameTelemetry {
   footstepSide: 'left' | 'right' | null;
   strideAmplitude01: number;
   completedEntrySubjectId: SubjectId | null;
+  /** True once the active Odysseus v4 avatar (or dev-only override) is mounted and ready to reveal. */
+  avatarReady: boolean;
+  /** True when the Explorer v4 avatar runtime is currently active on this frame. */
+  isV4Active: boolean;
+  /** Present in development builds when the opt-in Great Hall GLB test panel is active. */
+  devGlb?: HallGlbRuntimeSnapshot | null;
 }
 
 export interface GreatHallMaterialUrls {
@@ -79,6 +103,7 @@ export interface GreatHallWebglStageOptions {
   hallTextureUrls: GreatHallMaterialUrls;
   chamberImageUrls: Record<SubjectId, string>;
   chamberMirrorX?: Partial<Record<SubjectId, 1 | -1>>;
+  bundledV4ModelUrl?: string;
   returningFromSubjectId?: SubjectId | null;
   reducedMotion?: boolean;
   onFrame: (telemetry: GreatHallFrameTelemetry) => void;
@@ -103,6 +128,21 @@ export interface GreatHallWebglStageHandle {
   resetToIntroFraming: () => void;
   getState: () => Readonly<GreatHallNavigationState>;
   requestRender: () => void;
+  isV4Active: () => boolean;
+  setAvatarBusy: (busy: boolean) => void;
+  applyV4Wheel: (signedModelMeters: number, nowSec: number) => void;
+  setV4Drive: (moveRight: number, moveForward: number, active: boolean) => void;
+  resetV4Travel: () => void;
+  /** Dev-only opt-in Great Hall GLB character swapper hooks (no-ops outside DEV). */
+  loadDevHallGlbFile?: (file: File) => Promise<HallGlbRuntimeSnapshot | null>;
+  setDevHallGlbEnabled?: (enabled: boolean) => void;
+  setDevHallGlbMeasuredPace?: (enabled: boolean) => void;
+  setDevHallGlbUniformScale?: (scale: number) => void;
+  triggerDevHallGlbGesture?: (gesture: Gesture) => boolean;
+  setDevHallGlbBusy?: (busy: boolean) => void;
+  restoreDevHallOriginalWizard?: () => void;
+  getDevHallGlbSnapshot?: () => HallGlbRuntimeSnapshot | null;
+  isDevHallGlbV4Active?: () => boolean;
   dispose: () => void;
 }
 
@@ -1952,8 +1992,17 @@ export function mountGreatHallWebglStage(
   bayLights[3].position.set(0, 6.0, -41.5);
   bayLights.forEach((l) => scene.add(l));
 
-  if (!isSoftwareGl) {
-    renderer.compile(scene, camera);
+  const bundledV4Url = options.bundledV4ModelUrl ?? `./${ODYSSEUS_V4_ASSET_REL_PATH}`;
+  const isDevSessionOverride = () => import.meta.env.DEV && isDevGlbSessionActive();
+  const isDevRollbackToLegacy = () =>
+    isDevSessionOverride() && getDevGlbSessionState().forceLegacyOriginal;
+
+  const legacyWizardRoots: readonly THREE.Object3D[] = [odysseusRig.group, wizShadowPlane];
+  if (!isDevRollbackToLegacy()) {
+    hideLegacy(legacyWizardRoots);
+    if (odysseusRig.staffPointLight) {
+      odysseusRig.staffPointLight.intensity = 0;
+    }
   }
 
   // ── 8. Navigation State, Unbounded 360° + Floor-to-Vault Camera & Software-WebGL Paced Loop ─
@@ -1964,6 +2013,128 @@ export function mountGreatHallWebglStage(
   let frameId = 0;
   let isSoftwareTimer = false;
   let lastTickMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+  let devGlbRuntime: GreatHallGlbCharacterRuntime | null = null;
+  let intentionalSprintLatched = false;
+  let avatarBusy = false;
+  let deliberateFocusSubjectId: SubjectId | null = null;
+  let hadFiniteDestination = false;
+
+  // Odysseus v4 travel & archway pad-locking state
+  const v4Travel = createTravel();
+  let v4Mode: 'drive' | 'goal' | 'wheel' | 'stop' = 'stop';
+  let v4DriveRight = 0;
+  let v4DriveForward = 0;
+  let v4GoalTarget: { x: number; z: number; subjectId?: SubjectId } | null = null;
+  let v4SelectedArchwayId: SubjectId | undefined = options.returningFromSubjectId ?? undefined;
+  let v4WasOnPadId: SubjectId | null = null;
+
+  const clearV4ManualInput = () => {
+    v4Travel.reset();
+    v4Mode = 'stop';
+    v4DriveRight = 0;
+    v4DriveForward = 0;
+    v4GoalTarget = null;
+  };
+  const v4TouchRoute = createV4TouchRoute(navState, clearV4ManualInput, (u) =>
+    applyGreatHallScrollThrust(navState, u, lastAimedRef, { isTouchWheel: true })
+  );
+
+  const isOnGreatHallArchwayPad = (
+    wx: number,
+    wz: number,
+    arch: GreatHallArchwaySpec
+  ): boolean => {
+    const onSide = arch.side === 'left' ? wx <= -4.45 : wx >= 4.45;
+    return onSide && Math.abs(wz - arch.worldZ) <= 2.15;
+  };
+
+  let stageLoopReady = false;
+  let renderInFlight = false;
+  let softwareLoopRunning = false;
+  let renderQueued = false;
+
+  const ensureCharacterRuntimeSync = (): GreatHallGlbCharacterRuntime | null => {
+    if (disposed) return null;
+    if (!devGlbRuntime) {
+      devGlbRuntime = new GreatHallGlbCharacterRuntime(
+        scene,
+        isSoftwareGl,
+        () => {
+          if (stageLoopReady) requestRender();
+        },
+        { legacyRoots: legacyWizardRoots }
+      );
+    }
+    return devGlbRuntime;
+  };
+
+  const tryMountBundledOrDevCharacter = (): boolean => {
+    const rt = ensureCharacterRuntimeSync();
+    if (!rt) return false;
+    if (isDevSessionOverride()) {
+      const sess = getDevGlbSessionState();
+      if (sess.forceLegacyOriginal) {
+        return false;
+      }
+      if (sess.cachedAsset) {
+        const mountedSync = rt.mountFromSessionTemplateIfAvailable();
+        if (!mountedSync) {
+          void rt.hydrateFromSession();
+        }
+        return mountedSync;
+      }
+    }
+    return rt.mountFromBundledTemplateIfAvailable();
+  };
+
+  // Synchronously mount cached bundled v4 (or dev override) BEFORE compiler prewarm and frame 0
+  if (!tryMountBundledOrDevCharacter() && !isDevRollbackToLegacy()) {
+    void ensureBundledOdysseusV4Loaded(bundledV4Url).catch(() => {
+      // Handled via reactive bundled loader error state & UI retry cover
+    });
+  }
+
+  const unsubscribeBundledV4 = subscribeBundledOdysseusV4(() => {
+    if (disposed) return;
+    if (
+      isDevSessionOverride() &&
+      (getDevGlbSessionState().cachedAsset !== null || getDevGlbSessionState().forceLegacyOriginal)
+    ) {
+      return;
+    }
+    const rt = ensureCharacterRuntimeSync();
+    if (!rt || rt.isExplorerV4Active()) return;
+    if (rt.mountFromBundledTemplateIfAvailable()) {
+      hideLegacy(legacyWizardRoots);
+      if (odysseusRig.staffPointLight) {
+        odysseusRig.staffPointLight.intensity = 0;
+      }
+      clearV4ManualInput();
+      ensureMotionLoop();
+      requestRender();
+    }
+  });
+
+  if (!isSoftwareGl) {
+    renderer.compile(scene, camera);
+  }
+
+  const handleVisibilityChange = () => {
+    if (disposed) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      v4TouchRoute.end(true);
+      v4Travel.reset();
+      v4Mode = 'stop';
+      v4DriveRight = 0;
+      v4DriveForward = 0;
+    } else if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      lastTickMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
 
   const handleResize = () => {
     if (disposed) return;
@@ -1987,6 +2158,8 @@ export function mountGreatHallWebglStage(
   };
 
   const isNavMotionActive = () =>
+    v4TouchRoute.active ||
+    Boolean(devGlbRuntime?.isContinuousAnimationActive()) ||
     navState.crossingSubjectId !== null ||
     navState.autoGlideSubjectId !== null ||
     canCursorSteerFurther() ||
@@ -2042,8 +2215,24 @@ export function mountGreatHallWebglStage(
   const stepAndDraw = () => {
     if (disposed) return;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const maxStepDt = isSoftwareGl ? 2.4 : 0.45;
-    const totalDt = Math.min(maxStepDt, Math.max(0.004, (nowMs - lastTickMs) / 1000));
+    const isTabHidden =
+      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const isExplorerV4 = Boolean(devGlbRuntime?.isExplorerV4Active());
+    const isExplorerV3 = Boolean(devGlbRuntime?.isExplorerV3Active());
+    const useV4TouchMove =
+      isExplorerV4 &&
+      v4TouchRoute.active &&
+      !navState.autoGlideSubjectId &&
+      !navState.crossingSubjectId;
+    const maxStepDt = isSoftwareGl
+      ? 2.4
+      : (isExplorerV4 && !useV4TouchMove) || isExplorerV3
+        ? 0.1
+        : 0.45;
+    const rawElapsedSec = isTabHidden ? 0 : (nowMs - lastTickMs) / 1000;
+    const simDtSec = rawElapsedSec > 1e-6 ? Math.min(maxStepDt, rawElapsedSec) : 0;
+    const totalDt = simDtSec > 0 ? simDtSec : 0.004;
+    const nowSec = nowMs / 1000;
     lastTickMs = nowMs;
 
     const vw = Math.max(320, container.clientWidth || window.innerWidth);
@@ -2051,30 +2240,387 @@ export function mountGreatHallWebglStage(
     const isPortraitMobile = vw < 680 && vh > vw;
     const reduced = Boolean(options.reducedMotion);
 
-    let remDt = totalDt;
-    const firstDt = Math.min(0.045, remDt);
-    let res = stepGreatHallState(navState, firstDt, {
-      isPortraitMobile,
-      reducedMotion: reduced,
-    });
-    remDt -= firstDt;
+    const measuredPaceCapWorldMps = devGlbRuntime
+      ? devGlbRuntime.getActiveMeasuredPaceMaxSpeedWorldMps()
+      : undefined;
 
-    let accFootstep = res.footstepSide;
-    let accCompletedEntry = res.completedEntrySubjectId;
+    const explorerMotion: ExplorerMotionAdapter | undefined =
+      isExplorerV3 && !navState.sprintHeld && devGlbRuntime
+        ? {
+            computeStep: (subDt, intent01, remainingWorldM) =>
+              devGlbRuntime!.computeExplorerStepSpeed(subDt, intent01, remainingWorldM),
+            onPostCollision: (realizedWorldDist, subDt) =>
+              devGlbRuntime!.syncExplorerRealizedSpeed(realizedWorldDist, subDt),
+          }
+        : undefined;
 
-    while (remDt > 1e-4) {
-      const subDt = Math.min(0.045, remDt);
-      res = stepGreatHallState(navState, subDt, {
+    let v4ArrivedThisTick = false;
+    let v4RequestedMoveThisTick = false;
+    const v4MeasuredPace = isExplorerV4 && Boolean(devGlbRuntime?.getSnapshot().measuredPaceEnabled);
+    const v4UnitsPerModelM = isExplorerV4 && devGlbRuntime
+      ? devGlbRuntime.getEffectiveUnitsPerModelMeter()
+      : 1.0;
+
+    const v4TravelMotion: V4GreatHallTravelAdapter | undefined =
+      isExplorerV4 && !useV4TouchMove && devGlbRuntime
+        ? {
+            stepGoal: (dtStep, wx, wz, goalX, goalZ) => {
+              const dx = goalX - wx;
+              const dz = goalZ - wz;
+              const distWorld = Math.hypot(dx, dz);
+              if (distWorld <= 1e-4) {
+                v4Travel.reset();
+                return { nextX: wx, nextZ: wz, requestedWorldDist: 0 };
+              }
+              const step = v4Travel.step({
+                dt: dtStep,
+                now: nowSec,
+                mode: 'goal',
+                x: dx,
+                z: dz,
+                remaining: distWorld / v4UnitsPerModelM,
+                measured: v4MeasuredPace,
+              });
+              const moveWorldX = step.x * v4UnitsPerModelM;
+              const moveWorldZ = step.z * v4UnitsPerModelM;
+              const reqDist = step.meters * v4UnitsPerModelM;
+              if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
+              return {
+                nextX: wx + moveWorldX,
+                nextZ: wz + moveWorldZ,
+                requestedWorldDist: reqDist,
+              };
+            },
+            stepFree: (dtStep, wx, wz, gazeYaw, yawDeltaRad) => {
+              const fwdX = -Math.sin(gazeYaw);
+              const fwdZ = -Math.cos(gazeYaw);
+              const rightX = Math.cos(gazeYaw);
+              const rightZ = -Math.sin(gazeYaw);
+
+              if (v4Mode === 'drive') {
+                const dirX = fwdX * v4DriveForward + rightX * v4DriveRight;
+                const dirZ = fwdZ * v4DriveForward + rightZ * v4DriveRight;
+                const amount = Math.min(1, Math.hypot(v4DriveRight, v4DriveForward));
+                const step = v4Travel.step({
+                  dt: dtStep,
+                  now: nowSec,
+                  mode: 'drive',
+                  x: dirX,
+                  z: dirZ,
+                  amount,
+                  measured: v4MeasuredPace,
+                });
+                const reqDist = step.meters * v4UnitsPerModelM;
+                if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
+                return {
+                  nextX: wx + step.x * v4UnitsPerModelM,
+                  nextZ: wz + step.z * v4UnitsPerModelM,
+                  requestedWorldDist: reqDist,
+                };
+              }
+
+              if (v4Mode === 'goal' && v4GoalTarget) {
+                const dx = v4GoalTarget.x - wx;
+                const dz = v4GoalTarget.z - wz;
+                const distWorld = Math.hypot(dx, dz);
+                if (distWorld <= 0.04) {
+                  v4Travel.reset();
+                  v4GoalTarget = null;
+                  v4Mode = 'stop';
+                  v4ArrivedThisTick = true;
+                  return { nextX: wx, nextZ: wz, requestedWorldDist: 0 };
+                }
+                const step = v4Travel.step({
+                  dt: dtStep,
+                  now: nowSec,
+                  mode: 'goal',
+                  x: dx,
+                  z: dz,
+                  remaining: distWorld / v4UnitsPerModelM,
+                  measured: v4MeasuredPace,
+                });
+                const reqDist = step.meters * v4UnitsPerModelM;
+                if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
+                if (reqDist >= distWorld - 0.02) {
+                  v4GoalTarget = null;
+                  v4Mode = 'stop';
+                  v4ArrivedThisTick = true;
+                }
+                return {
+                  nextX: wx + step.x * v4UnitsPerModelM,
+                  nextZ: wz + step.z * v4UnitsPerModelM,
+                  requestedWorldDist: reqDist,
+                };
+              }
+
+              if (v4Mode === 'wheel') {
+                const yawRate = dtStep > 1e-5 ? Math.abs(yawDeltaRad) / dtStep : 0;
+                const turning = yawRate > 0.35;
+
+                const step = v4Travel.step({
+                  dt: dtStep,
+                  now: nowSec,
+                  mode: 'wheel',
+                  x: fwdX,
+                  z: fwdZ,
+                  turning,
+                  measured: v4MeasuredPace,
+                });
+                const nextX = wx + step.x * v4UnitsPerModelM;
+                const nextZ = wz + step.z * v4UnitsPerModelM;
+                const reqDist = step.meters * v4UnitsPerModelM;
+
+                if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
+                return { nextX, nextZ, requestedWorldDist: reqDist };
+              }
+
+              v4Travel.step({
+                dt: dtStep,
+                now: nowSec,
+                mode: 'stop',
+                x: 0,
+                z: 0,
+              });
+              return { nextX: wx, nextZ: wz, requestedWorldDist: 0 };
+            },
+            onPostCollision: (requestedWorldDist, realizedWorldDist) => {
+              if (requestedWorldDist > 1e-4 && realizedWorldDist < requestedWorldDist * 0.25) {
+                v4Travel.reset();
+                if (v4Mode === 'goal') {
+                  v4GoalTarget = null;
+                  v4Mode = 'stop';
+                }
+              }
+            },
+          }
+        : undefined;
+
+    const preRemDist = Math.hypot(
+      navState.targetWizardX - navState.wizardX,
+      navState.targetWizardZ - navState.wizardZ
+    );
+    const stickMovingBefore =
+      Boolean(navState.explorerStickActive) && (navState.explorerStickAgeSec ?? 0) < 0.12;
+    if (!isExplorerV4) {
+      if (!stickMovingBefore && preRemDist > 0.025 && navState.crossingSubjectId === null) {
+        hadFiniteDestination = true;
+      }
+      if (stickMovingBefore) {
+        hadFiniteDestination = false;
+        deliberateFocusSubjectId = null;
+      }
+    }
+
+    let frameMovedDist = 0;
+    let res: ReturnType<typeof stepGreatHallState>;
+    if (isExplorerV4 && !useV4TouchMove) {
+      if (simDtSec <= 0) {
+        res = stepGreatHallState(navState, 0, {
+          isPortraitMobile,
+          reducedMotion: reduced,
+          v4TravelMotion,
+        });
+      } else {
+        let remDt = simDtSec;
+        const firstDt = Math.min(0.045, remDt);
+        const subPrevX0 = navState.wizardX;
+        const subPrevZ0 = navState.wizardZ;
+        res = stepGreatHallState(navState, firstDt, {
+          isPortraitMobile,
+          reducedMotion: reduced,
+          v4TravelMotion,
+        });
+        frameMovedDist += Math.hypot(navState.wizardX - subPrevX0, navState.wizardZ - subPrevZ0);
+        if (navState.crossingSubjectId) {
+          v4TouchRoute.end(false);
+          clearV4ManualInput();
+        }
+        remDt -= firstDt;
+        let accFootstep = res.footstepSide;
+        let accCompletedEntry = res.completedEntrySubjectId;
+        while (remDt > 1e-4) {
+          const subDt = Math.min(0.045, remDt);
+          const subPrevX = navState.wizardX;
+          const subPrevZ = navState.wizardZ;
+          res = stepGreatHallState(navState, subDt, {
+            isPortraitMobile,
+            reducedMotion: reduced,
+            v4TravelMotion,
+          });
+          frameMovedDist += Math.hypot(navState.wizardX - subPrevX, navState.wizardZ - subPrevZ);
+          if (navState.crossingSubjectId) {
+            v4TouchRoute.end(false);
+            clearV4ManualInput();
+          }
+          if (res.footstepSide) accFootstep = res.footstepSide;
+          if (res.completedEntrySubjectId) accCompletedEntry = res.completedEntrySubjectId;
+          remDt -= subDt;
+        }
+        res.footstepSide = accFootstep;
+        res.completedEntrySubjectId = accCompletedEntry;
+      }
+    } else if (useV4TouchMove) {
+      // Exact original target-based movement, collision, and sill walk-through for mobile thumb wheel.
+      if (simDtSec <= 0) {
+        res = stepGreatHallState(navState, 0, {
+          isPortraitMobile,
+          reducedMotion: reduced,
+        });
+      } else {
+        let remDt = simDtSec;
+        const firstDt = Math.min(0.045, remDt);
+        const subPrevX0 = navState.wizardX;
+        const subPrevZ0 = navState.wizardZ;
+        res = stepGreatHallState(navState, firstDt, {
+          isPortraitMobile,
+          reducedMotion: reduced,
+        });
+        frameMovedDist += Math.hypot(navState.wizardX - subPrevX0, navState.wizardZ - subPrevZ0);
+        if (navState.crossingSubjectId) {
+          v4TouchRoute.end(false);
+          clearV4ManualInput();
+        }
+        remDt -= firstDt;
+
+        let accFootstep = res.footstepSide;
+        let accCompletedEntry = res.completedEntrySubjectId;
+
+        while (remDt > 1e-4) {
+          const subDt = Math.min(0.045, remDt);
+          const subPrevX = navState.wizardX;
+          const subPrevZ = navState.wizardZ;
+          res = stepGreatHallState(navState, subDt, {
+            isPortraitMobile,
+            reducedMotion: reduced,
+          });
+          frameMovedDist += Math.hypot(navState.wizardX - subPrevX, navState.wizardZ - subPrevZ);
+          if (navState.crossingSubjectId) {
+            v4TouchRoute.end(false);
+            clearV4ManualInput();
+          }
+          if (res.footstepSide) accFootstep = res.footstepSide;
+          if (res.completedEntrySubjectId) accCompletedEntry = res.completedEntrySubjectId;
+          remDt -= subDt;
+        }
+        res.footstepSide = accFootstep;
+        res.completedEntrySubjectId = accCompletedEntry;
+      }
+
+      if (!navState.crossingSubjectId) {
+        if (v4TouchRoute.active && preRemDist > 0.025 && frameMovedDist < 1e-4 && simDtSec > 0.004) {
+          v4TouchRoute.end(true);
+        }
+        const touchWasActive = v4TouchRoute.active;
+        v4TouchRoute.afterNavigation();
+        if (touchWasActive && !v4TouchRoute.active) {
+          v4ArrivedThisTick = true;
+        }
+      }
+    } else {
+      let remDt = totalDt;
+      const firstDt = Math.min(0.045, remDt);
+      const subPrevX0 = navState.wizardX;
+      const subPrevZ0 = navState.wizardZ;
+      res = stepGreatHallState(navState, firstDt, {
         isPortraitMobile,
         reducedMotion: reduced,
+        measuredPaceMaxSpeedMps: measuredPaceCapWorldMps,
+        explorerMotion,
       });
-      if (res.footstepSide) accFootstep = res.footstepSide;
-      if (res.completedEntrySubjectId) accCompletedEntry = res.completedEntrySubjectId;
-      remDt -= subDt;
+      frameMovedDist += Math.hypot(navState.wizardX - subPrevX0, navState.wizardZ - subPrevZ0);
+      remDt -= firstDt;
+
+      let accFootstep = res.footstepSide;
+      let accCompletedEntry = res.completedEntrySubjectId;
+
+      while (remDt > 1e-4) {
+        const subDt = Math.min(0.045, remDt);
+        const subPrevX = navState.wizardX;
+        const subPrevZ = navState.wizardZ;
+        res = stepGreatHallState(navState, subDt, {
+          isPortraitMobile,
+          reducedMotion: reduced,
+          measuredPaceMaxSpeedMps: measuredPaceCapWorldMps,
+          explorerMotion,
+        });
+        frameMovedDist += Math.hypot(navState.wizardX - subPrevX, navState.wizardZ - subPrevZ);
+        if (res.footstepSide) accFootstep = res.footstepSide;
+        if (res.completedEntrySubjectId) accCompletedEntry = res.completedEntrySubjectId;
+        remDt -= subDt;
+      }
+      res.footstepSide = accFootstep;
+      res.completedEntrySubjectId = accCompletedEntry;
     }
-    res.footstepSide = accFootstep;
-    res.completedEntrySubjectId = accCompletedEntry;
+
+    // In v4 mode, resolve the SINGLE source-of-truth archway selection via `archwayChoice`
+    // AFTER collision so standing on the Biology (or any) pad locks it over incidental look changes
+    // and clears cleanly on leaving the pad.
+    if (isExplorerV4 && !navState.crossingSubjectId) {
+      const usablePads = GREAT_HALL_ARCHWAYS.map((arch) => ({
+        id: arch.subjectId,
+        insidePad: isOnGreatHallArchwayPad(navState.wizardX, navState.wizardZ, arch),
+        distance: Math.hypot(arch.worldX - navState.wizardX, arch.worldZ - navState.wizardZ),
+      }));
+      const currentPad = usablePads.find((p) => p.insidePad)?.id as SubjectId | undefined;
+      if (v4WasOnPadId && !currentPad) {
+        // Left the pad: clear pad preference cleanly
+        if (v4SelectedArchwayId === v4WasOnPadId) {
+          v4SelectedArchwayId = undefined;
+        }
+      }
+      v4WasOnPadId = currentPad ?? null;
+
+      const lookedAtId = res.aimed?.archway.subjectId;
+      const chosenId = archwayChoice(v4SelectedArchwayId, lookedAtId, usablePads) as
+        | SubjectId
+        | undefined;
+      v4SelectedArchwayId = chosenId;
+
+      if (chosenId) {
+        if (res.aimed?.archway.subjectId === chosenId) {
+          if (currentPad === chosenId) {
+            res.aimed = {
+              ...res.aimed,
+              focusStrength01: Math.max(res.aimed.focusStrength01, 0.92),
+              readyForScrollEntry: true,
+            };
+          }
+        } else {
+          const arch = getArchwayBySubjectId(chosenId);
+          const dx = arch.worldX - navState.wizardX;
+          const dz = arch.worldZ - navState.wizardZ;
+          const dist = Math.hypot(dx, dz);
+          res.aimed = {
+            archway: arch,
+            angleRad: 0,
+            distanceM: dist,
+            focusStrength01: 0.95,
+            readyForScrollEntry: currentPad === chosenId,
+          };
+        }
+      } else {
+        res.aimed = null;
+      }
+    }
+
     lastAimedRef = res.aimed;
+
+    const postRemDist = Math.hypot(
+      navState.targetWizardX - navState.wizardX,
+      navState.targetWizardZ - navState.wizardZ
+    );
+    const stickMovingAfter =
+      Boolean(navState.explorerStickActive) && (navState.explorerStickAgeSec ?? 0) < 0.12;
+    const arrivedThisTick = isExplorerV4
+      ? v4ArrivedThisTick
+      : hadFiniteDestination &&
+        !stickMovingAfter &&
+        navState.crossingSubjectId === null &&
+        navState.autoGlideSubjectId === null &&
+        postRemDist <= 0.025;
+    if (arrivedThisTick && !isExplorerV4) {
+      hadFiniteDestination = false;
+    }
 
     camera.position.set(res.camera.camX, res.camera.camY, res.camera.camZ);
     camera.lookAt(res.camera.lookX, res.camera.lookY, res.camera.lookZ);
@@ -2083,18 +2629,135 @@ export function mountGreatHallWebglStage(
       camera.updateProjectionMatrix();
     }
 
-    // Position & animate full 3D Odysseus rig (decoupled body yaw when idle, travel-facing when moving)
-    odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
-    odysseusRig.group.rotation.y = navState.wizardBodyYaw;
-    updateOdysseus3DRig(odysseusRig, {
-      stridePhaseRad: navState.stridePhaseRad,
-      strideAmplitude01: res.strideAmplitude01,
-      sprintBlend01: res.sprintBlend01,
-      turnLeanRad: navState.turnLeanRad,
-      idleTimeSec: navState.timeSec,
-      headYawOffsetRad: navState.headLookYawOffsetRad,
-      headPitchOffsetRad: navState.headLookPitchOffsetRad,
-    });
+    // Character runtime: advances single AnimationMixer strictly once per simulation tick
+    // and prevents ANY legacy procedural wizard draw in normal play (even while loading/retrying).
+    const allowLegacyFallback = isDevSessionOverride();
+    let showOriginalWizard = allowLegacyFallback && !isExplorerV4;
+    let devGlbSnapshot: HallGlbRuntimeSnapshot | null = null;
+    if (devGlbRuntime) {
+      const movingNow =
+        frameMovedDist > 1e-4 ||
+        postRemDist > 0.15 ||
+        stickMovingAfter ||
+        v4RequestedMoveThisTick;
+      // Only intentional Shift / gamepad sprint triggers running fallback for pre-v4 dev models (never v4!)
+      const intentionalSprintActive = !isExplorerV4 && navState.sprintHeld && movingNow;
+      if (intentionalSprintActive) {
+        intentionalSprintLatched = true;
+      } else if (res.sprintBlend01 <= 0.15) {
+        intentionalSprintLatched = false;
+      }
+      const intentionalSprintBlend01 = isExplorerV4
+        ? 0
+        : isExplorerV3
+          ? intentionalSprintLatched
+            ? res.sprintBlend01
+            : 0
+          : intentionalSprintLatched || navState.autoGlideSubjectId !== null
+            ? res.sprintBlend01
+            : 0;
+
+      let focus: Focus | undefined;
+      if (isExplorerV4 || isExplorerV3) {
+        const focusSubjectId =
+          navState.autoGlideSubjectId ??
+          deliberateFocusSubjectId ??
+          (res.aimed && res.aimed.focusStrength01 >= 0.45 && res.aimed.distanceM <= 18
+            ? res.aimed.archway.subjectId
+            : null);
+        if (focusSubjectId) {
+          const arch = GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === focusSubjectId);
+          if (arch) {
+            const unitsPerModelM = devGlbRuntime.getEffectiveUnitsPerModelMeter();
+            focus = computeBodyLocalFocus({
+              wizardX: navState.wizardX,
+              wizardZ: navState.wizardZ,
+              wizardBodyYaw: navState.wizardBodyYaw,
+              unitsPerModelMeter: unitsPerModelM,
+              targetId: `archway:${arch.subjectId}`,
+              targetX: arch.worldX,
+              targetY: 2.35,
+              targetZ: arch.worldZ,
+            });
+          }
+        }
+      }
+
+      const steering = isExplorerV4
+        ? v4Mode === 'drive' ||
+          v4Mode === 'goal' ||
+          v4RequestedMoveThisTick ||
+          (v4TouchRoute.active && postRemDist > 0.002) ||
+          frameMovedDist > 1e-4 ||
+          navState.autoGlideSubjectId !== null ||
+          navState.crossingSubjectId !== null ||
+          (navState.cursorSteerX !== null && Math.abs(navState.cursorSteerX) > 0.105) ||
+          Math.abs(navState.targetGazeYaw - navState.gazeYaw) > 0.012
+        : stickMovingAfter ||
+          navState.autoGlideSubjectId !== null ||
+          navState.crossingSubjectId !== null ||
+          postRemDist > 0.015 ||
+          (navState.cursorSteerX !== null && Math.abs(navState.cursorSteerX) > 0.105) ||
+          Math.abs(navState.targetGazeYaw - navState.gazeYaw) > 0.012;
+
+      const clearance =
+        isExplorerV4 || isExplorerV3
+          ? computeGreatHallClearance(
+              navState.wizardX,
+              navState.wizardZ,
+              devGlbRuntime.getEffectiveUnitsPerModelMeter()
+            )
+          : { hatClear: false, wideClear: false };
+
+      const glbTick = devGlbRuntime.stepSimulationTick({
+        simDtSec,
+        horizontalWorldDistance: simDtSec > 0 ? frameMovedDist : 0,
+        wizardX: navState.wizardX,
+        wizardZ: navState.wizardZ,
+        wizardBodyYaw: navState.wizardBodyYaw,
+        intentionalSprintActive,
+        intentionalSprintBlend01,
+        autoGlideActive: !isExplorerV4 && navState.autoGlideSubjectId !== null,
+        portalCrossingActive: !isExplorerV4 && navState.crossingSubjectId !== null,
+        unsupportedGestureActive: false,
+        steering,
+        busy: avatarBusy || navState.crossingSubjectId !== null,
+        focus,
+        arrived: arrivedThisTick,
+        hatClear: clearance.hatClear,
+        wideClear: clearance.wideClear,
+        reducedMotion: reduced,
+        staffRaise01: 0,
+        transfigureSpread01: 0,
+        odie01: 0,
+        effectClockSec: navState.timeSec,
+        onStage: true,
+      });
+      showOriginalWizard = allowLegacyFallback ? glbTick.showOriginalWizard : false;
+      devGlbSnapshot = glbTick.snapshot;
+    }
+
+    if (showOriginalWizard) {
+      // Position & animate original 3D Odysseus rig (default and automatic fallback)
+      odysseusRig.group.visible = true;
+      wizShadowPlane.visible = true;
+      odysseusRig.group.position.set(navState.wizardX, 0, navState.wizardZ);
+      odysseusRig.group.rotation.y = navState.wizardBodyYaw;
+      updateOdysseus3DRig(odysseusRig, {
+        stridePhaseRad: navState.stridePhaseRad,
+        strideAmplitude01: res.strideAmplitude01,
+        sprintBlend01: res.sprintBlend01,
+        turnLeanRad: navState.turnLeanRad,
+        idleTimeSec: navState.timeSec,
+        headYawOffsetRad: navState.headLookYawOffsetRad,
+        headPitchOffsetRad: navState.headLookPitchOffsetRad,
+      });
+    } else {
+      hideLegacy(legacyWizardRoots);
+      if (odysseusRig.staffPointLight) {
+        odysseusRig.staffPointLight.intensity = 0;
+      }
+    }
 
     wizShadowPlane.position.set(navState.wizardX - 0.42, 0.014, navState.wizardZ + 0.44);
 
@@ -2134,6 +2797,9 @@ export function mountGreatHallWebglStage(
     }
 
     camera.updateMatrixWorld();
+    if (devGlbRuntime) {
+      devGlbRuntime.assertNoLegacyWizardDraw(legacyWizardRoots);
+    }
     renderer.render(scene, camera);
 
     for (let i = 0; i < GREAT_HALL_ARCHWAYS.length; i++) {
@@ -2167,6 +2833,11 @@ export function mountGreatHallWebglStage(
       slot.readyForScrollEntry = Boolean(isAimed && res.aimed?.readyForScrollEntry);
     }
 
+    const avatarReady =
+      isExplorerV4 ||
+      (allowLegacyFallback &&
+        (showOriginalWizard || devGlbSnapshot?.status === 'loaded'));
+
     onFrame({
       portals: portalsBuffer,
       aimed: res.aimed,
@@ -2182,12 +2853,11 @@ export function mountGreatHallWebglStage(
       footstepSide: res.footstepSide,
       strideAmplitude01: res.strideAmplitude01,
       completedEntrySubjectId: res.completedEntrySubjectId,
+      avatarReady,
+      isV4Active: isExplorerV4,
+      devGlb: import.meta.env.DEV ? devGlbSnapshot : null,
     });
   };
-
-  let renderInFlight = false;
-  let softwareLoopRunning = false;
-  let renderQueued = false;
 
   function tick() {
     if (disposed) return;
@@ -2210,7 +2880,7 @@ export function mountGreatHallWebglStage(
   }
 
   function ensureMotionLoop() {
-    if (disposed || !isSoftwareGl || softwareLoopRunning || renderInFlight) return;
+    if (!stageLoopReady || disposed || !isSoftwareGl || softwareLoopRunning || renderInFlight) return;
     softwareLoopRunning = true;
     lastTickMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     isSoftwareTimer = false;
@@ -2218,13 +2888,14 @@ export function mountGreatHallWebglStage(
   }
 
   function requestRender() {
-    if (disposed || !isSoftwareGl) return;
+    if (!stageLoopReady || disposed || !isSoftwareGl) return;
     renderQueued = true;
     if (!softwareLoopRunning && !renderInFlight) {
       ensureMotionLoop();
     }
   }
 
+  stageLoopReady = true;
   stepAndDraw();
   if (isSoftwareGl) {
     if (isNavMotionActive()) {
@@ -2239,7 +2910,22 @@ export function mountGreatHallWebglStage(
       thrustUnits: number,
       thrustOpts?: { sprintHeld?: boolean; isContinuousKey?: boolean; isTouchWheel?: boolean }
     ) {
-      applyGreatHallScrollThrust(navState, thrustUnits, lastAimedRef, thrustOpts);
+      if (thrustUnits < 0) {
+        deliberateFocusSubjectId = null;
+      }
+      if (devGlbRuntime?.isExplorerV4Active() && thrustOpts?.isTouchWheel) {
+        if (navState.crossingSubjectId) return;
+        v4TouchRoute.push(thrustUnits);
+        ensureMotionLoop();
+        return;
+      }
+      const suppressScrollSprint = Boolean(devGlbRuntime?.shouldSuppressScrollSprintBoost());
+      applyGreatHallScrollThrust(
+        navState,
+        thrustUnits,
+        lastAimedRef,
+        suppressScrollSprint ? { ...thrustOpts, disableScrollSprintBoost: true } : thrustOpts
+      );
       ensureMotionLoop();
     },
     applyStickMove(
@@ -2248,10 +2934,24 @@ export function mountGreatHallWebglStage(
       dtSec: number,
       sprintHeld = false
     ) {
-      applyGreatHallStickMove(navState, moveRight, moveForward, dtSec, lastAimedRef, sprintHeld);
+      const measuredMaxMps = devGlbRuntime
+        ? devGlbRuntime.getActiveMeasuredPaceMaxSpeedWorldMps()
+        : undefined;
+      applyGreatHallStickMove(
+        navState,
+        moveRight,
+        moveForward,
+        dtSec,
+        lastAimedRef,
+        sprintHeld,
+        measuredMaxMps
+      );
       ensureMotionLoop();
     },
     applyLookDelta(dYawRad: number, dPitchRad: number) {
+      if (Math.abs(dYawRad) > 0.01) {
+        deliberateFocusSubjectId = null;
+      }
       applyGreatHallLookDelta(navState, dYawRad, dPitchRad);
       ensureMotionLoop();
     },
@@ -2272,23 +2972,46 @@ export function mountGreatHallWebglStage(
       requestRender();
     },
     enterArchway(subjectId: SubjectId) {
+      v4TouchRoute.end(false);
+      deliberateFocusSubjectId = subjectId;
+      v4SelectedArchwayId = subjectId;
+      v4GoalTarget = null;
+      v4Mode = 'stop';
+      v4Travel.reset();
       engageArchwayAutoGlide(navState, subjectId);
       ensureMotionLoop();
     },
     aimAtArchway(subjectId: SubjectId) {
       if (navState.crossingSubjectId) return;
+      v4TouchRoute.end(false);
       navState.autoGlideSubjectId = null;
+      deliberateFocusSubjectId = subjectId;
+      v4SelectedArchwayId = subjectId;
       const arch = GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === subjectId);
       if (!arch) return;
-      navState.targetWizardX = 0;
-      navState.targetWizardZ = clampHall(arch.worldZ + 3.6, HALL_MIN_Z, HALL_MAX_Z);
-      const dx = arch.worldX - navState.targetWizardX;
-      const dz = arch.worldZ - navState.targetWizardZ;
+      const goalX = 0;
+      const goalZ = clampHall(arch.worldZ + 3.6, HALL_MIN_Z, HALL_MAX_Z);
+      navState.targetWizardX = goalX;
+      navState.targetWizardZ = goalZ;
+      if (devGlbRuntime?.isExplorerV4Active()) {
+        v4GoalTarget = { x: goalX, z: goalZ, subjectId };
+        v4Mode = 'goal';
+      }
+      const dx = arch.worldX - goalX;
+      const dz = arch.worldZ - goalZ;
       navState.targetGazeYaw = Math.atan2(-dx, -dz);
       ensureMotionLoop();
     },
     resetToIntroFraming() {
+      v4TouchRoute.end(true);
       navState.autoGlideSubjectId = null;
+      deliberateFocusSubjectId = null;
+      hadFiniteDestination = false;
+      v4Travel.reset();
+      v4Mode = 'stop';
+      v4DriveRight = 0;
+      v4DriveForward = 0;
+      v4GoalTarget = null;
       navState.cursorSteerX = null;
       navState.cursorSteerY = null;
       navState.pitchDrivenByCursor = false;
@@ -2297,15 +3020,124 @@ export function mountGreatHallWebglStage(
       navState.targetGazeYaw = 0;
       navState.gazeYaw = 0;
       navState.wizardBodyYaw = 0;
+      devGlbRuntime?.markPositionReset();
       requestRender();
     },
     getState() {
       return navState;
     },
     requestRender,
+    isV4Active() {
+      return Boolean(devGlbRuntime?.isExplorerV4Active());
+    },
+    setAvatarBusy(busy: boolean) {
+      avatarBusy = Boolean(busy);
+    },
+    applyV4Wheel(signedModelMeters: number, nowSec: number) {
+      if (!devGlbRuntime?.isExplorerV4Active() || navState.crossingSubjectId) return;
+      v4TouchRoute.end(true);
+      if (navState.autoGlideSubjectId) {
+        navState.autoGlideSubjectId = null;
+        v4Travel.reset();
+      }
+      v4GoalTarget = null;
+      v4DriveRight = 0;
+      v4DriveForward = 0;
+      v4Mode = 'wheel';
+      v4Travel.wheel(signedModelMeters, nowSec);
+      ensureMotionLoop();
+    },
+    setV4Drive(moveRight: number, moveForward: number, active: boolean) {
+      if (!devGlbRuntime?.isExplorerV4Active() || navState.crossingSubjectId) return;
+      if (!active || Math.hypot(moveRight, moveForward) < 1e-3) {
+        v4DriveRight = 0;
+        v4DriveForward = 0;
+        if (v4Mode === 'drive') {
+          v4Mode = 'stop';
+          v4Travel.reset();
+        }
+        requestRender();
+        return;
+      }
+      v4TouchRoute.end(true);
+      if (navState.autoGlideSubjectId) {
+        navState.autoGlideSubjectId = null;
+      }
+      v4GoalTarget = null;
+      v4DriveRight = clampHall(moveRight, -1, 1);
+      v4DriveForward = clampHall(moveForward, -1, 1);
+      v4Mode = 'drive';
+      ensureMotionLoop();
+    },
+    resetV4Travel() {
+      v4TouchRoute.end(true);
+      v4Travel.reset();
+      v4Mode = 'stop';
+      v4DriveRight = 0;
+      v4DriveForward = 0;
+      v4GoalTarget = null;
+    },
+    ...(import.meta.env.DEV
+      ? {
+          async loadDevHallGlbFile(file: File) {
+            const rt = ensureCharacterRuntimeSync();
+            if (!rt || disposed) return null;
+            v4TouchRoute.end(true);
+            const snap = await rt.loadLocalFile(file);
+            if (snap.isExplorerV4 && snap.status === 'loaded') {
+              v4Travel.reset();
+              v4Mode = 'stop';
+              v4GoalTarget = null;
+            }
+            if (snap.status === 'loaded') {
+              ensureMotionLoop();
+            }
+            return snap;
+          },
+          setDevHallGlbEnabled(enabled: boolean) {
+            v4TouchRoute.end(true);
+            v4Travel.reset();
+            v4Mode = 'stop';
+            devGlbRuntime?.setEnabled(enabled);
+          },
+          setDevHallGlbMeasuredPace(enabled: boolean) {
+            devGlbRuntime?.setMeasuredPaceEnabled(enabled);
+          },
+          setDevHallGlbUniformScale(scale: number) {
+            devGlbRuntime?.setUniformScale(scale);
+          },
+          triggerDevHallGlbGesture(gesture: Gesture) {
+            return devGlbRuntime?.queueTestGesture(gesture) ?? false;
+          },
+          setDevHallGlbBusy(busy: boolean) {
+            avatarBusy = Boolean(busy);
+          },
+          restoreDevHallOriginalWizard() {
+            v4TouchRoute.end(true);
+            intentionalSprintLatched = false;
+            v4Travel.reset();
+            v4Mode = 'stop';
+            v4GoalTarget = null;
+            devGlbRuntime?.restoreOriginal(true);
+          },
+          getDevHallGlbSnapshot() {
+            return devGlbRuntime?.getSnapshot() ?? null;
+          },
+          isDevHallGlbV4Active() {
+            return Boolean(devGlbRuntime?.isExplorerV4Active());
+          },
+        }
+      : {}),
     dispose() {
       disposed = true;
+      unsubscribeBundledV4();
+      v4TouchRoute.end(true);
       softwareLoopRunning = false;
+      devGlbRuntime?.dispose();
+      devGlbRuntime = null;
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       window.removeEventListener('resize', handleResize);
       if (isSoftwareTimer) {
         window.clearTimeout(frameId);

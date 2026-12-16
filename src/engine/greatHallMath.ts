@@ -435,6 +435,16 @@ export interface GreatHallNavigationState {
   crossingStartX: number;
   crossingStartZ: number;
   crossingStartYaw: number;
+  /** Optional dev-only measured-pace velocity state (unused during normal gameplay). */
+  measuredPaceSpeedMps?: number;
+  /** Optional dev-only requested slower stick speed cap (unused during normal gameplay). */
+  measuredInputSpeedCapMps?: number;
+  /** Optional dev-only Explorer v3 continuous stick steering state (unused during normal gameplay). */
+  explorerStickActive?: boolean;
+  explorerStickIntent01?: number;
+  explorerStickDirX?: number;
+  explorerStickDirZ?: number;
+  explorerStickAgeSec?: number;
 }
 
 export interface GreatHallCameraPose {
@@ -577,6 +587,22 @@ export function beginArchwayWalkThrough(
 }
 
 /**
+ * Triggers the standard archway walk-through transition once collision-resolved
+ * manual movement crosses inward across a physical portal sill (`insidePortalArchway`).
+ */
+export function commitManualCrossing(
+  nav: GreatHallNavigationState,
+  previousX: number,
+  portal: GreatHallArchwaySpec | null
+): void {
+  if (!portal || nav.crossingSubjectId || nav.autoGlideSubjectId) return;
+  const intoRoom = Math.sign(portal.worldX) * (nav.wizardX - previousX);
+  if (intoRoom > 0) {
+    beginArchwayWalkThrough(nav, portal.subjectId);
+  }
+}
+
+/**
  * Engages smooth Tears-of-the-Kingdom Portal Auto-Glide when the user taps/clicks a portal,
  * presses Enter, or presses Gamepad `A`:
  *   • If Odysseus is already at the portal threshold (`<= 4.4m`), immediately crosses inside.
@@ -611,13 +637,24 @@ export function applyGreatHallScrollThrust(
   state: GreatHallNavigationState,
   thrustUnits: number,
   _aimedArchway: AimedArchwayMatch | null,
-  options?: { sprintHeld?: boolean; isContinuousKey?: boolean; isTouchWheel?: boolean }
+  options?: {
+    sprintHeld?: boolean;
+    isContinuousKey?: boolean;
+    isTouchWheel?: boolean;
+    /** Dev-only GLB walk test option: prevents ordinary scroll bursts from auto-triggering sprint boost. */
+    disableScrollSprintBoost?: boolean;
+  }
 ): void {
   if (!Number.isFinite(thrustUnits) || Math.abs(thrustUnits) < 1e-4) return;
 
   if (options?.sprintHeld !== undefined) {
     state.sprintHeld = options.sprintHeld;
   }
+
+  // Wheel destinations use the full active walk pace rather than a prior partial stick cap
+  state.measuredInputSpeedCapMps = undefined;
+  state.explorerStickActive = false;
+  state.explorerStickIntent01 = 0;
 
   if (state.crossingSubjectId) {
     if (thrustUnits < -0.2 && state.crossingProgress01 < 0.55) {
@@ -643,17 +680,27 @@ export function applyGreatHallScrollThrust(
       state.targetWizardZ = state.wizardZ;
       if (thrustUnits < 0) return;
     } else if (thrustUnits > 0.2) {
-      state.sprintBoostTimerSec = 0.55;
+      if (!options?.disableScrollSprintBoost) {
+        state.sprintBoostTimerSec = 0.55;
+      }
       return;
     }
   }
 
-  // Detect rapid desktop scroll-wheel flicks to engage Tears of the Kingdom Sprint Boost (disabled on mobile touch wheel for fine precision)
-  if (!options?.isContinuousKey && !options?.isTouchWheel && thrustUnits > 0.22) {
+  // Detect rapid desktop scroll-wheel flicks to engage Tears of the Kingdom Sprint Boost
+  // (disabled on mobile touch wheel for fine precision, and optionally suppressed in dev GLB test)
+  if (
+    !options?.isContinuousKey &&
+    !options?.isTouchWheel &&
+    !options?.disableScrollSprintBoost &&
+    thrustUnits > 0.22
+  ) {
     if (state.lastForwardScrollAgeSec <= 0.25) {
       state.sprintBoostTimerSec = 0.65;
     }
     state.lastForwardScrollAgeSec = 0;
+  } else if (options?.disableScrollSprintBoost && !state.sprintHeld) {
+    state.sprintBoostTimerSec = 0;
   }
 
   const isSprinting =
@@ -699,13 +746,18 @@ export function applyGreatHallStickMove(
   moveForward: number,
   dtSec: number,
   _aimedArchway: AimedArchwayMatch | null,
-  sprintHeld = false
+  sprintHeld = false,
+  maxWalkSpeedMps?: number
 ): void {
   const mr = Number.isFinite(moveRight) ? clampHall(moveRight, -1, 1) : 0;
   const mf = Number.isFinite(moveForward) ? clampHall(moveForward, -1, 1) : 0;
   const mag = Math.hypot(mr, mf);
   state.sprintHeld = sprintHeld;
-  if (mag < 1e-3 || state.crossingSubjectId) return;
+  if (mag < 1e-3 || state.crossingSubjectId) {
+    state.explorerStickActive = false;
+    state.explorerStickIntent01 = 0;
+    return;
+  }
 
   // Any manual stick movement immediately overrides scripted CTA auto-glide so player stays in direct control
   if (state.autoGlideSubjectId) {
@@ -713,17 +765,33 @@ export function applyGreatHallStickMove(
   }
 
   const dt = clampHall(dtSec, 0, 0.12);
-  const speed = sprintHeld ? TOTK_SPRINT_MPS : TOTK_JOG_MPS;
+  const hasMeasuredCap =
+    !sprintHeld &&
+    maxWalkSpeedMps !== undefined &&
+    Number.isFinite(maxWalkSpeedMps) &&
+    maxWalkSpeedMps > 0;
+  const speed = sprintHeld ? TOTK_SPRINT_MPS : hasMeasuredCap ? maxWalkSpeedMps : TOTK_JOG_MPS;
+  const clampedMag = Math.min(1, mag);
   const normScale = mag > 1 ? 1 / mag : 1;
+  state.measuredInputSpeedCapMps = hasMeasuredCap ? clampedMag * maxWalkSpeedMps : undefined;
+
   const forwardX = -Math.sin(state.gazeYaw);
   const forwardZ = -Math.cos(state.gazeYaw);
   const rightX = Math.cos(state.gazeYaw);
   const rightZ = -Math.sin(state.gazeYaw);
 
+  const dirX = (forwardX * mf + rightX * mr) / mag;
+  const dirZ = (forwardZ * mf + rightZ * mr) / mag;
+  state.explorerStickActive = true;
+  state.explorerStickIntent01 = clampedMag;
+  state.explorerStickDirX = dirX;
+  state.explorerStickDirZ = dirZ;
+  state.explorerStickAgeSec = 0;
+
   const worldVx = (forwardX * mf + rightX * mr) * normScale * speed;
   const worldVz = (forwardZ * mf + rightZ * mr) * normScale * speed;
 
-  // Project a short lead ahead of Odysseus so exponential damping glides smoothly without overshoot
+  // Project a short lead ahead of Odysseus so exponential damping / measured braking glides without overshoot
   const leadSec = 0.24;
   const rawX = state.wizardX + worldVx * (dt + leadSec);
   const rawZ = state.wizardZ + worldVz * (dt + leadSec);
@@ -831,17 +899,64 @@ export function resolveAimedArchway(
  * Advances 3D Odysseus, unbounded 360° + floor-to-vault spherical camera, brisk Tears of the Kingdom
  * jog/sprint across the 2D Great Hall floor, 0.65s portal momentum glide, and stone footsteps by `dtSec`.
  */
+export interface ExplorerMotionAdapter {
+  computeStep: (
+    dtSec: number,
+    intent01: number,
+    remainingWorldM: number
+  ) => { speedWorldMps: number; stepWorldM: number };
+  onPostCollision?: (realizedWorldDist: number, dtSec: number) => void;
+}
+
+export interface V4GreatHallTravelAdapter {
+  stepFree: (
+    dtSec: number,
+    wizardX: number,
+    wizardZ: number,
+    gazeYaw: number,
+    yawDeltaRad: number
+  ) => { nextX: number; nextZ: number; requestedWorldDist: number };
+  stepGoal: (
+    dtSec: number,
+    wizardX: number,
+    wizardZ: number,
+    goalX: number,
+    goalZ: number
+  ) => { nextX: number; nextZ: number; requestedWorldDist: number };
+  onPostCollision?: (requestedWorldDist: number, realizedWorldDist: number) => void;
+}
+
 export function stepGreatHallState(
   state: GreatHallNavigationState,
   dtSec: number,
-  options?: { isPortraitMobile?: boolean; reducedMotion?: boolean }
+  options?: {
+    isPortraitMobile?: boolean;
+    reducedMotion?: boolean;
+    /** Dev-only GLB test option: caps normal walking speed (in world m/s) BEFORE applying displacement. */
+    measuredPaceMaxSpeedMps?: number;
+    /** Dev-only Explorer v3 speed adapter (calls `desiredSpeed` + `approachSpeed` before displacement). */
+    explorerMotion?: ExplorerMotionAdapter;
+    /** Dev-only Explorer v4 travel controller adapter (uses `createTravel()` directly). */
+    v4TravelMotion?: V4GreatHallTravelAdapter;
+  }
 ): GreatHallStepResult {
   const dt = clampHall(dtSec, 0, 0.22);
   const isPortrait = Boolean(options?.isPortraitMobile);
   const reducedMotion = Boolean(options?.reducedMotion);
+  const explorerMotion = options?.explorerMotion;
+  const v4TravelMotion = options?.v4TravelMotion;
   state.timeSec += dt;
   state.lastForwardScrollAgeSec = Math.min(99, state.lastForwardScrollAgeSec + dt);
   state.sprintBoostTimerSec = Math.max(0, state.sprintBoostTimerSec - dt);
+  if (state.explorerStickActive) {
+    state.explorerStickAgeSec = (state.explorerStickAgeSec ?? 0) + dt;
+    if (state.explorerStickAgeSec > 0.09) {
+      state.explorerStickActive = false;
+      state.explorerStickIntent01 = 0;
+      state.targetWizardX = state.wizardX;
+      state.targetWizardZ = state.wizardZ;
+    }
+  }
 
   const prevX = state.wizardX;
   const prevZ = state.wizardZ;
@@ -899,42 +1014,105 @@ export function stepGreatHallState(
     state.gazeYaw = dampAngle(state.gazeYaw, desiredYaw, 8.5, dt);
     state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 9.0, dt);
 
-    state.sprintBlend01 = dampHall(state.sprintBlend01, 0.78, 8.0, dt);
-    const glideSpeed = clampHall(5.4 + toBayDist * 0.14, 5.4, TOTK_SPRINT_MPS);
-
-    if (toBayDist <= 0.45) {
-      beginArchwayWalkThrough(state, arch.subjectId);
-    } else {
-      const stepLen = Math.min(toBayDist, glideSpeed * dt);
-      // Curve smoothly down the nave first before banking into the side bay so piers are never clipped
+    let stepLen: number;
+    let v4RequestedWorldDist = 0;
+    if (v4TravelMotion) {
+      state.sprintBlend01 = dampHall(state.sprintBlend01, 0, 12.0, dt);
       const zDiff = Math.abs(toBayDz);
-      let moveX: number;
-      let moveZ: number;
-      if (zDiff > 2.2) {
-        const naveSafeX = clampHall(
-          arch.side === 'left' ? -3.1 : 3.1,
-          -HALL_NAVE_HALF_WIDTH_X,
-          HALL_NAVE_HALF_WIDTH_X
-        );
-        const legDx = naveSafeX - state.wizardX;
-        const legDz = approachZ - state.wizardZ;
-        const legLen = Math.max(1e-4, Math.hypot(legDx, legDz));
-        moveX = state.wizardX + (legDx / legLen) * stepLen;
-        moveZ = state.wizardZ + (legDz / legLen) * stepLen;
+      const goalX =
+        zDiff > 2.2
+          ? clampHall(arch.side === 'left' ? -3.1 : 3.1, -HALL_NAVE_HALF_WIDTH_X, HALL_NAVE_HALF_WIDTH_X)
+          : approachX;
+      const goalZ = approachZ;
+      const goalStep = v4TravelMotion.stepGoal(dt, state.wizardX, state.wizardZ, goalX, goalZ);
+      v4RequestedWorldDist = goalStep.requestedWorldDist;
+      stepLen = v4RequestedWorldDist;
+      if (toBayDist <= 0.45) {
+        beginArchwayWalkThrough(state, arch.subjectId);
       } else {
-        moveX = state.wizardX + (toBayDx / toBayDist) * stepLen;
-        moveZ = state.wizardZ + (toBayDz / toBayDist) * stepLen;
+        const clampedFloor = clampToGreatHallFloor(goalStep.nextX, goalStep.nextZ);
+        state.wizardX = clampedFloor.x;
+        state.wizardZ = clampedFloor.z;
+        state.targetWizardX = state.wizardX;
+        state.targetWizardZ = state.wizardZ;
+        const realized = Math.hypot(state.wizardX - prevX, state.wizardZ - prevZ);
+        v4TravelMotion.onPostCollision?.(v4RequestedWorldDist, realized);
+        if (clampedFloor.insidePortalArchway?.subjectId === arch.subjectId) {
+          beginArchwayWalkThrough(state, arch.subjectId);
+        }
       }
-      const clampedFloor = clampToGreatHallFloor(moveX, moveZ);
-      state.wizardX = clampedFloor.x;
-      state.wizardZ = clampedFloor.z;
-      state.targetWizardX = state.wizardX;
-      state.targetWizardZ = state.wizardZ;
-      if (clampedFloor.insidePortalArchway) {
-        beginArchwayWalkThrough(state, clampedFloor.insidePortalArchway.subjectId);
+    } else if (explorerMotion && !state.sprintHeld) {
+      state.sprintBlend01 = dampHall(state.sprintBlend01, 0, 9.0, dt);
+      const stepInfo = explorerMotion.computeStep(dt, 1.0, toBayDist);
+      stepLen = Math.min(toBayDist, stepInfo.stepWorldM);
+      if (toBayDist <= 0.45) {
+        beginArchwayWalkThrough(state, arch.subjectId);
+      } else {
+        const zDiff = Math.abs(toBayDz);
+        let moveX: number;
+        let moveZ: number;
+        if (zDiff > 2.2) {
+          const naveSafeX = clampHall(
+            arch.side === 'left' ? -3.1 : 3.1,
+            -HALL_NAVE_HALF_WIDTH_X,
+            HALL_NAVE_HALF_WIDTH_X
+          );
+          const legDx = naveSafeX - state.wizardX;
+          const legDz = approachZ - state.wizardZ;
+          const legLen = Math.max(1e-4, Math.hypot(legDx, legDz));
+          moveX = state.wizardX + (legDx / legLen) * stepLen;
+          moveZ = state.wizardZ + (legDz / legLen) * stepLen;
+        } else {
+          moveX = state.wizardX + (toBayDx / toBayDist) * stepLen;
+          moveZ = state.wizardZ + (toBayDz / toBayDist) * stepLen;
+        }
+        const clampedFloor = clampToGreatHallFloor(moveX, moveZ);
+        state.wizardX = clampedFloor.x;
+        state.wizardZ = clampedFloor.z;
+        state.targetWizardX = state.wizardX;
+        state.targetWizardZ = state.wizardZ;
+        if (clampedFloor.insidePortalArchway) {
+          beginArchwayWalkThrough(state, clampedFloor.insidePortalArchway.subjectId);
+        }
+      }
+    } else {
+      state.sprintBlend01 = dampHall(state.sprintBlend01, 0.78, 8.0, dt);
+      const glideSpeed = clampHall(5.4 + toBayDist * 0.14, 5.4, TOTK_SPRINT_MPS);
+      stepLen = Math.min(toBayDist, glideSpeed * dt);
+      if (toBayDist <= 0.45) {
+        beginArchwayWalkThrough(state, arch.subjectId);
+      } else {
+        // Curve smoothly down the nave first before banking into the side bay so piers are never clipped
+        const zDiff = Math.abs(toBayDz);
+        let moveX: number;
+        let moveZ: number;
+        if (zDiff > 2.2) {
+          const naveSafeX = clampHall(
+            arch.side === 'left' ? -3.1 : 3.1,
+            -HALL_NAVE_HALF_WIDTH_X,
+            HALL_NAVE_HALF_WIDTH_X
+          );
+          const legDx = naveSafeX - state.wizardX;
+          const legDz = approachZ - state.wizardZ;
+          const legLen = Math.max(1e-4, Math.hypot(legDx, legDz));
+          moveX = state.wizardX + (legDx / legLen) * stepLen;
+          moveZ = state.wizardZ + (legDz / legLen) * stepLen;
+        } else {
+          moveX = state.wizardX + (toBayDx / toBayDist) * stepLen;
+          moveZ = state.wizardZ + (toBayDz / toBayDist) * stepLen;
+        }
+        const clampedFloor = clampToGreatHallFloor(moveX, moveZ);
+        state.wizardX = clampedFloor.x;
+        state.wizardZ = clampedFloor.z;
+        state.targetWizardX = state.wizardX;
+        state.targetWizardZ = state.wizardZ;
+        if (clampedFloor.insidePortalArchway) {
+          beginArchwayWalkThrough(state, clampedFloor.insidePortalArchway.subjectId);
+        }
       }
     }
   } else {
+    const prevGazeYaw = state.gazeYaw;
     // 1. Seamless unbounded 360° desktop cursor turning & full floor-to-vault vertical look
     if (state.cursorSteerX !== null) {
       const turnRate = computeDesktopCursorTurnRate(state.cursorSteerX);
@@ -954,8 +1132,12 @@ export function stepGreatHallState(
     );
     state.gazeYaw = dampHall(state.gazeYaw, state.targetGazeYaw, 10.5, dt);
     state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 10.5, dt);
+    const gazeYawDelta = shortestAngleDelta(prevGazeYaw, state.gazeYaw);
 
-    // 2. Brisk Tears of the Kingdom 2D stone floor traversal (4.4 m/s jog -> 7.2 m/s sprint)
+    // 2. 2D stone floor traversal:
+    //    • Default game: brisk Tears of the Kingdom traversal (4.4 m/s jog -> 7.2 m/s sprint)
+    //    • Dev-only Explorer v3: calls `desiredSpeed` + `approachSpeed` before displacement
+    //    • Dev-only legacy Measured pace: caps normal walking BEFORE displacement with gentle accel/braking
     const sprintActive = state.sprintHeld || state.sprintBoostTimerSec > 0;
     const remDx = state.targetWizardX - state.wizardX;
     const remDz = state.targetWizardZ - state.wizardZ;
@@ -963,45 +1145,146 @@ export function stepGreatHallState(
 
     state.sprintBlend01 = dampHall(
       state.sprintBlend01,
-      sprintActive && remDist > 0.15 ? 1 : 0,
+      sprintActive && (remDist > 0.15 || Boolean(state.explorerStickActive)) ? 1 : 0,
       9.0,
       dt
     );
-    const maxSpeedMps = lerpHall(TOTK_JOG_MPS, TOTK_SPRINT_MPS, state.sprintBlend01);
 
-    if (remDist < 0.002) {
-      state.wizardX = state.targetWizardX;
-      state.wizardZ = state.targetWizardZ;
+    const useExplorerMotion = Boolean(explorerMotion) && !state.sprintHeld;
+    const measuredCapRaw = options?.measuredPaceMaxSpeedMps;
+    const useMeasuredPace =
+      !useExplorerMotion &&
+      measuredCapRaw !== undefined &&
+      Number.isFinite(measuredCapRaw) &&
+      measuredCapRaw > 0 &&
+      !sprintActive &&
+      state.sprintBlend01 <= 0.05;
+
+    if (v4TravelMotion) {
+      state.sprintBlend01 = dampHall(state.sprintBlend01, 0, 12.0, dt);
+      const stepRes = v4TravelMotion.stepFree(
+        dt,
+        state.wizardX,
+        state.wizardZ,
+        state.gazeYaw,
+        gazeYawDelta
+      );
+      const clampedFloor = clampToGreatHallFloor(stepRes.nextX, stepRes.nextZ);
+      state.wizardX = clampedFloor.x;
+      state.wizardZ = clampedFloor.z;
+      state.targetWizardX = state.wizardX;
+      state.targetWizardZ = state.wizardZ;
+      const realized = Math.hypot(state.wizardX - prevX, state.wizardZ - prevZ);
+      v4TravelMotion.onPostCollision?.(stepRes.requestedWorldDist, realized);
+      commitManualCrossing(state, prevX, clampedFloor.insidePortalArchway);
     } else {
-      const dampedX = dampHall(state.wizardX, state.targetWizardX, 7.4, dt);
-      const dampedZ = dampHall(state.wizardZ, state.targetWizardZ, 7.4, dt);
-      const stepDx = dampedX - state.wizardX;
-      const stepDz = dampedZ - state.wizardZ;
-      const stepLen = Math.hypot(stepDx, stepDz);
-      const maxStep = maxSpeedMps * dt;
-      if (stepLen > maxStep && stepLen > 1e-6) {
-        const scale = maxStep / stepLen;
-        state.wizardX += stepDx * scale;
-        state.wizardZ += stepDz * scale;
-      } else {
-        state.wizardX = dampedX;
-        state.wizardZ = dampedZ;
-      }
-    }
+      if (useExplorerMotion && explorerMotion) {
+        if (state.explorerStickActive && (state.explorerStickIntent01 ?? 0) > 1e-3) {
+          // Free continuous steering (WASD / analog stick): remaining = Infinity, preserves partial stick intent
+          const intent01 = state.explorerStickIntent01 ?? 1;
+          const { stepWorldM } = explorerMotion.computeStep(dt, intent01, Infinity);
+          const dirX = state.explorerStickDirX ?? -Math.sin(state.gazeYaw);
+          const dirZ = state.explorerStickDirZ ?? -Math.cos(state.gazeYaw);
+          state.wizardX += dirX * stepWorldM;
+          state.wizardZ += dirZ * stepWorldM;
+          state.targetWizardX = state.wizardX;
+          state.targetWizardZ = state.wizardZ;
+        } else if (remDist < 0.0015) {
+          explorerMotion.computeStep(dt, 0, 0);
+          state.wizardX = state.targetWizardX;
+          state.wizardZ = state.targetWizardZ;
+        } else {
+          // Finite wheel / click-to-bay destination: remaining = exact distance to destination
+          const { stepWorldM } = explorerMotion.computeStep(dt, 1.0, remDist);
+          if (remDist > 1e-6 && stepWorldM > 0) {
+            state.wizardX += (remDx / remDist) * stepWorldM;
+            state.wizardZ += (remDz / remDist) * stepWorldM;
+          }
+        }
+      } else if (useMeasuredPace) {
+        const capMps =
+          state.measuredInputSpeedCapMps !== undefined &&
+          Number.isFinite(state.measuredInputSpeedCapMps) &&
+          state.measuredInputSpeedCapMps > 0
+            ? Math.min(measuredCapRaw, state.measuredInputSpeedCapMps)
+            : measuredCapRaw;
+        const maxAccel = 2.4 * measuredCapRaw;
+        const maxBrake = 2.6 * measuredCapRaw;
 
-    const clampedFloor = clampToGreatHallFloor(state.wizardX, state.wizardZ);
-    state.wizardX = clampedFloor.x;
-    state.wizardZ = clampedFloor.z;
-    if (clampedFloor.insidePortalArchway) {
-      beginArchwayWalkThrough(state, clampedFloor.insidePortalArchway.subjectId);
+        if (remDist < 0.0015) {
+          state.wizardX = state.targetWizardX;
+          state.wizardZ = state.targetWizardZ;
+          state.measuredPaceSpeedMps = 0;
+          state.measuredInputSpeedCapMps = undefined;
+        } else {
+          const prevSpeed = Math.max(0, state.measuredPaceSpeedMps ?? state.walkSpeedMps);
+          // Non-overshooting braking envelope + soft finish so wheel destinations settle cleanly
+          const brakingEnvelope = Math.sqrt(2 * maxBrake * remDist);
+          const softFinishSpeed = remDist * 5.0;
+          const desiredSpeed = Math.min(capMps, brakingEnvelope, softFinishSpeed);
+          let nextSpeed: number;
+          if (desiredSpeed >= prevSpeed) {
+            nextSpeed = Math.min(desiredSpeed, prevSpeed + maxAccel * dt);
+          } else {
+            nextSpeed = Math.max(desiredSpeed, prevSpeed - maxBrake * dt);
+            nextSpeed = Math.min(nextSpeed, brakingEnvelope);
+          }
+          nextSpeed = clampHall(nextSpeed, 0, capMps);
+          const stepLen = Math.min(remDist, nextSpeed * dt);
+          if (remDist > 1e-6 && stepLen > 0) {
+            state.wizardX += (remDx / remDist) * stepLen;
+            state.wizardZ += (remDz / remDist) * stepLen;
+          }
+          state.measuredPaceSpeedMps = dt > 1e-6 ? stepLen / dt : 0;
+        }
+      } else {
+        const maxSpeedMps = lerpHall(TOTK_JOG_MPS, TOTK_SPRINT_MPS, state.sprintBlend01);
+
+        if (remDist < 0.002) {
+          state.wizardX = state.targetWizardX;
+          state.wizardZ = state.targetWizardZ;
+        } else {
+          const dampedX = dampHall(state.wizardX, state.targetWizardX, 7.4, dt);
+          const dampedZ = dampHall(state.wizardZ, state.targetWizardZ, 7.4, dt);
+          const stepDx = dampedX - state.wizardX;
+          const stepDz = dampedZ - state.wizardZ;
+          const stepLen = Math.hypot(stepDx, stepDz);
+          const maxStep = maxSpeedMps * dt;
+          if (stepLen > maxStep && stepLen > 1e-6) {
+            const scale = maxStep / stepLen;
+            state.wizardX += stepDx * scale;
+            state.wizardZ += stepDz * scale;
+          } else {
+            state.wizardX = dampedX;
+            state.wizardZ = dampedZ;
+          }
+        }
+      }
+
+      const clampedFloor = clampToGreatHallFloor(state.wizardX, state.wizardZ);
+      state.wizardX = clampedFloor.x;
+      state.wizardZ = clampedFloor.z;
+      if (useExplorerMotion && state.explorerStickActive) {
+        state.targetWizardX = state.wizardX;
+        state.targetWizardZ = state.wizardZ;
+      }
+      commitManualCrossing(state, prevX, clampedFloor.insidePortalArchway);
     }
   }
 
   const moveDx = state.wizardX - prevX;
   const moveDz = state.wizardZ - prevZ;
   const movedDist = Math.hypot(moveDx, moveDz);
+  if (explorerMotion && !state.sprintHeld && !state.crossingSubjectId) {
+    explorerMotion.onPostCollision?.(movedDist, dt);
+  }
   const instSpeed = dt > 1e-4 ? movedDist / dt : 0;
   state.walkSpeedMps = dampHall(state.walkSpeedMps, instSpeed, 11.5, dt);
+  if (options?.measuredPaceMaxSpeedMps !== undefined && options.measuredPaceMaxSpeedMps > 0) {
+    state.measuredPaceSpeedMps = instSpeed;
+  } else {
+    state.measuredPaceSpeedMps = state.walkSpeedMps;
+  }
 
   // 3. Decoupled 360° Camera Orbit when Idle vs Shortest-Arc Travel Facing when Moving!
   if (!state.crossingSubjectId) {

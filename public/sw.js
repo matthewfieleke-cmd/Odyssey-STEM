@@ -1,4 +1,4 @@
-const CACHE_NAME = 'odyssey-pwa-v7-cosmos';
+const CACHE_NAME = 'odyssey-pwa-v8-odysseus-v4';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -18,6 +18,45 @@ const DEV_BYPASS_PREFIXES = [
   '/@id/',
   '/node_modules/',
 ];
+
+/**
+ * Verifies a `.glb` HTTP response is an actual binary glTF 2.0 container (`'glTF'` magic, HTTP 200)
+ * rather than an SPA HTML fallback, Git LFS text pointer, or partial/error payload.
+ */
+async function isValidBinaryGlbResponse(response) {
+  if (!response || response.status !== 200) return false;
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('text/html') || contentType.includes('text/plain')) {
+    return false;
+  }
+  try {
+    const reader = response.clone().body?.getReader();
+    if (!reader) return false;
+    const header = new Uint8Array(4);
+    let filled = 0;
+    while (filled < 4) {
+      const { value, done } = await reader.read();
+      if (done || !value) break;
+      const take = Math.min(4 - filled, value.byteLength);
+      header.set(value.subarray(0, take), filled);
+      filled += take;
+    }
+    try {
+      await reader.cancel();
+    } catch {
+      // Ignore stream cancel errors
+    }
+    return (
+      filled === 4 &&
+      header[0] === 0x67 &&
+      header[1] === 0x6c &&
+      header[2] === 0x54 &&
+      header[3] === 0x46
+    );
+  } catch {
+    return false;
+  }
+}
 
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
@@ -68,6 +107,42 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./')))
+    );
+    return;
+  }
+
+  // Binary 3D character/prop models (`.glb`): validate binary `'glTF'` magic before caching or serving,
+  // and honor `{ cache: 'reload' | 'no-store' }` so clicking Retry always reaches the network cleanly.
+  if (isSameOrigin && /\.glb$/i.test(url.pathname)) {
+    const bypassCache = request.cache === 'reload' || request.cache === 'no-store';
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        if (!bypassCache) {
+          const cached = await cache.match(request);
+          if (cached) {
+            if (await isValidBinaryGlbResponse(cached)) {
+              return cached;
+            }
+            await cache.delete(request);
+          }
+        }
+        try {
+          const networkResponse = await fetch(
+            bypassCache ? new Request(request, { cache: 'no-store' }) : request
+          );
+          if (await isValidBinaryGlbResponse(networkResponse)) {
+            await cache.put(request, networkResponse.clone());
+          }
+          return networkResponse;
+        } catch (err) {
+          const fallback = await cache.match(request);
+          if (fallback && (await isValidBinaryGlbResponse(fallback))) {
+            return fallback;
+          }
+          throw err;
+        }
+      })()
     );
     return;
   }

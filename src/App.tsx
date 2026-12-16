@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { getSubjectById } from './data/subjects';
 import { ALL_LESSONS, getLessonById } from './data/lessons';
 import {
@@ -27,6 +27,7 @@ import { getSpatialWarpState } from './engine/spatialWarpBridge';
 import { routeToHash, useHashRoute, type AppRoute } from './hooks/useHashRoute';
 import { useTheme } from './hooks/useTheme';
 import { GreatHallView } from './components/GreatHallView';
+import { BUILT_IN_ODYSSEUS_V4_MODEL_URL } from './components/spatialWorldAssets';
 import { SubtopicGridView } from './components/SubtopicGridView';
 import { SubtopicLessonsView } from './components/SubtopicLessonsView';
 import { LessonPlayer } from './components/LessonPlayer';
@@ -35,6 +36,7 @@ import {
   type ActiveFlightRequest,
 } from './components/BirdFlightOverlay';
 import { OfflineIndicator } from './components/PWAInstallButton';
+import { ensureBundledOdysseusV4Loaded } from './engine/greatHallGlbCharacterRuntime';
 import type { SubjectId, UserProgress } from './types/curriculum';
 
 interface PendingFlightState {
@@ -74,9 +76,26 @@ function readActivePerchOrigin(): PerchOriginSnapshot {
   };
 }
 
-export default function App() {
+const LazyDevGlbPreviewView = import.meta.env.DEV
+  ? lazy(() => import('./components/GlbPreviewView'))
+  : null;
+
+function OdysseyGameApp({
+  route,
+  navigate,
+}: {
+  route: Exclude<AppRoute, { view: 'dev-glb-preview' }>;
+  navigate: (next: AppRoute) => void;
+}) {
   useTheme(); // Enforces warm parchment light mode
-  const { route, navigate } = useHashRoute();
+
+  // Preload permanent default Odysseus v4 once in the background during the title curtain / intro film
+  useEffect(() => {
+    void ensureBundledOdysseusV4Loaded(BUILT_IN_ODYSSEUS_V4_MODEL_URL).catch(() => {
+      // Handled by GreatHallView / SubjectChamber3DView transition cover + Retry UI
+    });
+  }, []);
+
   const [progress, setProgress] = useState<UserProgress>(() =>
     loadProgressFromStorage()
   );
@@ -512,5 +531,46 @@ export default function App() {
       {overlay}
       <OfflineIndicator />
     </div>
+  );
+}
+
+export default function App() {
+  const { route, navigate } = useHashRoute();
+
+  const handleCloseDevGlbPreview = useCallback(() => {
+    if (typeof window !== 'undefined' && window.location.search.includes('glbPreview=')) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('glbPreview');
+      url.hash = '#/';
+      window.history.replaceState(null, '', url.toString());
+    }
+    navigate({ view: 'home' });
+  }, [navigate]);
+
+  useEffect(() => {
+    if (import.meta.env.DEV && route.view === 'dev-glb-preview') {
+      document.title = 'GLB Local Preview (Dev) — Odyssey';
+    }
+  }, [route.view]);
+
+  if (import.meta.env.DEV && LazyDevGlbPreviewView && route.view === 'dev-glb-preview') {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex h-dvh w-full items-center justify-center bg-[#1b2029] text-xs text-slate-300">
+            Loading local GLB preview…
+          </div>
+        }
+      >
+        <LazyDevGlbPreviewView onClose={handleCloseDevGlbPreview} />
+      </Suspense>
+    );
+  }
+
+  return (
+    <OdysseyGameApp
+      route={route.view === 'dev-glb-preview' ? { view: 'home' } : route}
+      navigate={navigate}
+    />
   );
 }

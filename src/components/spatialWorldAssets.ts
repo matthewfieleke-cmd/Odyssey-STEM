@@ -47,6 +47,10 @@ export function resolveBuiltInAssetUrl(relativeAssetPath: string): string {
   return `${normalizedBase}${cleanRel}`;
 }
 
+/** Built-in permanent default Odysseus v4 player model bundled in `public/assets/models/Odysseus-Explorer-v4.glb`. */
+export const ODYSSEUS_V4_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v4.glb';
+export const BUILT_IN_ODYSSEUS_V4_MODEL_URL = resolveBuiltInAssetUrl(ODYSSEUS_V4_ASSET_REL_PATH);
+
 /** Built-in 55-second Odyssey intro film bundled in `public/assets/odyssey_intro_55s.mp4`. */
 export const BUILT_IN_INTRO_VIDEO_URL = resolveBuiltInAssetUrl('assets/odyssey_intro_55s.mp4');
 

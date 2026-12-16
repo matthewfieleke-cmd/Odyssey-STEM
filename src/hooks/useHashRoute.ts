@@ -6,14 +6,34 @@ export type AppRoute =
   | { view: 'home' }
   | { view: 'subject'; subjectId: SubjectId }
   | { view: 'subtopic'; subjectId: SubjectId; subtopicId: string }
-  | { view: 'lesson'; lessonId: string };
+  | { view: 'lesson'; lessonId: string }
+  | { view: 'dev-glb-preview' };
 
-export function parseHashRoute(hash: string): AppRoute {
+function isDevMode(): boolean {
+  return Boolean(
+    typeof import.meta !== 'undefined' &&
+      (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV
+  );
+}
+
+export function parseHashRoute(hash: string, search = ''): AppRoute {
   const cleaned = hash.replace(/^#\/?/, '').trim();
-  if (!cleaned) return { view: 'home' };
+  if (!cleaned) {
+    if (isDevMode() && search) {
+      const searchParams = new URLSearchParams(search);
+      if (searchParams.get('glbPreview') === '1') {
+        return { view: 'dev-glb-preview' };
+      }
+    }
+    return { view: 'home' };
+  }
 
   const [pathPart, queryPart] = cleaned.split('?');
   const parts = pathPart.split('/').filter(Boolean);
+
+  if (isDevMode() && parts[0] === 'dev' && parts[1] === 'glb-preview') {
+    return { view: 'dev-glb-preview' };
+  }
 
   // Redirect any legacy #/connections bookmarks seamlessly into the Great Hall world
   if (parts[0] === 'connections') {
@@ -66,17 +86,21 @@ export function routeToHash(route: AppRoute): string {
       return `#/subject/${route.subjectId}/${encodeURIComponent(route.subtopicId)}`;
     case 'lesson':
       return `#/lesson/${encodeURIComponent(route.lessonId)}`;
+    case 'dev-glb-preview':
+      return '#/dev/glb-preview';
   }
 }
 
 export function useHashRoute() {
   const [route, setRoute] = useState<AppRoute>(() =>
-    typeof window !== 'undefined' ? parseHashRoute(window.location.hash) : { view: 'home' }
+    typeof window !== 'undefined'
+      ? parseHashRoute(window.location.hash, window.location.search)
+      : { view: 'home' }
   );
 
   useEffect(() => {
     const onHashChange = () => {
-      setRoute(parseHashRoute(window.location.hash));
+      setRoute(parseHashRoute(window.location.hash, window.location.search));
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
