@@ -143,8 +143,8 @@ test('Unbounded 360-degree camera orbit stays decoupled from idle Odysseus facin
   assert.ok(state.wizardX > 2.2 && state.wizardX <= HALL_NAVE_HALF_WIDTH_X, `Expected lateral 2D floor travel, got x=${state.wizardX}`);
   assert.ok(state.wizardBodyYaw < -0.8, `Moving Odysseus rotated smoothly into travel heading, got ${state.wizardBodyYaw}`);
 
-  const clampedNave = clampToGreatHallFloor(9.0, -17.0);
-  assert.equal(clampedNave.x, HALL_NAVE_HALF_WIDTH_X, 'Flat walls between portal bays and piers clamp cleanly to nave width');
+  const clampedNave = clampToGreatHallFloor(9.0, -18.6);
+  assert.equal(clampedNave.x, HALL_NAVE_HALF_WIDTH_X, 'Compound wall pilasters between portal bays and piers clamp cleanly to nave width');
   const clampedBesideArch = clampToGreatHallFloor(6.05, -27.5);
   assert.equal(
     clampedBesideArch.insidePortalArchway,
@@ -361,5 +361,63 @@ test('Desktop wheel scroll gives fine bounded steps without runaway sprint, supp
     `Rear camera Z must stay strictly inside the entrance doorway (<= 2.35m), got ${rearStep.camera.camZ.toFixed(2)}m`
   );
 });
+
+test('Initial 0:55 spawn camera pose gives unobstructed 16:9 perspective sightlines to all 8 archway openings, icons, and Bay 0 above-arch tracery', () => {
+  const state = createGreatHallNavigationState();
+  const initialStep = stepGreatHallState(state, 0);
+  const { camX, camY, camZ, lookY, lookZ, fovDeg } = initialStep.camera;
+  const aspect = 16 / 9;
+  const tanV = Math.tan(((fovDeg * Math.PI) / 180) * 0.5);
+  const tanH = tanV * aspect;
+
+  // Verify Bay 0's golden pointed arch apex (y = 6.44m at z = -13.5) frames cleanly BELOW the top 16:9 screen edge
+  // so the ornate Gothic gables and quatrefoil spandrel medallions above Bay 0 are clearly visible like 0:55!
+  const camPitchRad = Math.atan2(lookY - camY, Math.abs(lookZ - camZ));
+  const bay0Dz = Math.abs(-13.5 - camZ);
+  const bay0ApexAngle = Math.atan2(6.44 - camY, bay0Dz) - camPitchRad;
+  const bay0ApexNdcY = Math.tan(bay0ApexAngle) / tanV;
+  assert.ok(
+    bay0ApexNdcY > 0.45 && bay0ApexNdcY < 0.90,
+    `Bay 0 golden arch apex must sit inside upper viewport with room above for Gothic gable tracery, got NDC_y=${bay0ApexNdcY.toFixed(3)}`
+  );
+
+  // Architectural inner pier face (|x| = 6.86m, z half-width = 0.66m) and golden archway jamb (|x| = 7.12m, z_local = ±4.46m)
+  const pierInnerX = 6.86;
+  const pierHalfZ = 0.66;
+  const archGoldenX = 7.12;
+  const archHalfZ = 4.46;
+  const bayPiersBefore = [-6.5, -20.5, -34.5, -48.5];
+
+  for (const side of ['left', 'right'] as const) {
+    const sign = side === 'left' ? -1 : 1;
+    const baysOnSide = GREAT_HALL_ARCHWAYS.filter((a) => a.side === side);
+    assert.equal(baysOnSide.length, 4);
+
+    for (let b = 0; b < 4; b++) {
+      const arch = baysOnSide[b];
+      const precedingPierZ = bayPiersBefore[b];
+      const pierFarDz = Math.abs(precedingPierZ - pierHalfZ - camZ);
+      const archFarDz = Math.abs(arch.worldZ - archHalfZ - camZ);
+      const iconDz = Math.abs(arch.worldZ - camZ);
+
+      const pierInnerNdcAbs = Math.abs((sign * pierInnerX - camX) / (pierFarDz * tanH));
+      const archFarNdcAbs = Math.abs((sign * archGoldenX - camX) / (archFarDz * tanH));
+      const iconNdcAbs = Math.abs((sign * archGoldenX - camX) / (iconDz * tanH));
+
+      // Every bay's far golden jamb must project strictly closer to screen center than the preceding pier's inner face
+      const visibleNdcSpan = Math.min(1.0, pierInnerNdcAbs) - archFarNdcAbs;
+      assert.ok(
+        visibleNdcSpan > 0.024,
+        `Bay ${b} (${arch.subjectId}) must have clear open screen width, got ndcSpan=${visibleNdcSpan.toFixed(4)}`
+      );
+      // Every bay's cyan holographic icon must sit strictly inside the viewport and clear of the preceding pier!
+      assert.ok(
+        iconNdcAbs < 0.92 && iconNdcAbs < pierInnerNdcAbs - 0.01 && iconNdcAbs > archFarNdcAbs + 0.008,
+        `Bay ${b} (${arch.subjectId}) icon must be unoccluded inside its archway opening (icon=${iconNdcAbs.toFixed(3)}, pier=${pierInnerNdcAbs.toFixed(3)}, farJamb=${archFarNdcAbs.toFixed(3)})`
+      );
+    }
+  }
+});
+
 
 

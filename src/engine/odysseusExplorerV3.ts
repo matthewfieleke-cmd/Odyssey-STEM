@@ -452,12 +452,12 @@ export function computeBodyLocalFocus(params: {
 // Exact Great Hall static geometry anchors matching `greatHallWebglStage.ts`
 const HALL_PHYSICAL_BACK_WALL_Z = 2.85;
 const HALL_PHYSICAL_APSE_WALL_Z = -63.4;
-const HALL_PHYSICAL_VAULT_CLEAR_HEIGHT_M = 9.85;
+const HALL_PHYSICAL_VAULT_CLEAR_HEIGHT_M = 12.95;
 const HALL_PIER_Z_POSITIONS = [3.1, 0.5, -6.5, -20.5, -34.5, -48.5, -62.5] as const;
 const HALL_PIER_X_ABS = 6.6;
 const HALL_PIER_PLINTH_RADIUS_M = 0.96;
 const HALL_BAY_OUTER_WALL_X_ABS = 7.2;
-const HALL_BAY_OPENING_HALF_Z = 2.15;
+const HALL_BAY_OPENING_HALF_Z = 4.25;
 
 /**
  * Checks whether a vertical cylinder of `(radiusModelM, heightModelM)` above soles (`y = 0`)
