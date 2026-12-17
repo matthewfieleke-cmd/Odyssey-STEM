@@ -405,7 +405,7 @@ test('Partial analog stick intent (0.45), free continuous steering (remaining = 
 
   // 2. Wall collision velocity reset in Great Hall: pushing straight into side wall clamps movement & drops carried speed to 0
   nav.wizardX = HALL_NAVE_HALF_WIDTH_X;
-  nav.wizardZ = -19.0;
+  nav.wizardZ = -20.1;
   nav.targetWizardX = nav.wizardX;
   nav.targetWizardZ = nav.wizardZ;
   applyGreatHallStickMove(nav, 1.0, 0, dt, null, false);

@@ -5,23 +5,117 @@ export interface DissolveUniformBag {
   uDissolveTime: { value: number };
   uEdgeGold: { value: THREE.Color };
   uEdgeTeal: { value: THREE.Color };
+  uEmblemGlow01?: { value: number };
+}
+
+const WIZARD_PBR_PARS_GLSL = `
+uniform float uEmblemGlow01;
+float vOdyCloakMask;
+float vOdyGoldMask;
+`;
+
+const WIZARD_PBR_METAL_ROUGH_GLSL = `
+#include <metalnessmap_fragment>
+{
+  float odyHighMetal = smoothstep(0.38, 0.72, metalnessFactor);
+  float odyMaxCh = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+  float odyDarkCloth = 1.0 - smoothstep(0.034, 0.088, odyMaxCh);
+  float odyNotWarmSkinOrGold = 1.0 - smoothstep(0.022, 0.052, diffuseColor.r - diffuseColor.b);
+  vOdyCloakMask = odyHighMetal * odyDarkCloth * odyNotWarmSkinOrGold;
+
+  float odyWarmGold =
+    smoothstep(0.032, 0.085, diffuseColor.r - diffuseColor.b) *
+    smoothstep(0.038, 0.095, odyMaxCh);
+  vOdyGoldMask = odyHighMetal * odyWarmGold * (1.0 - vOdyCloakMask);
+
+  if (vOdyCloakMask > 0.001) {
+    // Clamp stray JPEG 8x8 block ringing specks so dark cloak pleats have zero vertical streaks
+    float cleanClothLuma = min(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.014);
+    float foldDrape = smoothstep(0.0012, 0.0115, cleanClothLuma);
+    vec3 deepPrussianShadow = vec3(0.006, 0.038, 0.054);
+    vec3 richPeacockTeal = vec3(0.015, 0.096, 0.128);
+    vec3 velvetCloakAlbedo = mix(deepPrussianShadow, richPeacockTeal, 0.36 + foldDrape * 0.64);
+    diffuseColor.rgb = mix(diffuseColor.rgb, velvetCloakAlbedo, vOdyCloakMask);
+    metalnessFactor = mix(metalnessFactor, 0.02, vOdyCloakMask);
+    roughnessFactor = mix(roughnessFactor, 0.78, vOdyCloakMask);
+  }
+
+  if (vOdyGoldMask > 0.001) {
+    vec3 antiqueGold = diffuseColor.rgb * vec3(1.52, 1.30, 0.86) + vec3(0.042, 0.027, 0.005);
+    diffuseColor.rgb = mix(diffuseColor.rgb, antiqueGold, vOdyGoldMask);
+    metalnessFactor = mix(metalnessFactor, 0.86, vOdyGoldMask);
+    roughnessFactor = mix(roughnessFactor, 0.32, vOdyGoldMask);
+  }
+}
+`;
+
+const WIZARD_PBR_NORMAL_SMOOTH_GLSL = `
+#include <normal_fragment_maps>
+if (vOdyCloakMask > 0.001) {
+  normal = normalize(mix(normal, nonPerturbedNormal, vOdyCloakMask * 0.88));
+}
+`;
+
+const WIZARD_PBR_SHEEN_AND_EMBLEM_GLSL = `
+if (vOdyCloakMask > 0.001) {
+  float upperDrapeWrap = clamp(nonPerturbedNormal.y * 0.5 + 0.5, 0.0, 1.0);
+  totalEmissiveRadiance += vec3(0.003, 0.022, 0.031) * (vOdyCloakMask * (0.35 + upperDrapeWrap * 0.65));
+}
+if (vOdyGoldMask > 0.001) {
+  totalEmissiveRadiance += vec3(1.0, 0.74, 0.24) * (vOdyGoldMask * (0.055 + uEmblemGlow01 * 0.82));
+}
+`;
+
+/**
+ * Calibrates Odysseus v4's `Wizard PBR` material so the dark cloak & hat render as rich
+ * dielectric Prussian/peacock-teal wool-velvet (fixing accidentally baked 0.95 cloth metalness
+ * and smoothing JPEG normal-map vertical pleat streaks) while polishing the Golden Sun Emblem &
+ * collar embroidery to gleaming antique gold, leaving skin, silver-white hair, and leather boots untouched.
+ */
+export function applyOdysseusWizardPbrShader(
+  material: THREE.MeshStandardMaterial,
+  emblemGlowUniform: { value: number } = { value: 0 }
+): THREE.MeshStandardMaterial {
+  material.userData = { ...material.userData, isOdysseusWizardPbr: true };
+  material.customProgramCacheKey = () => 'odyssey-wizard-pbr-calibrated-v2';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uEmblemGlow01 = emblemGlowUniform;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${WIZARD_PBR_PARS_GLSL}`)
+      .replace('#include <metalnessmap_fragment>', WIZARD_PBR_METAL_ROUGH_GLSL)
+      .replace('#include <normal_fragment_maps>', WIZARD_PBR_NORMAL_SMOOTH_GLSL)
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>\n${WIZARD_PBR_SHEEN_AND_EMBLEM_GLSL}`
+      );
+  };
+  material.needsUpdate = true;
+  return material;
 }
 
 /**
  * Extends a PBR MeshStandardMaterial with a 3D procedural noise + helical edge-glow dissolve
- * while preserving full PBR lighting, bump maps, shadows, and RoomEnvironment reflections.
+ * while preserving full PBR lighting, bump maps, shadows, RoomEnvironment reflections, and
+ * Odysseus's calibrated peacock-teal cloak / Golden Sun Emblem PBR response.
  */
 export function applyEmissiveDissolveShader(
   material: THREE.MeshStandardMaterial,
   sharedBag: DissolveUniformBag,
   keySuffix = 'actor'
 ): THREE.MeshStandardMaterial {
-  material.customProgramCacheKey = () => `odyssey-pbr-dissolve-v1-${keySuffix}`;
+  const isWizardPbr =
+    Boolean(material.userData?.isOdysseusWizardPbr) || material.name === 'Wizard PBR';
+  const emblemGlowUniform = sharedBag.uEmblemGlow01 ?? { value: 0 };
+  material.customProgramCacheKey = () =>
+    `odyssey-pbr-dissolve-v3-${keySuffix}-${isWizardPbr ? 'wizpbr' : 'std'}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uDissolve01 = sharedBag.uDissolve01;
     shader.uniforms.uDissolveTime = sharedBag.uDissolveTime;
     shader.uniforms.uEdgeGold = sharedBag.uEdgeGold;
     shader.uniforms.uEdgeTeal = sharedBag.uEdgeTeal;
+    if (isWizardPbr) {
+      shader.uniforms.uEmblemGlow01 = emblemGlowUniform;
+    }
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -35,10 +129,10 @@ varying vec3 vOdysseyLocalPos;`
 vOdysseyLocalPos = position;`
       );
 
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
+    let frag = shader.fragmentShader.replace(
+      '#include <common>',
+      `#include <common>
+${isWizardPbr ? WIZARD_PBR_PARS_GLSL : ''}
 uniform float uDissolve01;
 uniform float uDissolveTime;
 uniform vec3 uEdgeGold;
@@ -63,10 +157,18 @@ float odyNoise3(vec3 x) {
     f.z
   );
 }`
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
+    );
+
+    if (isWizardPbr) {
+      frag = frag
+        .replace('#include <metalnessmap_fragment>', WIZARD_PBR_METAL_ROUGH_GLSL)
+        .replace('#include <normal_fragment_maps>', WIZARD_PBR_NORMAL_SMOOTH_GLSL);
+    }
+
+    frag = frag.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+${isWizardPbr ? WIZARD_PBR_SHEEN_AND_EMBLEM_GLSL : ''}
 if (uDissolve01 > 0.001) {
   vec3 np = vOdysseyLocalPos * 4.4 + vec3(0.0, -uDissolveTime * 1.9, uDissolveTime * 0.7);
   float n = odyNoise3(np) * 0.65 + odyNoise3(np * 2.3 + 4.7) * 0.35;
@@ -81,7 +183,9 @@ if (uDissolve01 > 0.001) {
   vec3 hotCore = mix(rimHue, vec3(1.0, 0.98, 0.9), rimBand * 0.55);
   totalEmissiveRadiance += hotCore * (rimBand * 4.4);
 }`
-      );
+    );
+
+    shader.fragmentShader = frag;
   };
   return material;
 }

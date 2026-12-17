@@ -71,6 +71,7 @@ import {
 } from './greatHallGlbWalkTest';
 import {
   applyEmissiveDissolveShader,
+  applyOdysseusWizardPbrShader,
   type DissolveUniformBag,
 } from './odyssey3dActors';
 import {
@@ -284,20 +285,47 @@ const EMPTY_CAN_TEST_GESTURES: CanTestGesturesMap = {
 
 function createV4SunHaloTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
+  const size = 128;
+  const half = size * 0.5;
   const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grad.addColorStop(0, 'rgba(255, 248, 214, 1.0)');
-    grad.addColorStop(0.28, 'rgba(251, 191, 36, 0.72)');
-    grad.addColorStop(0.65, 'rgba(245, 158, 11, 0.20)');
-    grad.addColorStop(1, 'rgba(245, 158, 11, 0.0)');
+    const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0, 'rgba(255, 253, 232, 1.0)');
+    grad.addColorStop(0.18, 'rgba(255, 234, 152, 0.92)');
+    grad.addColorStop(0.45, 'rgba(248, 182, 45, 0.44)');
+    grad.addColorStop(0.76, 'rgba(245, 148, 18, 0.12)');
+    grad.addColorStop(1, 'rgba(245, 148, 18, 0.0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillRect(0, 0, size, size);
+
+    // 8-point golden sun-staff diffraction starburst matching the 0:55 film frame
+    for (let r = 0; r < 8; r++) {
+      const isCardinal = r % 2 === 0;
+      const angle = (r / 8) * Math.PI * 2;
+      const len = isCardinal ? half * 0.96 : half * 0.68;
+      const halfWidth = isCardinal ? 3.2 : 2.1;
+      ctx.save();
+      ctx.translate(half, half);
+      ctx.rotate(angle);
+      const rayGrad = ctx.createLinearGradient(0, 0, len, 0);
+      rayGrad.addColorStop(0, 'rgba(255, 252, 230, 0.85)');
+      rayGrad.addColorStop(0.42, 'rgba(253, 210, 96, 0.45)');
+      rayGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = rayGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, -halfWidth);
+      ctx.lineTo(len, 0);
+      ctx.lineTo(0, halfWidth);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
   }
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -308,6 +336,7 @@ function createFreshDissolveBag(): DissolveUniformBag {
     uDissolveTime: { value: 0 },
     uEdgeGold: { value: new THREE.Color(0xfbbf24) },
     uEdgeTeal: { value: new THREE.Color(0x2dd4bf) },
+    uEmblemGlow01: { value: 0 },
   };
 }
 
@@ -404,7 +433,190 @@ function hasEmissiveMaterial(obj: THREE.Object3D): boolean {
   return found;
 }
 
-function prepareDisplayRoot(root: THREE.Object3D, isSoftwareGl: boolean): void {
+function insetUvSeamBoundaryVertices(geom: THREE.BufferGeometry): void {
+  if (geom.userData?.odysseusSeamSanitized) return;
+  const posAttr = geom.getAttribute('position') as THREE.BufferAttribute | undefined;
+  const normAttr = geom.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  const uvAttr = geom.getAttribute('uv') as THREE.BufferAttribute | undefined;
+  const indexAttr = geom.getIndex();
+  if (!posAttr || !uvAttr || !indexAttr || posAttr.count < 3) return;
+
+  const nVerts = posAttr.count;
+  const isSeam = new Uint8Array(nVerts);
+
+  // 1. Detect shared 3D seam vertices whose UV coordinates split across charts
+  const posBuckets = new Map<string, number[]>();
+  for (let i = 0; i < nVerts; i++) {
+    const kx = Math.round(posAttr.getX(i) * 10000);
+    const ky = Math.round(posAttr.getY(i) * 10000);
+    const kz = Math.round(posAttr.getZ(i) * 10000);
+    const key = `${kx},${ky},${kz}`;
+    let list = posBuckets.get(key);
+    if (!list) {
+      list = [];
+      posBuckets.set(key, list);
+    }
+    list.push(i);
+  }
+  for (const list of posBuckets.values()) {
+    if (list.length < 2) continue;
+    const u0 = uvAttr.getX(list[0]);
+    const v0 = uvAttr.getY(list[0]);
+    let differs = false;
+    for (let k = 1; k < list.length; k++) {
+      if (Math.abs(uvAttr.getX(list[k]) - u0) > 1e-4 || Math.abs(uvAttr.getY(list[k]) - v0) > 1e-4) {
+        differs = true;
+        break;
+      }
+    }
+    if (differs) {
+      for (const idx of list) isSeam[idx] = 1;
+    }
+  }
+
+  // 2. Also detect ALL open UV-chart boundary edges (edges incident to only 1 triangle in UV space)
+  const uvVertKey = new Array<string>(nVerts);
+  for (let i = 0; i < nVerts; i++) {
+    uvVertKey[i] = `${Math.round(uvAttr.getX(i) * 100000)},${Math.round(uvAttr.getY(i) * 100000)}`;
+  }
+  const uvEdgeCounts = new Map<string, { count: number; v0: number; v1: number }>();
+  const idxCount = indexAttr.count;
+  const recordUvEdge = (i0: number, i1: number) => {
+    const k0 = uvVertKey[i0];
+    const k1 = uvVertKey[i1];
+    if (k0 === k1) return;
+    const ek = k0 < k1 ? `${k0}|${k1}` : `${k1}|${k0}`;
+    const entry = uvEdgeCounts.get(ek);
+    if (entry) {
+      entry.count += 1;
+    } else {
+      uvEdgeCounts.set(ek, { count: 1, v0: i0, v1: i1 });
+    }
+  };
+  for (let t = 0; t + 2 < idxCount; t += 3) {
+    const a = indexAttr.getX(t);
+    const b = indexAttr.getX(t + 1);
+    const c = indexAttr.getX(t + 2);
+    recordUvEdge(a, b);
+    recordUvEdge(b, c);
+    recordUvEdge(c, a);
+  }
+  const borderUvKeys = new Set<string>();
+  for (const entry of uvEdgeCounts.values()) {
+    if (entry.count === 1) {
+      borderUvKeys.add(uvVertKey[entry.v0]);
+      borderUvKeys.add(uvVertKey[entry.v1]);
+    }
+  }
+  for (let i = 0; i < nVerts; i++) {
+    if (borderUvKeys.has(uvVertKey[i])) {
+      isSeam[i] = 1;
+    }
+  }
+
+  const sumU = new Float64Array(nVerts);
+  const sumV = new Float64Array(nVerts);
+  const cnt = new Uint16Array(nVerts);
+  for (let t = 0; t + 2 < idxCount; t += 3) {
+    const a = indexAttr.getX(t);
+    const b = indexAttr.getX(t + 1);
+    const c = indexAttr.getX(t + 2);
+    if (!isSeam[a] && !isSeam[b] && !isSeam[c]) continue;
+    const cu = (uvAttr.getX(a) + uvAttr.getX(b) + uvAttr.getX(c)) / 3;
+    const cv = (uvAttr.getY(a) + uvAttr.getY(b) + uvAttr.getY(c)) / 3;
+    if (isSeam[a]) {
+      sumU[a] += cu;
+      sumV[a] += cv;
+      cnt[a] += 1;
+    }
+    if (isSeam[b]) {
+      sumU[b] += cu;
+      sumV[b] += cv;
+      cnt[b] += 1;
+    }
+    if (isSeam[c]) {
+      sumU[c] += cu;
+      sumV[c] += cv;
+      cnt[c] += 1;
+    }
+  }
+
+  // Inset by 4.5 texels (`2048x2048` JPEG 8x8 macroblock half-width) so zero gold/hair DCT ringing bleeds across chart seams
+  const atlasW = 2048;
+  const atlasH = 2048;
+  for (let i = 0; i < nVerts; i++) {
+    if (!isSeam[i] || cnt[i] === 0) continue;
+    const u = uvAttr.getX(i);
+    const v = uvAttr.getY(i);
+    const duPx = (sumU[i] / cnt[i] - u) * atlasW;
+    const dvPx = (sumV[i] / cnt[i] - v) * atlasH;
+    const lenPx = Math.hypot(duPx, dvPx);
+    if (lenPx > 1e-5) {
+      const stepPx = Math.min(lenPx * 0.82, 4.5);
+      uvAttr.setXY(
+        i,
+        u + (duPx / lenPx) * (stepPx / atlasW),
+        v + (dvPx / lenPx) * (stepPx / atlasH)
+      );
+    }
+  }
+  uvAttr.needsUpdate = true;
+
+  // Compute smooth vertex tangents so Three.js uses USE_TANGENT instead of noisy screen-space dFdx/dFdy normal perturbation
+  if (normAttr && !geom.getAttribute('tangent')) {
+    try {
+      geom.computeTangents();
+    } catch {
+      // Ignore if degenerate triangles prevent tangent generation
+    }
+  }
+  geom.userData = { ...geom.userData, odysseusSeamSanitized: true };
+}
+
+function sanitizeOdysseusV4TemplateScene(root: THREE.Object3D): void {
+  const calibratedMaterials = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.name === ODYSSEUS_EXPLORER_V4_SKIN_NAME && mesh.geometry) {
+      insetUvSeamBoundaryVertices(mesh.geometry);
+    }
+    const mats = Array.isArray(mesh.material)
+      ? mesh.material
+      : mesh.material
+        ? [mesh.material]
+        : [];
+    for (const mat of mats) {
+      if (calibratedMaterials.has(mat)) continue;
+      calibratedMaterials.add(mat);
+      const std = mat as THREE.MeshStandardMaterial;
+      if (!std.isMeshStandardMaterial) continue;
+      if (std.name === 'Wizard PBR' || mesh.name === ODYSSEUS_EXPLORER_V4_SKIN_NAME) {
+        // Prevent trilinear mipmap box-averaging (levels 2..11) from bleeding white hair/gold
+        // UV islands across the 3-pixel UV chart margins onto Odysseus's vertical dark robe pleats.
+        const atlasTextures: Array<THREE.Texture | null | undefined> = [
+          std.map,
+          std.metalnessMap,
+          std.roughnessMap,
+          std.normalMap,
+        ];
+        for (const tex of atlasTextures) {
+          if (!tex) continue;
+          tex.generateMipmaps = false;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.needsUpdate = true;
+        }
+        if (std.normalScale) {
+          std.normalScale.set(0.75, 0.75);
+        }
+        applyOdysseusWizardPbrShader(std);
+      }
+    }
+  });
+}
+
+function prepareDisplayRoot(root: THREE.Object3D, _isSoftwareGl: boolean): void {
   root.position.set(0, 0, 0);
   root.rotation.set(0, 0, 0);
   root.scale.set(1, 1, 1);
@@ -419,10 +631,11 @@ function prepareDisplayRoot(root: THREE.Object3D, isSoftwareGl: boolean): void {
     }
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
-      // Visual 146k-tri skinned mesh receives shadows cleanly while casting is delegated to the
-      // lightweight ~160-tri invisible OdysseusShadowProxy so the GPU never double-skins 146k tris!
+      // Casting is delegated to the lightweight ~160-tri invisible OdysseusShadowProxy onto the floor.
+      // Keep receiveShadow OFF on Odysseus's meshes so the low-poly cylinder proxy inside his torso/skirt
+      // never casts faceted vertical shadow-acne stripes across his flowing cloth pleats!
       mesh.castShadow = false;
-      mesh.receiveShadow = !isSoftwareGl;
+      mesh.receiveShadow = false;
       mesh.frustumCulled = false;
     }
     if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
@@ -734,9 +947,9 @@ export class GreatHallGlbCharacterRuntime {
 
   private createV4SunRig(root: THREE.Object3D): V4SunRig {
     const sunCoreNode = root.getObjectByName('SunCore') ?? null;
-    const sunLightBaseIntensity = this.options.sunLightBaseIntensity ?? 1.65;
-    const sunHaloBaseOpacity = this.options.sunHaloBaseOpacity ?? 0.56;
-    const sunHaloBaseScale = 0.84;
+    const sunLightBaseIntensity = this.options.sunLightBaseIntensity ?? 1.85;
+    const sunHaloBaseOpacity = this.options.sunHaloBaseOpacity ?? 0.78;
+    const sunHaloBaseScale = 1.08;
 
     const sunLight =
       this.options.sharedSunLight ?? new THREE.PointLight(0xffd27d, 0, 9.5, 2.0);
@@ -1747,6 +1960,10 @@ export class GreatHallGlbCharacterRuntime {
       return this.getSnapshot();
     }
 
+    if (contract.isExplorerV4) {
+      sanitizeOdysseusV4TemplateScene(gltf.scene);
+    }
+
     // Parse once into an immutable session template so stage switches mount synchronously via SkeletonUtils.clone!
     const template: ParsedLocalGlbTemplate = {
       scene: gltf.scene,
@@ -1866,6 +2083,9 @@ export class GreatHallGlbCharacterRuntime {
       this.mountGroup.visible = onStage;
       this.shadowProxy.group.visible = onStage && odie01 < 0.72;
       inst.sunRig.lastRaise01 = staffRaise01;
+      if (inst.wizardDissolveBag?.uEmblemGlow01) {
+        inst.wizardDissolveBag.uEmblemGlow01.value = staffRaise01;
+      }
       this.syncV4SunCorePosition(inst);
       if (inst.viewBinding) {
         inst.viewBinding.present(odie01, effectClockSec, onStage);
@@ -1926,6 +2146,9 @@ export class GreatHallGlbCharacterRuntime {
 
     // 2. Refresh world matrices and read the displayed SunCore world position
     inst.sunRig.lastRaise01 = s?.raise ?? staffRaise01;
+    if (inst.wizardDissolveBag?.uEmblemGlow01) {
+      inst.wizardDissolveBag.uEmblemGlow01.value = inst.sunRig.lastRaise01;
+    }
     this.mountGroup.visible = onStage;
     this.shadowProxy.group.visible = onStage && odie01 < 0.72;
     this.syncV4SunCorePosition(inst);
@@ -2317,6 +2540,8 @@ async function parseBundledV4TemplateFromBuffer(
     err.details = contract.notes;
     throw err;
   }
+
+  sanitizeOdysseusV4TemplateScene(gltf.scene);
 
   return {
     scene: gltf.scene,

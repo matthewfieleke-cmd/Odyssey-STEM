@@ -159,6 +159,27 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const introStateRef = useRef<HallIntroStage>(introState);
   introStateRef.current = introState;
 
+  // "Film goes quiet, then you take control": keep 100% zero-HUD chrome after the 0:55 film
+  // dissolves into the live 3D Great Hall until the player actually moves, steers, scrolls, or taps.
+  const [hudAwake, setHudAwake] = useState<boolean>(() =>
+    shouldAutoSkipIntro(returningFromSubjectId)
+  );
+  const hudAwakeRef = useRef<boolean>(hudAwake);
+  hudAwakeRef.current = hudAwake;
+  const quietHandoffGuardRef = useRef<{
+    graceUntilMs: number;
+    anchorX: number | null;
+    anchorY: number | null;
+  }>({ graceUntilMs: 0, anchorX: null, anchorY: null });
+
+  const wakeHud = useCallback(() => {
+    if (introStateRef.current !== 'done') return;
+    if (!hudAwakeRef.current) {
+      hudAwakeRef.current = true;
+      setHudAwake(true);
+    }
+  }, []);
+
   const [skipControlVisible, setSkipControlVisible] = useState(false);
   const [posterLoadFailed, setPosterLoadFailed] = useState(false);
   const [introVideoSrc, setIntroVideoSrc] = useState<string>(BUILT_IN_INTRO_VIDEO_URL);
@@ -246,6 +267,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       if (enabled && introStateRef.current === 'curtain') {
         introStateRef.current = 'done';
         setIntroState('done');
+        hudAwakeRef.current = true;
+        setHudAwake(true);
       } else if (!enabled) {
         stageHandleRef.current?.restoreDevHallOriginalWizard?.();
         setDevGlbSnapshot(null);
@@ -307,8 +330,17 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       document.body.dataset.state = 'playing';
     }
     // Hold cleanly on the final film frame while resetting the 3D Great Hall to exact 0:55 entrance framing
+    // with zero UI chrome ("the film goes quiet, then we take control of the film")
     clearBackgroundPausedMarker(introVideoRef.current);
     introVideoRef.current?.pause();
+    hudAwakeRef.current = false;
+    setHudAwake(false);
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    quietHandoffGuardRef.current = {
+      graceUntilMs: nowMs + 1300,
+      anchorX: null,
+      anchorY: null,
+    };
     stageHandleRef.current?.setCursorSteer(null, null);
     stageHandleRef.current?.resetToIntroFraming();
     introStateRef.current = 'dissolving';
@@ -381,6 +413,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     stageHandleRef.current?.setCursorSteer(null, null);
     stageHandleRef.current?.resetToIntroFraming();
     setSkipControlVisible(false);
+    hudAwakeRef.current = false;
+    setHudAwake(false);
     if (typeof document !== 'undefined') {
       document.body.dataset.state = 'title';
     }
@@ -613,11 +647,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       const nextAimedId = tel.aimed?.archway.subjectId ?? null;
       const nextReady = Boolean(tel.aimed?.readyForScrollEntry);
       const nearestBay = (
-        tel.wizardZ > -20.5
+        tel.wizardZ > -17.8
           ? 0
-          : tel.wizardZ > -34.5
+          : tel.wizardZ > -28.6
             ? 1
-            : tel.wizardZ > -48.5
+            : tel.wizardZ > -39.4
               ? 2
               : 3
       ) as 0 | 1 | 2 | 3;
@@ -697,6 +731,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     ) => {
       if (introStateRef.current !== 'done' && introStateRef.current !== 'dissolving') return;
       if (avatarCoverVisibleRef.current) return;
+      wakeHud();
       unlockHallSoundscape();
       const prevCrossing = stageHandleRef.current?.getState().crossingSubjectId;
       stageHandleRef.current?.applyScrollThrust(thrustUnits, thrustOpts);
@@ -705,7 +740,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         soundscapeRef.current?.playArchwayThresholdChime(soundMutedRef.current);
       }
     },
-    [unlockHallSoundscape]
+    [unlockHallSoundscape, wakeHud]
   );
 
   const handleTouchWheelThrust = useCallback(
@@ -718,9 +753,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const handleMobileStickMove = useCallback(
     (moveRight: number, moveForward: number, dtSec: number, sprintHeld: boolean) => {
       if (introStateRef.current !== 'done' || avatarCoverVisibleRef.current) return;
+      if (Math.hypot(moveRight, moveForward) > 0.02) {
+        wakeHud();
+      }
       stageHandleRef.current?.applyStickMove(moveRight, moveForward, dtSec, sprintHeld);
     },
-    []
+    [wakeHud]
   );
 
   // Native non-passive wheel listener supporting both notched desktop mice & trackpads without page bounce
@@ -794,6 +832,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       stageHandleRef.current?.setCursorSteer(null, null);
       return;
     }
+    wakeHud();
     unlockHallSoundscape();
     stageHandleRef.current?.setCursorSteer(null, null);
     dragRef.current = {
@@ -814,6 +853,22 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     const d = dragRef.current;
     if (d.pointerId !== e.pointerId) {
       if (e.pointerType === 'mouse') {
+        if (!hudAwakeRef.current) {
+          const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          const guard = quietHandoffGuardRef.current;
+          if (nowMs < guard.graceUntilMs) {
+            return;
+          }
+          if (guard.anchorX === null || guard.anchorY === null) {
+            guard.anchorX = e.clientX;
+            guard.anchorY = e.clientY;
+            return;
+          }
+          if (Math.hypot(e.clientX - guard.anchorX, e.clientY - guard.anchorY) <= 24) {
+            return;
+          }
+          wakeHud();
+        }
         const targetEl = e.target as HTMLElement | null;
         if (targetEl?.closest('[data-hall-hud="true"], header, footer, aside, button')) {
           stageHandleRef.current?.setCursorSteer(null, null);
@@ -843,7 +898,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     const dy = e.clientY - d.lastY;
     d.lastX = e.clientX;
     d.lastY = e.clientY;
-    if (Math.hypot(dx, dy) > 2) d.moved = true;
+    if (Math.hypot(dx, dy) > 2) {
+      d.moved = true;
+      wakeHud();
+    }
 
     const vw = Math.max(320, window.innerWidth);
     const vh = Math.max(480, window.innerHeight);
@@ -1003,6 +1061,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       ];
       if (moveCodes.includes(e.code)) {
         e.preventDefault();
+        wakeHud();
         unlockHallSoundscape();
         keysDown.add(e.code);
         if (!keyRafId) {
@@ -1013,8 +1072,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       }
 
       if (e.key === 'h' || e.key === 'H') {
+        wakeHud();
         setDockCollapsed((prev) => !prev);
       } else if (isTvSelectKey(e.key) && aimedSubjectIdRef.current) {
+        wakeHud();
         if (!(document.activeElement instanceof HTMLButtonElement)) {
           e.preventDefault();
           handleEnterSubject(aimedSubjectIdRef.current);
@@ -1053,6 +1114,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     handleScrollThrust,
     revealSkipControlTemporarily,
     unlockHallSoundscape,
+    wakeHud,
   ]);
 
   // Amazon Luna, Xbox & Fire TV Dual-Stick Gamepad Support (frame-synced rAF when connected, idle poll otherwise)
@@ -1095,10 +1157,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         }
       } else if (!avatarCoverVisibleRef.current) {
         if (sample.justPressed.y || sample.justPressed.start) {
+          wakeHud();
           setDockCollapsed((prev) => !prev);
         }
         const isV4Pad = Boolean(stageHandleRef.current?.isV4Active());
         if (Math.hypot(sample.moveRight, sample.moveForward) > 0.01) {
+          wakeHud();
           unlockHallSoundscape();
           if (isV4Pad) {
             stageHandleRef.current?.setV4Drive(
@@ -1124,6 +1188,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           stageHandleRef.current?.setV4Drive(0, 0, false);
         }
         if (Math.hypot(sample.lookRight, sample.lookUp) > 0.01) {
+          wakeHud();
           stageHandleRef.current?.setCursorSteer(null, null);
           stageHandleRef.current?.applyLookDelta(
             -sample.lookRight * 2.35 * dt,
@@ -1131,6 +1196,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           );
         }
         if (sample.justPressed.a && aimedSubjectIdRef.current) {
+          wakeHud();
           handleEnterSubject(aimedSubjectIdRef.current);
         }
       }
@@ -1150,6 +1216,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     handleEnterSubject,
     revealSkipControlTemporarily,
     unlockHallSoundscape,
+    wakeHud,
   ]);
 
   // Exact `0:55` 4-Bay Pairing Order (`Big History & Biology`, `Chemistry & Physics`, `EE & CE`, `CS & Math`)
@@ -1248,6 +1315,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   }, []);
 
   const showInteractiveHud = introState === 'done' || introState === 'dissolving';
+  const hudVisible = introState === 'done' && hudAwake;
 
   return (
     <div
@@ -1255,6 +1323,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       data-testid="great-hall-view"
       data-hall-stage={introState}
       data-intro-state={introState}
+      data-hud-awake={hudAwake ? 'true' : 'false'}
       data-active-bay={activeBayIndex}
       data-aimed-subject={aimedSubjectId ?? 'none'}
       onPointerDown={handlePointerDown}
@@ -1262,7 +1331,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
       onPointerLeave={handlePointerLeave}
-      className="relative h-dvh w-full select-none overflow-hidden bg-[#1C1712] text-[#F8F3E8] touch-none"
+      className="relative h-dvh w-full select-none overflow-hidden bg-[#18130E] text-[#F8F3E8] touch-none"
     >
       {/* Isolated WebGL Canvas Container (zero React children inside; zero backdrop-filter above) */}
       <div
@@ -1328,14 +1397,15 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         ))}
       </main>
 
-      {/* Clean 3-Zone Top Bar Contract (Softly fades in only after the intro match-cut settles!) */}
+      {/* Clean 3-Zone Top Bar Contract (Held at 0 opacity on quiet film match-cut until player takes control!) */}
       {showInteractiveHud && (
         <header
           data-hall-hud="true"
+          aria-hidden={!hudVisible}
           style={{
-            opacity: introState === 'done' ? 1 : 0,
-            transition: 'opacity 650ms cubic-bezier(0.22, 1, 0.36, 1)',
-            pointerEvents: introState === 'done' ? undefined : 'none',
+            opacity: hudVisible ? 1 : 0,
+            transition: 'opacity 700ms cubic-bezier(0.22, 1, 0.36, 1)',
+            pointerEvents: hudVisible ? undefined : 'none',
           }}
           className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-4 px-safe-x pt-safe tv-safe-x sm:gap-8 sm:px-6 ${
             isMobileLandscape ? 'py-1' : ''
@@ -1344,11 +1414,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           {/* Zone 1: Single-element Brand Wordmark */}
           <a
             href="#/"
+            tabIndex={hudVisible ? 0 : -1}
             onClick={(e) => {
               e.preventDefault();
               handleJumpToBay(0);
             }}
-            className="pointer-events-auto py-1.5 font-display text-base font-bold tracking-tight whitespace-nowrap text-[#FBF6EA] drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] shrink-0 sm:py-2 sm:text-lg focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none"
+            className={`${hudVisible ? 'pointer-events-auto' : 'pointer-events-none'} py-1.5 font-display text-base font-bold tracking-tight whitespace-nowrap text-[#FBF6EA] drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] shrink-0 sm:py-2 sm:text-lg focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none`}
           >
             Odyssey
           </a>
@@ -1357,7 +1428,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           {!isMobileLandscape && (
             <nav
               aria-label="Great Hall Bays"
-              className="pointer-events-auto hidden items-center gap-6 rounded-xl border border-white/10 bg-[#110D0A]/88 px-4 py-1.5 text-xs font-medium text-[#D6CEC0] md:flex"
+              className={`${hudVisible ? 'pointer-events-auto' : 'pointer-events-none'} hidden items-center gap-6 rounded-xl border border-white/10 bg-[#110D0A]/88 px-4 py-1.5 text-xs font-medium text-[#D6CEC0] md:flex`}
             >
               {bayPairs.map((bp) => {
                 const isCurrent = activeBayIndex === bp.bayIndex;
@@ -1367,6 +1438,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                   <button
                     key={bp.bayIndex}
                     type="button"
+                    tabIndex={hudVisible ? 0 : -1}
                     onClick={() => handleJumpToBay(bp.bayIndex)}
                     className={`whitespace-nowrap shrink-0 py-1 transition-colors hover:text-[#FBF6EA] hover:underline focus-visible:outline-none ${
                       isCurrent
@@ -1382,7 +1454,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           )}
 
           {/* Zone 3: 1 Primary Audio Toggle Action */}
-          <div className="pointer-events-auto flex items-center py-0.5 shrink-0 sm:py-1.5">
+          <div className={`${hudVisible ? 'pointer-events-auto' : 'pointer-events-none'} flex items-center py-0.5 shrink-0 sm:py-1.5`}>
             <FlightSoundToggle
               muted={soundMuted}
               onToggle={onToggleSound}
@@ -1416,15 +1488,18 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       {/* Portrait Mobile Rotate-to-Landscape Encouragement Banner */}
       <MobileLandscapePrompt
         variant="floating"
-        hidden={introState !== 'done' || avatarCoverVisible}
+        hidden={!hudVisible || avatarCoverVisible}
       />
 
       {/* Horizontal (Landscape) Mobile Left-Thumb 360° Walking Stick */}
       {showLandscapeThumbstick && (
         <MobileWalkThumbstick
           onStickMove={handleMobileStickMove}
-          onEngage={unlockHallSoundscape}
-          hidden={introState !== 'done' || avatarCoverVisible}
+          onEngage={() => {
+            wakeHud();
+            unlockHallSoundscape();
+          }}
+          hidden={!hudVisible || avatarCoverVisible}
           ariaLabel="Great Hall left walking thumbstick: push forward to walk down the hall, sideways to strafe"
         />
       )}
@@ -1436,23 +1511,24 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         tactileController={tactileRef.current}
         soundMuted={soundMuted}
         sliderRef={wheelSliderRef}
-        hidden={!showInteractiveHud || avatarCoverVisible}
+        hidden={!hudVisible || avatarCoverVisible}
         ariaLabel="Great Hall scroll wheel: roll forward to walk deeper down the Great Hall, roll backward to step back"
       />
 
-      {/* Unified Collapsible Bottom Control Dock (Softly fades in after match-cut settles!) */}
+      {/* Unified Collapsible Bottom Control Dock (Held at 0 opacity on quiet film match-cut until player takes control!) */}
       {showInteractiveHud && (
         <footer
           data-hall-hud="true"
+          aria-hidden={!hudVisible}
           style={{
-            opacity: introState === 'done' ? 1 : 0,
-            transition: 'opacity 650ms cubic-bezier(0.22, 1, 0.36, 1)',
-            pointerEvents: introState === 'done' ? undefined : 'none',
+            opacity: hudVisible ? 1 : 0,
+            transition: 'opacity 700ms cubic-bezier(0.22, 1, 0.36, 1)',
+            pointerEvents: hudVisible ? undefined : 'none',
           }}
           className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center px-safe-x pb-safe tv-safe-x"
         >
           <div
-            className={`pointer-events-auto flex w-full flex-col items-center ${
+            className={`${hudVisible ? 'pointer-events-auto' : 'pointer-events-none'} flex w-full flex-col items-center ${
               isMobileLandscape ? 'max-w-[436px]' : 'max-w-[820px]'
             }`}
           >

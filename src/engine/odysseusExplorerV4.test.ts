@@ -1218,11 +1218,15 @@ function runV4GreatHallWalkThrough(opts: {
 }
 
 test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 archways, continuous/off-center/stop-resume/fast-flick, non-triggers, desktop drive, and return + re-entry', () => {
-  // 1. Biology centered approach (x = 5.55, z = -13.5, gazeYaw = -pi/2) at 60Hz & 30Hz
+  const bioZ = GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === 'biology')!.worldZ;
+  const physZ = GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === 'physics')!.worldZ;
+  const betweenBioAndPhysWallZ = (bioZ + physZ) * 0.5;
+
+  // 1. Biology centered approach (x = 5.55, z = bioZ, gazeYaw = -pi/2) at 60Hz & 30Hz
   for (const hz of [60, 30] as const) {
     const bio = runV4GreatHallWalkThrough({
       startX: 5.55,
-      startZ: -13.5,
+      startZ: bioZ,
       startYaw: -Math.PI / 2,
       hz,
       drags: [{ px: 64, durationSec: 0.2, pauseAfterSec: 2.2 }],
@@ -1255,7 +1259,7 @@ test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 arc
   // 3. Continuous approach from outside the pad (x = 2.6 -> straight through pad & sill into Biology)
   const continuous = runV4GreatHallWalkThrough({
     startX: 2.6,
-    startZ: -13.5,
+    startZ: bioZ,
     startYaw: -Math.PI / 2,
     hz: 60,
     drags: [
@@ -1269,7 +1273,7 @@ test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 arc
   // 4. Stopping short on the pad, then resuming into Biology
   const stopResume = runV4GreatHallWalkThrough({
     startX: 4.1,
-    startZ: -13.5,
+    startZ: bioZ,
     startYaw: -Math.PI / 2,
     hz: 60,
     drags: [
@@ -1280,10 +1284,10 @@ test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 arc
   assert.equal(stopResume.dispatchedEntry, 'biology', 'Stopping short then resuming must complete entry');
   assert.equal(stopResume.dispatchCount, 1);
 
-  // 5. Slightly off-center approach (z = -13.5 + 0.85 within ±1.85m sill width)
+  // 5. Slightly off-center approach (z = bioZ + 0.65 within narrowed sill width)
   const offCenter = runV4GreatHallWalkThrough({
     startX: 5.55,
-    startZ: -13.5 + 0.85,
+    startZ: bioZ + 0.65,
     startYaw: -Math.PI / 2,
     hz: 60,
     drags: [{ px: 64, durationSec: 0.2, pauseAfterSec: 2.2 }],
@@ -1293,7 +1297,7 @@ test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 arc
   // 6. Fast drag / flick at 30Hz (bounded substeps ensure no tunneling)
   const fastFlick = runV4GreatHallWalkThrough({
     startX: 4.9,
-    startZ: -13.5,
+    startZ: bioZ,
     startYaw: -Math.PI / 2,
     hz: 30,
     drags: [{ px: 128, durationSec: 0.08, pauseAfterSec: 2.2 }],
@@ -1304,8 +1308,8 @@ test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 arc
   // 7. Negative checks: walking past, backing away, pushing into solid wall NEVER trigger entry
   const walkPast = runV4GreatHallWalkThrough({
     startX: 5.2,
-    startZ: -10.5,
-    startYaw: 0, // facing -Z along the aisle past Biology (-13.5)
+    startZ: bioZ + 3.0,
+    startYaw: 0, // facing -Z along the aisle past Biology
     hz: 60,
     drags: [
       { px: 96, durationSec: 0.25, pauseAfterSec: 0.4 },
@@ -1316,7 +1320,7 @@ test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 arc
 
   const backAway = runV4GreatHallWalkThrough({
     startX: 5.55,
-    startZ: -13.5,
+    startZ: bioZ,
     startYaw: -Math.PI / 2,
     hz: 60,
     drags: [{ px: -64, durationSec: 0.2, pauseAfterSec: 1.5 }], // downward drag = backward
@@ -1326,7 +1330,7 @@ test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 arc
 
   const solidWall = runV4GreatHallWalkThrough({
     startX: 5.2,
-    startZ: -20.5, // solid limestone wall midway between Biology (-13.5) and Physics (-27.5)
+    startZ: betweenBioAndPhysWallZ, // solid limestone wall midway between Biology and Physics
     startYaw: -Math.PI / 2, // facing +X directly into solid wall
     hz: 60,
     drags: [{ px: 96, durationSec: 0.2, pauseAfterSec: 1.5 }],
@@ -1337,9 +1341,9 @@ test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 arc
   // 8. Desktop / keyboard / stick v4TravelMotion walk-through across sill
   const navDrive = createGreatHallNavigationState();
   navDrive.wizardX = 5.55;
-  navDrive.wizardZ = -13.5;
+  navDrive.wizardZ = bioZ;
   navDrive.targetWizardX = 5.55;
-  navDrive.targetWizardZ = -13.5;
+  navDrive.targetWizardZ = bioZ;
   navDrive.gazeYaw = -Math.PI / 2;
   navDrive.targetGazeYaw = -Math.PI / 2;
   navDrive.wizardBodyYaw = -Math.PI / 2;
@@ -1376,7 +1380,7 @@ test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 arc
   assert.equal(clampToGreatHallFloor(returned.wizardX, returned.wizardZ).insidePortalArchway, null);
   const reentry = runV4GreatHallWalkThrough({
     startX: 5.55,
-    startZ: -13.5,
+    startZ: bioZ,
     startYaw: -Math.PI / 2,
     hz: 60,
     returningFromSubjectId: 'biology',

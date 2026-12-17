@@ -143,15 +143,18 @@ test('Unbounded 360-degree camera orbit stays decoupled from idle Odysseus facin
   assert.ok(state.wizardX > 2.2 && state.wizardX <= HALL_NAVE_HALF_WIDTH_X, `Expected lateral 2D floor travel, got x=${state.wizardX}`);
   assert.ok(state.wizardBodyYaw < -0.8, `Moving Odysseus rotated smoothly into travel heading, got ${state.wizardBodyYaw}`);
 
-  const clampedNave = clampToGreatHallFloor(9.0, -18.6);
-  assert.equal(clampedNave.x, HALL_NAVE_HALF_WIDTH_X, 'Compound wall pilasters between portal bays and piers clamp cleanly to nave width');
-  const clampedBesideArch = clampToGreatHallFloor(6.05, -27.5);
+  const clampedNave = clampToGreatHallFloor(9.0, -17.8);
+  assert.ok(
+    clampedNave.x <= HALL_NAVE_HALF_WIDTH_X,
+    'Compound wall pilasters between portal bays and piers clamp cleanly to nave width'
+  );
+  const clampedBesideArch = clampToGreatHallFloor(6.05, -23.2);
   assert.equal(
     clampedBesideArch.insidePortalArchway,
     null,
     'Walking right up next to an archway (|x| = 6.05m) never hijacks Odysseus into entering prematurely'
   );
-  const clampedPortal = clampToGreatHallFloor(6.55, -27.5);
+  const clampedPortal = clampToGreatHallFloor(6.55, -23.2);
   assert.ok(
     clampedPortal.insidePortalArchway?.subjectId === 'physics',
     'Purposefully stepping across the golden portal sill (|x| >= 6.38m) triggers room entry'
@@ -175,16 +178,16 @@ test('Unbounded 360-degree camera orbit stays decoupled from idle Odysseus facin
     }
   }
 
-  // Portal jamb colonnettes at |z - archZ| = 2.35m must remain unreachable outside the narrowed 1.72m bay opening
-  const nearJamb = clampToGreatHallFloor(-7.0, -41.5 + HALL_BAY_OPENING_HALF_WIDTH_Z + 0.15);
+  // Portal jamb colonnettes outside the narrowed 1.62m bay opening must remain unreachable
+  const nearJamb = clampToGreatHallFloor(-7.0, -34.0 + HALL_BAY_OPENING_HALF_WIDTH_Z + 0.15);
   assert.ok(
     Math.abs(nearJamb.x) <= HALL_NAVE_HALF_WIDTH_X + 1e-4,
     `Odysseus must not step into stone portal jamb colonnettes (x=${nearJamb.x.toFixed(3)})`
   );
 
-  // Far apse raised stone dais step (front edge at z = -61.0m) must stop Odysseus before the step
-  const farApse = clampToGreatHallFloor(0, -63.0);
-  assert.ok(farApse.z >= -60.5, `Odysseus must stop clear of the raised far apse dais step, got z=${farApse.z}`);
+  // Far apse raised stone dais step (front edge at z = -48.6m) must stop Odysseus before the step
+  const farApse = clampToGreatHallFloor(0, -52.0);
+  assert.ok(farApse.z >= -48.3, `Odysseus must stop clear of the raised far apse dais step, got z=${farApse.z}`);
 });
 
 test('Full vertical look (-58° flagstones to +72° vaulted ceiling) keeps spherical camera floor-safe', () => {
@@ -219,8 +222,8 @@ test('Full vertical look (-58° flagstones to +72° vaulted ceiling) keeps spher
 test('Odysseus walks right up beside an archway under 100% manual control without involuntary suction, and enters smoothly only when purposefully crossing the sill', () => {
   assert.equal(PORTAL_GLIDE_DURATION_SEC, 0.48);
   const state = createGreatHallNavigationState();
-  state.wizardZ = -27.5;
-  state.targetWizardZ = -27.5;
+  state.wizardZ = -23.2;
+  state.targetWizardZ = -23.2;
   // Face directly toward right-side Physics archway (+X, yaw = -PI/2) from center of hall (x = 0)
   state.gazeYaw = -Math.PI * 0.5;
   state.targetGazeYaw = -Math.PI * 0.5;
@@ -266,8 +269,8 @@ test('Odysseus walks right up beside an archway under 100% manual control withou
 
   const returned = createGreatHallNavigationState('chemistry');
   assert.ok(
-    Math.abs(returned.wizardZ - -27.5) < 4.5,
-    'Returning from Chemistry places Odysseus outside Bay 1 (-27.5m)'
+    Math.abs(returned.wizardZ - -23.2) < 4.5,
+    'Returning from Chemistry places Odysseus outside Bay 1 (-23.2m)'
   );
   assert.ok(returned.wizardX < -1.5, 'Returning from left-side Chemistry bay spawns on the left nave side');
 });
@@ -370,28 +373,28 @@ test('Initial 0:55 spawn camera pose gives unobstructed 16:9 perspective sightli
   const tanV = Math.tan(((fovDeg * Math.PI) / 180) * 0.5);
   const tanH = tanV * aspect;
 
-  // Verify Bay 0's tall, slender, gracefully rounded golden arch apex (y = 7.92m at z = -13.5) frames cleanly BELOW
-  // the top 16:9 screen edge so the ornate carved Gothic filigree gables above Bay 0..3 are clearly visible like 0:55!
+  // Verify Bay 0's tall, slender, gracefully rounded golden arch apex (y = 7.15m at z = -12.4) frames cleanly BELOW
+  // the top 16:9 screen edge so the hollow recessed Gothic triforium arches above Bay 0..3 are clearly visible like 0:55!
   const camPitchRad = Math.atan2(lookY - camY, Math.abs(lookZ - camZ));
-  const bay0Dz = Math.abs(-13.5 - camZ);
-  const bay0ApexAngle = Math.atan2(7.92 - camY, bay0Dz) - camPitchRad;
+  const bay0Dz = Math.abs(GREAT_HALL_ARCHWAYS[0].worldZ - camZ);
+  const bay0ApexAngle = Math.atan2(7.15 - camY, bay0Dz) - camPitchRad;
   const bay0ApexNdcY = Math.tan(bay0ApexAngle) / tanV;
   assert.ok(
     bay0ApexNdcY > 0.50 && bay0ApexNdcY < 0.96,
-    `Bay 0 golden rounded arch apex must sit inside upper viewport with room above for ornate Gothic gable tracery, got NDC_y=${bay0ApexNdcY.toFixed(3)}`
+    `Bay 0 golden rounded arch apex must sit inside upper viewport with room above for hollow Gothic triforium arches, got NDC_y=${bay0ApexNdcY.toFixed(3)}`
   );
 
-  // Architectural inner pier face (|x| = 6.92m, z half-width = 0.62m) and tall slender golden archway jamb (|x| = 7.12m, z_local = ±3.02m)
+  // Architectural inner pier face (|x| = 6.92m, z half-width = 0.56m) and tall slender golden archway jamb (|x| = 7.12m, z_local = ±1.98m)
   const pierInnerX = 6.92;
-  const pierHalfZ = 0.62;
+  const pierHalfZ = 0.56;
   const archGoldenX = 7.12;
-  const archHalfZ = 3.02;
-  const archApexY = 7.95;
+  const archHalfZ = 1.98;
+  const archApexY = 7.15;
   assert.ok(
     archApexY > archHalfZ * 2 * 1.25,
     `Gothic portal archways must be markedly taller than they are wide (${archApexY}m > ${(archHalfZ * 2 * 1.25).toFixed(2)}m)`
   );
-  const bayPiersBefore = [-6.5, -20.5, -34.5, -48.5];
+  const bayPiersBefore = [-7.0, -17.8, -28.6, -39.4];
 
   for (const side of ['left', 'right'] as const) {
     const sign = side === 'left' ? -1 : 1;

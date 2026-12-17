@@ -14,8 +14,8 @@ export const WIZARD_TO_TERN_DURATION_MS = 3050;
 export const TERN_TO_WIZARD_DURATION_MS = 1950;
 
 /** Total walkable aisle Z range (Three.js right-handed coordinates: -Z is deeper down the nave). */
-export const HALL_START_Z = -7.6;
-export const HALL_MIN_Z = -60.35; // Clear of the raised far apse stone dais step (front edge at z = -61.0m)
+export const HALL_START_Z = -6.0;
+export const HALL_MIN_Z = -48.2; // Clear of the raised far apse stone dais step (front edge at z = -48.6m)
 export const HALL_MAX_Z = -1.8; // Grand entrance threshold
 export const HALL_NAVE_HALF_WIDTH_X = 5.55; // Full 11.1m polished stone nave width between wall bays
 export const HALL_ARCHWAY_X = 7.2; // Left (-7.2m) & Right (+7.2m) open Gothic portals
@@ -25,9 +25,9 @@ export const HALL_ARCHWAY_X = 7.2; // Left (-7.2m) & Right (+7.2m) open Gothic p
  * octagonal base plinth outer radius = `0.96m` + Odysseus cloak/hat/staff clearance `0.78m` = `1.74m`.
  */
 export const HALL_PIER_X_ABS = 6.6;
-export const HALL_PIER_Z_POSITIONS = [3.1, 0.5, -6.5, -20.5, -34.5, -48.5, -62.5] as const;
+export const HALL_PIER_Z_POSITIONS = [3.1, 0.5, -7.0, -17.8, -28.6, -39.4, -50.2] as const;
 export const HALL_PIER_COLLISION_RADIUS_M = 1.74;
-export const HALL_BAY_OPENING_HALF_WIDTH_Z = 2.45;
+export const HALL_BAY_OPENING_HALF_WIDTH_Z = 1.62;
 
 /** Tears of the Kingdom brisk traversal speeds (m/s) + legacy constant for compatibility. */
 export const TOTK_JOG_MPS = 4.4;
@@ -75,10 +75,10 @@ export interface GreatHallArchwaySpec {
 
 /**
  * Canonical 4-Bay / 8-Portal layout matching `0:55` (`f_54_8.jpg`) of `Odyssey-Intro-55s.mp4` 1-to-1:
- *   Bay 0 (`z = -13.5`): Big History (Left, Hourglass)       · Biology (Right, DNA Helix)
- *   Bay 1 (`z = -27.5`): Chemistry (Left, Erlenmeyer Flask)  · Physics (Right, Atom Orbitals)
- *   Bay 2 (`z = -41.5`): Electrical Eng (Left, Lightning)    · Computer Eng (Right, Microchip)
- *   Bay 3 (`z = -55.5`): Computer Science (Left, Network)    · Mathematics (Right, Pi π)
+ *   Bay 0 (`z = -12.4`): Big History (Left, Hourglass)       · Biology (Right, DNA Helix)
+ *   Bay 1 (`z = -23.2`): Chemistry (Left, Erlenmeyer Flask)  · Physics (Right, Atom Orbitals)
+ *   Bay 2 (`z = -34.0`): Electrical Eng (Left, Lightning)    · Computer Eng (Right, Microchip)
+ *   Bay 3 (`z = -44.8`): Computer Science (Left, Network)    · Mathematics (Right, Pi π)
  */
 export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
   {
@@ -88,7 +88,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'hourglass',
     worldX: -HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -13.5,
+    worldZ: -12.4,
     chamberTitle: 'Deep-Time Horizon & Pyramid Sands',
     chamberSubtitle: 'Cosmic epochs, ancient monoliths & spiral galaxies',
     portalGlowHex: '#F59E0B',
@@ -101,7 +101,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'dna',
     worldX: HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -13.5,
+    worldZ: -12.4,
     chamberTitle: 'Primordial Waterfall & Living Canopy',
     chamberSubtitle: 'Evolutionary ecosystems, emerald cascades & double helices',
     portalGlowHex: '#4ADE80',
@@ -114,7 +114,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'flask',
     worldX: -HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -27.5,
+    worldZ: -23.2,
     chamberTitle: 'Bioluminescent Crystal Sanctuary',
     chamberSubtitle: 'Emerald crystal lattices, molecular bonds & mineral pools',
     portalGlowHex: '#2DD4BF',
@@ -127,7 +127,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'atom',
     worldX: HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -27.5,
+    worldZ: -23.2,
     chamberTitle: 'Planetary Horizon & Orbital Expanse',
     chamberSubtitle: 'Relativistic mechanics, planetary rings & deep-space galaxies',
     portalGlowHex: '#C084FC',
@@ -140,7 +140,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'lightning',
     worldX: -HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -41.5,
+    worldZ: -34.0,
     chamberTitle: 'Thunderhead Peaks & Faraday Ridge',
     chamberSubtitle: 'High-voltage arcs, electromagnetic fields & resonant coils',
     portalGlowHex: '#A855F7',
@@ -153,7 +153,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'chip',
     worldX: HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -41.5,
+    worldZ: -34.0,
     chamberTitle: 'Golden Silicon Bus & Metropolis',
     chamberSubtitle: 'Microprocessor pathways, logic buses & luminous towers',
     portalGlowHex: '#FBBF24',
@@ -166,7 +166,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'network',
     worldX: -HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -55.5,
+    worldZ: -44.8,
     chamberTitle: 'Sapphire Wireframe & Graph Frontier',
     chamberSubtitle: 'Distributed networks, algorithmic topology & data peaks',
     portalGlowHex: '#38BDF8',
@@ -179,7 +179,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'pi',
     worldX: HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -55.5,
+    worldZ: -44.8,
     chamberTitle: 'Geodesic Manifold & Infinite Horizon',
     chamberSubtitle: 'Curved manifolds, harmonic surfaces & pure proofs',
     portalGlowHex: '#60A5FA',
@@ -338,9 +338,10 @@ export function computeTotkSphericalCamera(
     camZ = clamped.z;
   }
 
-  // Elevated cathedral horizon gaze (`pitch + 0.072`) frames the tall 7.75m rounded Gothic arch crowns,
-  // ornate carved filigree gables, foreground two-tier chandeliers, and soaring vault ribs inside 16:9 like 0:55
-  const effectiveRayPitch = clampHall(pitch + 0.072, -1.02, 1.32);
+  // Elevated cathedral horizon gaze (`pitch + 0.065`) frames the slender 7.15m Gothic arch crowns,
+  // hollow dark-recessed triforium gallery arches, high chandeliers, far stained-glass lancets above Odysseus's hat,
+  // and foreground wet flagstones for his long diagonal shadow inside 16:9 like 0:55
+  const effectiveRayPitch = clampHall(pitch + 0.065, -1.02, 1.32);
   const rayDist = 15.85;
   const cosP = Math.cos(effectiveRayPitch);
   const sinP = Math.sin(effectiveRayPitch);
@@ -411,7 +412,9 @@ export function clampToGreatHallFloor(
   // Trigger room entry ONLY when Odysseus purposefully steps across the actual golden archway sill (|x| >= 6.38m),
   // allowing him to walk freely right up beside any archway (|x| = 5.55..6.30m) under 100% manual control!
   const insidePortalArchway =
-    matchedBay && Math.abs(clampedX) >= 6.38 && Math.abs(clampedZ - matchedBay.worldZ) <= 2.45
+    matchedBay &&
+    Math.abs(clampedX) >= 6.38 &&
+    Math.abs(clampedZ - matchedBay.worldZ) <= HALL_BAY_OPENING_HALF_WIDTH_Z
       ? matchedBay
       : null;
 
@@ -947,7 +950,7 @@ export function resolveAimedArchway(
       facingOutward &&
       dist <= 4.5 &&
       Math.abs(wizardX) >= 4.75 &&
-      Math.abs(wizardZ - arch.worldZ) <= 2.45 &&
+      Math.abs(wizardZ - arch.worldZ) <= HALL_BAY_OPENING_HALF_WIDTH_Z + 0.15 &&
       angleRad <= 0.56;
 
     const score = focusStrength01 + (readyForScrollEntry ? 0.35 : 0);
@@ -1423,8 +1426,8 @@ export function stepGreatHallState(
     : clampHall(state.walkSpeedMps / (TOTK_JOG_MPS * 0.72), 0, 1);
 
   // 5. Tears of the Kingdom floor-safe spherical camera (unbounded 360° yaw + -58°..+72° pitch)
-  const baseFollowDist = isPortrait ? 4.85 : 5.25;
-  const baseCamHeight = isPortrait ? 1.72 : 1.54;
+  const baseFollowDist = isPortrait ? 4.85 : 6.25;
+  const baseCamHeight = isPortrait ? 1.72 : 1.52;
   const walkCamBob = reducedMotion
     ? 0
     : Math.abs(Math.sin(state.stridePhaseRad)) * (0.022 + state.sprintBlend01 * 0.014) * strideAmplitude01;
@@ -1447,7 +1450,7 @@ export function stepGreatHallState(
     }),
   });
 
-  const baseFov = isPortrait ? 66 : 52;
+  const baseFov = isPortrait ? 66 : 46;
   const speedFovKick = clampHall(state.walkSpeedMps * 0.55, 0, 3.2) + state.sprintBlend01 * 3.8;
   const glideFovKick = crossingBloom01 * 4.5;
   const fovDeg = baseFov + speedFovKick + glideFovKick;
