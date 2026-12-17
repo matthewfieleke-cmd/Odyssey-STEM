@@ -202,3 +202,49 @@ test('computePopoverPosition clamps safely inside 390px iPhone mobile viewport',
   assert.equal(bottomPos.placement, 'above');
   assert.ok(bottomPos.top >= 12);
 });
+
+test('computePopoverPosition respects iPhone Dynamic Island safe-area insets and never clips off bottom in 844x390 landscape', () => {
+  const landscapeViewport = { width: 844, height: 390 };
+  const dynamicIslandSafeInsets = { top: 0, bottom: 21, left: 59, right: 59 };
+  const measuredCardHeight = 236;
+
+  // Trigger near the left Dynamic Island cutout
+  const nearLeftCutout = computePopoverPosition(
+    { left: 72, right: 128, top: 118, bottom: 138, width: 56 },
+    landscapeViewport,
+    {
+      estimatedHeight: measuredCardHeight,
+      safeInsets: dynamicIslandSafeInsets,
+    }
+  );
+  assert.ok(
+    nearLeftCutout.left >= 59 + 12,
+    `Expected left (${nearLeftCutout.left}) >= 71px to clear Dynamic Island`
+  );
+  assert.ok(
+    nearLeftCutout.top + Math.min(measuredCardHeight, nearLeftCutout.maxHeight) <= 390 - 21 - 12,
+    `Expected bottom edge <= 357px in landscape`
+  );
+
+  // Trigger mid-way down a 390px-tall landscape slide (previously opened below and clipped off bottom)
+  const midSlideTerm = computePopoverPosition(
+    { left: 110, right: 168, top: 195, bottom: 215, width: 58 },
+    landscapeViewport,
+    {
+      estimatedHeight: measuredCardHeight,
+      safeInsets: dynamicIslandSafeInsets,
+    }
+  );
+  assert.ok(
+    midSlideTerm.placement === 'right' || midSlideTerm.placement === 'left',
+    `Expected side placement on short landscape when vertical room is tight, got ${midSlideTerm.placement}`
+  );
+  assert.ok(midSlideTerm.left >= 59 + 12);
+  assert.ok(midSlideTerm.left + midSlideTerm.width <= 844 - 59 - 12);
+  assert.ok(midSlideTerm.top >= 12);
+  assert.ok(
+    midSlideTerm.top + Math.min(measuredCardHeight, midSlideTerm.maxHeight) <= 390 - 21 - 12,
+    `Popover bottom (${midSlideTerm.top + Math.min(measuredCardHeight, midSlideTerm.maxHeight)}) must not exceed 357px`
+  );
+});
+

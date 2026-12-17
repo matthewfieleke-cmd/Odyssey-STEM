@@ -433,7 +433,7 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
     },
     explainTitle: 'Selective Permeability and Turgor Balance',
     explainPrompt:
-      'Water crosses the membrane rapidly through aquaporin channels toward whichever side has higher dissolved solute concentration, building {{term:turgor-pressure|turgor pressure}} inside walled cells.',
+      'Water crosses the membrane rapidly through aquaporin channels (tiny water-channel proteins) toward whichever side has higher dissolved solute concentration, building {{term:turgor-pressure|turgor pressure}} inside walled cells.',
     formulaEquation: '% Mass Change = [ (m_final − m_initial) / m_initial ] × 100%',
     formulaCaption: 'Comparing percent change normalizes slight starting differences between cores; zero net change marks the {{term:cell-membrane-osmosis|isotonic}} point.',
     workedExample: {

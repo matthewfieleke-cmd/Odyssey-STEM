@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  evaluateClosedLoopCircuit,
   evaluateOhmsCircuit,
   evaluateVoltageDivider,
   classifyDigitalVoltage,
@@ -33,6 +34,8 @@ import {
   simulateFieldStationHardware,
 } from './ceFieldStationHardware';
 import { evaluateMathInput } from './mathEquivalence';
+import { buildLessonBriefing } from './lessonBriefing';
+import { getSubjectById } from '../data/subjects';
 import { CE_COURSE_LESSONS, CE_COURSE_MODULES, CE_COURSE_BY_ID } from '../data/ceCourse';
 import { ALL_LESSONS, CORE_DISCOVERY_LESSONS, LESSONS_BY_ID } from '../data/lessons';
 
@@ -48,12 +51,31 @@ test('Module 1: Ohm’s law, voltage divider, noise margins, and MOSFET switches
   assert.equal(classifyDigitalVoltage(1.6).bit, null);
   assert.equal(classifyDigitalVoltage(3.9).bit, 1);
 
+  // Closed-loop starter circuit (CE1.1): open switch blocks current and drops full battery V across gap
+  const openLoop = evaluateClosedLoopCircuit(3.3, 330, false);
+  assert.equal(openLoop.switchClosed, false);
+  assert.equal(openLoop.currentMa, 0);
+  assert.equal(openLoop.switchGapVoltageV, 3.3);
+  assert.equal(openLoop.loadVoltageV, 0);
+  assert.equal(openLoop.lampLit, false);
+
+  const closedLoop = evaluateClosedLoopCircuit(3.3, 330, true);
+  assert.equal(closedLoop.switchClosed, true);
+  assert.equal(closedLoop.currentMa, 10);
+  assert.equal(closedLoop.switchGapVoltageV, 0);
+  assert.equal(closedLoop.loadVoltageV, 3.3);
+  assert.equal(closedLoop.lampLit, true);
+
   // Series NAND outputs 0 only when both gates HIGH
-  assert.equal(evaluateMosfetCircuit('nand-series', 5, 0).outputBit, 1);
-  assert.equal(evaluateMosfetCircuit('nand-series', 5, 5).outputBit, 0);
+  assert.equal(evaluateMosfetCircuit('nand-series', 3.3, 0).outputBit, 1);
+  assert.equal(evaluateMosfetCircuit('nand-series', 3.3, 3.3).outputBit, 0);
   // Parallel NOR outputs 1 only when both gates LOW
   assert.equal(evaluateMosfetCircuit('nor-parallel', 0, 0).outputBit, 1);
-  assert.equal(evaluateMosfetCircuit('nor-parallel', 5, 0).outputBit, 0);
+  assert.equal(evaluateMosfetCircuit('nor-parallel', 3.3, 0).outputBit, 0);
+  // Complementary CMOS pull-up burns 0.00 mA steady DC current in either state (unlike resistive pull-up: 3.20 mA)
+  assert.equal(evaluateMosfetCircuit('inverter', 3.3, 0, 3.3, 1000, 1.2, false).currentMa, 3.2);
+  assert.equal(evaluateMosfetCircuit('inverter', 3.3, 0, 3.3, 1000, 1.2, true).currentMa, 0);
+  assert.equal(evaluateMosfetCircuit('inverter', 0, 0, 3.3, 1000, 1.2, true).currentMa, 0);
 });
 
 test('Module 2: Binary, Hex, Two’s Complement, and Mystery Gate Detective', () => {
@@ -358,4 +380,23 @@ test('CE1–CE8 Curriculum DAG integrity: 56 complete lessons across 8 symmetric
       );
     }
   });
+
+  // Verify CE1.1 launches into the beginner closed-loop switch bench without premature GPIO/microcontroller jargon
+  const ce11 = CE_COURSE_BY_ID['ce-c-1-1']!;
+  assert.equal(ce11.steps[0].widget?.type, 'ce-signal-bench');
+  if (ce11.steps[0].widget?.type === 'ce-signal-bench') {
+    assert.equal(ce11.steps[0].widget.mode, 'closed-loop');
+  }
+  const ce11Briefing = buildLessonBriefing(ce11, getSubjectById(ce11.subjectId));
+  const ce11Corpus = JSON.stringify({ lesson: ce11, briefing: ce11Briefing });
+  assert.equal(
+    /GPIO|Microcontroller Pin|Arduino|before blaming software/i.test(ce11Corpus),
+    false,
+    'CE1.1 must not reference premature GPIO/Microcontroller jargon'
+  );
+  // Also assert CE1.1 Terms drawer only highlights focused beginner terms (no MOSFET/Logic Threshold)
+  const ce11TermIds = ce11Briefing.introduction.keyTerms.map((t) => t.id);
+  assert.equal(ce11TermIds.includes('transistor-switch'), false);
+  assert.equal(ce11TermIds.includes('logic-threshold'), false);
 });
+

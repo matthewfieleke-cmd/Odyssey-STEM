@@ -222,7 +222,7 @@ export const EE_MODULE_2_LESSONS: Lesson[] = [
     observableOutcome: 'Write KVL loop equations (ΣV_rises = ΣV_drops) to solve for unknown component voltages and spot corroded contacts or hidden diode drops.',
     buildDiscover: {
       title: 'Walk a Closed Loop and Check Zero Residual',
-      prompt: 'Switch the bench below to Series mode and vary V_s, R₁, and R₂ freely. Watch {{term:kirchhoff-laws|KVL}} hold without fail: V₁ + V₂ equals V_s at every setting (loop residual = 0.00 V).',
+      prompt: 'Select **Series Connection** on the bench below and vary V_s, R₁, and R₂ freely. Watch {{term:kirchhoff-laws|KVL}} hold without fail: V₁ + V₂ equals V_s at every setting (loop residual = 0.00 V).',
       widget: {
         type: 'ee-dc-circuit',
         mode: 'kcl-kvl',

@@ -21,7 +21,7 @@ export const CE_MODULE_8_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Wire Real-World Sensors & Actuators Into the Address Map',
       prompt:
-        'Open the Field Station Hardware bench below (`assemble-trace` tab). Trace how external sensors and alert LEDs talk to the CPU: instead of inventing 500 special opcodes for every gadget on Earth, an address decoder maps special addresses (**{{term:adc-quantization|Memory-Mapped I/O, MMIO}}**) directly to hardware pins and peripheral registers!',
+        'Open the Field Station Hardware bench below (**1. Assemble & Trace Signal** tab). Trace how external sensors and alert LEDs talk to the CPU: instead of inventing 500 special opcodes for every gadget on Earth, an address decoder maps special addresses (**{{term:adc-quantization|Memory-Mapped I/O, MMIO}}**) directly to hardware pins and peripheral registers!',
       widget: {
         type: 'ce-field-station-hw',
         initialTab: 'assemble-trace',
@@ -141,7 +141,7 @@ export const CE_MODULE_8_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Digitize a Live Physical Sensor Chain on the Hardware Bench',
       prompt:
-        'Explore the sensor-to-{{term:adc-quantization|ADC}} pipeline on the Field Station Hardware bench below (`assemble-trace` tab). Notice the TWO independent discretizations happening at the analog/digital border: **Quantization** (rounding voltage onto a `2ᴺ`-rung ladder) and **Sampling** (taking snapshots every `T_s = 1 / f_s` seconds)!',
+        'Explore the sensor-to-{{term:adc-quantization|ADC}} pipeline on the Field Station Hardware bench below (**1. Assemble & Trace Signal** tab). Notice the TWO independent discretizations happening at the analog/digital border: **Quantization** (rounding voltage onto a `2ᴺ`-rung ladder) and **Sampling** (taking snapshots every `T_s = 1 / f_s` seconds)!',
       widget: {
         type: 'ce-field-station-hw',
         initialTab: 'assemble-trace',
@@ -256,7 +256,7 @@ export const CE_MODULE_8_LESSONS: Lesson[] = [
     observableOutcome:
       'Hardware timers compare a synchronous counter against `Period` and `Duty` registers to generate **Pulse-Width Modulation (`PWM`)** (`V_avg = Duty × V_DD` with minimal heat loss), while **Circular Ring Buffers** wrap `head = (head + 1) & (2ᵏ − 1)` to bound streaming memory in `O(1)` space and `1` AND gate.',
     interactionSummary:
-      'Explore buffer sizing, sampling intervals, and memory-capacity tradeoffs on the Field Station Hardware `memory-tradeoff` bench.',
+      'Explore buffer sizing, sampling intervals, and memory-capacity tradeoffs on the Field Station Hardware 8-Slot Memory Tradeoff tab.',
     prerequisiteIds: ['ce-m4-6', 'ce-m8-2'],
     prerequisites: ['Synchronous counters (CE4.6)', 'ADC sensor streams (CE8.2)'],
     durationMinutes: 6,
@@ -265,7 +265,7 @@ export const CE_MODULE_8_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Balance Sampling Rate & Ring-Buffer Retention on Tight SRAM',
       prompt:
-        'Switch the Field Station Hardware bench below to the `memory-tradeoff` tab! Adjust buffer slots and sensor logging cadence to feel the real constraint of embedded engineering: there is no "infinite cloud RAM" on a 32 KB solar weather node—every byte of history is budgeted with a **circular ring buffer** paced by a **hardware timer**!',
+        'Explore the **2. 8-Slot Memory Tradeoff** tab on the Field Station Hardware bench below! Adjust sensor logging cadence to feel the real constraint of embedded engineering: there is no "infinite cloud RAM" on a 32 KB solar weather node—every byte of history is budgeted with a **circular ring buffer** paced by a **hardware timer**!',
       widget: {
         type: 'ce-field-station-hw',
         initialTab: 'memory-tradeoff',
@@ -385,7 +385,7 @@ export const CE_MODULE_8_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Catch Transient Spikes With Latched Hardware Alerts',
       prompt:
-        'Test threshold detection and memory/power tradeoffs on the Field Station Hardware bench below (`memory-tradeoff` & `assemble-trace`). Imagine a `50-microsecond` over-current fault spike while your main loop is busy transmitting a `20-millisecond` radio packet: **polling misses the spike completely**, whereas an edge-triggered **{{term:pipelining-hazards|hardware interrupt}} latch** catches it every single time!',
+        'Test threshold detection and memory/power tradeoffs across **2. 8-Slot Memory Tradeoff** and **1. Assemble & Trace Signal** on the Field Station Hardware bench below. Imagine a `50-microsecond` over-current fault spike while your main loop is busy transmitting a `20-millisecond` radio packet: **polling misses the spike completely**, whereas an edge-triggered **{{term:pipelining-hazards|hardware interrupt}} latch** catches it every single time!',
       widget: {
         type: 'ce-field-station-hw',
         initialTab: 'memory-tradeoff',
@@ -510,7 +510,7 @@ export const CE_MODULE_8_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Probe Mid-Chain Test Points Instead of Guessing Blindly',
       prompt:
-        'Inspect the complete signal chain on the Field Station Hardware bench below (`assemble-trace` tab). Notice how PCB designers place labeled copper **Test Points (`TP1, TP2, TP3...`)** between stages: if the final Alert LED fails to light when the thermistor heats up, **probe the middle test point (`ADC Output`) FIRST** to throw away half the suspects in 5 seconds!',
+        'Inspect the complete signal chain on the Field Station Hardware bench below (**1. Assemble & Trace Signal** tab). Notice how PCB designers place labeled copper **Test Points (`TP1, TP2, TP3...`)** between stages: if the final Alert LED fails to light when the thermistor heats up, **probe the middle test point (`ADC Output`) FIRST** to throw away half the suspects in 5 seconds!',
       widget: {
         type: 'ce-field-station-hw',
         initialTab: 'assemble-trace',
@@ -634,7 +634,7 @@ export const CE_MODULE_8_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Why Overclocking Triggers Cubic Power Runaway',
       prompt:
-        'Open the Timing Path analyzer below (`timing-path` mode). Think through what happens when you try to boost a `4 GHz` chip to `6 GHz` (`1.5×` faster `f`): to shrink gate delay `t_logic` by `1.5×` so Slack stays ≥ 0, you ALSO have to raise `V_DD` by ~`1.5×`—multiplying dynamic power `P = α · C · V_DD² · f` by **`1.5² × 1.5 = 3.375×`**!',
+        'Open the **Timing Path** analyzer below. Think through what happens when you try to boost a `4 GHz` chip to `6 GHz` (`1.5×` faster `f`): to shrink gate delay `t_logic` by `1.5×` so Slack stays ≥ 0, you ALSO have to raise `V_DD` by ~`1.5×`—multiplying dynamic power `P = α · C · V_DD² · f` by **`1.5² × 1.5 = 3.375×`**!',
       widget: {
         type: 'ce-architecture-lab',
         mode: 'timing-path',
@@ -757,7 +757,7 @@ export const CE_MODULE_8_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Commission & Verify the Complete Odyssey Field Station',
       prompt:
-        'Welcome to your Computer Engineering Capstone! Use both tabs (`assemble-trace` and `memory-tradeoff`) of the Field Station Hardware bench below to commission an autonomous solar weather & hazard station—tracing every layer you mastered from **Ohm’s Law and {{term:cmos-duality|CMOS}} switches** up through **{{term:adc-quantization|ADC}} digitization, {{term:alu|ALU}} comparisons, {{term:register-memory|SRAM}} ring buffers, and latched hardware alerts**!',
+        'Welcome to your Computer Engineering Capstone! Use both tabs (**1. Assemble & Trace Signal** and **2. 8-Slot Memory Tradeoff**) of the Field Station Hardware bench below to commission an autonomous solar weather & hazard station—tracing every layer you mastered from **Ohm’s Law and {{term:cmos-duality|CMOS}} switches** up through **{{term:adc-quantization|ADC}} digitization, {{term:alu|ALU}} comparisons, {{term:register-memory|SRAM}} ring buffers, and latched hardware alerts**!',
       widget: {
         type: 'ce-field-station-hw',
         initialTab: 'assemble-trace',

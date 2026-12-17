@@ -100,11 +100,28 @@ input[type="range"].axiom-slider::-moz-range-thumb {
   box-shadow: 0 1px 4px rgba(22, 54, 78, 0.25);
 }
 
-/* Safe-area helpers for standalone iOS/Android PWA home screen mode & Fire TV overscan protection.
-   On Desktop & Mobile (non-TV), --tv-safe-x / --tv-safe-y stay 0px so layout is 100% unchanged! */
+/* Safe-area helpers for standalone iOS/Android PWA home screen mode, iPhone Dynamic Island,
+   & Fire TV overscan protection. On Desktop & non-cutout viewports, safe insets evaluate to 0px. */
 :root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --px-safe-base: 0.75rem;
   --tv-safe-x: 0px;
   --tv-safe-y: 0px;
+}
+
+@media (min-width: 640px) {
+  :root {
+    --px-safe-base: 1.5rem;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --px-safe-base: 0.875rem;
+  }
 }
 
 html[data-fire-tv="true"] {
@@ -113,24 +130,24 @@ html[data-fire-tv="true"] {
 }
 
 .pt-safe {
-  padding-top: max(0.5rem, env(safe-area-inset-top), var(--tv-safe-y));
+  padding-top: max(0.5rem, var(--safe-top), var(--tv-safe-y));
 }
 
 .pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom), var(--tv-safe-y));
+  padding-bottom: max(0.5rem, var(--safe-bottom), var(--tv-safe-y));
 }
 
 .px-safe-x {
-  padding-left: max(0.75rem, env(safe-area-inset-left), var(--tv-safe-x));
-  padding-right: max(0.75rem, env(safe-area-inset-right), var(--tv-safe-x));
+  padding-left: max(var(--px-safe-base), calc(var(--safe-left) + 10px), var(--tv-safe-x));
+  padding-right: max(var(--px-safe-base), calc(var(--safe-right) + 10px), var(--tv-safe-x));
 }
 
 .left-safe {
-  left: max(0.75rem, env(safe-area-inset-left));
+  left: max(0.75rem, calc(var(--safe-left) + 8px));
 }
 
 .right-safe {
-  right: max(0.25rem, env(safe-area-inset-right));
+  right: max(0.375rem, calc(var(--safe-right) + 8px));
 }
 
 @keyframes odysseyRotatePhoneGlyph {

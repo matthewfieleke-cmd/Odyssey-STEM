@@ -525,11 +525,14 @@ export interface CsFieldStationConfig {
 
 export interface CeSignalBenchConfig {
   type: 'ce-signal-bench';
-  mode: 'ohms-meter' | 'divider-sensor' | 'digital-threshold' | 'mosfet-switch';
+  mode: 'closed-loop' | 'ohms-meter' | 'divider-sensor' | 'digital-threshold' | 'mosfet-switch';
   initialVoltage?: number;
   initialR1?: number;
   initialR2?: number;
   initialGateV?: number;
+  initialLoopClosed?: boolean;
+  cmosPullUp?: boolean;
+  allowTopologySwitch?: boolean;
   switchTopology?: 'single-nmos' | 'inverter' | 'nand-series' | 'nor-parallel';
   goalDescription?: string;
   promptHint?: string;

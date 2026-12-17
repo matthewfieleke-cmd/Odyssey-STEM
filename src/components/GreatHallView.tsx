@@ -1407,7 +1407,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             transition: 'opacity 700ms cubic-bezier(0.22, 1, 0.36, 1)',
             pointerEvents: hudVisible ? undefined : 'none',
           }}
-          className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-4 px-safe-x pt-safe tv-safe-x sm:gap-8 sm:px-6 ${
+          className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-4 px-safe-x pt-safe tv-safe-x sm:gap-8 ${
             isMobileLandscape ? 'py-1' : ''
           }`}
         >
@@ -1835,7 +1835,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 pointerEvents: skipControlVisible ? 'auto' : 'none',
                 transition: 'opacity 200ms cubic-bezier(0.16, 1, 0.3, 1)',
               }}
-              className="absolute inset-x-0 top-0 z-30 flex items-center justify-end gap-2 px-4 pt-safe py-3 tv-safe-x sm:px-6"
+              className="absolute inset-x-0 top-0 z-30 flex items-center justify-end gap-2 px-safe-x pt-safe py-3 tv-safe-x"
             >
               <FlightSoundToggle
                 muted={soundMuted}

@@ -172,7 +172,7 @@ print(glued, added)`,
     buildDiscover: {
       title: 'Fix the Empty-List Crash Using a Guard Clause',
       prompt:
-        'Click **Run & Test** below to watch the starter function crash with `ZeroDivisionError` when `scores` is `[]`! Add a {{term:control-flow|guard clause}} at the top (`if len(scores) == 0: return "NO DATA"`) so all 4 unit tests turn green!',
+        'Click **Run & Check Tests** below to watch the starter function crash with `ZeroDivisionError` when `scores` is `[]`! Add a {{term:control-flow|guard clause}} at the top (`if len(scores) == 0: return "NO DATA"`) so all 4 unit tests turn green!',
       widget: {
         type: 'cs-code-stepper',
         mode: 'python-editor',

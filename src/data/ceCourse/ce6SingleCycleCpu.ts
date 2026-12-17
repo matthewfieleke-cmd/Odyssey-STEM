@@ -21,7 +21,7 @@ export const CE_MODULE_6_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Map Every Wire Connecting the Five Core CPU Blocks',
       prompt:
-        'Explore the complete CPU datapath on the CPU Stepper bench below (`single-add` program). Locate all five building blocks you engineered in Subtopics 3–5—`PC`, `IR`, `Register File`, `{{term:alu|ALU}}`, and `{{term:register-memory|RAM}}`—and watch them collaborate across one {{term:fetch-decode-execute|Fetch–Decode–Execute}} cycle!',
+        'Explore the complete CPU datapath on the CPU Stepper bench below (**Single-Stepping Addition** program). Locate all five building blocks you engineered in Subtopics 3–5—`PC`, `IR`, `Register File`, `{{term:alu|ALU}}`, and `{{term:register-memory|RAM}}`—and watch them collaborate across one {{term:fetch-decode-execute|Fetch–Decode–Execute}} cycle!',
       widget: {
         type: 'ce-cpu-stepper',
         programId: 'single-add',
@@ -141,7 +141,7 @@ export const CE_MODULE_6_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Micro-Step the Heartbeat of the Processor',
       prompt:
-        'Click **Step** repeatedly on the CPU Stepper bench below (`single-add` program) to watch a single {{term:fetch-decode-execute|Fetch–Decode–Execute}} heartbeat in slow motion. Notice **when** `PC` increments (`PC ← PC + 1`): right during `FETCH`, so `PC` already points to the *next* instruction while the current one executes!',
+        'Click **Next Micro-Step** repeatedly on the CPU Stepper bench below (**Single-Stepping Addition** program) to watch a single {{term:fetch-decode-execute|Fetch–Decode–Execute}} heartbeat in slow motion. Notice **when** `PC` increments (`PC ← PC + 1`): right during `FETCH`, so `PC` already points to the *next* instruction while the current one executes!',
       widget: {
         type: 'ce-cpu-stepper',
         programId: 'single-add',
@@ -255,7 +255,7 @@ export const CE_MODULE_6_LESSONS: Lesson[] = [
     observableOutcome:
       'The Control Unit is pure combinational (or FSM) gate logic whose inputs are the instruction’s `Opcode` bits (plus ALU `Zero` flag) and whose outputs are the datapath’s control wires (`RegWrite`, `ALUSrc`, `ALUOp`, `MemWrite`, `MemToReg`, `PCSrc`).',
     interactionSummary:
-      'Step through `load-add-store` on the CPU Stepper bench and watch the Control Unit assert different combinations of write-enables and MUX selects for each opcode.',
+      'Step through the Memory → ALU → Memory program on the CPU Stepper bench and watch the Control Unit assert different combinations of write-enables and MUX selects for each opcode.',
     prerequisiteIds: ['ce-m6-2', 'ce-m2-7'],
     prerequisites: ['Fetch–Decode–Execute RTL (CE6.2)', 'Truth-table & K-map synthesis (CE2.7)'],
     durationMinutes: 6,
@@ -264,7 +264,7 @@ export const CE_MODULE_6_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Watch Opcodes Drive Control Wires Across Different Instructions',
       prompt:
-        'Step through `load-add-store` on the CPU Stepper bench below (`LOAD` → `ADD` → `STORE`). Watch the control signals change per instruction: `LOAD` turns `RegWrite = 1, MemWrite = 0`; `ADD` turns `RegWrite = 1, MemWrite = 0, MemToReg = 0`; and `STORE` turns `RegWrite = 0, MemWrite = 1`!',
+        'Step through the **Memory → ALU → Memory** program on the CPU Stepper bench below (`LOADM` → `ADD` → `STOREM`). Watch the control signals change per instruction: `LOAD` turns `RegWrite = 1, MemWrite = 0`; `ADD` turns `RegWrite = 1, MemWrite = 0, MemToReg = 0`; and `STORE` turns `RegWrite = 0, MemWrite = 1`!',
       widget: {
         type: 'ce-cpu-stepper',
         programId: 'load-add-store',
@@ -388,7 +388,7 @@ export const CE_MODULE_6_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Trace Full Round-Trip RAM → ALU → RAM Traffic',
       prompt:
-        'Step carefully through `load-add-store` on the CPU Stepper bench below. Compare the active datapath blocks on `LOAD` (uses Instruction Fetch + Register Read + Address Calc + Data RAM Read + Register Writeback!) against `STORE` (writes `Rs2` into Data RAM and skips Register Writeback)!',
+        'Step carefully through the **Memory → ALU → Memory** program on the CPU Stepper bench below. Compare the active datapath blocks on `LOAD` (uses Instruction Fetch + Register Read + Address Calc + Data RAM Read + Register Writeback!) against `STORE` (writes `Rs2` into Data RAM and skips Register Writeback)!',
       widget: {
         type: 'ce-cpu-stepper',
         programId: 'load-add-store',
@@ -503,7 +503,7 @@ export const CE_MODULE_6_LESSONS: Lesson[] = [
     observableOutcome:
       'Combining the Control Unit’s `Branch` signal with the ALU’s `Zero` flag (`PCSrc = Branch · Zero` for `BEQ/JZ`, or `Branch · Zero′` for `BNE/JNZ`) steers the `PC` MUX between `PC + 1` (fall-through) and `BranchTarget` (jump).',
     interactionSummary:
-      'Step through `branch-zero` on the CPU Stepper bench to watch the ALU’s Zero flag decide whether `PC` increments normally or jumps to a new target address.',
+      'Step through the Zero Flag & Conditional Branch program on the CPU Stepper bench to watch the ALU’s Zero flag decide whether `PC` increments normally or jumps to a new target address.',
     prerequisiteIds: ['ce-m6-3', 'ce-m3-7'],
     prerequisites: ['Control unit signals (CE6.3)', 'ALU Zero flag (CE3.7)'],
     durationMinutes: 6,
@@ -512,7 +512,7 @@ export const CE_MODULE_6_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Watch ONE Gate Turn Arithmetic Into an If-Statement',
       prompt:
-        'Run and micro-step `branch-zero` on the CPU Stepper bench below! Watch how subtracting two equal values raises the {{term:alu|ALU}} `Zero (Z)` flag (`Z = 1`), and how the `JZ` (Jump if Zero) instruction checks `Z` to overwrite `PC` instead of stepping to `PC + 1`!',
+        'Step through the **Zero Flag & Conditional Branch** program on the CPU Stepper bench below! Watch how subtracting two equal values raises the {{term:alu|ALU}} `Zero (Z)` flag (`Z = 1`), and how the `JZ` (Jump if Zero) instruction checks `Z` to overwrite `PC` instead of stepping to `PC + 1`!',
       widget: {
         type: 'ce-cpu-stepper',
         programId: 'branch-zero',
@@ -626,7 +626,7 @@ export const CE_MODULE_6_LESSONS: Lesson[] = [
     observableOutcome:
       'A negative PC-relative branch offset (or target address `< PC`) rewinds the Program Counter to repeat body instructions while decrementing/incrementing a register counter until a termination flag exits the loop.',
     interactionSummary:
-      'Run and step through `countdown-loop` on the CPU Stepper bench to watch `PC` cycle through the loop body until the counter hits zero and exits.',
+      'Step through the Machine-Code Loop program on the CPU Stepper bench to watch `PC` cycle through the loop body until the counter hits zero and exits.',
     prerequisiteIds: ['ce-m6-5'],
     prerequisites: ['Conditional branching & Zero flag (CE6.5)'],
     durationMinutes: 6,
@@ -635,7 +635,7 @@ export const CE_MODULE_6_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Step a Real Machine-Code Countdown Loop to Completion',
       prompt:
-        'Load `countdown-loop` on the CPU Stepper bench below! Watch how just a handful of static bytes in RAM execute **over and over**: each iteration decrements the counter register (`SUB R1, R1, #1`) and executes a **backward branch (`JNZ LoopTop`)** until `R1` reaches `0` (`Z = 1`) and `PC` finally escapes downward!',
+        'Step through the **Machine-Code Loop** program on the CPU Stepper bench below! Watch how just a handful of static bytes in RAM execute **over and over**: each iteration decrements the counter register (`SUBI R1, 1`) and executes a **backward branch (`JNZ 2`)** until `R1` reaches `0` (`Z = 1`) and `PC` finally escapes downward!',
       widget: {
         type: 'ce-cpu-stepper',
         programId: 'countdown-loop',
@@ -759,7 +759,7 @@ export const CE_MODULE_6_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Bridge High-Level Code Straight to Executing Silicon',
       prompt:
-        'Step through `countdown-loop` on the CPU Stepper bench below while reading it through a **compiler’s eyes**: notice how high-level variable names (`total`, `n`) vanish completely—replaced by **register numbers** (`R0`, `R1`)—and how structured indentation (`while n > 0:`) vanishes—replaced by **instruction addresses and branch offsets**!',
+        'Step through the **Machine-Code Loop** program on the CPU Stepper bench below while reading it through a **compiler’s eyes**: notice how high-level variable names (`total`, `n`) vanish completely—replaced by **register numbers** (`R0`, `R1`)—and how structured indentation (`while n != 0:`) vanishes—replaced by **instruction addresses and branch targets**!',
       widget: {
         type: 'ce-cpu-stepper',
         programId: 'countdown-loop',

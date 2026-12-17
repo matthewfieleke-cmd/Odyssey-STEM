@@ -248,7 +248,7 @@ export const CHEM_MODULE_5_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Contrast Ionic NaCl vs. Molecular Sucrose in Water',
       prompt:
-        'Click **NaCl (Ionic)**, **KNO₃ (Ionic)**, and **Sucrose (Molecular)** on the Dissolving Explorer. Compare **Particle State in Water** and **Dissolving Equation**!',
+        'Click **NaCl**, **KNO₃**, and **Sucrose** on the Dissolving Explorer. Compare **Particle State in Water** and **Dissolving Equation**!',
       widget: {
         type: 'chem-gas-solution',
         mode: 'dissolving-solubility',
@@ -370,7 +370,7 @@ export const CHEM_MODULE_5_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Sweep Water Temperature on `KNO₃` vs. `NaCl`',
       prompt:
-        'Select **KNO₃ (Ionic)** and drag temperature from `0 °C` (`13.3 g/100g`) up to `60 °C` (`121.3 g/100g`). Then compare flat **NaCl**!',
+        'Select **KNO₃** and drag temperature from `0 °C` (`13.3 g/100g`) up to `60 °C` (`121.3 g/100g`). Then compare flat **NaCl**!',
       widget: {
         type: 'chem-gas-solution',
         mode: 'dissolving-solubility',
@@ -708,7 +708,7 @@ export const CHEM_MODULE_5_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Measure Linear Ion Conductivity (`κ` vs. Molarity)',
       prompt:
-        'Click **Measure All 5 Standards** on Tab 1, then peek at **2. Different Salt Challenge (`CaCl₂`)** to see how {{term:electrolyte|electrolyte ion count and charge}} govern conductivity `κ`!',
+        'Click **Measure All 5** on Tab 1, then peek at **2. Different Salt Challenge (`CaCl₂`)** to see how {{term:electrolyte|electrolyte ion count and charge}} govern conductivity `κ`!',
       widget: {
         type: 'chem-lake-calibration',
         initialTab: 'nacl-calibration',

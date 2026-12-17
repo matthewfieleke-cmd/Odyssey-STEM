@@ -21,56 +21,57 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Probe Voltage Push vs. Closed-Loop Current',
       prompt:
-        'Toggle the circuit switch and adjust battery {{term:voltage|voltage}} on the bench below. Watch how {{term:current|current}} drops to 0 mA everywhere the instant the loop opens—even though full supply voltage still waits across the open switch contacts before driving {{term:logic-threshold|digital voltage rails}}!',
+        'Toggle **Circuit Switch** open and closed and adjust battery {{term:voltage|voltage}} on the bench below. Watch how {{term:current|current}} drops to 0 mA everywhere the instant the loop opens—even though full battery voltage still waits across the open switch gap ready to light the indicator lamp!',
       widget: {
         type: 'ce-signal-bench',
-        mode: 'ohms-meter',
+        mode: 'closed-loop',
         initialVoltage: 3.3,
         initialR1: 330,
-        goalDescription: 'Compare meter readings with the loop open vs. closed at 3.3 V.',
-        promptHint: 'Flip the loop switch open and closed, then sweep Voltage to see I = V / R respond live.',
+        initialLoopClosed: false,
+        goalDescription: 'Compare meter readings with the circuit switch open vs. closed at 3.3 V.',
+        promptHint: 'Click Circuit Switch to close and open the loop, then slide Battery Voltage to watch loop current respond live.',
       },
       insightCallout:
         'Voltage is measured ACROSS two points (like height difference), while current flows THROUGH a closed loop (like a continuous bicycle chain).',
     },
     whyItWorks: {
-      title: 'Why Every Signal Wire Needs a Shared Ground Return',
+      title: 'Why Every Circuit Needs a Complete Return Path',
       prompt:
-        'Charge cannot pile up forever at the end of a dead-end wire. For steady {{term:current|current}} I to deliver a {{term:bit|bit}} from chip A to chip B, electrons need both a forward signal trace and a shared 0 V Ground return path completing Kirchhoff’s loop:',
+        'Charge cannot pile up forever at the end of a dead-end wire. For steady {{term:current|current}} I to light a lamp—or carry a {{term:bit|bit}} of information from one part of a device to another—electrons need both a forward wire and a shared 0 V return wire (called **Ground**) completing the loop:',
       formulaReveal: {
         equation: 'Closed Loop: I = V / R     |     Open Loop (R → ∞): I = 0 A,  V_gap = V_supply',
         caption:
-          'Opening a switch makes path resistance effectively infinite, halting current everywhere in the loop while placing full supply voltage across the open gap.',
+          'Opening a switch makes path resistance effectively infinite, halting current everywhere in the loop while placing full battery voltage across the open gap.',
       },
       workedExample: {
-        title: 'Tracing a 3.3 V Microcontroller Pin Driving an Indicator Load',
+        title: 'Tracing a 3.3 V Battery Pack, Pushbutton & Indicator Lamp',
         problem:
-          'A 3.3 V GPIO pin connects through a 330 Ω load to Ground via a pushbutton switch. Find the loop current when the button is pressed vs. released.',
+          'A 3.3 V battery pack connects through a 330 Ω indicator lamp back to the battery’s negative (−) Ground wire via a pushbutton switch. Find the loop current when the button is released vs. pressed.',
         steps: [
           {
             expression: 'Button released (open loop): I = 0 mA,  V_switch = 3.3 V',
-            explanation: 'With an air gap breaking the return path, zero steady current flows, and all 3.3 V sits across the open button.',
+            explanation: 'With an air gap breaking the return path, zero steady current flows, and all 3.3 V sits across the open button while the lamp stays dark.',
           },
           {
             expression: 'Button pressed (closed loop): I = 3.3 V / 330 Ω = 0.010 A = 10 mA',
-            explanation: 'Closing the switch completes the return path to Ground, establishing an identical 10 mA everywhere around the single loop.',
+            explanation: 'Pressing the switch completes the return path to the battery’s negative (0 V) side, sending an identical 10 mA everywhere around the single loop to light the lamp.',
           },
         ],
         takeaway:
-          'Debugging rule #1 on every hardware bench: before blaming software, verify both power and a continuous Ground return!',
+          'First rule on every circuit bench: whenever a lamp or buzzer stays silent, check both battery voltage AND an unbroken return wire!',
       },
       goDeeper: {
-        title: 'Kirchhoff’s Current Conservation & High-Speed Return Paths',
-        formula: '∑ I_in = ∑ I_out   |   V_AB = V_A − V_B',
-        body: 'Because electric charge is strictly conserved, the current entering any series component must equal the current leaving it at every microsecond. On multi-layer computer motherboards, engineers dedicate entire solid copper sheets as Ground planes right underneath signal traces so every fast digital pulse has a tight, low-inductance return loop right beneath it.',
+        title: 'Charge Conservation Around a Loop & Motherboard Ground Planes',
+        formula: 'I_entering = I_leaving   |   V_AB = V_A − V_B',
+        body: 'Because electric charge is strictly conserved, the current entering any component in a single loop equals the current leaving it at every instant. Inside laptops and phones, circuit-board designers dedicate an entire flat copper sheet (called a Ground plane) underneath signal wires so every electrical pulse has an unbroken return path right beneath it.',
         dimensionalOrEngineeringNote:
           'Unit check: 1 Volt (J/C) divided by 1 Ohm (V/A) equals 1 Ampere (1 Coulomb of charge passing per second, or ~6.24 × 10¹⁸ electrons/s).',
       },
     },
     yourTurn: {
-      title: 'Calculate Loop Current on a 5 V USB Rail',
+      title: 'Calculate Loop Current From a 5 V Battery Pack',
       prompt:
-        'You wire a 5 V USB supply across a closed test loop with a 250 Ω resistor back to Ground. How many milliamps (mA) of {{term:current|current}} flow around the loop?',
+        'You wire a 5 V battery pack across a closed test loop with a 250 Ω indicator load back to the battery’s 0 V return wire. How many milliamps (mA) of {{term:current|current}} flow around the loop?',
       mathInput: {
         prompt: 'Enter the closed-loop current in milliamps (mA):',
         correctAnswer: 20,
@@ -82,33 +83,33 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
       },
     },
     applyIt: {
-      title: 'Spot the Missing Ground Bug Between Two Boards',
+      title: 'Spot the Missing Return Wire Between Two Battery Boxes',
       prompt:
-        'A student connects a sensor board’s Signal Out wire to an Arduino digital input pin, powers both boards from separate batteries, and sees random garbage bits.',
+        'A student connects a handheld button box’s Signal wire to an indicator lamp box, powers each box with its own separate battery, and wonders why pressing the button does nothing.',
       quiz: {
-        prompt: 'Which single wire fix makes the sensor voltage meaningful to the Arduino?',
+        prompt: 'Which single wire fix completes the circuit so the indicator box can read the button box?',
         allowRetry: true,
         options: [
           {
             id: 'a',
-            label: 'Use a thicker Signal Out wire so more voltage can squeeze through.',
+            label: 'Use a thicker Signal wire so more voltage can squeeze through.',
             isCorrect: false,
             feedback:
-              'Wire thickness slightly lowers resistance, but without a return path there is still no closed loop or shared 0 V reference.',
+              'Wire thickness slightly lowers resistance, but without a return wire there is still no closed loop or shared 0 V baseline.',
           },
           {
             id: 'b',
-            label: 'Connect the sensor board’s GND pin to the Arduino’s GND pin to complete the loop and share 0 V.',
+            label: 'Connect the button box’s negative (0 V Ground) wire to the indicator box’s negative (0 V Ground) wire to complete the return loop.',
             isCorrect: true,
             feedback:
-              'Bingo! Voltage is always a difference relative to a reference node—tying both Grounds together establishes a common 0 V baseline and closes the signal loop.',
+              'Bingo! Voltage is always a difference relative to a shared baseline—connecting both 0 V Ground wires together completes the loop so current and signals can travel between the two boxes.',
           },
           {
             id: 'c',
-            label: 'Tie both positive battery terminals together while leaving Grounds separate.',
+            label: 'Tie both positive (+) battery terminals together while leaving the negative (0 V) return wires separate.',
             isCorrect: false,
             feedback:
-              'Tying unequal positive batteries can short-circuit supplies when another wire closes, and digital logic thresholds are referenced to Ground (0 V).',
+              'Connecting unequal positive batteries can drain one battery into the other, and the two boxes still lack a shared 0 V Ground return wire.',
           },
         ],
       },
@@ -167,11 +168,11 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
       workedExample: {
         title: 'Sizing a Safe Current-Limiting Resistor for a Status LED',
         problem:
-          'A 5.0 V microcontroller pin drives a green status LED whose forward drop is 2.0 V at a target current of 10 mA (0.010 A). What series resistor R is needed, and how much heat power does R dissipate?',
+          'A 5.0 V power supply drives a green indicator LED (a tiny solid-state lamp that uses 2.0 V when glowing at a safe target current of 10 mA = 0.010 A). What series resistor R is needed, and how much heat power does R dissipate?',
         steps: [
           {
             expression: 'V_R = V_supply − V_LED = 5.0 V − 2.0 V = 3.0 V',
-            explanation: 'The resistor must absorb the remaining 3.0 V between the 5.0 V pin and the 2.0 V LED.',
+            explanation: 'The resistor must absorb the remaining 3.0 V between the 5.0 V supply and the 2.0 V LED.',
           },
           {
             expression: 'R = V_R / I = 3.0 V / 0.010 A = 300 Ω',
@@ -179,24 +180,24 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
           },
           {
             expression: 'P_R = V_R · I = 3.0 V × 0.010 A = 0.030 W = 30 mW',
-            explanation: '30 mW is well below a standard 125 mW (1/8 W) surface-mount resistor’s thermal limit.',
+            explanation: '30 mW is well below a standard 125 mW (1/8 W) resistor’s safe heat rating.',
           },
         ],
         takeaway:
-          'Hardware engineers always check BOTH current (will the pin survive?) and power (will the part overheat?).',
+          'Circuit designers always check BOTH current (will the LED survive?) and power (will the resistor overheat?).',
       },
       goDeeper: {
         title: 'Why Dropping Chip Supply Voltage Saved Computing From Melting',
         formula: 'P_ratio = (V_new / V_old)² = (0.8 V / 5.0 V)² = 0.0256  (97.4% less energy per resistive/capacitive swing)',
-        body: 'Early desktop processors ran on 5.0 V logic rails. Because both resistive heating (V²/R) and capacitive wire-charging energy (½ C V²) scale with the SQUARE of voltage, lowering core voltage from 5.0 V to 0.8 V cuts energy per bit transition nearly forty-fold—allowing smartphones to pack 15 billion transistors into your pocket without a fan.',
+        body: 'Early desktop processors ran on 5.0 V power supplies. Because both resistive heating (V²/R) and wire-charging energy (½ C V²) scale with the SQUARE of voltage, lowering processor voltage from 5.0 V to 0.8 V cuts energy per bit transition nearly forty-fold—allowing smartphones to pack 15 billion tiny switches into your pocket without a fan.',
         dimensionalOrEngineeringNote:
           'Thermal limit: A laptop CPU dissipating 45 W in a 1 cm² silicon die produces a heat flux of 45 W/cm²—hotter per square centimeter than a kitchen hotplate unless spread by a copper vapor chamber!',
       },
     },
     yourTurn: {
-      title: 'Check Thermal Power in a Pull-Up Resistor',
+      title: 'Check Thermal Power in a 1,000 Ω Resistor',
       prompt:
-        'When a closed switch pulls one end of a 1,000 Ω (1 kΩ) resistor to 0 V while the other end sits at a 5 V supply rail, how many milliwatts (mW) of heat power does that resistor dissipate?',
+        'When a closed switch connects a 1,000 Ω (1 kΩ) resistor across a 5 V battery supply (from 5 V down to 0 V), how many milliwatts (mW) of heat power does that resistor dissipate?',
       mathInput: {
         prompt: 'Enter power dissipated in milliwatts (mW):',
         correctAnswer: 25,
@@ -210,7 +211,7 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
     applyIt: {
       title: 'Predict the Impact of Halving Supply Voltage',
       prompt:
-        'An embedded engineer lowers a board’s resistive termination rail from 3.6 V down to 1.8 V while keeping the termination resistance R unchanged.',
+        'An electronics designer lowers a circuit’s supply voltage from 3.6 V down to 1.8 V while keeping the resistor R unchanged.',
       quiz: {
         prompt: 'What happens to the heat power P = V² / R dissipated in that termination resistor?',
         allowRetry: true,
@@ -256,7 +257,7 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
     unitId: 'ce-m1',
     title: 'Voltage Dividers: Turning Sensors Into Signals',
     centralQuestion:
-      'A microcontroller pin can only read voltage—so how can it sense temperature, light, or a joystick knob whose resistance changes?',
+      'A computer chip’s input wire can only read voltage—so how can it sense temperature, light, or a joystick knob whose resistance changes?',
     observableOutcome:
       'Two series resistors split supply voltage in proportion to resistance via V_out = V_in · R₂ / (R₁ + R₂), converting physical resistance changes into readable analog voltages.',
     interactionSummary:
@@ -269,7 +270,7 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Steer Midpoint Voltage With Two Series Resistors',
       prompt:
-        'Switch the Signal Bench to Divider Sensor mode. Slide R₁ (top pull-up) and R₂ (bottom sensor) to watch how the midpoint tap V_out responds before entering a {{term:logic-threshold|digital threshold}} input or {{term:adc-quantization|ADC}} pin.',
+        'On the **Voltage Divider Sensor** bench below, slide R₁ (top fixed resistor) and R₂ (bottom sensor resistor) to watch how the midpoint tap V_out responds as resistance changes.',
       widget: {
         type: 'ce-signal-bench',
         mode: 'divider-sensor',
@@ -285,16 +286,16 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
     whyItWorks: {
       title: 'Same Series Current, Proportional Voltage Share',
       prompt:
-        'When an input pin has ultra-high input impedance (drawing virtually zero current out the middle tap), the exact same series {{term:current|current}} I = V_in / (R₁ + R₂) flows through both resistors:',
+        'When a voltage-measuring input has very high resistance (drawing virtually zero current out the middle tap), the exact same series {{term:current|current}} I = V_in / (R₁ + R₂) flows through both resistors:',
       formulaReveal: {
         equation: 'V_out = I · R₂ = V_in · R₂ / (R₁ + R₂)',
         caption:
           'When R₂ ≫ R₁, V_out approaches V_in; when R₂ ≪ R₁, V_out approaches 0 V; when R₁ = R₂, V_out = ½ V_in.',
       },
       workedExample: {
-        title: 'Reading a Light-Dependent Photoresistor on a 3.3 V Rail',
+        title: 'Reading a Light-Sensing Photoresistor on a 3.3 V Supply',
         problem:
-          'A photoresistor R₂ = 3 kΩ in bright sun and 27 kΩ in shade is paired with a top resistor R₁ = 3 kΩ on a V_in = 3.3 V supply. Compute V_out in sun vs. shade.',
+          'A photoresistor (a light-sensing resistor) has R₂ = 3 kΩ in bright sun and 27 kΩ in shade, paired with a top resistor R₁ = 3 kΩ on a V_in = 3.3 V supply. Compute V_out in sun vs. shade.',
         steps: [
           {
             expression: 'Bright sun (R₂ = 3 kΩ): V_out = 3.3 V × 3 / (3 + 3) = 1.65 V',
@@ -309,9 +310,9 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
           'Pairing any resistive sensor (light, heat, flex, force) with one fixed resistor turns physics into a clean voltage signal.',
       },
       goDeeper: {
-        title: 'Divider Loading Error & High-Impedance CMOS Inputs',
+        title: 'Divider Loading Error & High-Resistance Inputs',
         formula: 'R₂_effective = (R₂ · R_load) / (R₂ + R_load)   ⇒   Keep R_load ≥ 100 · R₂',
-        body: 'The simple divider equation assumes zero current leaks out the V_out tap. If you connect a low-resistance 1 kΩ speaker directly to a 10 kΩ / 10 kΩ divider, the 1 kΩ load sits in parallel with R₂ and drags V_out down from 50% to below 9%! Fortunately, CMOS logic gates and ADC sample buffers have megaohm-to-gigaohm input resistance, leaving sensor dividers undisturbed.',
+        body: 'The simple divider equation assumes zero current leaks out the V_out tap. If you connect a low-resistance 1 kΩ speaker directly to a 10 kΩ / 10 kΩ divider, the 1 kΩ load sits in parallel with R₂ and drags V_out down from 50% to below 9%! Modern chip inputs have megaohm-to-gigaohm input resistance, leaving sensor dividers undisturbed.',
         dimensionalOrEngineeringNote:
           'Design sweet spot: 10 kΩ to 47 kΩ dividers draw under 0.3 mA from a 3.3 V coin cell while remaining immune to stray board leakage.',
       },
@@ -319,7 +320,7 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
     yourTurn: {
       title: 'Compute Sensor Tap Voltage',
       prompt:
-        'A 5.0 V battery feeds a voltage divider with top resistor R₁ = 1 kΩ and bottom thermistor R₂ = 4 kΩ. Assuming a high-impedance {{term:logic-gate|CMOS input}} tap, what voltage V_out appears at the midpoint?',
+        'A 5.0 V battery feeds a voltage divider with top resistor R₁ = 1 kΩ and a bottom thermistor (temperature-sensing resistor) R₂ = 4 kΩ. Assuming the meter connected at the midpoint draws virtually zero current, what voltage V_out appears at the midpoint?',
       mathInput: {
         prompt: 'Enter V_out in Volts:',
         correctAnswer: 4,
@@ -333,7 +334,7 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
     applyIt: {
       title: 'Choose Resistor Scale for a Coin-Cell Weather Tag',
       prompt:
-        'You need V_out = 1.65 V from a 3.3 V coin-cell battery as a midpoint reference into a CMOS comparator pin. Three resistor pairs all give ½ × 3.3 V = 1.65 V.',
+        'You need V_out = 1.65 V from a 3.3 V coin-cell battery as a halfway reference into a high-resistance voltage-sensing input. Three resistor pairs all give ½ × 3.3 V = 1.65 V.',
       quiz: {
         prompt: 'Which equal resistor pair best preserves battery life while staying practical on a circuit board?',
         allowRetry: true,
@@ -350,14 +351,14 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
             label: 'R₁ = 47 kΩ and R₂ = 47 kΩ (total 94 kΩ).',
             isCorrect: true,
             feedback:
-              'Great engineering tradeoff! 3.3 V / 94 kΩ draws only ~35 microamps—running for months while easily driving a high-impedance CMOS pin.',
+              'Great engineering tradeoff! 3.3 V / 94 kΩ draws only ~35 microamps—running for months while easily feeding a high-resistance input.',
           },
           {
             id: 'c',
-            label: 'Remove R₁ completely and leave the pin floating in mid-air.',
+            label: 'Remove R₁ completely and leave the input wire disconnected in mid-air.',
             isCorrect: false,
             feedback:
-              'A floating CMOS input acts like a tiny antenna, picking up static electricity and 60 Hz room hum unpredictably.',
+              'An unconnected ("floating") input wire acts like a tiny antenna, picking up static electricity and room hum unpredictably.',
           },
         ],
       },
@@ -413,9 +414,9 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
           'As long as wire interference stays smaller than min(NM_H, NM_L), zero bit errors occur across arbitrarily long chains of gates.',
       },
       workedExample: {
-        title: 'Calculating High and Low Noise Margins for a 3.3 V LVCMOS Link',
+        title: 'Calculating High and Low Noise Margins for a 3.3 V Digital Link',
         problem:
-          'A 3.3 V CMOS family guarantees sender outputs V_OL = 0.2 V (max) and V_OH = 3.0 V (min), while receivers accept V_IL = 0.9 V (max) and V_IH = 2.3 V (min). Find NM_L, NM_H, and the forbidden zone width.',
+          'A 3.3 V digital logic family guarantees sender outputs V_OL = 0.2 V (max for 0) and V_OH = 3.0 V (min for 1), while receivers accept V_IL = 0.9 V (max for 0) and V_IH = 2.3 V (min for 1). Find NM_L, NM_H, and the forbidden zone width.',
         steps: [
           {
             expression: 'NM_L = V_IL − V_OL = 0.9 V − 0.2 V = 0.7 V',
@@ -639,7 +640,7 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Compare Series Pull-Down (NAND) vs. Parallel Pull-Down (NOR)',
       prompt:
-        'Explore `nand-series` and `nor-parallel` topologies on the {{term:transistor-switch|MOSFET}} bench below. Notice why silicon naturally builds INVERTING {{term:logic-gate|logic gates}} (NAND and NOR) faster and smaller than non-inverting AND or OR!',
+        'Explore **Series NAND** and **Parallel NOR** topologies on the {{term:transistor-switch|MOSFET}} bench below. Notice why silicon naturally builds INVERTING {{term:logic-gate|logic gates}} (NAND and NOR) faster and smaller than non-inverting AND or OR!',
       widget: {
         type: 'ce-signal-bench',
         mode: 'mosfet-switch',
@@ -767,8 +768,10 @@ export const CE_MODULE_1_LESSONS: Lesson[] = [
         mode: 'mosfet-switch',
         switchTopology: 'inverter',
         initialGateV: 3.3,
+        cmosPullUp: true,
+        allowTopologySwitch: true,
         goalDescription: 'Verify that in both steady states (0 V and 3.3 V), no direct DC path connects VDD to Ground.',
-        promptHint: 'Check V_G = 0 V (top ON, bottom OFF) and V_G = 3.3 V (top OFF, bottom ON).',
+        promptHint: 'Check V_G = 0 V (top ON, bottom OFF) and V_G = 3.3 V (top OFF, bottom ON) — steady current stays 0.00 mA!',
       },
       insightCallout:
         'Frank Wanlass patented {{term:cmos-duality|CMOS}} in 1963: because PMOS and NMOS act as opposite switches, steady-state static current drops by more than a million-fold!',

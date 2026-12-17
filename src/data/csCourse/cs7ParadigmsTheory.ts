@@ -139,7 +139,7 @@ export const CS7_PARADIGMS_THEORY_LESSONS: Lesson[] = [
     centralQuestion:
       'Why does naive recursive `fib(30)` make 2,692,537 function calls when there are only 31 distinct inputs—and how does a 3-line dictionary cache collapse `O(2ⁿ)` to `O(n)`?',
     interactionSummary:
-      'Drag `n` up to `30` in the Memoization Lab to watch naive recursive calls explode into millions while memoized lookup stays `2n − 1`.',
+      'Step `n` up to `30` and `35` in the Memoization Lab to watch naive recursive calls explode into millions while memoized lookup stays `2n − 1`.',
     observableOutcome:
       'Identify overlapping subproblems in recursion trees, add top-down dictionary memoization (`memo = {}`), and explain why time drops from exponential `O(φⁿ)` to linear `O(n)`.',
     prerequisiteIds: ['cs-m7-1', 'cs-m5-4', 'cs-m4-7'],
@@ -149,12 +149,12 @@ export const CS7_PARADIGMS_THEORY_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Watch `O(2ⁿ)` Recursive Duplication Collapse Into `O(n)` Lookups',
       prompt:
-        'In Merge Sort (`CS5.6`), splitting `[0..7]` into `[0..3]` and `[4..7]` creates **disjoint** halves that never overlap. In naive `fib(n) = fib(n−1) + fib(n−2)`, `fib(n−1)` ALSO calls `fib(n−2)`, recomputing identical subtrees thousands of times! Slide **`n` from `6` up to `30`** below to compare naive calls against **{{term:dynamic-programming|memoized}}** calls!',
+        'In Merge Sort (`CS5.6`), splitting `[0..7]` into `[0..3]` and `[4..7]` creates **disjoint** halves that never overlap. In naive `fib(n) = fib(n−1) + fib(n−2)`, `fib(n−1)` ALSO calls `fib(n−2)`, recomputing identical subtrees thousands of times! Select **`n` from `6` up to `30` (and `35`)** below to compare naive calls against **{{term:dynamic-programming|memoized}}** calls!',
       widget: {
         type: 'cs-algorithm-lab',
         mode: 'dp-memo',
         initialN: 20,
-        promptHint: 'Drag n to 30: Naive makes 2,692,537 calls while Memoized makes just 59 calls (45,636× speedup)!',
+        promptHint: 'Click fib(30): Naive makes 2,692,537 calls while Memoized makes just 59 calls (45,636× speedup)!',
       },
       insightCallout:
         'Memoization = Recursion + `dict` Cache (`CS4.7`): compute each unique subproblem ONCE, then answer every repeat visit in `O(1)`!',

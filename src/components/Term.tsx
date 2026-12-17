@@ -1,12 +1,37 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import {
   computePopoverPosition,
   getGlossaryEntry,
   parseGlossaryTokens,
+  type PopoverPlacement,
+  type SafeAreaInsets,
 } from '../engine/glossaryParser';
 import { getSubjectById } from '../data/subjects';
+
+let safeInsetProbeEl: HTMLDivElement | null = null;
+
+function readViewportSafeInsets(): SafeAreaInsets {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { top: 0, right: 0, bottom: 0, left: 0 };
+  }
+  if (!safeInsetProbeEl || !document.body.contains(safeInsetProbeEl)) {
+    const el = document.createElement('div');
+    el.setAttribute('aria-hidden', 'true');
+    el.style.cssText =
+      'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:var(--safe-top,0px) var(--safe-right,0px) var(--safe-bottom,0px) var(--safe-left,0px);';
+    document.body.appendChild(el);
+    safeInsetProbeEl = el;
+  }
+  const cs = window.getComputedStyle(safeInsetProbeEl);
+  return {
+    top: parseFloat(cs.paddingTop) || 0,
+    right: parseFloat(cs.paddingRight) || 0,
+    bottom: parseFloat(cs.paddingBottom) || 0,
+    left: parseFloat(cs.paddingLeft) || 0,
+  };
+}
 
 interface TermProps {
   id: string;
@@ -19,27 +44,66 @@ export const Term: React.FC<TermProps> = ({ id, children }) => {
   const [coords, setCoords] = useState<{
     left: number;
     top: number;
-    placement: 'below' | 'above';
+    placement: PopoverPlacement;
     width: number;
+    maxHeight: number;
   } | null>(null);
 
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const popoverId = useId();
 
-  const updatePosition = () => {
-    if (!buttonRef.current) return;
+  const updatePosition = useCallback((measuredHeight?: number) => {
+    if (!buttonRef.current || typeof window === 'undefined') return;
     const rect = buttonRef.current.getBoundingClientRect();
-    const pos = computePopoverPosition(rect, {
-      width: window.innerWidth,
-      height: window.innerHeight,
+    const safeInsets = readViewportSafeInsets();
+    const actualHeight =
+      measuredHeight ??
+      (popoverRef.current ? popoverRef.current.offsetHeight : undefined) ??
+      236;
+    const pos = computePopoverPosition(
+      rect,
+      {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      },
+      {
+        popoverWidth: window.innerHeight <= 500 ? 280 : 292,
+        estimatedHeight: actualHeight,
+        margin: 12,
+        safeInsets,
+      }
+    );
+    setCoords((prev) => {
+      if (
+        prev &&
+        prev.left === pos.left &&
+        prev.top === pos.top &&
+        prev.width === pos.width &&
+        prev.maxHeight === pos.maxHeight &&
+        prev.placement === pos.placement
+      ) {
+        return prev;
+      }
+      return pos;
     });
-    setCoords(pos);
-  };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+  }, [open, updatePosition]);
+
+  useLayoutEffect(() => {
+    if (!open || !coords || !popoverRef.current) return;
+    const h = popoverRef.current.offsetHeight;
+    if (h > 0) {
+      updatePosition(h);
+    }
+  }, [open, coords, updatePosition]);
 
   useEffect(() => {
     if (!open) return;
-    updatePosition();
 
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
@@ -72,13 +136,14 @@ export const Term: React.FC<TermProps> = ({ id, children }) => {
       window.removeEventListener('resize', handleViewportChange);
       window.removeEventListener('scroll', handleViewportChange, true);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   if (!entry) {
     return <>{children ?? id}</>;
   }
 
   const subject = getSubjectById(entry.subjectId);
+  const compactLandscape = coords !== null && coords.maxHeight <= 370;
 
   return (
     <>
@@ -108,14 +173,19 @@ export const Term: React.FC<TermProps> = ({ id, children }) => {
             role="dialog"
             aria-label={`Definition of ${entry.term}`}
             data-testid="glossary-popover"
+            data-placement={coords.placement}
             style={{
               position: 'fixed',
               left: `${coords.left}px`,
               top: `${coords.top}px`,
               width: `${coords.width}px`,
+              maxHeight: `${coords.maxHeight}px`,
+              overflowY: 'auto',
               zIndex: 60,
             }}
-            className="rounded-xl border border-[#DDD5C5] bg-[#FCFBF7] p-4 text-left shadow-lg dark:border-[#243A52] dark:bg-[#122234]"
+            className={`rounded-xl border border-[#DDD5C5] bg-[#FCFBF7] text-left shadow-lg dark:border-[#243A52] dark:bg-[#122234] ${
+              compactLandscape ? 'p-3.5' : 'p-4'
+            }`}
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -130,18 +200,18 @@ export const Term: React.FC<TermProps> = ({ id, children }) => {
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label={`Close ${entry.term} definition`}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#42586E] transition-colors hover:bg-[#EFE9DC] hover:text-[#10253A] dark:text-[#A5B8CB] dark:hover:bg-[#182C42] dark:hover:text-[#F3EFE6]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[#42586E] transition-colors hover:bg-[#EFE9DC] hover:text-[#10253A] dark:text-[#A5B8CB] dark:hover:bg-[#182C42] dark:hover:text-[#F3EFE6]"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            <p className="mt-2 text-xs leading-relaxed text-[#42586E] dark:text-[#CBD5E1]">
+            <p className="mt-1.5 text-xs leading-relaxed text-[#42586E] dark:text-[#CBD5E1]">
               {entry.definition}
             </p>
 
             {entry.analogy && (
-              <p className="mt-2.5 border-t border-[#E5DFD2] pt-2 text-xs leading-relaxed text-[#42586E] dark:border-[#1D3045] dark:text-[#A5B8CB]">
+              <p className="mt-2 border-t border-[#E5DFD2] pt-2 text-xs leading-relaxed text-[#42586E] dark:border-[#1D3045] dark:text-[#A5B8CB]">
                 <strong className="font-semibold text-[#10253A] dark:text-[#F3EFE6]">
                   Everyday picture:{' '}
                 </strong>

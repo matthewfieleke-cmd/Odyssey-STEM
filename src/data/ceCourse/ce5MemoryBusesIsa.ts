@@ -146,7 +146,7 @@ export const CE_MODULE_5_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Compare How Bits Physically Live Inside SRAM, DRAM & Flash',
       prompt:
-        'Interact with the addressed memory cells on the `8 × 8` RAM bench below (`ram-8x8` mode). As you read and write bytes, compare the two rival silicon cell inventions behind {{term:sram-dram|SRAM vs. DRAM}}: **6 transistors** locked in an active feedback loop (SRAM) versus **1 tiny capacitor bucket** gated by **1 transistor** (DRAM)!',
+        'Interact with the addressed memory cells on the **8-Slot × 8-Bit Addressable RAM** bench below. As you read and write bytes, compare the two rival silicon cell inventions behind {{term:sram-dram|SRAM vs. DRAM}}: **6 transistors** locked in an active feedback loop (SRAM) versus **1 tiny capacitor bucket** gated by **1 transistor** (DRAM)!',
       widget: {
         type: 'ce-memory-clock',
         mode: 'ram-8x8',
@@ -267,7 +267,7 @@ export const CE_MODULE_5_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Arbitrate Who Drives a Shared Wire Without Contention',
       prompt:
-        'Test channel selection on the Compute Probe below (`mux-2to1` mode). Compare the two ways hardware lets multiple units talk over one wire: (1) inside a CPU core, a **{{term:multiplexer|MUX}}** picks one talker cleanly; (2) across external pins (like I²C, SPI, or RAM data pins), **{{term:tri-state-bus|tri-state buffers}}** disconnect idle talkers into **High-Impedance (`Hi-Z`)**!',
+        'Test channel selection on the **2-to-1 Multiplexer** Compute Probe below. Compare the two ways hardware lets multiple units talk over one wire: (1) inside a CPU core, a **{{term:multiplexer|MUX}}** picks one talker cleanly; (2) across external pins (like I²C, SPI, or RAM data pins), **{{term:tri-state-bus|tri-state buffers}}** disconnect idle talkers into **High-Impedance (`Hi-Z`)**!',
       widget: {
         type: 'ce-compute-probe',
         mode: 'mux-2to1',
@@ -394,7 +394,7 @@ export const CE_MODULE_5_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Watch Memory Hold Both Instructions and Data as Plain Bytes',
       prompt:
-        'Open the CPU Stepper bench below (`single-add` program). Look at the RAM panel before stepping: instructions sit at numbered RAM slots (`0, 1, 2...`) as ordinary {{term:binary|binary}} numbers! Step forward to see the **Program Counter (`PC`)** fetch byte 0 into the **Instruction Register (`IR`)**—demonstrating the {{term:von-neumann-isa|Von Neumann stored-program}} breakthrough!',
+        'Open the CPU Stepper bench below (**Single-Stepping Addition** program). Look at the Instruction Memory panel before stepping: instructions sit at numbered slots (`0, 1, 2...`) as ordinary {{term:binary|binary}} numbers! Click **Next Micro-Step** to see the **Program Counter (`PC`)** fetch slot 0 into the **Instruction Register (`IR`)**—demonstrating the {{term:von-neumann-isa|Von Neumann stored-program}} breakthrough!',
       widget: {
         type: 'ce-cpu-stepper',
         programId: 'single-add',
@@ -514,7 +514,7 @@ export const CE_MODULE_5_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Slice an Instruction Word Into Opcode and Register Fields',
       prompt:
-        'Inspect the instructions on the CPU Stepper bench below (`single-add` program). Notice how each instruction word inside `IR` is NOT parsed as ASCII text like `"ADD"`—fixed wire slices of `IR` feed the **Opcode** straight to the Control Unit and the **Register IDs** straight to the Register File MUXes according to the {{term:von-neumann-isa|Instruction Set Architecture (ISA)}}!',
+        'Inspect the instructions on the CPU Stepper bench below (**Single-Stepping Addition** program). Notice how each instruction word inside `IR` is NOT parsed as ASCII text like `"ADD"`—fixed wire slices of `IR` feed the **Opcode** straight to the Control Unit and the **Register IDs** straight to the Register File MUXes according to the {{term:von-neumann-isa|Instruction Set Architecture (ISA)}}!',
       widget: {
         type: 'ce-cpu-stepper',
         programId: 'single-add',
@@ -629,7 +629,7 @@ export const CE_MODULE_5_LESSONS: Lesson[] = [
     observableOutcome:
       'Addressing modes specify operand locations cleanly: Immediate embeds constants inside the instruction (`#5`), Register reads fast CPU registers (`R2`), and Base+Offset Load/Store computes `Mem[Rs1 + Offset]` in the ALU to access arrays and structs.',
     interactionSummary:
-      'Step through the `load-add-store` program on the CPU Stepper bench to contrast register-to-register ALU execution against RAM Load and Store transfers.',
+      'Step through the Memory → ALU → Memory program on the CPU Stepper bench to contrast register-to-register ALU execution against RAM Load and Store transfers.',
     prerequisiteIds: ['ce-m5-5', 'ce-m5-1'],
     prerequisites: ['ISA bitfields (CE5.5)', 'Addressed RAM (CE5.1)'],
     durationMinutes: 6,
@@ -638,7 +638,7 @@ export const CE_MODULE_5_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Contrast LOAD, ADD, and STORE on the Live CPU Bench',
       prompt:
-        'Step through the `load-add-store` program on the CPU Stepper bench below! Watch how modern RISC **Load/Store** architectures enforce a clean rule: arithmetic (`ADD`, `SUB`) operates **only on CPU registers** (or immediates), while ONLY explicit `LOAD` and `STORE` instructions touch RAM!',
+        'Step through the **Memory → ALU → Memory (Sensor Offset)** program on the CPU Stepper bench below! Watch how modern RISC **Load/Store** architectures enforce a clean rule: arithmetic (`ADD`, `SUB`) operates **only on CPU registers** (or immediates), while ONLY explicit `LOAD` and `STORE` instructions touch RAM!',
       widget: {
         type: 'ce-cpu-stepper',
         programId: 'load-add-store',
@@ -761,7 +761,7 @@ export const CE_MODULE_5_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Push and Pop Return Bookmarks at the Top of RAM',
       prompt:
-        'Use the `8 × 8` RAM bench below (`ram-8x8` mode) as a live {{term:hardware-stack|Hardware Call Stack}}! Start `SP` at the top slot (`Address 7`), write a caller’s return address there (**PUSH**), decrement to `Address 6` for a nested call’s return address, and then read them back in reverse order `6 → 7` (**POP**)!',
+        'Use the **8-Slot × 8-Bit Addressable RAM** bench below as a live {{term:hardware-stack|Hardware Call Stack}}! Start `SP` at the top slot (`Address 7`), write a caller’s return address there (**PUSH**), decrement to `Address 6` for a nested call’s return address, and then read them back in reverse order `6 → 7` (**POP**)!',
       widget: {
         type: 'ce-memory-clock',
         mode: 'ram-8x8',

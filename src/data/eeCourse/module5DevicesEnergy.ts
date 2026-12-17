@@ -943,7 +943,7 @@ export const EE_MODULE_5_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Load the Shaft & Watch Back-EMF Push Back',
       prompt:
-        'Select **Motor / Back-EMF** on the workbench (`12 V`). Spin freely first, then add shaft load toward stall: as speed drops, {{term:back-emf|back-EMF}} falls, unleashing extra current and torque automatically!',
+        'With **DC Motor Back-EMF** selected on the workbench (`12 V`), spin freely first, then add shaft load toward stall: as speed drops, {{term:back-emf|back-EMF}} falls, unleashing extra current and torque automatically!',
       widget: {
         type: 'ee-devices-energy',
         mode: 'transformer-motor',

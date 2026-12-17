@@ -638,7 +638,7 @@ export const CE_MODULE_4_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Step a Synchronous Counter Through Rollover & Watch Bit Frequencies',
       prompt:
-        'Advance the Counter on the Memory & Clock bench below (`counter-rollover` mode). Watch `Q₀` toggle every single clock edge (`÷2`), `Q₁` toggle every 2nd edge (`÷4`), `Q₂` every 4th (`÷8`), and `Q₃` every 8th (`÷16`)—right up to rollover from `1111₂` back to `0000₂`!',
+        'Click **+1 Clock Tick** on the 4-Bit Binary Counter bench below. Watch `Q₀` toggle every single clock edge (`÷2`), `Q₁` toggle every 2nd edge (`÷4`), `Q₂` every 4th (`÷8`), and `Q₃` every 8th (`÷16`)—right up to rollover from `1111₂` back to `0000₂`!',
       widget: {
         type: 'ce-memory-clock',
         mode: 'counter-rollover',

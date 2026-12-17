@@ -330,16 +330,10 @@ export function extractLessonKeyTerms(lesson: Lesson, maxTerms = 6): GlossaryEnt
     scanForTokens(step.groundZero?.realWorldAnchor);
     scanForTokens(step.groundZero?.basicPrinciple);
     scanForTokens(step.formulaReveal?.caption);
-    scanForTokens(step.professorNote?.title);
-    scanForTokens(step.professorNote?.body);
 
     highPriorityParts.push(step.title);
     if (step.formulaReveal) {
       mediumPriorityParts.push(step.formulaReveal.equation, step.formulaReveal.caption);
-    }
-    if (step.professorNote) {
-      mediumPriorityParts.push(step.professorNote.title);
-      bodyParts.push(step.professorNote.body, step.professorNote.dimensionalOrEngineeringNote ?? '');
     }
     if (step.groundZero) {
       mediumPriorityParts.push(step.groundZero.realWorldAnchor, step.groundZero.basicPrinciple);
@@ -351,13 +345,6 @@ export function extractLessonKeyTerms(lesson: Lesson, maxTerms = 6): GlossaryEnt
     if (step.quiz) {
       bodyParts.push(step.quiz.prompt);
     }
-  }
-  if (lesson.howWeKnow) {
-    bodyParts.push(
-      lesson.howWeKnow.dataLabel,
-      lesson.howWeKnow.whatItEstablishes,
-      lesson.howWeKnow.analogyLimit ?? ''
-    );
   }
 
   const highText = stripTermTokens(highPriorityParts.join(' ')).toLowerCase();
@@ -382,11 +369,7 @@ export function extractLessonKeyTerms(lesson: Lesson, maxTerms = 6): GlossaryEnt
     const termRoot = entry.term.replace(/\s*\([^)]*\)/g, '').trim();
     const candidates = new Set<string>([
       termRoot,
-      ...termRoot
-        .split(/\s*[&/]\s*/)
-        .map((p) => p.trim())
-        .filter((p) => p.includes(' ') || p.length >= 8),
-      ...(entry.aliases ?? []),
+      ...(entry.aliases ?? []).filter((a) => a.includes(' ') || a.length >= 6),
     ]);
 
     let matchedHigh = 0;
@@ -407,7 +390,7 @@ export function extractLessonKeyTerms(lesson: Lesson, maxTerms = 6): GlossaryEnt
       score += 24;
     }
 
-    if (score >= 30) {
+    if (score >= 38) {
       scored.push({ entry, score });
     }
   }
@@ -424,10 +407,11 @@ export function extractLessonKeyTerms(lesson: Lesson, maxTerms = 6): GlossaryEnt
     selected.push(item.entry);
   }
 
-  if (selected.length < 3) {
+  // Only fall back to core subject terms if the lesson had almost no matched glossary terms of its own
+  if (selected.length < 2 && explicitIds.size === 0) {
     const fallbacks = SUBJECT_CORE_FALLBACKS[lesson.subjectId] ?? [];
     for (const id of fallbacks) {
-      if (selected.length >= 3) break;
+      if (selected.length >= 2) break;
       const entry = GLOSSARY[id];
       if (entry && !seenIds.has(id)) {
         seenIds.add(id);

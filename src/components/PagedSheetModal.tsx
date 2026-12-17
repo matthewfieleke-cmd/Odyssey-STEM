@@ -55,15 +55,15 @@ export const PagedSheetModal: React.FC<PagedSheetModalProps> = ({
       aria-modal="true"
       aria-label={plainTitle}
       data-testid={testId}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#16364E]/45 p-3 backdrop-blur-[2px] sm:items-center sm:p-6"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#16364E]/45 py-3 px-safe-x pt-safe pb-safe backdrop-blur-[2px] sm:items-center sm:py-6 [@media(max-height:500px)_and_(orientation:landscape)]:items-center [@media(max-height:500px)_and_(orientation:landscape)]:py-2"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[84dvh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-[#CBBCA4] bg-[#FBF7F0] text-[#16364E] shadow-xl"
+        className="flex max-h-[calc(100dvh-var(--safe-top,0px)-var(--safe-bottom,0px)-24px)] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-[#CBBCA4] bg-[#FBF7F0] text-[#16364E] shadow-xl [@media(max-height:500px)_and_(orientation:landscape)]:max-h-[calc(100dvh-var(--safe-top,0px)-var(--safe-bottom,0px)-16px)] [@media(max-height:500px)_and_(orientation:landscape)]:max-w-2xl"
       >
         {/* Sheet Header — Full wrapped title (zero truncation) */}
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[#E1D6C3] px-5 py-3.5">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[#E1D6C3] px-5 py-3.5 [@media(max-height:500px)_and_(orientation:landscape)]:py-2">
           <div className="min-w-0 flex-1">
             {kicker && (
               <div className="font-mono text-[11px] font-semibold leading-snug text-[#225D58]">
@@ -80,19 +80,19 @@ export const PagedSheetModal: React.FC<PagedSheetModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={`Close ${plainTitle}`}
-            className="-mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#476072] transition-colors hover:bg-[#EAE0CE] hover:text-[#16364E]"
+            className="-mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#476072] transition-colors hover:bg-[#EAE0CE] hover:text-[#16364E] [@media(max-height:500px)_and_(orientation:landscape)]:h-8 [@media(max-height:500px)_and_(orientation:landscape)]:w-8"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
         {/* Sheet Page Body (Paginated with graceful overflow-y-auto safety net so multi-line titles never clip content) */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 [@media(max-height:500px)_and_(orientation:landscape)]:py-2.5">
           {pages[safeIdx]}
         </div>
 
         {/* Sheet Pagination / Close Footer */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#E1D6C3] bg-[#F4ECE0] px-5 py-3">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#E1D6C3] bg-[#F4ECE0] px-5 py-3 [@media(max-height:500px)_and_(orientation:landscape)]:py-2">
           {pages.length > 1 ? (
             <div className="grid min-h-[40px] w-full grid-cols-3 items-center">
               <div className="flex justify-start">

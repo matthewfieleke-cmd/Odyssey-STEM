@@ -44,7 +44,9 @@ export const EeMeterProbeWidget: React.FC<EeMeterProbeWidgetProps> = ({ config }
           </p>
         </div>
         <span className="rounded-md border border-amber-300/70 bg-white px-2 py-0.5 font-mono text-[10.5px] text-amber-900 dark:border-amber-800 dark:bg-[#0E1117] dark:text-amber-300">
-          Model: Ideal Source · DMM R_V = 10 MΩ · R_A = 0.5 Ω
+          {config.mode === 'meter-placement'
+            ? 'Digital Multimeter: R_Voltmeter = 10 MΩ · R_Ammeter = 0.5 Ω'
+            : 'Model: Ideal DC Battery Loop'}
         </span>
       </div>
 

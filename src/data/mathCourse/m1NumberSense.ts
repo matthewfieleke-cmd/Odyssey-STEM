@@ -150,7 +150,7 @@ export const M1_NUMBER_SENSE_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Align 1/2 and 1/3 on One Shared Grid',
       prompt:
-        'Slide the subdivision count below until **both** `1/2` and `1/3` land cleanly on whole grid ticks. Notice why halves and thirds cannot be counted together until they share the same slice size!',
+        'Tap the subdivision buttons (`−` / `+` or `2` through `12`) below until **both** `1/2` and `1/3` land cleanly on whole grid ticks. Notice why halves and thirds cannot be counted together until they share the same slice size!',
       widget: {
         type: 'math-fraction-strip',
         mode: 'add-unlike',

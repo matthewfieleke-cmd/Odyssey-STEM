@@ -486,7 +486,7 @@ export const CHEM_MODULE_4_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Sum Atomic Weights Across Reaction Formulas',
       prompt:
-        'Select `CH₄ + O₂ → CO₂ + H₂O` (`1 CH₄ + 2 O₂ → 1 CO₂ + 2 H₂O`). Compare molecule counts against {{term:molar-mass|molar masses}} (`CH₄ = 16 g/mol`, `O₂ = 32 g/mol`, `CO₂ = 44 g/mol`, `H₂O = 18 g/mol`)!',
+        'With **`CH₄ + O₂`** (`1 CH₄ + 2 O₂ → 1 CO₂ + 2 H₂O`) selected below, compare molecule counts against {{term:molar-mass|molar masses}} (`CH₄ = 16 g/mol`, `O₂ = 32 g/mol`, `CO₂ = 44 g/mol`, `H₂O = 18 g/mol`)!',
       widget: {
         type: 'chem-stoich-balance',
         mode: 'equation-balancer',

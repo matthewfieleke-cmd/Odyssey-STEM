@@ -67,31 +67,122 @@ export function parseGlossaryTokens(input: string): RichTextSegment[] {
   return segments;
 }
 
+export interface SafeAreaInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export type PopoverPlacement = 'below' | 'above' | 'right' | 'left';
+
+export interface PopoverPositionOptions {
+  popoverWidth?: number;
+  estimatedHeight?: number;
+  margin?: number;
+  safeInsets?: Partial<SafeAreaInsets>;
+}
+
 /**
- * Computes a viewport-safe horizontal and vertical anchor for an inline term popover
- * so it never clips off the left, right, top, or bottom edges (including 390px iPhones).
+ * Computes a viewport- and safe-area-clamped anchor for an inline glossary popover
+ * so it never collides with the iPhone Dynamic Island / notch or clips off the bottom
+ * of short (~390–430px) horizontal mobile landscape viewports.
  */
 export function computePopoverPosition(
   triggerRect: { left: number; right: number; top: number; bottom: number; width: number },
   viewport: { width: number; height: number },
-  popoverWidth = 288,
-  estimatedHeight = 165,
-  margin = 12
-): { left: number; top: number; placement: 'below' | 'above'; width: number } {
-  const safeWidth = Math.min(popoverWidth, viewport.width - margin * 2);
+  popoverWidthOrOptions: number | PopoverPositionOptions = 288,
+  estimatedHeightArg = 236,
+  marginArg = 12
+): {
+  left: number;
+  top: number;
+  placement: PopoverPlacement;
+  width: number;
+  maxHeight: number;
+} {
+  const opts: PopoverPositionOptions =
+    typeof popoverWidthOrOptions === 'number'
+      ? {
+          popoverWidth: popoverWidthOrOptions,
+          estimatedHeight: estimatedHeightArg,
+          margin: marginArg,
+        }
+      : popoverWidthOrOptions;
+
+  const targetWidth = opts.popoverWidth ?? 288;
+  const cardHeight = Math.max(80, opts.estimatedHeight ?? 236);
+  const margin = opts.margin ?? 12;
+
+  const safeTop = Math.max(0, opts.safeInsets?.top ?? 0);
+  const safeRight = Math.max(0, opts.safeInsets?.right ?? 0);
+  const safeBottom = Math.max(0, opts.safeInsets?.bottom ?? 0);
+  const safeLeft = Math.max(0, opts.safeInsets?.left ?? 0);
+
+  const minLeft = safeLeft + margin;
+  const maxRightEdge = Math.max(minLeft + 180, viewport.width - safeRight - margin);
+  const minTop = safeTop + margin;
+  const maxBottomEdge = Math.max(minTop + 120, viewport.height - safeBottom - margin);
+
+  const maxHeight = Math.max(120, Math.round(maxBottomEdge - minTop));
+  const effectiveHeight = Math.min(cardHeight, maxHeight);
+  const safeWidth = Math.min(targetWidth, Math.max(180, maxRightEdge - minLeft));
+
+  const gap = 10;
+  const spaceBelow = maxBottomEdge - (triggerRect.bottom + gap);
+  const spaceAbove = triggerRect.top - gap - minTop;
+  const spaceRight = maxRightEdge - (triggerRect.right + gap);
+  const spaceLeft = triggerRect.left - gap - minLeft;
+
+  const clampTop = (rawTop: number) =>
+    Math.max(minTop, Math.min(Math.max(minTop, maxBottomEdge - effectiveHeight), rawTop));
+  const clampLeft = (rawLeft: number) =>
+    Math.max(minLeft, Math.min(Math.max(minLeft, maxRightEdge - safeWidth), rawLeft));
+
+  const isShortLandscape = viewport.height <= 500 && viewport.width > viewport.height;
+  const fitsVertically = spaceBelow >= effectiveHeight || spaceAbove >= effectiveHeight;
+
+  // On short phone landscape viewports when neither above nor below fits without overlapping
+  // the tapped line, prefer placing beside the trigger so the whole definition + analogy stays visible.
+  if (isShortLandscape && !fitsVertically && (spaceRight >= safeWidth || spaceLeft >= safeWidth)) {
+    const placeRight =
+      spaceRight >= safeWidth && (spaceRight >= spaceLeft || spaceLeft < safeWidth);
+    const placement: PopoverPlacement = placeRight ? 'right' : 'left';
+    const rawSideLeft = placeRight
+      ? triggerRect.right + gap
+      : triggerRect.left - gap - safeWidth;
+    const triggerMidY = (triggerRect.top + triggerRect.bottom) / 2;
+    const centeredTop = clampTop(triggerMidY - effectiveHeight / 2);
+
+    return {
+      left: Math.round(clampLeft(rawSideLeft)),
+      top: Math.round(centeredTop),
+      placement,
+      width: Math.round(safeWidth),
+      maxHeight,
+    };
+  }
+
   const triggerCenterX = triggerRect.left + triggerRect.width / 2;
-  const rawLeft = triggerCenterX - safeWidth / 2;
-  const left = Math.max(margin, Math.min(viewport.width - safeWidth - margin, rawLeft));
+  const left = clampLeft(triggerCenterX - safeWidth / 2);
 
-  const spaceBelow = viewport.height - triggerRect.bottom;
-  const spaceAbove = triggerRect.top;
-  const placement: 'below' | 'above' =
-    spaceBelow >= estimatedHeight + margin || spaceBelow >= spaceAbove ? 'below' : 'above';
+  const placement: PopoverPlacement =
+    spaceBelow >= effectiveHeight || (spaceAbove < effectiveHeight && spaceBelow >= spaceAbove)
+      ? 'below'
+      : 'above';
 
-  const top =
+  const rawTop =
     placement === 'below'
-      ? Math.min(viewport.height - margin - 80, triggerRect.bottom + 8)
-      : Math.max(margin, triggerRect.top - estimatedHeight - 8);
+      ? triggerRect.bottom + 8
+      : triggerRect.top - effectiveHeight - 8;
+  const top = clampTop(rawTop);
 
-  return { left: Math.round(left), top: Math.round(top), placement, width: Math.round(safeWidth) };
+  return {
+    left: Math.round(left),
+    top: Math.round(top),
+    placement,
+    width: Math.round(safeWidth),
+    maxHeight,
+  };
 }
+

@@ -269,7 +269,7 @@ export const OfflineIndicator: React.FC = () => {
       role="status"
       data-testid="offline-corner-badge"
       onClick={() => setDismissedModal(false)}
-      className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-lg border border-[#F3C979]/40 bg-[#101826]/92 px-3.5 py-2 text-xs font-semibold text-[#FDE68A] shadow-lg transition-colors hover:bg-[#182438] tv-safe-x tv-safe-bottom"
+      className="fixed bottom-4 left-safe z-50 flex items-center gap-2 rounded-lg border border-[#F3C979]/40 bg-[#101826]/92 px-3.5 py-2 text-xs font-semibold text-[#FDE68A] shadow-lg transition-colors hover:bg-[#182438] tv-safe-x tv-safe-bottom"
     >
       <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>Offline Mode · Tap to reconnect</span>

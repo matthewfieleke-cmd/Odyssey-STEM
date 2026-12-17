@@ -21,7 +21,7 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Connect Clock Period T_clk to Total Program Execution Time',
       prompt:
-        'Explore clock period `T_clk` and frequency `f` on the Timing Path analyzer below (`timing-path` mode). Notice how shortening `T_clk` speeds up each individual tick—yet if doing so doubles **Cycles Per Instruction (`CPI`)** or **Instruction Count (`IC`)**, your program actually slows down! That three-way tug-of-war is computer architecture’s **Iron Law**.',
+        'Explore clock period `T_clk` and frequency `f` on the **Timing Path** analyzer below. Notice how shortening `T_clk` speeds up each individual tick—yet if doing so doubles **Cycles Per Instruction (`CPI`)** or **Instruction Count (`IC`)**, your program actually slows down! That three-way tug-of-war is computer architecture’s **Iron Law**.',
       widget: {
         type: 'ce-architecture-lab',
         mode: 'timing-path',
@@ -144,7 +144,7 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Watch Five Instructions Fly in Overlap Across IF · ID · EX · MEM · WB',
       prompt:
-        'Open the 5-Stage {{term:pipelining-hazards|Pipeline}} Lab below (`pipeline-5stage` mode, Forwarding `ON`). Look down any vertical clock column once the pipeline fills at Cycle 5: Instruction 1 is in **WB**, Instruction 2 is in **MEM**, Instruction 3 is in **EX**, Instruction 4 is in **ID**, and Instruction 5 is in **IF**—graduating **1 finished instruction every short clock tick**!',
+        'Open the **5-Stage RISC {{term:pipelining-hazards|Pipeline}}** Lab below (**Hardware Forwarding ON**). Look down any vertical clock column once the pipeline fills at Cycle 5: Instruction 1 is in **WB**, Instruction 2 is in **MEM**, Instruction 3 is in **EX**, Instruction 4 is in **ID**, and Instruction 5 is in **IF**—graduating **1 finished instruction every short clock tick**!',
       widget: {
         type: 'ce-architecture-lab',
         mode: 'pipeline-5stage',
@@ -260,7 +260,7 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     observableOutcome:
       'Read-After-Write (RAW) data hazards occur when a consumer instruction needs an operand still in flight; **Hardware Forwarding (Bypassing)** routes fresh results directly from `EX/MEM` or `MEM/WB` back into `ALU` inputs with `0` stalls for ALU-to-ALU dependencies and just `1` unavoidable stall bubble for a Load-Use hazard.',
     interactionSummary:
-      'Toggle Hardware Forwarding OFF vs. ON across `alu-hazard` and `load-use` programs on the 5-Stage Pipeline Lab to watch stall bubbles disappear (or shrink from 2 bubbles to 1)!',
+      'Toggle Hardware Forwarding OFF vs. ON across ALU Data Hazard (RAW) and Load-Use Hazard (LW→ADD) on the 5-Stage Pipeline Lab to watch stall bubbles disappear (or shrink from 2 bubbles to 1)!',
     prerequisiteIds: ['ce-m7-2'],
     prerequisites: ['5-stage IF·ID·EX·MEM·WB pipeline (CE7.2)'],
     durationMinutes: 7,
@@ -269,13 +269,13 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Toggle Hardware Forwarding ON and Watch Stall Bubbles Vanish!',
       prompt:
-        'In the 5-Stage {{term:pipelining-hazards|Pipeline}} Lab below, start with `alu-hazard` and **Forwarding OFF**: notice `SUB R4, R1, R5` stalls for `2` bubble cycles (`--`) waiting for `ADD` to finish `WB`! Now click **Forwarding ON**: `ADD`’s result already exists at the output of `EX` at the end of Cycle 3—so a bypass MUX hands it straight to `SUB`’s `EX` stage in Cycle 4 (`0` stalls!). Then switch to `load-use` and test why even Forwarding still leaves `1` bubble!',
+        'In the 5-Stage {{term:pipelining-hazards|Pipeline}} Lab below, start on **ALU Data Hazard (RAW)** with Forwarding OFF: notice `SUB R4, R1, R5` stalls waiting for `ADD` to finish `WB`! Now click **Enable Hardware Forwarding**: `ADD`’s result already exists at the output of `EX` at the end of Cycle 3—so a bypass MUX hands it straight to `SUB`’s `EX` stage in Cycle 4 (`0` stalls!). Then click **Load-Use Hazard (LW→ADD)** and test why even Forwarding still leaves `1` bubble!',
       widget: {
         type: 'ce-architecture-lab',
         mode: 'pipeline-5stage',
         initialProgram: 'alu-hazard',
         initialForwarding: false,
-        promptHint: 'Compare CPI on `alu-hazard` (Forwarding OFF vs ON), then switch to `load-use` and inspect why LW’s data isn’t ready until the end of MEM!',
+        promptHint: 'Compare CPI on ALU Data Hazard (Forwarding OFF vs ON), then click Load-Use Hazard (LW→ADD) and inspect why LW’s data isn’t ready until the end of MEM!',
       },
       insightCallout:
         'Why can’t Forwarding eliminate ALL bubbles on `LW R1, 0(R2)` → `ADD R3, R1, R4`? Because `LW` doesn’t pull `R1` out of Data Cache until the end of **Cycle 4 (`MEM`)**, whereas `ADD` wanted `R1` at the start of **Cycle 4 (`EX`)**—hardware cannot send data backward in time!',
@@ -321,7 +321,7 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     yourTurn: {
       title: 'Compare Cycle Counts With vs. Without Hardware Forwarding',
       prompt:
-        'Look at the 4-instruction `alu-hazard` program on the 5-stage {{term:pipelining-hazards|pipeline}} bench (`ADD R1, R2, R3` → `SUB R4, R1, R5` → `AND R6, R1, R7` → `OR R8, R4, R6`). With **Hardware Forwarding ON** (`0` ALU-to-ALU stalls), how many total clock cycles (`5 + 4 − 1`) does that 4-instruction sequence take to finish `WB`?',
+        'Look at the 4-instruction **ALU Data Hazard (RAW)** program on the 5-stage {{term:pipelining-hazards|pipeline}} bench (`ADD R1, R2, R3` → `SUB R4, R1, R5` → `AND R6, R1, R7` → `OR R8, R4, R6`). With **Hardware Forwarding ON** (`0` ALU-to-ALU stalls), how many total clock cycles (`5 + 4 − 1`) does that 4-instruction sequence take to finish `WB`?',
       mathInput: {
         prompt: 'Enter total clock cycles with Hardware Forwarding ON:',
         correctAnswer: 8,
@@ -385,7 +385,7 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     observableOutcome:
       'Control hazards arise when `PC_next` depends on an unresolved branch; pipelines speculate (`Predict Not-Taken` or dynamic `BTB + 2-bit saturating counters`), executing at `0` penalty when right and **flushing** mispredicted instructions into harmless `NOP` bubbles only when wrong.',
     interactionSummary:
-      'Select `branch-loop` on the 5-Stage Pipeline Lab to inspect wrong-path instruction flushes (`XX`) vs. fast speculative execution.',
+      'Select Control Hazard (Branch) on the 5-Stage Pipeline Lab to inspect wrong-path instruction flushes vs. fast speculative execution.',
     prerequisiteIds: ['ce-m7-3', 'ce-m6-6'],
     prerequisites: ['Pipeline hazards & bubbles (CE7.3)', 'Backward loop branches (CE6.6)'],
     durationMinutes: 7,
@@ -394,7 +394,7 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Inspect Wrong-Path Speculation & Pipeline Flushes',
       prompt:
-        'Switch the 5-Stage {{term:pipelining-hazards|Pipeline}} Lab below to `branch-loop`! Watch what happens right after `BNE R1, R0, Loop`: the fetcher guesses an address immediately to keep the pipeline full; if `EX` proves that guess wrong, the CPU **flushes (`XX`)** the speculative instructions before they ever touch `MEM` or `WB`!',
+        'Click **Control Hazard (Branch)** on the 5-Stage {{term:pipelining-hazards|Pipeline}} Lab below (and toggle **2-Bit Branch Predictor** ON vs. OFF)! Watch what happens right after `BNE R1, R0, Loop`: the fetcher guesses an address immediately to keep the pipeline full; if `EX` proves that guess wrong, the CPU **flushes (`FLUSH`)** the speculative instructions before they ever touch `MEM` or `WB`!',
       widget: {
         type: 'ce-architecture-lab',
         mode: 'pipeline-5stage',
@@ -506,7 +506,7 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     observableOutcome:
       'Programs exhibit **temporal locality** (reusing recent addresses) and **spatial locality** (accessing nearby bytes); caches exploit both by fetching multi-byte blocks (`2ᵇ` bytes) and slicing each address into `Tag | Index | Byte Offset` to achieve `AMAT = HitTime + MissRate × MissPenalty` near L1 speed.',
     interactionSummary:
-      'Step through `spatial-array` and `temporal-loop` address traces on the Direct-Mapped Cache Simulator to watch Tag, Index, Offset, cold misses, spatial hits, and live AMAT.',
+      'Compare Sequential Array and Tight Loop address traces on the Direct-Mapped Cache Simulator to watch Tag, Index, Offset, cold misses, spatial hits, and live AMAT.',
     prerequisiteIds: ['ce-m5-2', 'ce-m7-1'],
     prerequisites: ['SRAM vs. DRAM speeds (CE5.2)', 'Iron Law CPI impact (CE7.1)'],
     durationMinutes: 7,
@@ -515,12 +515,12 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Trace Tag · Index · Offset Hits & Misses Live',
       prompt:
-        'Explore the {{term:direct-mapped-cache|Direct-Mapped Cache}} Simulator below (`cache-direct` mode, starting on `spatial-array`). Watch what happens on the very first read `0x00`: **Cold Miss**—the cache fetches the entire 4-byte block (`0x00..0x03`) from slow RAM! Now watch the next 3 sequential reads (`0x01, 0x02, 0x03`): **Hit, Hit, Hit** in `1` cycle each!',
+        'Explore the {{term:direct-mapped-cache|Direct-Mapped Cache}} Simulator below (starting on **Sequential Array [0, 1, 2, 3, 4, 5, 6, 7]**). Watch what happens on the very first read `0`: **Cold Miss**—the cache fetches the entire 4-byte block (`0..3`) from slow RAM! Now watch the next 3 sequential reads (`1, 2, 3`): **Hit, Hit, Hit** in `1` cycle each!',
       widget: {
         type: 'ce-architecture-lab',
         mode: 'cache-direct',
         initialCachePreset: 'spatial-array',
-        promptHint: 'Compare `spatial-array` (75% hit rate from 4-byte blocks) against `temporal-loop` (87.5% hit rate on repeated instructions) and watch AMAT plummet!',
+        promptHint: 'Compare Sequential Array (75% hit rate from 4-byte blocks) against Tight Loop (75% hit rate from repeated reuse) and watch AMAT plummet!',
       },
       insightCallout:
         'Every memory address is sliced into three hardware bitfields: **Offset** (`b` bits: *which byte inside the block*), **Index** (`s` bits: *which cache row*), and **Tag** (`A − s − b` bits: *is the right memory block currently parked in this row?*)!',
@@ -626,7 +626,7 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     observableOutcome:
       'N-way set-associative caches allow each `Set Index` to hold `N` blocks in parallel (eliminating ping-pong conflict misses via LRU), while **Virtual Memory** translates per-process Virtual Page Numbers (`VPN`) into Physical Frame Numbers (`PFN`) via Page Tables cached inside a hardware **Translation Lookaside Buffer (`TLB`)**.',
     interactionSummary:
-      'Run the `conflict-thrash` trace on the Cache Simulator to witness a 0% hit-rate ping-pong disaster when two addresses share the same Index—proving why N-way associativity and TLBs exist!',
+      'Run the Conflict Thrash [0, 16, 0, 16, 0, 16] trace on the Cache Simulator to witness a 0% hit-rate ping-pong disaster when two addresses share the same Index—proving why N-way associativity and TLBs exist!',
     prerequisiteIds: ['ce-m7-5'],
     prerequisites: ['Direct-mapped caches & AMAT (CE7.5)'],
     durationMinutes: 7,
@@ -635,7 +635,7 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Witness Ping-Pong Conflict Thrashing & Cure It With Associativity',
       prompt:
-        'Select `conflict-thrash` on the Cache Simulator below (`cache-direct` mode)! Even though the program alternates between **just 2 addresses** (`0x00` and `0x10`) and 3 out of 4 cache lines sit completely empty, both addresses have `Index = 00₂` with different Tags (`0` vs `1`)—evicting each other on **every single access (`0%` hit rate!)**!',
+        'Inspect **Conflict Thrash [0, 16, 0, 16, 0, 16]** on the Cache Simulator below! Even though the program alternates between **just 2 addresses** (`0` and `16`) and 3 out of 4 cache lines sit completely empty, both addresses map to `Line 0` with different Tags (`0` vs `1`)—evicting each other on **every single access (`0%` hit rate!)**!',
       widget: {
         type: 'ce-architecture-lab',
         mode: 'cache-direct',
@@ -759,7 +759,7 @@ export const CE_MODULE_7_LESSONS: Lesson[] = [
     buildDiscover: {
       title: 'Test Why 64 Cores Cannot Beat a Stubborn 10% Serial Bottleneck',
       prompt:
-        'Explore the {{term:amdahls-law|Amdahl’s Law}} Parallel Speedup Lab below (`amdahl-law` mode). Set Parallel Fraction `p = 80%` and drag Core Count `N` from `2` up to `64`: watch speedup flatten right underneath **`5.0×`**! Now nudge `p` from `90%` (`10×` ceiling) to `99%` (`100×` ceiling) to see why parallel architects obsess over shrinking the serial `1 − p` tail!',
+        'Explore the {{term:amdahls-law|Amdahl’s Law}} Parallel Speedup Lab below. Set Parallel Fraction `p = 80%` and drag Core Count `N` from `2` up to `64`: watch speedup flatten right underneath **`5.0×`**! Now nudge `p` from `90%` (`10×` ceiling) to `99%` (`100×` ceiling) to see why parallel architects obsess over shrinking the serial `1 − p` tail!',
       widget: {
         type: 'ce-architecture-lab',
         mode: 'amdahl-law',

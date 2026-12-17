@@ -375,16 +375,23 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
       for (let i = 0; i < terms.length; i += 2) {
         const pair = terms.slice(i, i + 2);
         pages.push(
-          <dl key={i} className="space-y-4">
+          <dl
+            key={i}
+            className={`grid grid-cols-1 gap-3.5 ${
+              pair.length > 1
+                ? '[@media(max-height:500px)_and_(orientation:landscape)]:grid-cols-2 [@media(max-height:500px)_and_(orientation:landscape)]:gap-3'
+                : ''
+            }`}
+          >
             {pair.map((term) => (
               <div
                 key={term.id}
-                className="rounded-2xl border border-[#DFD4C2] bg-[#F4ECE0]/65 p-4"
+                className="rounded-2xl border border-[#DFD4C2] bg-[#F4ECE0]/65 p-4 [@media(max-height:500px)_and_(orientation:landscape)]:p-3"
               >
                 <dt className="font-display text-sm font-bold text-[#16364E]">
                   {term.term}
                 </dt>
-                <dd className="mt-1 text-xs leading-relaxed text-[#476072] sm:text-sm">
+                <dd className="mt-1 text-xs leading-relaxed text-[#476072] sm:text-sm [@media(max-height:500px)_and_(orientation:landscape)]:text-xs [@media(max-height:500px)_and_(orientation:landscape)]:leading-snug">
                   <RichText text={term.definition} />
                   {term.analogy && (
                     <span className="mt-1.5 block text-xs text-[#476072]">
@@ -414,11 +421,18 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
       for (let i = 0; i < principles.length; i += 2) {
         const chunk = principles.slice(i, i + 2);
         pages.push(
-          <ol key={i} className="space-y-3">
+          <ol
+            key={i}
+            className={`grid grid-cols-1 gap-3 ${
+              chunk.length > 1
+                ? '[@media(max-height:500px)_and_(orientation:landscape)]:grid-cols-2'
+                : ''
+            }`}
+          >
             {chunk.map((c) => (
               <li
                 key={c.indexLabel}
-                className="flex items-start gap-3 rounded-2xl border border-[#DFD4C2] bg-[#F4ECE0]/70 p-3.5"
+                className="flex items-start gap-3 rounded-2xl border border-[#DFD4C2] bg-[#F4ECE0]/70 p-3.5 [@media(max-height:500px)_and_(orientation:landscape)]:p-3"
               >
                 <span className="mt-0.5 font-mono text-xs font-bold tabular-nums text-[#225D58]">
                   {c.indexLabel}
@@ -429,7 +443,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                       <RichText text={c.heading} />
                     </h3>
                   )}
-                  <p className="text-xs leading-relaxed text-[#476072] sm:text-sm">
+                  <p className="text-xs leading-relaxed text-[#476072] sm:text-sm [@media(max-height:500px)_and_(orientation:landscape)]:text-xs [@media(max-height:500px)_and_(orientation:landscape)]:leading-snug">
                     <RichText text={c.description} />
                   </p>
                 </div>

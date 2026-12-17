@@ -7,14 +7,14 @@ export const CE_LESSON_STORIES: LessonNarrativeRegistry = {
     storyHook:
       'Touch the metal base of a tiny bulb straight to the `+` bump of a fresh AA battery with no second wire back to `−`: even though `+` is brimming with electrical push, the filament stays pitch-dark! Electricity isn’t a garden hose spraying electrons into open air—it moves like a taut bicycle chain that only turns when the entire loop connects back home.',
     contextWhyItMatters:
-      'Every motherboard signal trace, USB cable, and sensor wire requires both a forward signal conductor and a shared Ground return loop before a single bit can travel.',
+      'Every flashlight, USB cable, and computer circuit requires both a forward wire and a shared return loop (called Ground) before any electricity or information can travel.',
     basicsPlainLanguage:
-      'A battery creates VOLTAGE (`V`, electrical pressure difference between two points) that drives CURRENT (`I`, charge flowing around a path). Open a switch anywhere along the path and current drops to zero EVERYWHERE around the loop instantly—while the full supply voltage sits patiently across the open switch gap waiting for the bridge to close.',
+      'A battery creates VOLTAGE (`V`, electrical push between two points) that drives CURRENT (`I`, charge flowing around a path). Open a switch anywhere along the path and current drops to zero EVERYWHERE around the loop instantly—while the full battery voltage sits patiently across the open switch gap waiting for the bridge to close.',
     foundationalPrinciples: [
       {
         title: 'Current Demands an Unbroken Return Loop',
         explanation:
-          'Charge cannot pile up endlessly at a dead end; without a closed path back to the source’s negative terminal, steady current is strictly zero.',
+          'Charge cannot pile up endlessly at a dead end; without a closed path back to the battery’s negative (−) terminal, steady current is strictly zero.',
       },
       {
         title: 'Voltage Sits Across Points, Current Flows Through Paths',
@@ -22,13 +22,13 @@ export const CE_LESSON_STORIES: LessonNarrativeRegistry = {
           'Full battery voltage exists right across an open switch even when current is zero, just like water pressure behind a closed faucet.',
       },
       {
-        title: 'Shared Ground Gives Signals a Common Zero Baseline',
+        title: 'Shared Ground Gives Devices a Common Zero Baseline',
         explanation:
-          'Two chips powered separately cannot read each other’s logic voltages until their 0 V Ground pins are tied together.',
+          'Two battery-powered boxes cannot exchange electrical signals until their 0 V negative (Ground) wires are connected together.',
       },
     ],
     storyResolution:
-      'Every digital 1 and 0 begins as a closed electrical loop pairing a forward signal trace with a faithful Ground return.',
+      'Every electrical circuit—and every digital 1 and 0—begins as a closed loop pairing a forward wire with an unbroken Ground return.',
   },
 
   'ce-m1-2': {
@@ -63,9 +63,9 @@ export const CE_LESSON_STORIES: LessonNarrativeRegistry = {
   'ce-m1-3': {
     storyTitle: 'Teaching a Voltage-Only Chip How to Feel Heat and Light',
     storyHook:
-      'A microcontroller pin is completely blind to temperature, sunlight, and joystick tilt—the ONLY physical quantity it knows how to read is voltage! So how does your phone automatically brighten its screen when you step outdoors? Engineers pair a light-sensitive resistor with one ordinary fixed resistor in a tug-of-war over the supply voltage.',
+      'A computer chip’s input wire is completely blind to temperature, sunlight, and joystick tilt—the ONLY physical quantity it knows how to read is voltage! So how does your phone automatically brighten its screen when you step outdoors? Engineers pair a light-sensitive resistor with one ordinary fixed resistor in a tug-of-war over the supply voltage.',
     contextWhyItMatters:
-      'Resistive voltage dividers condition thermistors, light sensors, force pads, battery gauges, and analog joysticks on virtually every circuit board.',
+      'Resistive voltage dividers turn temperature sensors, light sensors, force pads, battery gauges, and analog joysticks into readable voltages on virtually every gadget.',
     basicsPlainLanguage:
       'Stack resistor `R₁` on top of sensor `R₂` between `V_in` and Ground (`0 V`) and tap the wire right between them (`V_out`). Because the same series current flows through both, `R₂` claims its exact proportional share of total resistance: `V_out = V_in · R₂ / (R₁ + R₂)`. When `R₁ = R₂`, `V_out` sits dead-center at half of `V_in`!',
     foundationalPrinciples: [
@@ -80,13 +80,13 @@ export const CE_LESSON_STORIES: LessonNarrativeRegistry = {
           'Two `47 kΩ` resistors give the exact same `½ V_in` midpoint as two `47 Ω` resistors while wasting `1,000×` less current.',
       },
       {
-        title: 'High-Impedance CMOS Inputs Avoid Dragging Dividers Down',
+        title: 'High-Resistance Inputs Avoid Dragging Dividers Down',
         explanation:
-          'CMOS gates draw nearly zero current from the midpoint tap, preserving the pure unloaded divider ratio.',
+          'Modern voltage-sensing inputs draw nearly zero current from the midpoint tap, preserving the pure unloaded divider ratio.',
       },
     ],
     storyResolution:
-      'Two resistors in series translate heat, light, and motion into clean analog voltages ready for digital thresholds or ADCs.',
+      'Two resistors in series translate heat, light, and motion into clean analog voltages that circuits can measure.',
   },
 
   'ce-m1-4': {

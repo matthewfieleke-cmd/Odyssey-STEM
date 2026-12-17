@@ -11,6 +11,46 @@ export type Bit = 0 | 1;
 // 1. Electricity, Signals & Transistor Switch (Module 1)
 // ============================================================================
 
+export interface ClosedLoopReading {
+  voltageV: number;
+  resistanceOhm: number;
+  switchClosed: boolean;
+  switchGapVoltageV: number;
+  loadVoltageV: number;
+  currentMa: number;
+  lampLit: boolean;
+}
+
+export function evaluateClosedLoopCircuit(
+  voltageV: number,
+  resistanceOhm: number,
+  switchClosed: boolean
+): ClosedLoopReading {
+  const safeR = Math.max(1, resistanceOhm);
+  const clampedV = Number(Math.max(0, voltageV).toFixed(2));
+  if (!switchClosed) {
+    return {
+      voltageV: clampedV,
+      resistanceOhm: safeR,
+      switchClosed: false,
+      switchGapVoltageV: clampedV,
+      loadVoltageV: 0,
+      currentMa: 0,
+      lampLit: false,
+    };
+  }
+  const currentMa = Number(((clampedV / safeR) * 1000).toFixed(2));
+  return {
+    voltageV: clampedV,
+    resistanceOhm: safeR,
+    switchClosed: true,
+    switchGapVoltageV: 0,
+    loadVoltageV: clampedV,
+    currentMa,
+    lampLit: currentMa >= 2,
+  };
+}
+
 export interface OhmsMeterReading {
   voltageV: number;
   resistanceOhm: number;
@@ -106,7 +146,8 @@ export function evaluateMosfetCircuit(
   gateBV = 0,
   vSupply = 5,
   rPullUp = 1000,
-  vThreshold = 2.0
+  vThreshold = 2.0,
+  cmosPullUp = false
 ): MosfetSwitchResult {
   const switchAClosed = gateAV >= vThreshold;
   const switchBClosed = gateBV >= vThreshold;
@@ -120,12 +161,20 @@ export function evaluateMosfetCircuit(
     pullDownConducting = switchAClosed || switchBClosed;
   }
 
-  const vOutV = pullDownConducting ? 0.1 : vSupply;
+  const vOutV = pullDownConducting ? (cmosPullUp ? 0.0 : 0.1) : vSupply;
   const outputBit: Bit = pullDownConducting ? 0 : 1;
-  const currentMa = pullDownConducting ? Number((((vSupply - 0.1) / rPullUp) * 1000).toFixed(2)) : 0;
+  const currentMa = cmosPullUp
+    ? 0
+    : pullDownConducting
+      ? Number((((vSupply - 0.1) / rPullUp) * 1000).toFixed(2))
+      : 0;
 
   let diagnosticNote = '';
-  if (topology === 'single-nmos' || topology === 'inverter') {
+  if (cmosPullUp) {
+    diagnosticNote = pullDownConducting
+      ? `PMOS pull-up is OPEN while NMOS pull-down is CLOSED → output sits cleanly at 0.0 V (Bit 0) with 0.00 mA steady DC waste!`
+      : `PMOS pull-up is CLOSED to ${vSupply.toFixed(1)} V while NMOS pull-down is OPEN → output holds ${vSupply.toFixed(1)} V (Bit 1) with 0.00 mA steady DC waste!`;
+  } else if (topology === 'single-nmos' || topology === 'inverter') {
     diagnosticNote = switchAClosed
       ? `Gate A (${gateAV.toFixed(1)} V ≥ ${vThreshold} V) closes the NMOS channel → output pulled to GND (0.1 V, logic 0).`
       : `Gate A (${gateAV.toFixed(1)} V < ${vThreshold} V) keeps NMOS open → pull-up resistor holds output at ${vSupply} V (logic 1).`;
