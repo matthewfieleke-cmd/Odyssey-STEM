@@ -37,6 +37,8 @@ import {
 } from './components/BirdFlightOverlay';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { ensureBundledOdysseusV4Loaded } from './engine/greatHallGlbCharacterRuntime';
+import { getFireTvProfile } from './engine/fireTvProfile';
+import { attachGlobalMediaLifecycle } from './engine/mediaLifecycle';
 import type { SubjectId, UserProgress } from './types/curriculum';
 
 interface PendingFlightState {
@@ -88,6 +90,20 @@ function OdysseyGameApp({
   navigate: (next: AppRoute) => void;
 }) {
   useTheme(); // Enforces warm parchment light mode
+
+  // Apply Fire TV overscan safe-area & TV styling attribute ONLY on Fire TV / Android TV (or `?tv=1`)
+  useEffect(() => {
+    const profile = getFireTvProfile();
+    const rootEl = document.documentElement;
+    if (profile.isFireTv) {
+      rootEl.dataset.fireTv = 'true';
+      rootEl.dataset.fireTvTier = profile.tier;
+    } else {
+      delete rootEl.dataset.fireTv;
+      delete rootEl.dataset.fireTvTier;
+    }
+    return attachGlobalMediaLifecycle();
+  }, []);
 
   // Preload permanent default Odysseus v4 once in the background during the title curtain / intro film
   useEffect(() => {

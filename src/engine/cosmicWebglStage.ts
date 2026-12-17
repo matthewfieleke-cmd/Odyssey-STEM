@@ -16,6 +16,7 @@
  */
 
 import * as THREE from 'three';
+import { getFireTvProfile } from './fireTvProfile';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   buildFilamentStrandControlPoint,
@@ -962,9 +963,10 @@ export function createCosmicWebglStage(
   }
 ): CosmicWebglStageController {
   const isSoftwareGl = detectIsSoftwareWebGl();
+  const fireTv = getFireTvProfile();
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl,
+    antialias: !isSoftwareGl && fireTv.enableAntialias,
     powerPreference: 'high-performance',
     alpha: false,
   });
@@ -977,7 +979,7 @@ export function createCosmicWebglStage(
       ? 1
       : Math.min(
           typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-          2
+          fireTv.maxPixelRatio
         )
   );
   renderer.shadowMap.enabled = false;

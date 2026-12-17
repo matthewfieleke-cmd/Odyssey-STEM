@@ -9,6 +9,8 @@
  *   • 4.0-second film-matched `Odysseus -> Golden-Teal Vortex -> Odie` transformation score
  */
 
+import { registerManagedAudioContext } from './mediaLifecycle';
+
 let hallAudioCtx: AudioContext | null = null;
 let sharedPinkNoise: AudioBuffer | null = null;
 let sharedCathedralIr: AudioBuffer | null = null;
@@ -32,6 +34,7 @@ function getCtx(): AudioContext | null {
   if (!Ctor) return null;
   if (!hallAudioCtx || hallAudioCtx.state === 'closed') {
     hallAudioCtx = new Ctor();
+    registerManagedAudioContext(hallAudioCtx);
     sharedPinkNoise = null;
     sharedCathedralIr = null;
     sharedConvolver = null;

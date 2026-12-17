@@ -70,6 +70,7 @@ import {
   attachWebglContextRecovery,
   markSceneGpuResourcesNeedsUpdate,
 } from './webglContextRecovery';
+import { getFireTvProfile } from './fireTvProfile';
 
 export interface ProjectedArchwayPortal {
   subjectId: SubjectId;
@@ -706,6 +707,7 @@ export function mountGreatHallWebglStage(
 ): GreatHallWebglStageHandle {
   const { container, hallTextureUrls, chamberImageUrls, chamberMirrorX, onFrame } = options;
   const isSoftwareGl = detectSoftwareWebGl();
+  const fireTv = getFireTvProfile();
 
   let disposed = false;
   let stageLoopReady = false;
@@ -717,11 +719,13 @@ export function mountGreatHallWebglStage(
   };
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl,
+    antialias: !isSoftwareGl && fireTv.enableAntialias,
     powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
     alpha: false,
   });
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(
+    isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, fireTv.maxPixelRatio)
+  );
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.98;
@@ -766,7 +770,9 @@ export function mountGreatHallWebglStage(
   rebuildEnvironment();
 
   const camera = new THREE.PerspectiveCamera(55, initW / initH, 0.15, 115);
-  const maxAniso = isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy();
+  const maxAniso = isSoftwareGl
+    ? 1
+    : Math.min(renderer.capabilities.getMaxAnisotropy(), fireTv.maxAnisotropy);
   const texLoader = new THREE.TextureLoader();
 
   // ── 1. Wet-Polished Cotswold Limestone Floor & Dressed Ashlar PBR Materials (`0:55`) ─
@@ -1881,8 +1887,8 @@ export function mountGreatHallWebglStage(
   scene.add(sunKeyLight.target);
   if (!isSoftwareGl) {
     sunKeyLight.castShadow = true;
-    sunKeyLight.shadow.mapSize.width = 1024;
-    sunKeyLight.shadow.mapSize.height = 1024;
+    sunKeyLight.shadow.mapSize.width = fireTv.shadowMapSize;
+    sunKeyLight.shadow.mapSize.height = fireTv.shadowMapSize;
     sunKeyLight.shadow.camera.near = 2;
     sunKeyLight.shadow.camera.far = 60;
     sunKeyLight.shadow.camera.left = -22;
@@ -2841,7 +2847,9 @@ export function mountGreatHallWebglStage(
     onRestored: () => {
       const w = Math.max(320, container.clientWidth || window.innerWidth);
       const h = Math.max(320, container.clientHeight || window.innerHeight);
-      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(
+        isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, fireTv.maxPixelRatio)
+      );
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();

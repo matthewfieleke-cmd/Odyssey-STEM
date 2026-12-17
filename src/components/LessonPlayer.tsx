@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -40,6 +40,7 @@ import { PagedSheetModal } from './PagedSheetModal';
 import { SubjectIcon } from './SubjectIcon';
 import { MathText, RichText } from './Term';
 import { OdysseyMascot } from './OdysseyBrand';
+import { useTvSpatialNavigation } from '../hooks/useTvSpatialNavigation';
 
 interface LessonPlayerProps {
   lesson: Lesson;
@@ -302,6 +303,34 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slideIdx, isCurrentStepSolved, totalSlides]);
+
+  const lessonContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useTvSpatialNavigation({
+    containerRef: lessonContainerRef,
+    onBack: () => {
+      if (activeSheet) {
+        setActiveSheet(null);
+      } else if (slideIdx > 0) {
+        handlePrevious();
+      } else {
+        onExit(lesson.subjectId);
+      }
+    },
+    onPrevPage: () => {
+      if (!activeSheet && slideIdx > 0) {
+        handlePrevious();
+      }
+    },
+    onNextPage: () => {
+      if (!activeSheet && isCurrentStepSolved && slideIdx + 1 < totalSlides) {
+        handleAdvance();
+      }
+    },
+    focusResetKey: `${lesson.id}-${slideIdx}-${activeSheet ?? 'main'}`,
+    preferredFocusSelector:
+      '[role="dialog"] button, [data-testid="lesson-check-btn"], [data-testid="lesson-continue-btn"], [data-testid="lesson-start-btn"], [data-testid="next-lesson-btn"]',
+  });
 
   const dockFeedback = useMemo(() => {
     if (!isCheckSlide) return null;
@@ -642,11 +671,12 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
 
   return (
     <div
+      ref={lessonContainerRef}
       data-testid="lesson-player"
       className="flex h-dvh w-full flex-col overflow-clip bg-[#F4ECE0] text-[#16364E]"
     >
       {/* Slim Segmented Slide Progress Header */}
-      <header className="relative z-20 shrink-0 overflow-x-clip overflow-y-visible border-b border-[#DFD4C2] bg-[#F4ECE0] pt-safe">
+      <header className="relative z-20 shrink-0 overflow-x-clip overflow-y-visible border-b border-[#DFD4C2] bg-[#F4ECE0] pt-safe tv-safe-x">
         <div className="mx-auto flex h-12 max-w-5xl items-center justify-between gap-2.5 px-3 sm:h-14 sm:px-6">
           <button
             type="button"
@@ -756,7 +786,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
       >
         <main
           id="lesson-main"
-          className={`min-w-0 w-full ${
+          className={`min-w-0 w-full tv-safe-x ${
             activeSlide.kind !== 'step-explore'
               ? 'flex flex-1 flex-col'
               : ''
@@ -1869,7 +1899,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
       {/* Pinned Ergonomic Bottom Action & Feedback Dock */}
       <footer
         data-testid="lesson-bottom-dock"
-        className={`shrink-0 border-t transition-colors duration-150 pb-safe ${
+        className={`shrink-0 border-t transition-colors duration-150 pb-safe tv-safe-x ${
           dockFeedback
             ? dockFeedback.isCorrect
               ? 'border-[#225D58]/40 bg-[#E4EFEA]'

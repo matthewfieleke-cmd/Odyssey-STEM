@@ -29,6 +29,7 @@ import {
   createOdysseyGamepadTracker,
   sampleOdysseyGamepad,
 } from '../engine/odysseyGamepad';
+import { isTvBackKey, isTvSelectKey } from '../engine/spatialFocusNav';
 import type { Gesture } from '../engine/odysseusExplorerV3';
 import {
   applyCardPointerDrag,
@@ -825,7 +826,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if (e.code === 'Escape') {
+      if (isTvBackKey(e.key)) {
         e.preventDefault();
         onBackRef.current();
         return;
@@ -884,7 +885,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         return;
       }
 
-      if (e.code === 'Enter') {
+      if (isTvSelectKey(e.key)) {
         const activeEl = document.activeElement as HTMLElement | null;
         if (activeEl && activeEl.tagName === 'BUTTON') return;
         e.preventDefault();
@@ -1627,7 +1628,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       {/* Clean 3-Zone Top Bar (Zero backdrop-filter, Zero pill badges) */}
       <header
         data-chamber-hud="true"
-        className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-4 bg-gradient-to-b from-[#070B13]/84 via-[#070B13]/38 to-transparent px-4 py-2.5 sm:gap-6 sm:px-7 sm:py-3"
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-4 bg-gradient-to-b from-[#070B13]/84 via-[#070B13]/38 to-transparent px-4 py-2.5 tv-safe-x tv-safe-top sm:gap-6 sm:px-7 sm:py-3"
       >
         {/* Zone 1: Back to Great Hall */}
         <button
@@ -1703,7 +1704,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       {/* Unified Collapsible Bottom Control Dock (<= 13% mobile height, zero truncated copy on mobile!) */}
       <div
         data-chamber-hud="true"
-        className="pointer-events-none fixed inset-x-0 bottom-2 z-30 flex flex-col items-center px-3 sm:bottom-3.5"
+        className="pointer-events-none fixed inset-x-0 bottom-2 z-30 flex flex-col items-center px-3 tv-safe-x tv-safe-bottom sm:bottom-3.5"
       >
         <button
           type="button"

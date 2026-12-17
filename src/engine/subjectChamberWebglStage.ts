@@ -17,6 +17,7 @@
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { getFireTvProfile } from './fireTvProfile';
 import type { SubjectId } from '../types/curriculum';
 import {
   createChamber3DMonolithDeck,
@@ -644,14 +645,17 @@ export function mountSubjectChamberWebglStage(
     navState.wizardBodyYaw = shortestAngleDelta(0, faceYaw + Math.PI);
   }
 
+  const fireTv = getFireTvProfile();
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl,
+    antialias: !isSoftwareGl && fireTv.enableAntialias,
     powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
     alpha: false,
   });
   const initW = Math.max(320, container.clientWidth || window.innerWidth || 1280);
   const initH = Math.max(240, container.clientHeight || window.innerHeight || 800);
-  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(
+    isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, fireTv.maxPixelRatio)
+  );
   renderer.setSize(initW, initH, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -664,7 +668,9 @@ export function mountSubjectChamberWebglStage(
   renderer.domElement.setAttribute('data-testid', 'subject-chamber-webgl-canvas');
   container.appendChild(renderer.domElement);
 
-  const maxAniso = isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy();
+  const maxAniso = isSoftwareGl
+    ? 1
+    : Math.min(renderer.capabilities.getMaxAnisotropy(), fireTv.maxAnisotropy);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(palette.zenithHex);
@@ -1247,7 +1253,7 @@ export function mountSubjectChamberWebglStage(
   keyLight.position.set(11.0, 18.5, 9.5);
   if (!isSoftwareGl) {
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(fireTv.shadowMapSize, fireTv.shadowMapSize);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 64;
     keyLight.shadow.camera.left = -26;
@@ -2574,7 +2580,9 @@ export function mountSubjectChamberWebglStage(
       const h = Math.max(240, container.clientHeight || window.innerHeight || 800);
       viewportW = w;
       viewportH = h;
-      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(
+        isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, fireTv.maxPixelRatio)
+      );
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();

@@ -100,13 +100,56 @@ input[type="range"].axiom-slider::-moz-range-thumb {
   box-shadow: 0 1px 4px rgba(22, 54, 78, 0.25);
 }
 
-/* Safe-area helpers for standalone iOS/Android PWA home screen mode */
+/* Safe-area helpers for standalone iOS/Android PWA home screen mode & Fire TV overscan protection.
+   On Desktop & Mobile (non-TV), --tv-safe-x / --tv-safe-y stay 0px so layout is 100% unchanged! */
+:root {
+  --tv-safe-x: 0px;
+  --tv-safe-y: 0px;
+}
+
+html[data-fire-tv="true"] {
+  --tv-safe-x: clamp(24px, 3.5vw, 56px);
+  --tv-safe-y: clamp(18px, 3.5vh, 42px);
+}
+
 .pt-safe {
-  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-top: max(0.5rem, env(safe-area-inset-top), var(--tv-safe-y));
 }
 
 .pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom), var(--tv-safe-y));
+}
+
+html[data-fire-tv="true"] .tv-safe-x {
+  padding-left: var(--tv-safe-x) !important;
+  padding-right: var(--tv-safe-x) !important;
+}
+
+html[data-fire-tv="true"] .tv-safe-top {
+  padding-top: var(--tv-safe-y) !important;
+}
+
+html[data-fire-tv="true"] .tv-safe-bottom {
+  padding-bottom: var(--tv-safe-y) !important;
+}
+
+html[data-fire-tv="true"] .tv-safe-frame {
+  padding: var(--tv-safe-y) var(--tv-safe-x) !important;
+}
+
+/* Crisp 10-foot TV / Controller focus halo — activates ONLY during D-Pad / Gamepad navigation
+   (automatically hidden on mouse/touch so desktop pointer experience is untouched) */
+html[data-tv-nav="true"] :is(a, button, input, select, textarea, summary, [role="button"], [role="slider"], [tabindex]):focus {
+  outline: 3px solid #F3C979 !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 6px rgba(34, 93, 88, 0.45), 0 8px 20px rgba(0, 0, 0, 0.35) !important;
+  border-radius: 10px;
+  transition: outline-color 120ms ease, box-shadow 120ms ease;
+}
+
+html[data-tv-nav="true"] input[type="range"]:focus::-webkit-slider-thumb {
+  transform: scale(1.28);
+  box-shadow: 0 0 0 4px rgba(243, 201, 121, 0.85), 0 2px 10px rgba(0, 0, 0, 0.4);
 }
 
 /* Silky compositor-only slide transitions */

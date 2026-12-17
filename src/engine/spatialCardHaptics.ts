@@ -11,6 +11,8 @@
  *      overdrive crystalline harmonics & Odie's delighted avian chirp (strictly gated by `muted`)
  */
 
+import { registerManagedAudioContext } from './mediaLifecycle';
+
 let spinAudioCtx: AudioContext | null = null;
 let spinNoiseBuffer: AudioBuffer | null = null;
 
@@ -100,6 +102,7 @@ function getSpinAudioContext(): AudioContext | null {
 
   if (!spinAudioCtx || spinAudioCtx.state === 'closed') {
     spinAudioCtx = new Ctor();
+    registerManagedAudioContext(spinAudioCtx);
     spinNoiseBuffer = null;
     activeHydroRig = null;
   }

@@ -58,6 +58,19 @@ import {
   stripCardBackMarkup,
 } from '../engine/cardBackCopy';
 import { SpatialCardTactileController } from '../engine/spatialCardHaptics';
+import { getFireTvProfile } from '../engine/fireTvProfile';
+import {
+  createOdysseyGamepadTracker,
+  sampleOdysseyGamepad,
+} from '../engine/odysseyGamepad';
+import {
+  createDirectionalRepeatState,
+  isTvBackKey,
+  isTvSelectKey,
+  stepDirectionalRepeat,
+  type SpatialDirection,
+} from '../engine/spatialFocusNav';
+import { setTvNavModeActive } from '../hooks/useTvSpatialNavigation';
 import type { OdieSpinObservation } from '../engine/odieCuriosity';
 import {
   onOdysseusAtlasReady,
@@ -202,6 +215,8 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
   const [activeIndex, setActiveIndex] = useState<number>(() =>
     clamp(initialFocusIndex, 0, Math.max(0, items.length - 1))
   );
+  const activeIndexRef = useRef<number>(activeIndex);
+  activeIndexRef.current = activeIndex;
   const [isOverview, setIsOverview] = useState<boolean>(false);
   const [isDiving, setIsDiving] = useState<boolean>(false);
   const hasUserNavigatedRef = useRef<boolean>(false);
@@ -431,21 +446,39 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
     [useCardDiveOnSelect, cardWidth, cardHeight]
   );
 
-  // Keyboard navigation fallback
+  // Keyboard & Fire TV Remote navigation (Left/Right cycles floating cards, Enter/Select opens active card, Back exits)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const cam = cameraRef.current;
       if (!cam || cam.mode === 'diving') return;
       const lay = layoutRef.current;
-      if (e.key === 'ArrowRight') {
+      if (e.key === 'ArrowRight' || e.key === 'DPadRight') {
         e.preventDefault();
+        setTvNavModeActive(true);
+        if (cam.mode === 'emerging') cam.mode = 'exploring';
+        hasUserNavigatedRef.current = true;
         const nextIdx = clamp(activeIndex + 1, 0, Math.max(0, lay.cards.length - 1));
         focusSpatialCard(cam, lay, nextIdx, !cam.isOverview);
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowLeft' || e.key === 'DPadLeft') {
         e.preventDefault();
+        setTvNavModeActive(true);
+        if (cam.mode === 'emerging') cam.mode = 'exploring';
+        hasUserNavigatedRef.current = true;
         const prevIdx = clamp(activeIndex - 1, 0, Math.max(0, lay.cards.length - 1));
         focusSpatialCard(cam, lay, prevIdx, !cam.isOverview);
-      } else if (e.key === 'Escape') {
+      } else if (isTvSelectKey(e.key) || e.key === ' ') {
+        const activeEl = document.activeElement as HTMLElement | null;
+        // Let focused header/footer buttons (Back, Overview, etc.) handle their own native Enter/Space click
+        if (activeEl && activeEl.tagName === 'BUTTON' && activeEl.closest('[data-spatial-hud="true"]')) {
+          return;
+        }
+        const currItem = itemsRef.current[activeIndex];
+        if (currItem) {
+          e.preventDefault();
+          triggerItemSelection(currItem, activeIndex, cardRefs.current[activeIndex]);
+        }
+      } else if (isTvBackKey(e.key)) {
+        e.preventDefault();
         if (cam.isOverview) {
           toggleSpatialOverview(cam, lay);
         } else {
@@ -455,7 +488,95 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, onBack]);
+  }, [activeIndex, onBack, triggerItemSelection]);
+
+  // Luna / Xbox / Fire TV Gamepad navigation for the Subtopic Lessons 3D Room
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return;
+    }
+    let cancelled = false;
+    let rafId = 0;
+    let idleTimer = 0;
+    let lastMs = performance.now();
+    let tracker = createOdysseyGamepadTracker();
+    let repeatState = createDirectionalRepeatState();
+
+    const poll = (nowMs: number) => {
+      if (cancelled) return;
+      const dtMs = Math.min(80, Math.max(8, nowMs - lastMs));
+      lastMs = nowMs;
+
+      const sample = sampleOdysseyGamepad(navigator.getGamepads?.(), tracker);
+      tracker = sample.tracker;
+
+      if (!sample.connected) {
+        rafId = 0;
+        idleTimer = window.setTimeout(() => {
+          lastMs = performance.now();
+          rafId = window.requestAnimationFrame(poll);
+        }, 260);
+        return;
+      }
+
+      const cam = cameraRef.current;
+      const lay = layoutRef.current;
+      if (cam && cam.mode !== 'diving' && lay.cards.length > 0) {
+        let dir: SpatialDirection | null = null;
+        if (tracker.dpadRight || sample.moveRight > 0.45) dir = 'right';
+        else if (tracker.dpadLeft || sample.moveRight < -0.45) dir = 'left';
+
+        const rep = stepDirectionalRepeat(repeatState, dir, dtMs);
+        repeatState = rep.nextState;
+
+        if (rep.firedDir === 'right' || rep.firedDir === 'left') {
+          setTvNavModeActive(true);
+          if (cam.mode === 'emerging') cam.mode = 'exploring';
+          hasUserNavigatedRef.current = true;
+          const delta = rep.firedDir === 'right' ? 1 : -1;
+          const nextIdx = clamp(
+            activeIndexRef.current + delta,
+            0,
+            Math.max(0, lay.cards.length - 1)
+          );
+          activeIndexRef.current = nextIdx;
+          focusSpatialCard(cam, lay, nextIdx, !cam.isOverview);
+        }
+
+        if (sample.justPressed.a) {
+          setTvNavModeActive(true);
+          const idx = clamp(
+            activeIndexRef.current,
+            0,
+            Math.max(0, itemsRef.current.length - 1)
+          );
+          const currItem = itemsRef.current[idx];
+          if (currItem) {
+            triggerItemSelection(currItem, idx, cardRefs.current[idx]);
+          }
+        } else if (sample.justPressed.b) {
+          setTvNavModeActive(true);
+          if (cam.isOverview) {
+            toggleSpatialOverview(cam, lay);
+          } else {
+            onBack();
+          }
+        } else if (sample.justPressed.y) {
+          setTvNavModeActive(true);
+          toggleSpatialOverview(cam, lay);
+        }
+      }
+
+      rafId = window.requestAnimationFrame(poll);
+    };
+
+    rafId = window.requestAnimationFrame(poll);
+    return () => {
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (idleTimer) window.clearTimeout(idleTimer);
+    };
+  }, [onBack, triggerItemSelection]);
 
   // Unified 60fps RAF loop driving volumetric 3D room canvas, sculptural 3D cards & warp emergence
   useEffect(() => {
@@ -474,6 +595,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
     let disposed = false;
     let lastReportedIdx = -1;
     let lastReportedOverview = false;
+    const fireTvMaxDpr = Math.min(1.5, getFireTvProfile().maxPixelRatio);
 
     const renderFrame = (dtMs: number) => {
       const cam = cameraRef.current;
@@ -486,7 +608,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       const vh = stage ? stage.clientHeight : window.innerHeight;
       if (vw <= 0 || vh <= 0) return;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const dpr = Math.min(window.devicePixelRatio || 1, fireTvMaxDpr);
       const targetW = Math.round(vw * dpr);
       const targetH = Math.round(vh * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -1909,7 +2031,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       <header
         ref={headerRef}
         data-spatial-hud="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-3 pt-safe"
+        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-3 pt-safe tv-safe-x"
       >
         <div className="pointer-events-auto flex min-w-0 items-center gap-2 pt-1.5">
           <button
@@ -1963,7 +2085,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       <footer
         ref={footerRef}
         data-spatial-hud="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center px-3 pb-safe"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center px-3 pb-safe tv-safe-x"
       >
         <div className="pointer-events-auto mb-2 flex w-full max-w-[366px] items-center justify-between gap-1.5 rounded-2xl border border-white/14 bg-[#081322]/86 p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.65)]">
           <button

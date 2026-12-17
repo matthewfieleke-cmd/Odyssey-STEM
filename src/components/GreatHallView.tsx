@@ -18,6 +18,7 @@ import {
   type GreatHallArchwaySpec,
 } from '../engine/greatHallMath';
 import { GreatHallSoundscapeController } from '../engine/greatHallAudio';
+import { clearBackgroundPausedMarker } from '../engine/mediaLifecycle';
 import {
   mountGreatHallWebglStage,
   type GreatHallFrameTelemetry,
@@ -41,6 +42,7 @@ import {
   createOdysseyGamepadTracker,
   sampleOdysseyGamepad,
 } from '../engine/odysseyGamepad';
+import { isTvBackKey, isTvSelectKey } from '../engine/spatialFocusNav';
 import { SpatialCardTactileController } from '../engine/spatialCardHaptics';
 import type { SubjectId, UserProgress } from '../types/curriculum';
 import { OdysseusAvatarCover } from './OdysseusAvatarCover';
@@ -283,6 +285,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       document.body.dataset.state = 'playing';
     }
     // Hold cleanly on the final film frame while resetting the 3D Great Hall to exact 0:55 entrance framing
+    clearBackgroundPausedMarker(introVideoRef.current);
     introVideoRef.current?.pause();
     stageHandleRef.current?.setCursorSteer(null, null);
     stageHandleRef.current?.resetToIntroFraming();
@@ -350,6 +353,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       window.clearTimeout(skipHideTimerRef.current);
       skipHideTimerRef.current = 0;
     }
+    clearBackgroundPausedMarker(introVideoRef.current);
     soundscapeRef.current?.stopAmbient();
     soundscapeRef.current?.markUserUnlocked();
     stageHandleRef.current?.setCursorSteer(null, null);
@@ -934,14 +938,14 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         return;
       }
       if (introStateRef.current === 'curtain') {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (isTvSelectKey(e.key) || e.key === ' ') {
           e.preventDefault();
           handleBeginOdyssey();
         }
         return;
       }
       if (introStateRef.current === 'playing') {
-        if (e.key === 'Escape') {
+        if (isTvBackKey(e.key)) {
           e.preventDefault();
           finishIntro();
         } else {
@@ -980,7 +984,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
       if (e.key === 'h' || e.key === 'H') {
         setDockCollapsed((prev) => !prev);
-      } else if (e.key === 'Enter' && aimedSubjectIdRef.current) {
+      } else if (isTvSelectKey(e.key) && aimedSubjectIdRef.current) {
         if (!(document.activeElement instanceof HTMLButtonElement)) {
           e.preventDefault();
           handleEnterSubject(aimedSubjectIdRef.current);
@@ -1303,7 +1307,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             transition: 'opacity 650ms cubic-bezier(0.22, 1, 0.36, 1)',
             pointerEvents: introState === 'done' ? undefined : 'none',
           }}
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-8 px-3.5 pt-safe sm:px-6"
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-8 px-3.5 pt-safe tv-safe-x sm:px-6"
         >
           {/* Zone 1: Single-element Brand Wordmark */}
           <a
@@ -1395,7 +1399,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             transition: 'opacity 650ms cubic-bezier(0.22, 1, 0.36, 1)',
             pointerEvents: introState === 'done' ? undefined : 'none',
           }}
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-safe"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-safe tv-safe-x"
         >
           <div className="pointer-events-auto flex w-full max-w-[820px] flex-col items-center">
             <button
@@ -1537,7 +1541,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           {introState === 'curtain' && (
             <div
               data-testid="odyssey-title-curtain"
-              className="absolute inset-0 flex flex-col items-center justify-between bg-[radial-gradient(circle_at_50%_38%,#2E2419_0%,#0D0A07_78%)] px-6 py-8 text-center"
+              className="absolute inset-0 flex flex-col items-center justify-between bg-[radial-gradient(circle_at_50%_38%,#2E2419_0%,#0D0A07_78%)] px-6 py-8 text-center tv-safe-frame"
             >
               {!posterLoadFailed && (
                 <img
@@ -1647,7 +1651,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 pointerEvents: skipControlVisible ? 'auto' : 'none',
                 transition: 'opacity 200ms cubic-bezier(0.16, 1, 0.3, 1)',
               }}
-              className="absolute inset-x-0 top-0 z-30 flex items-center justify-end gap-2 px-4 pt-safe py-3 sm:px-6"
+              className="absolute inset-x-0 top-0 z-30 flex items-center justify-end gap-2 px-4 pt-safe py-3 tv-safe-x sm:px-6"
             >
               <FlightSoundToggle
                 muted={soundMuted}

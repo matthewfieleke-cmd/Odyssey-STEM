@@ -7,6 +7,8 @@
  * 100% procedural (zero external audio downloads, works offline in installed PWAs).
  */
 
+import { registerManagedAudioContext } from './mediaLifecycle';
+
 const MUTE_STORAGE_KEY = 'odyssey_flight_sound_muted';
 
 let sharedAudioCtx: AudioContext | null = null;
@@ -40,6 +42,7 @@ function getAudioContext(): AudioContext | null {
 
   if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
     sharedAudioCtx = new Ctor();
+    registerManagedAudioContext(sharedAudioCtx);
     cachedNoiseBuffer = null;
   }
   return sharedAudioCtx;
