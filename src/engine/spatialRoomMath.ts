@@ -162,10 +162,14 @@ export function easeInOutCubic(t: number): number {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
+function isCompactLandscapeViewport(viewportWidth: number, viewportHeight: number): boolean {
+  return viewportWidth > viewportHeight && viewportHeight <= 500 && viewportWidth <= 1024;
+}
+
 /**
  * Title-first thick sculptural 3D glass tablet dimensions calibrated so ALL cards up to 8
- * sit comfortably on both shorter iOS Safari viewports (390x660) and tall phones (390x844)
- * with 100% unclipped titles and generous surrounding room air.
+ * sit comfortably on portrait phones (390x660 / 390x844), horizontal phones (844x390 / 932x430),
+ * and desktop viewports with 100% unclipped titles and generous surrounding room air.
  */
 export function getSpatialCardDimensions(
   viewportWidth: number,
@@ -176,6 +180,11 @@ export function getSpatialCardDimensions(
   if (isCompactPortrait) {
     const width = clamp(Math.round(viewportWidth * 0.425), 152, 174);
     const height = clamp(Math.round(viewportHeight * 0.156), 102, 128);
+    return { width, height };
+  }
+  if (isCompactLandscapeViewport(viewportWidth, viewportHeight)) {
+    const width = clamp(Math.round(viewportWidth * 0.192), 156, 180);
+    const height = clamp(Math.round(viewportHeight * 0.272), 100, 118);
     return { width, height };
   }
   const width = clamp(Math.round(viewportWidth * 0.175), 186, 224);
@@ -259,19 +268,24 @@ export function buildSpatialArcLayout(
   const vh = options.viewportHeight ?? 844;
   const variant = options.variant ?? 'subtopics';
   const isCompactPortrait = vw <= 520;
+  const isCompactLandscape = !isCompactPortrait && isCompactLandscapeViewport(vw, vh);
   const cardDims = getSpatialCardDimensions(vw, vh, variant);
 
   const radius = isCompactPortrait
     ? Math.max(660, vw * 1.72)
-    : Math.min(880, Math.max(700, vw * 0.64));
+    : isCompactLandscape
+      ? clamp(Math.round(vw * 0.88), 720, 820)
+      : Math.min(880, Math.max(700, vw * 0.64));
   const fovPx = isCompactPortrait
     ? Math.max(590, vw * 1.62)
-    : Math.max(760, Math.min(vw, vh) * 1.15);
+    : isCompactLandscape
+      ? clamp(Math.round(Math.min(vw * 0.78, vh * 1.68)), 600, 720)
+      : Math.max(760, Math.min(vw, vh) * 1.15);
   const baseScale = fovPx / (radius - CLOSE_DOLLY_Z);
 
   const primaryCount = Math.min(safeCount, 8);
   const overflowCount = Math.max(0, safeCount - 8);
-  const radialDepthAmp = isCompactPortrait ? 52 : 70;
+  const radialDepthAmp = isCompactPortrait ? 52 : isCompactLandscape ? 30 : 70;
 
   const cards: SpatialCardPlacement[] = [];
   const ribbonAnchors: Vec3[] = [];
@@ -372,11 +386,20 @@ export function buildSpatialArcLayout(
       cardRibbonTs.push(safeCount > 1 ? i / (safeCount - 1) : 0.5);
     }
   } else {
-    // Wide desktop / tablet: sweeping 2-row × (3..4)-column organic constellation for <= 8 cards
+    // Wide desktop / tablet & compact landscape phone: sweeping 2-row × (3..4)-column organic constellation
     const cols = primaryCount <= 3 ? primaryCount : primaryCount <= 6 ? 3 : 4;
     const rows = Math.max(1, Math.ceil(primaryCount / cols));
-    const colAngleStep = clamp((cardDims.width * 1.18) / radius, 0.26, 0.34);
-    const rowStepY = rows === 1 ? 0 : clamp(cardDims.height * 1.32, 168, 210);
+    const colAngleStep = isCompactLandscape
+      ? clamp((cardDims.width * 1.12) / radius, 0.215, 0.246)
+      : clamp((cardDims.width * 1.18) / radius, 0.26, 0.34);
+    const rowStepY =
+      rows === 1
+        ? 0
+        : isCompactLandscape
+          ? clamp(cardDims.height * 1.24, 122, 146)
+          : clamp(cardDims.height * 1.32, 168, 210);
+    const rowDriftAmp = isCompactLandscape ? 5 : 12;
+    const rowAngleShift = isCompactLandscape ? 0.012 : 0.03;
 
     for (let i = 0; i < safeCount; i++) {
       const depthTier = ORGANIC_DEPTH_PATTERN[i % ORGANIC_DEPTH_PATTERN.length];
@@ -392,15 +415,15 @@ export function buildSpatialArcLayout(
         const itemsInRow = row === rows - 1 ? primaryCount - row * cols : cols;
         const centeredCol = col - (itemsInRow - 1) * 0.5;
         tierRow = (row % 2) as 0 | 1;
-        arcAngle = centeredCol * colAngleStep + (row === 1 ? 0.03 : -0.02);
-        y = (row - (rows - 1) * 0.5) * rowStepY + Math.sin(i * 1.5) * 12;
+        arcAngle = centeredCol * colAngleStep + (row === 1 ? rowAngleShift : -rowAngleShift * 0.65);
+        y = (row - (rows - 1) * 0.5) * rowStepY + Math.sin(i * 1.5) * rowDriftAmp;
       } else {
         const extIdx = i - 8;
         tierRow = (extIdx % 2) as 0 | 1;
         const extCol = Math.floor(extIdx / 2);
         const extRow = extIdx % 2;
         arcAngle = ((cols - 1) * 0.5 + 1.08 + extCol) * colAngleStep;
-        y = (extRow - 0.5) * rowStepY + Math.sin(extIdx * 1.7) * 14;
+        y = (extRow - 0.5) * rowStepY + Math.sin(extIdx * 1.7) * rowDriftAmp;
       }
 
       const x = Math.sin(arcAngle) * r;
@@ -839,10 +862,15 @@ export function buildCameraViewBasis(
     z: Math.cos(yaw) * dolly,
   };
 
+  const isCompactLandscape =
+    viewportWidth > 520 && isCompactLandscapeViewport(viewportWidth, viewportHeight);
+
   const fovPx =
     viewportWidth <= 520
       ? Math.max(590, viewportWidth * 1.62)
-      : Math.max(760, Math.min(viewportWidth, viewportHeight) * 1.15);
+      : isCompactLandscape
+        ? clamp(Math.round(Math.min(viewportWidth * 0.78, viewportHeight * 1.68)), 600, 720)
+        : Math.max(760, Math.min(viewportWidth, viewportHeight) * 1.15);
 
   return {
     eye,
@@ -850,7 +878,8 @@ export function buildCameraViewBasis(
     pitch,
     roll: cam.bankRoll,
     fovPx,
-    cx: viewportWidth * 0.5,
+    // Slightly shift horizontal center left in compact phone landscape to leave clean clearance for right-edge scroll wheel
+    cx: isCompactLandscape ? viewportWidth * 0.478 : viewportWidth * 0.5,
     cy: viewportHeight * 0.495,
   };
 }

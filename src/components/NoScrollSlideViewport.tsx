@@ -19,6 +19,13 @@ interface NoScrollSlideViewportProps {
    * Set false for fixed-aspect interactive widgets (`step-explore`) so they scale uniformly.
    */
   fillWidth?: boolean;
+  /**
+   * When true (interactive workbenches on short mobile landscape phones), keeps widgets at
+   * 100% crisp 1.0x native scale with smooth vertical scrolling instead of shrinking touch sliders tiny.
+   */
+  allowVerticalScroll?: boolean;
+  /** Tighter vertical & notch-safe horizontal padding for short mobile landscape viewports. */
+  compactPadding?: boolean;
   children: React.ReactNode;
 }
 
@@ -46,6 +53,8 @@ export const NoScrollSlideViewport: React.FC<NoScrollSlideViewportProps> = ({
   animationClass = '',
   fillHeight = true,
   fillWidth = true,
+  allowVerticalScroll = false,
+  compactPadding = false,
   children,
 }) => {
   const outerRef = useRef<HTMLDivElement | null>(null);
@@ -63,6 +72,7 @@ export const NoScrollSlideViewport: React.FC<NoScrollSlideViewportProps> = ({
   });
 
   useLayoutEffect(() => {
+    if (allowVerticalScroll) return;
     const outer = outerRef.current;
     const measureBox = measureBoxRef.current;
     const inner = innerRef.current;
@@ -189,7 +199,27 @@ export const NoScrollSlideViewport: React.FC<NoScrollSlideViewportProps> = ({
       ro.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [slideKey, fillHeight, fillWidth, maxWidthClass]);
+  }, [slideKey, fillHeight, fillWidth, maxWidthClass, allowVerticalScroll]);
+
+  if (allowVerticalScroll) {
+    return (
+      <div
+        ref={outerRef}
+        data-testid="lesson-stage-viewport"
+        data-landscape-scroll="true"
+        className={`relative flex min-h-0 flex-1 w-full justify-center overflow-y-auto overflow-x-clip overscroll-contain ${
+          compactPadding ? 'px-safe-x py-1.5' : 'px-2.5 py-2.5 sm:px-6 sm:py-4'
+        }`}
+      >
+        <div
+          key={slideKey}
+          className={`min-w-0 w-full ${maxWidthClass} h-fit pb-2 ${animationClass}`}
+        >
+          {children}
+        </div>
+      </div>
+    );
+  }
 
   // Never carry over a previous slide's scale onto a newly mounted slide
   const activeMetrics =
@@ -213,9 +243,9 @@ export const NoScrollSlideViewport: React.FC<NoScrollSlideViewportProps> = ({
     <div
       ref={outerRef}
       data-testid="lesson-stage-viewport"
-      className={`relative flex min-h-0 flex-1 w-full justify-center overflow-clip px-2.5 py-2.5 sm:px-6 sm:py-4 ${
-        fillHeight && !isScaled ? 'items-stretch' : 'items-center'
-      }`}
+      className={`relative flex min-h-0 flex-1 w-full justify-center overflow-clip ${
+        compactPadding ? 'px-safe-x py-1.5' : 'px-2.5 py-2.5 sm:px-6 sm:py-4'
+      } ${fillHeight && !isScaled ? 'items-stretch' : 'items-center'}`}
     >
       <div
         ref={measureBoxRef}

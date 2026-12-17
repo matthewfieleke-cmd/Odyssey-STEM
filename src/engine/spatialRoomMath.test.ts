@@ -422,5 +422,64 @@ test('3D warp arrival handoff has zero leftward snap and continuous dollyZ acros
   assert.ok(Number.isFinite(postCard0.sx) && Number.isFinite(preCard0.sx));
 });
 
+test('compact horizontal phone landscape fits ALL 8 lesson cards inside safe frame with zero overlap and clear scroll-wheel margin', () => {
+  for (const [vw, vh] of [
+    [844, 390],
+    [932, 430],
+  ] as const) {
+    const layout = buildSpatialArcLayout(8, {
+      viewportWidth: vw,
+      viewportHeight: vh,
+      variant: 'lessons',
+    });
+    const dims = getSpatialCardDimensions(vw, vh, 'lessons');
+    const cam = createSpatialCameraState(layout, 0, true);
+    cam.mode = 'exploring';
+    cam.dollyZ = CLOSE_DOLLY_Z;
+    cam.targetDollyZ = CLOSE_DOLLY_Z;
+    cam.arcAngle = 0;
+    cam.targetArcAngle = 0;
+    cam.lookPitch = 0;
+    const basis = buildCameraViewBasis(cam, layout, vw, vh);
 
+    const boxes = layout.cards.map((card) => {
+      const proj = projectWorldPoint(card, basis, 48);
+      assert.equal(proj.visible, true);
+      const w = dims.width * proj.scale;
+      const h = dims.height * proj.scale;
+      return {
+        index: card.index,
+        left: proj.sx - w * 0.5,
+        right: proj.sx + w * 0.5,
+        top: proj.sy - h * 0.5,
+        bottom: proj.sy + h * 0.5,
+      };
+    });
 
+    for (const b of boxes) {
+      assert.ok(b.left >= 14, `${vw}x${vh} card ${b.index} clipped left (${b.left.toFixed(1)})`);
+      assert.ok(
+        b.right <= vw - 52,
+        `${vw}x${vh} card ${b.index} collided with right scroll wheel (${b.right.toFixed(1)} > ${vw - 52})`
+      );
+      assert.ok(b.top >= 44, `${vw}x${vh} card ${b.index} collided with top HUD (${b.top.toFixed(1)})`);
+      assert.ok(
+        b.bottom <= vh - 46,
+        `${vw}x${vh} card ${b.index} collided with bottom dock (${b.bottom.toFixed(1)} > ${vh - 46})`
+      );
+    }
+
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        assert.ok(
+          !(overlapX > 2 && overlapY > 2),
+          `${vw}x${vh} cards ${a.index} & ${b.index} overlap by ${overlapX.toFixed(1)}x${overlapY.toFixed(1)}`
+        );
+      }
+    }
+  }
+});

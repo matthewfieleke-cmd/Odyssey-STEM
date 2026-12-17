@@ -132,9 +132,23 @@ export function evaluateCalculatorExpression(raw: string): CalculatorEvalResult 
   };
 }
 
+const BINARY_OP_CHARS = new Set(['+', '×', '*', '÷', '/']);
+
 /**
- * Applies a keypad action to the current answer string.
- * Backspace deletes known multi-character math tokens (`sqrt(`, `10^`, `pi`) as a single unit.
+ * Returns a live formatted preview string while typing an expression (before tapping `=`),
+ * or `null` when the input is already a plain number, algebraic, or incomplete.
+ */
+export function previewCalculatorResult(raw: string): string | null {
+  const res = evaluateCalculatorExpression(raw);
+  return res.didEvaluate ? res.evaluated : null;
+}
+
+/**
+ * Applies a keypad action to the current answer string with real-calculator ergonomics:
+ * - Smart operator replacement: tapping `+`, `×`, or `÷` right after another binary operator
+ *   replaces it cleanly instead of producing broken strings like `12×+`.
+ * - Single-decimal guard: prevents accidental double decimals inside the same number (`3.1.4`).
+ * - Backspace deletes known multi-character math tokens (`sqrt(`, `10^`, `pi`) atomically.
  */
 export function applyKeypadAction(currentValue: string, action: KeypadAction): string {
   if (action.type === 'clear') {
@@ -142,7 +156,41 @@ export function applyKeypadAction(currentValue: string, action: KeypadAction): s
   }
 
   if (action.type === 'insert') {
-    return `${currentValue}${action.token}`;
+    const token = action.token;
+    const lastChar = currentValue.slice(-1);
+
+    // Prevent leading binary operator (+, ×, ÷) on an empty field
+    if (currentValue.length === 0 && BINARY_OP_CHARS.has(token)) {
+      return '';
+    }
+
+    // Replace trailing binary operator if user taps another binary operator (except unary minus)
+    if (BINARY_OP_CHARS.has(token) && BINARY_OP_CHARS.has(lastChar)) {
+      return `${currentValue.slice(0, -1)}${token}`;
+    }
+
+    // Replace trailing minus with binary operator if preceded by a digit or ')'
+    if (
+      BINARY_OP_CHARS.has(token) &&
+      (lastChar === '-' || lastChar === '−') &&
+      currentValue.length >= 2 &&
+      /[0-9)%]$/.test(currentValue.slice(0, -1))
+    ) {
+      return `${currentValue.slice(0, -1)}${token}`;
+    }
+
+    // Prevent two decimal points inside the same numeric segment
+    if (token === '.') {
+      const currentNumberSegment = currentValue.split(/[+\-−*×/÷()%^]/).pop() ?? '';
+      if (currentNumberSegment.includes('.')) {
+        return currentValue;
+      }
+      if (currentNumberSegment.length === 0) {
+        return `${currentValue}0.`;
+      }
+    }
+
+    return `${currentValue}${token}`;
   }
 
   if (action.type === 'evaluate') {

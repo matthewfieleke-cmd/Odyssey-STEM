@@ -63,6 +63,7 @@ import {
   createOdysseyGamepadTracker,
   sampleOdysseyGamepad,
 } from '../engine/odysseyGamepad';
+import { useMobileViewport } from '../hooks/useMobileViewport';
 import {
   createDirectionalRepeatState,
   isTvBackKey,
@@ -165,6 +166,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
   perchTestId,
 }) => {
   const theme = SUBJECT_ROOM_THEMES[subjectId];
+  const { isMobileLandscape } = useMobileViewport();
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1719,8 +1721,13 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
           const isFocused = idx === activeIndex;
           const isLaunching = launchingItemId === item.id;
           const titleLen = item.title.length;
-          const titleSizeClass =
-            titleLen > 52
+          const titleSizeClass = isMobileLandscape
+            ? titleLen > 48
+              ? 'text-[9.5px] leading-[1.14]'
+              : titleLen > 32
+                ? 'text-[10.5px] leading-[1.16]'
+                : 'text-[11.5px] leading-[1.18]'
+            : titleLen > 52
               ? 'text-[10.5px] leading-[1.18]'
               : titleLen > 36
                 ? 'text-[11.5px] leading-[1.20]'
@@ -2040,32 +2047,45 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
         data-spatial-hud="true"
         className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-safe-x pt-safe tv-safe-x"
       >
-        <div className="pointer-events-auto flex min-w-0 items-center gap-2 pt-1.5">
+        <div className={`pointer-events-auto flex min-w-0 items-center gap-2 ${isMobileLandscape ? 'pt-1' : 'pt-1.5'}`}>
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-2xl border border-white/15 bg-[#081322]/82 px-3 text-xs font-semibold text-[#F8F4EC] shadow-[0_8px_20px_rgba(0,0,0,0.45)] transition-colors hover:border-[#2DD4BF]/55 hover:bg-[#0D1E34] active:scale-95"
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-2xl border border-white/15 bg-[#081322]/82 text-xs font-semibold text-[#F8F4EC] shadow-[0_8px_20px_rgba(0,0,0,0.45)] transition-colors hover:border-[#2DD4BF]/55 hover:bg-[#0D1E34] active:scale-95 ${
+              isMobileLandscape ? 'min-h-[36px] px-2.5' : 'min-h-[44px] px-3'
+            }`}
           >
             <ArrowLeft className="h-4 w-4 shrink-0 text-[#2DD4BF]" aria-hidden="true" />
             <span className="whitespace-nowrap">{backLabel}</span>
           </button>
 
-          <div className="min-w-0 rounded-2xl border border-white/10 bg-[#081322]/74 px-3 py-1.5">
-            <h1 className="truncate font-display text-[13.5px] font-bold leading-tight text-[#F8F4EC]">
+          <div
+            className={`min-w-0 rounded-2xl border border-white/10 bg-[#081322]/74 ${
+              isMobileLandscape ? 'flex items-center gap-2 px-2.5 py-1.5' : 'px-3 py-1.5'
+            }`}
+          >
+            <h1 className="truncate font-display text-[13px] font-bold leading-tight text-[#F8F4EC]">
               {roomTitle}
             </h1>
+            {isMobileLandscape && (
+              <span aria-hidden="true" className="text-[10px] text-[#64748B]">
+                ·
+              </span>
+            )}
             <p className="truncate font-mono text-[10px] text-[#94A3B8] tabular-nums">
               {completedCount}/{totalCount} {variant === 'subtopics' ? 'labs' : 'done'} · {items.length} {variant === 'subtopics' ? 'topics' : 'lessons'}
             </p>
           </div>
         </div>
 
-        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 pt-1.5 overflow-visible">
+        <div className={`pointer-events-auto flex shrink-0 items-center gap-1.5 overflow-visible ${isMobileLandscape ? 'pt-1' : 'pt-1.5'}`}>
           <FlightSoundToggle
             muted={soundMuted}
             onToggle={onToggleSound}
             tone="dark"
-            className="min-h-[44px] min-w-[44px] rounded-2xl shadow-[0_8px_20px_rgba(0,0,0,0.45)]"
+            className={`rounded-2xl shadow-[0_8px_20px_rgba(0,0,0,0.45)] ${
+              isMobileLandscape ? 'min-h-[36px] min-w-[36px]' : 'min-h-[44px] min-w-[44px]'
+            }`}
           />
           {variant === 'lessons' && (
             <button
@@ -2073,10 +2093,12 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
               data-testid={perchTestId}
               onClick={onGoHome}
               aria-label="Return to Great Hall"
-              className="flex h-11 w-11 items-center justify-center overflow-visible rounded-2xl transition-transform duration-150 hover:scale-[1.05] active:scale-95"
+              className={`flex items-center justify-center overflow-visible rounded-2xl transition-transform duration-150 hover:scale-[1.05] active:scale-95 ${
+                isMobileLandscape ? 'h-9 w-9' : 'h-11 w-11'
+              }`}
             >
               <OdysseyMascot
-                className="h-10 w-10"
+                className={isMobileLandscape ? 'h-8 w-8' : 'h-10 w-10'}
                 alt=""
                 perched={!perchEmpty}
                 isActivePerch
@@ -2094,13 +2116,19 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
         data-spatial-hud="true"
         className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center px-safe-x pb-safe tv-safe-x"
       >
-        <div className="pointer-events-auto mb-2 flex w-full max-w-[366px] items-center justify-between gap-1.5 rounded-2xl border border-white/14 bg-[#081322]/86 p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.65)]">
+        <div
+          className={`pointer-events-auto flex w-full max-w-[366px] items-center justify-between gap-1.5 rounded-2xl border border-white/14 bg-[#081322]/86 shadow-[0_14px_34px_rgba(0,0,0,0.65)] ${
+            isMobileLandscape ? 'mb-1 p-1' : 'mb-2 p-1.5'
+          }`}
+        >
           <button
             type="button"
             data-testid="spatial-overview-toggle"
             aria-pressed={isOverview}
             onClick={handleToggleOverview}
-            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors active:scale-95 ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors active:scale-95 ${
+              isMobileLandscape ? 'min-h-[36px]' : 'min-h-[44px]'
+            } ${
               isOverview
                 ? 'border border-[#F3C979]/50 bg-[#F3C979]/18 text-[#F3C979]'
                 : 'border border-white/10 bg-white/5 text-[#E2E8F0] hover:bg-white/10'
@@ -2120,7 +2148,9 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
               aria-label="Previous floating card"
               disabled={activeIndex <= 0}
               onClick={() => handleStepCard(-1)}
-              className="flex h-11 w-9 items-center justify-center rounded-xl text-[#CBD5E1] transition-colors hover:bg-white/10 hover:text-white disabled:opacity-30"
+              className={`flex w-9 items-center justify-center rounded-xl text-[#CBD5E1] transition-colors hover:bg-white/10 hover:text-white disabled:opacity-30 ${
+                isMobileLandscape ? 'h-9' : 'h-11'
+              }`}
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -2130,7 +2160,9 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
               onClick={handleRecenter}
               title={`Recenter ${theme.roomLabel}`}
               aria-label={`Card ${activeIndex + 1} of ${items.length}. Tap to recenter`}
-              className="inline-flex h-11 items-center gap-1 rounded-xl px-2 font-mono text-[11.5px] font-medium text-[#F3C979] tabular-nums transition-colors hover:bg-white/10"
+              className={`inline-flex items-center gap-1 rounded-xl px-2 font-mono text-[11.5px] font-medium text-[#F3C979] tabular-nums transition-colors hover:bg-white/10 ${
+                isMobileLandscape ? 'h-9' : 'h-11'
+              }`}
             >
               <Compass className="h-3 w-3 opacity-80" aria-hidden="true" />
               <span>
@@ -2142,7 +2174,9 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
               aria-label="Next floating card"
               disabled={activeIndex >= items.length - 1}
               onClick={() => handleStepCard(1)}
-              className="flex h-11 w-9 items-center justify-center rounded-xl text-[#CBD5E1] transition-colors hover:bg-white/10 hover:text-white disabled:opacity-30"
+              className={`flex w-9 items-center justify-center rounded-xl text-[#CBD5E1] transition-colors hover:bg-white/10 hover:text-white disabled:opacity-30 ${
+                isMobileLandscape ? 'h-9' : 'h-11'
+              }`}
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -2159,7 +2193,9 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
                   cardRefs.current[activeIndex]
                 )
               }
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#225D58] px-3.5 text-xs font-semibold text-[#F8F4EC] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors hover:bg-[#1C4F4A] active:scale-95"
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#225D58] px-3.5 text-xs font-semibold text-[#F8F4EC] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors hover:bg-[#1C4F4A] active:scale-95 ${
+                isMobileLandscape ? 'min-h-[36px]' : 'min-h-[44px]'
+              }`}
             >
               <span className="whitespace-nowrap">{ctaText}</span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

@@ -6,6 +6,7 @@ import {
   buildMathKeypadLayout,
   buildUnitOptions,
   evaluateCalculatorExpression,
+  previewCalculatorResult,
 } from './mathKeypadModel';
 
 test('buildMathKeypadLayout keeps core arithmetic keys on the 5x4 grid and elevates only extra symbols', () => {
@@ -110,4 +111,27 @@ test('buildUnitOptions generates 4 distinct deterministic unit choices for every
       }
     }
   }
+});
+
+test('calculator keypad prevents duplicate decimals, replaces consecutive binary operators cleanly, and computes live preview', () => {
+  // Leading binary operator ignored, leading unary minus allowed
+  assert.equal(applyKeypadAction('', { type: 'insert', token: '×' }), '');
+  assert.equal(applyKeypadAction('', { type: 'insert', token: '-' }), '-');
+
+  // Consecutive binary operator replaces cleanly instead of creating "12×+"
+  assert.equal(applyKeypadAction('12×', { type: 'insert', token: '+' }), '12+');
+  assert.equal(applyKeypadAction('12÷', { type: 'insert', token: '×' }), '12×');
+  // Unary minus after multiply stays intact for negative multipliers
+  assert.equal(applyKeypadAction('12×', { type: 'insert', token: '-' }), '12×-');
+
+  // Decimal ergonomics: leading '.' inserts '0.', duplicate '.' in same token ignored
+  assert.equal(applyKeypadAction('', { type: 'insert', token: '.' }), '0.');
+  assert.equal(applyKeypadAction('3.1', { type: 'insert', token: '.' }), '3.1');
+  assert.equal(applyKeypadAction('3.1+', { type: 'insert', token: '.' }), '3.1+0.');
+
+  // Live preview evaluates while typing and returns null on plain numbers / incomplete expressions
+  assert.equal(previewCalculatorResult('200×0.393'), '78.6');
+  assert.equal(previewCalculatorResult('12÷4'), '3');
+  assert.equal(previewCalculatorResult('78.6'), null);
+  assert.equal(previewCalculatorResult('200×'), null);
 });

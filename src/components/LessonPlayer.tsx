@@ -24,6 +24,7 @@ import {
   applyKeypadAction,
   buildUnitOptions,
   evaluateCalculatorExpression,
+  previewCalculatorResult,
   type KeypadAction,
 } from '../engine/mathKeypadModel';
 import { buildLessonBriefing } from '../engine/lessonBriefing';
@@ -40,6 +41,7 @@ import { PagedSheetModal } from './PagedSheetModal';
 import { SubjectIcon } from './SubjectIcon';
 import { MathText, RichText } from './Term';
 import { OdysseyMascot } from './OdysseyBrand';
+import { useMobileViewport } from '../hooks/useMobileViewport';
 import { useTvSpatialNavigation } from '../hooks/useTvSpatialNavigation';
 
 interface LessonPlayerProps {
@@ -74,6 +76,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
   onLessonComplete,
 }) => {
   const subject = getSubjectById(lesson.subjectId)!;
+  const { isMobileLandscape } = useMobileViewport();
 
   const briefing = useMemo(
     () => buildLessonBriefing(lesson, subject),
@@ -677,11 +680,19 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
     >
       {/* Slim Segmented Slide Progress Header */}
       <header className="relative z-20 shrink-0 overflow-x-clip overflow-y-visible border-b border-[#DFD4C2] bg-[#F4ECE0] pt-safe tv-safe-x">
-        <div className="mx-auto flex h-12 max-w-5xl items-center justify-between gap-2.5 px-3 sm:h-14 sm:px-6">
+        <div
+          className={`mx-auto flex max-w-5xl items-center justify-between gap-2.5 ${
+            isMobileLandscape
+              ? 'h-10 px-safe-x'
+              : 'h-12 px-3 sm:h-14 sm:px-6'
+          }`}
+        >
           <button
             type="button"
             onClick={() => onExit(lesson.subjectId)}
-            className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2 text-xs font-semibold text-[#476072] transition-colors hover:bg-[#EAE0CE] hover:text-[#16364E] whitespace-nowrap shrink-0 sm:text-sm"
+            className={`inline-flex items-center gap-1 rounded-xl px-2 text-xs font-semibold text-[#476072] transition-colors hover:bg-[#EAE0CE] hover:text-[#16364E] whitespace-nowrap shrink-0 sm:text-sm ${
+              isMobileLandscape ? 'min-h-[34px]' : 'min-h-[40px]'
+            }`}
           >
             <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{subject.shortName}</span>
@@ -717,7 +728,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                       goToSlide(idx, idx > slideIdx ? 'forward' : 'backward');
                     }
                   }}
-                  className="flex flex-1 items-center py-2.5 disabled:cursor-default"
+                  className="flex flex-1 items-center py-2 disabled:cursor-default"
                 >
                   <span
                     className={`block w-full rounded-full transition-all duration-200 ${
@@ -745,7 +756,9 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
               data-testid="step-key-terms-toggle"
               onClick={() => setActiveSheet('terms')}
               aria-label="Open Key Terms"
-              className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#CBBCA4] bg-[#FBF7F0] px-2.5 text-xs font-semibold text-[#16364E] transition-colors hover:border-[#225D58] whitespace-nowrap"
+              className={`inline-flex items-center gap-1 rounded-xl border border-[#CBBCA4] bg-[#FBF7F0] px-2.5 text-xs font-semibold text-[#16364E] transition-colors hover:border-[#225D58] whitespace-nowrap ${
+                isMobileLandscape ? 'h-8' : 'h-9'
+              }`}
             >
               <BookMarked className="h-3.5 w-3.5 text-[#225D58]" aria-hidden="true" />
               <span className="hidden sm:inline">Terms</span>
@@ -756,10 +769,12 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                 data-testid="lesson-odie-perch"
                 onClick={onGoHome}
                 aria-label="Fly Home with Odie"
-                className="flex h-10 w-10 shrink-0 items-center justify-center overflow-visible rounded-xl transition-transform duration-150 hover:scale-[1.05] active:scale-95"
+                className={`flex shrink-0 items-center justify-center overflow-visible rounded-xl transition-transform duration-150 hover:scale-[1.05] active:scale-95 ${
+                  isMobileLandscape ? 'h-8 w-8' : 'h-10 w-10'
+                }`}
               >
                 <OdysseyMascot
-                  className="h-8 w-8 sm:h-9 sm:w-9"
+                  className={isMobileLandscape ? 'h-7 w-7' : 'h-8 w-8 sm:h-9 sm:w-9'}
                   alt=""
                   perched={!perchEmpty}
                   isActivePerch
@@ -771,7 +786,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
         </div>
       </header>
 
-      {/* Paginated Slide Stage (Strict zero-scroll, full-width reflow across all slides) */}
+      {/* Paginated Slide Stage (Full-width fit on prose/checks; native 1.0x scroll for interactive workbenches in phone landscape) */}
       <NoScrollSlideViewport
         slideKey={activeSlide.id}
         maxWidthClass={
@@ -782,6 +797,8 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
         }
         fillHeight={activeSlide.kind !== 'step-explore'}
         fillWidth={true}
+        allowVerticalScroll={isMobileLandscape && activeSlide.kind === 'step-explore'}
+        compactPadding={isMobileLandscape}
         animationClass={animClass}
       >
         <main
@@ -898,7 +915,14 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                   <RichText text={lesson.title} />
                 </h2>
               </div>
-              <div className="my-auto py-4" data-testid="ground-zero-card">
+              <div
+                className={
+                  isMobileLandscape
+                    ? 'mx-auto my-auto w-full max-w-[460px] py-1'
+                    : 'my-auto py-4'
+                }
+                data-testid="ground-zero-card"
+              >
                 <GroundZeroDiagram
                   diagramId={activeSlide.diagramId}
                   accentColor="#225D58"
@@ -1061,7 +1085,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
 
           {/* STEP EXPLORE SLIDE (DEDICATED INTERACTIVE WORKBENCH / SIMULATION) */}
           {activeSlide.kind === 'step-explore' && currentStep && (
-            <article className="min-w-0 w-full space-y-2">
+            <article className={`min-w-0 w-full ${isMobileLandscape ? 'space-y-1.5' : 'space-y-2'}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div className="min-w-0">
                   <div className="font-mono text-[11px] font-semibold text-[#225D58]">
@@ -1070,7 +1094,11 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                       ? ` · ${activeStepGuide.principleAnchorTitle}`
                       : ''}
                   </div>
-                  <h1 className="text-balance font-display text-base font-bold leading-snug text-[#16364E] sm:text-xl">
+                  <h1
+                    className={`text-balance font-display font-bold leading-snug text-[#16364E] ${
+                      isMobileLandscape ? 'text-[15px]' : 'text-base sm:text-xl'
+                    }`}
+                  >
                     <RichText text={currentStep.title} />
                   </h1>
                 </div>
@@ -1080,7 +1108,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                     <button
                       type="button"
                       onClick={() => setActiveSheet('deeper')}
-                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#CBBCA4] bg-[#FBF7F0] px-2.5 text-xs font-semibold text-[#16364E] hover:border-[#225D58] whitespace-nowrap shrink-0"
+                      className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#CBBCA4] bg-[#FBF7F0] px-2.5 text-xs font-semibold text-[#16364E] hover:border-[#225D58] whitespace-nowrap shrink-0"
                     >
                       <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#225D58]" aria-hidden="true" />
                       <span>Deeper</span>
@@ -1090,7 +1118,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                     <button
                       type="button"
                       onClick={() => setActiveSheet('evidence')}
-                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#CBBCA4] bg-[#FBF7F0] px-2.5 text-xs font-semibold text-[#16364E] hover:border-[#D95826] whitespace-nowrap shrink-0"
+                      className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#CBBCA4] bg-[#FBF7F0] px-2.5 text-xs font-semibold text-[#16364E] hover:border-[#D95826] whitespace-nowrap shrink-0"
                     >
                       <FileText className="h-3.5 w-3.5 shrink-0 text-[#B84316]" aria-hidden="true" />
                       <span>Evidence</span>
@@ -1102,17 +1130,23 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
               {(() => {
                 const exploreGoal = getExploreGoal(currentStep.id);
                 return (
-                  <div className="space-y-1 px-1">
+                  <div className={`px-1 ${isMobileLandscape ? 'space-y-0.5' : 'space-y-1'}`}>
                     {exploreGoal && (
                       <p
                         data-testid="explore-slide-goal"
-                        className="text-[12.5px] leading-snug text-[#16364E] sm:text-sm"
+                        className={`leading-snug text-[#16364E] ${
+                          isMobileLandscape ? 'text-[11.5px]' : 'text-[12.5px] sm:text-sm'
+                        }`}
                       >
                         <strong className="font-semibold text-[#225D58]">Goal: </strong>
                         <RichText text={exploreGoal} />
                       </p>
                     )}
-                    <p className="text-xs leading-snug text-[#476072] sm:text-[13.5px]">
+                    <p
+                      className={`leading-snug text-[#476072] ${
+                        isMobileLandscape ? 'text-[11.5px]' : 'text-xs sm:text-[13.5px]'
+                      }`}
+                    >
                       <RichText text={currentStep.prompt} />
                       {!exploreGoal && activeStepGuide && currentStep.prompt.length < 135 && (
                         <span className="text-[#225D58]">
@@ -1341,8 +1375,12 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
 
           {/* STEP CHECK SLIDE (MULTIPLE CHOICE OR MATH INPUT) */}
           {activeSlide.kind === 'step-check' && currentStep && (
-            <article className="flex flex-1 flex-col justify-between rounded-2xl border border-[#D4C6B0] bg-[#FBF7F0] p-4 sm:rounded-3xl sm:p-7">
-              <div className="space-y-3 sm:space-y-3.5">
+            <article
+              className={`flex flex-1 flex-col justify-between rounded-2xl border border-[#D4C6B0] bg-[#FBF7F0] ${
+                isMobileLandscape ? 'px-3.5 py-2.5' : 'p-4 sm:rounded-3xl sm:p-7'
+              }`}
+            >
+              <div className={isMobileLandscape ? 'space-y-1.5' : 'space-y-3 sm:space-y-3.5'}>
                 <div className="flex items-center justify-between gap-2 font-mono text-xs sm:text-sm">
                   <span className="font-semibold text-[#225D58]">
                     Check Your Understanding
@@ -1372,19 +1410,27 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                 {activeSlide.showStepPrompt ? (
                   <div
                     data-testid="step-check-problem-context"
-                    className={`rounded-xl bg-[#F4ECE0] px-3.5 py-2.5 text-[#16364E] ${
-                      currentStep.prompt.length > 320
-                        ? 'text-[13px] leading-[1.46] sm:text-[14.5px]'
-                        : currentStep.prompt.length > 210
-                          ? 'text-[13.5px] leading-[1.5] sm:text-[15px]'
-                          : 'text-[14.5px] leading-[1.56] sm:text-[15.5px]'
+                    className={`rounded-xl bg-[#F4ECE0] text-[#16364E] ${
+                      isMobileLandscape
+                        ? 'px-3 py-1.5 text-[12.5px] leading-snug'
+                        : currentStep.prompt.length > 320
+                          ? 'px-3.5 py-2.5 text-[13px] leading-[1.46] sm:text-[14.5px]'
+                          : currentStep.prompt.length > 210
+                            ? 'px-3.5 py-2.5 text-[13.5px] leading-[1.5] sm:text-[15px]'
+                            : 'px-3.5 py-2.5 text-[14.5px] leading-[1.56] sm:text-[15.5px]'
                     }`}
                   >
                     <RichText text={currentStep.prompt} />
                   </div>
                 ) : (
                   activeStepGuide && (
-                    <div className="rounded-xl bg-[#F4ECE0] px-3.5 py-2.5 text-[14px] leading-[1.54] text-[#334E63] sm:text-[14.5px]">
+                    <div
+                      className={`rounded-xl bg-[#F4ECE0] text-[#334E63] ${
+                        isMobileLandscape
+                          ? 'px-3 py-1.5 text-[12.5px] leading-snug'
+                          : 'px-3.5 py-2.5 text-[14px] leading-[1.54] sm:text-[14.5px]'
+                      }`}
+                    >
                       <strong className="font-semibold text-[#225D58]">
                         {activeStepGuide.principleAnchorTitle}:{' '}
                       </strong>
@@ -1475,119 +1521,216 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                   <section
                     aria-label="Free-response mathematical check"
                     data-testid="math-input-section"
-                    className="space-y-2.5"
+                    className={isMobileLandscape ? 'grid grid-cols-[minmax(0,1fr)_248px] items-start gap-3' : 'space-y-2.5'}
                   >
-                    <h1 className="font-display text-[19px] font-bold leading-snug text-[#16364E] sm:text-[22px]">
-                      <RichText text={currentStep.mathInput.prompt} />
-                    </h1>
-                    <p className="text-xs text-[#476072] sm:text-sm">
-                      {activeUnitOptions.length > 0
-                        ? 'Use the keypad to calculate with =, then tap the matching unit.'
-                        : 'Use the keypad to calculate with = — equivalent forms are accepted.'}
-                    </p>
-                    <form onSubmit={handleCheckMathInput} className="space-y-2">
-                      {mathCalcTrace && (
-                        <div
-                          data-testid="math-calc-trace"
-                          className="px-1 font-mono text-xs text-[#476072] tabular-nums"
-                        >
-                          {mathCalcTrace}
-                        </div>
-                      )}
-                      <div className="flex items-center gap-2">
-                        <div className="relative flex-1">
-                          <input
-                            type="text"
-                            inputMode="none"
-                            autoComplete="off"
-                            autoCorrect="off"
-                            spellCheck={false}
-                            aria-label="Your mathematical answer"
-                            data-testid="math-answer-input"
-                            value={mathInputValue}
-                            onChange={(e) => {
-                              setMathInputValue(e.target.value);
-                              setMathCalcTrace(null);
-                              if (mathInputEval && !mathInputEval.isCorrect) {
-                                setMathInputEval(null);
-                              }
-                            }}
-                            placeholder=""
-                            className={`w-full rounded-xl border border-[#CBBCA4] bg-[#F4ECE0] py-2.5 pl-4 font-mono text-lg font-bold tracking-wide text-[#16364E] tabular-nums focus:border-[#225D58] focus:outline-none focus:ring-2 focus:ring-[#225D58]/20 ${
-                              selectedMathUnit ? 'pr-20' : 'pr-4'
-                            }`}
-                          />
-                          {selectedMathUnit && (
-                            <span
-                              data-testid="math-selected-unit-display"
-                              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md bg-[#E4EFEA] px-2 py-0.5 font-mono text-sm font-bold text-[#225D58]"
+                    {(() => {
+                      const liveCalcPreview = previewCalculatorResult(mathInputValue);
+                      const handleKeypadAction = (action: KeypadAction) => {
+                        if (action.type === 'select-unit') {
+                          setSelectedMathUnit((prev) =>
+                            prev === action.unit ? null : action.unit
+                          );
+                        } else if (action.type === 'clear') {
+                          setMathInputValue('');
+                          setSelectedMathUnit(null);
+                          setMathCalcTrace(null);
+                        } else if (action.type === 'evaluate') {
+                          const res = evaluateCalculatorExpression(mathInputValue);
+                          if (res.didEvaluate) {
+                            setMathInputValue(res.evaluated);
+                            setMathCalcTrace(res.trace);
+                          }
+                        } else {
+                          setMathInputValue((prev) => applyKeypadAction(prev, action));
+                          setMathCalcTrace(null);
+                        }
+                        if (mathInputEval && !mathInputEval.isCorrect) {
+                          setMathInputEval(null);
+                        }
+                      };
+
+                      const inputFormBlock = (
+                        <form onSubmit={handleCheckMathInput} className="space-y-2">
+                          {mathCalcTrace && (
+                            <div
+                              data-testid="math-calc-trace"
+                              className="px-1 font-mono text-xs text-[#476072] tabular-nums"
                             >
-                              {selectedMathUnit}
-                            </span>
+                              {mathCalcTrace}
+                            </div>
                           )}
-                        </div>
-                        <button
-                          type="button"
-                          data-testid="toggle-math-hint-btn"
-                          aria-expanded={showMathHint}
-                          onClick={() => setShowMathHint((h) => !h)}
-                          className="inline-flex min-h-[46px] shrink-0 items-center gap-1.5 rounded-xl border border-[#CBBCA4] bg-[#F4ECE0] px-3.5 text-sm font-semibold text-[#16364E] hover:bg-[#EAE0CE]"
-                        >
-                          <HelpCircle className="h-4 w-4" aria-hidden="true" />
-                          <span>Hint</span>
-                        </button>
-                      </div>
+                          <div className="flex items-center gap-2">
+                            <div className="relative flex-1">
+                              <input
+                                type="text"
+                                inputMode="none"
+                                autoComplete="off"
+                                autoCorrect="off"
+                                spellCheck={false}
+                                aria-label="Your mathematical answer"
+                                data-testid="math-answer-input"
+                                value={mathInputValue}
+                                onChange={(e) => {
+                                  setMathInputValue(e.target.value);
+                                  setMathCalcTrace(null);
+                                  if (mathInputEval && !mathInputEval.isCorrect) {
+                                    setMathInputEval(null);
+                                  }
+                                }}
+                                placeholder="0"
+                                className={`w-full rounded-xl border border-[#CBBCA4] bg-[#F4ECE0] font-mono font-bold tracking-wide text-[#16364E] tabular-nums placeholder:text-[#9CA3AF] focus:border-[#225D58] focus:outline-none focus:ring-2 focus:ring-[#225D58]/20 ${
+                                  isMobileLandscape ? 'py-2 pl-3 text-base' : 'py-2.5 pl-4 text-lg'
+                                } ${
+                                  selectedMathUnit || liveCalcPreview ? 'pr-24' : 'pr-4'
+                                }`}
+                              />
+                              <div className="pointer-events-none absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
+                                {liveCalcPreview && (
+                                  <span
+                                    data-testid="math-live-preview"
+                                    className="font-mono text-xs font-semibold text-[#476072] tabular-nums"
+                                  >
+                                    = {liveCalcPreview}
+                                  </span>
+                                )}
+                                {selectedMathUnit && (
+                                  <span
+                                    data-testid="math-selected-unit-display"
+                                    className="rounded-md bg-[#E4EFEA] px-2 py-0.5 font-mono text-xs font-bold text-[#225D58]"
+                                  >
+                                    {selectedMathUnit}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              data-testid="toggle-math-hint-btn"
+                              aria-expanded={showMathHint}
+                              onClick={() => setShowMathHint((h) => !h)}
+                              className={`inline-flex shrink-0 touch-manipulation items-center gap-1.5 rounded-xl border border-[#CBBCA4] bg-[#F4ECE0] font-semibold text-[#16364E] hover:bg-[#EAE0CE] ${
+                                isMobileLandscape
+                                  ? 'min-h-[40px] px-2.5 text-xs'
+                                  : 'min-h-[46px] px-3.5 text-sm'
+                              }`}
+                            >
+                              <HelpCircle className="h-4 w-4" aria-hidden="true" />
+                              <span>Hint</span>
+                            </button>
+                          </div>
 
-                      <MathKeypad
-                        customKeypad={currentStep.mathInput.keypad}
-                        unitOptions={activeUnitOptions}
-                        selectedUnit={selectedMathUnit}
-                        onAction={(action: KeypadAction) => {
-                          if (action.type === 'select-unit') {
-                            setSelectedMathUnit((prev) =>
-                              prev === action.unit ? null : action.unit
-                            );
-                          } else if (action.type === 'clear') {
-                            setMathInputValue('');
-                            setSelectedMathUnit(null);
-                            setMathCalcTrace(null);
-                          } else if (action.type === 'evaluate') {
-                            const res = evaluateCalculatorExpression(mathInputValue);
-                            if (res.didEvaluate) {
-                              setMathInputValue(res.evaluated);
-                              setMathCalcTrace(res.trace);
-                            }
-                          } else {
-                            setMathInputValue((prev) => applyKeypadAction(prev, action));
-                            setMathCalcTrace(null);
-                          }
-                          if (mathInputEval && !mathInputEval.isCorrect) {
-                            setMathInputEval(null);
-                          }
-                        }}
-                      />
-                    </form>
+                          {!isMobileLandscape && (
+                            <MathKeypad
+                              customKeypad={currentStep.mathInput.keypad}
+                              unitOptions={activeUnitOptions}
+                              selectedUnit={selectedMathUnit}
+                              onAction={handleKeypadAction}
+                            />
+                          )}
+                        </form>
+                      );
 
-                    {showMathHint && (
-                      <div
-                        data-testid="math-hint-box"
-                        className="rounded-xl border border-[#225D58]/30 bg-[#E4EFEA] px-3.5 py-2.5 text-sm leading-relaxed text-[#16364E]"
-                      >
-                        <strong>Hint:</strong>{' '}
-                        <RichText text={currentStep.mathInput.hint} />
-                      </div>
-                    )}
+                      if (isMobileLandscape) {
+                        return (
+                          <>
+                            <div className="min-w-0 space-y-2">
+                              <h1 className="font-display text-[17px] font-bold leading-snug text-[#16364E]">
+                                <RichText text={currentStep.mathInput.prompt} />
+                              </h1>
+                              {inputFormBlock}
+                              {activeUnitOptions.length > 0 && (
+                                <div
+                                  data-testid="math-keypad-units"
+                                  className="flex items-center gap-1.5"
+                                >
+                                  <span className="shrink-0 font-mono text-[11px] font-semibold text-[#476072]">
+                                    Unit
+                                  </span>
+                                  <div className="grid flex-1 grid-cols-4 gap-1.5">
+                                    {activeUnitOptions.map((unit) => {
+                                      const isSelected = selectedMathUnit === unit;
+                                      return (
+                                        <button
+                                          key={unit}
+                                          type="button"
+                                          aria-pressed={isSelected}
+                                          aria-label={`Select unit ${unit}`}
+                                          data-testid={`math-unit-${unit}`}
+                                          onClick={() =>
+                                            handleKeypadAction({ type: 'select-unit', unit })
+                                          }
+                                          className={`flex min-h-[36px] touch-manipulation items-center justify-center truncate rounded-lg border px-1.5 font-mono text-xs font-bold transition-all duration-100 active:translate-y-[1px] select-none ${
+                                            isSelected
+                                              ? 'border-[#1E534E] bg-[#225D58] text-[#FBF7F0]'
+                                              : 'border-[#CBBCA4] bg-[#FBF7F0] text-[#16364E] hover:border-[#225D58] hover:bg-[#E4EFEA]'
+                                          }`}
+                                        >
+                                          <span className="truncate">{unit}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                              {showMathHint && (
+                                <div
+                                  data-testid="math-hint-box"
+                                  className="rounded-xl border border-[#225D58]/30 bg-[#E4EFEA] px-3 py-2 text-xs leading-snug text-[#16364E]"
+                                >
+                                  <strong>Hint:</strong>{' '}
+                                  <RichText text={currentStep.mathInput.hint} />
+                                </div>
+                              )}
+                            </div>
+
+                            <MathKeypad
+                              customKeypad={currentStep.mathInput.keypad}
+                              unitOptions={activeUnitOptions}
+                              selectedUnit={selectedMathUnit}
+                              compact
+                              hideUnits={activeUnitOptions.length > 0}
+                              onAction={handleKeypadAction}
+                            />
+                          </>
+                        );
+                      }
+
+                      return (
+                        <>
+                          <h1 className="font-display text-[19px] font-bold leading-snug text-[#16364E] sm:text-[22px]">
+                            <RichText text={currentStep.mathInput.prompt} />
+                          </h1>
+                          <p className="text-xs text-[#476072] sm:text-sm">
+                            {activeUnitOptions.length > 0
+                              ? 'Use the keypad to calculate with =, then tap the matching unit.'
+                              : 'Use the keypad to calculate with = — equivalent forms are accepted.'}
+                          </p>
+                          {inputFormBlock}
+                          {showMathHint && (
+                            <div
+                              data-testid="math-hint-box"
+                              className="rounded-xl border border-[#225D58]/30 bg-[#E4EFEA] px-3.5 py-2.5 text-sm leading-relaxed text-[#16364E]"
+                            >
+                              <strong>Hint:</strong>{' '}
+                              <RichText text={currentStep.mathInput.hint} />
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </section>
                 )}
               </div>
 
-              <div className="mt-2.5 border-t border-[#E1D6C3] pt-2 font-mono text-xs text-[#476072]">
-                {currentStep.mathInput
-                  ? activeUnitOptions.length > 0
-                    ? 'Calculate, select a unit, and tap Check Answer'
-                    : 'Enter your answer and tap Check Answer'
-                  : 'Select an answer and tap Check Answer'}
-              </div>
+              {!isMobileLandscape && (
+                <div className="mt-2.5 border-t border-[#E1D6C3] pt-2 font-mono text-xs text-[#476072]">
+                  {currentStep.mathInput
+                    ? activeUnitOptions.length > 0
+                      ? 'Calculate, select a unit, and tap Check Answer'
+                      : 'Enter your answer and tap Check Answer'
+                    : 'Select an answer and tap Check Answer'}
+                </div>
+              )}
             </article>
           )}
 
@@ -1896,7 +2039,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
         </main>
       </NoScrollSlideViewport>
 
-      {/* Pinned Ergonomic Bottom Action & Feedback Dock */}
+      {/* Pinned Ergonomic Bottom Action & Feedback Dock (Single-row inline feedback in mobile landscape!) */}
       <footer
         data-testid="lesson-bottom-dock"
         className={`shrink-0 border-t transition-colors duration-150 pb-safe tv-safe-x ${
@@ -1907,8 +2050,12 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
             : 'border-[#DFD4C2] bg-[#FBF7F0]'
         }`}
       >
-        <div className="mx-auto max-w-4xl px-3 py-2.5 sm:px-6 sm:py-3">
-          {dockFeedback && (
+        <div
+          className={`mx-auto max-w-4xl ${
+            isMobileLandscape ? 'px-safe-x py-1.5' : 'px-3 py-2.5 sm:px-6 sm:py-3'
+          }`}
+        >
+          {dockFeedback && !isMobileLandscape && (
             <div
               role="status"
               data-testid={
@@ -1953,26 +2100,77 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-2.5 sm:gap-3">
             {/* Left Button: Back */}
             {slideIdx > 0 ? (
               <button
                 type="button"
                 data-testid="lesson-back-btn"
                 onClick={handlePrevious}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#CBBCA4] bg-[#F4ECE0] px-4 py-2 text-xs font-semibold text-[#16364E] transition-colors hover:border-[#225D58] hover:bg-[#EAE0CE] whitespace-nowrap sm:text-sm"
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#CBBCA4] bg-[#F4ECE0] font-semibold text-[#16364E] transition-colors hover:border-[#225D58] hover:bg-[#EAE0CE] whitespace-nowrap ${
+                  isMobileLandscape
+                    ? 'min-h-[38px] px-3 py-1.5 text-xs'
+                    : 'min-h-[44px] px-4 py-2 text-xs sm:text-sm'
+                }`}
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 <span>Back</span>
               </button>
             ) : (
-              <span className="font-mono text-xs text-[#476072]">
+              <span className="shrink-0 font-mono text-xs text-[#476072]">
                 {activeSlide.label}
               </span>
             )}
 
+            {/* Inline Feedback Strip on Short Horizontal Mobile Screens (Zero Card Squeeze!) */}
+            {dockFeedback && isMobileLandscape && (
+              <div
+                role="status"
+                data-testid={
+                  currentStep?.mathInput ? 'math-input-feedback' : 'quiz-feedback-tray'
+                }
+                className="flex min-w-0 flex-1 items-center gap-2 text-xs leading-tight"
+              >
+                {dockFeedback.isCorrect ? (
+                  <CheckCircle2
+                    className="h-4 w-4 shrink-0 text-[#225D58]"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <XCircle
+                    className="h-4 w-4 shrink-0 text-[#B84316]"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-bold">
+                    <span
+                      className={
+                        dockFeedback.isCorrect ? 'text-[#225D58]' : 'text-[#B84316]'
+                      }
+                    >
+                      {dockFeedback.headline}
+                    </span>
+                    <span className="font-normal text-[#16364E]">
+                      {' — '}
+                      <RichText text={dockFeedback.body} />
+                    </span>
+                  </p>
+                </div>
+                {dockFeedback.body.length > 68 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveSheet('feedback')}
+                    className="shrink-0 rounded-lg px-1.5 py-1 text-xs font-semibold text-[#225D58] underline underline-offset-2"
+                  >
+                    More
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Right Primary CTA */}
-            <div className="ml-auto">
+            <div className={dockFeedback && isMobileLandscape ? 'shrink-0' : 'ml-auto'}>
               {needsCheckAction ? (
                 <button
                   type="button"
@@ -1987,7 +2185,11 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                       ? handleCheckMathInput()
                       : handleCheckAnswer()
                   }
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#225D58] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#194A46] disabled:cursor-not-allowed disabled:bg-[#CBBCA4] disabled:text-[#476072] whitespace-nowrap sm:px-6"
+                  className={`inline-flex items-center gap-2 rounded-xl bg-[#225D58] font-semibold text-white transition-colors hover:bg-[#194A46] disabled:cursor-not-allowed disabled:bg-[#CBBCA4] disabled:text-[#476072] whitespace-nowrap ${
+                    isMobileLandscape
+                      ? 'min-h-[38px] px-4 py-1.5 text-xs'
+                      : 'min-h-[44px] px-5 py-2 text-sm sm:px-6'
+                  }`}
                 >
                   <span>Check Answer</span>
                 </button>
@@ -1997,7 +2199,11 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                     type="button"
                     data-testid="next-lesson-btn"
                     onClick={() => onNavigateLesson(nextSequentialLesson.id)}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#225D58] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#194A46] whitespace-nowrap sm:px-6"
+                    className={`inline-flex items-center gap-2 rounded-xl bg-[#225D58] font-semibold text-white transition-colors hover:bg-[#194A46] whitespace-nowrap ${
+                      isMobileLandscape
+                        ? 'min-h-[38px] px-4 py-1.5 text-xs'
+                        : 'min-h-[44px] px-5 py-2 text-sm sm:px-6'
+                    }`}
                   >
                     <span>
                       Next Lesson
@@ -2012,7 +2218,11 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                     type="button"
                     data-testid="finish-lesson-btn"
                     onClick={() => onExit(lesson.subjectId)}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#225D58] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#194A46] whitespace-nowrap sm:px-6"
+                    className={`inline-flex items-center gap-2 rounded-xl bg-[#225D58] font-semibold text-white transition-colors hover:bg-[#194A46] whitespace-nowrap ${
+                      isMobileLandscape
+                        ? 'min-h-[38px] px-4 py-1.5 text-xs'
+                        : 'min-h-[44px] px-5 py-2 text-sm sm:px-6'
+                    }`}
                   >
                     <span>Done</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -2025,7 +2235,11 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                     slideIdx === 0 ? 'lesson-start-btn' : 'lesson-continue-btn'
                   }
                   onClick={handleAdvance}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#225D58] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#194A46] whitespace-nowrap sm:px-6"
+                  className={`inline-flex items-center gap-2 rounded-xl bg-[#225D58] font-semibold text-white transition-colors hover:bg-[#194A46] whitespace-nowrap ${
+                    isMobileLandscape
+                      ? 'min-h-[38px] px-4 py-1.5 text-xs'
+                      : 'min-h-[44px] px-5 py-2 text-sm sm:px-6'
+                  }`}
                 >
                   <span>
                     {isLastIntroSlide

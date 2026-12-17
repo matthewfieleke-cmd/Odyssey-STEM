@@ -167,7 +167,7 @@ export const EeAcFilterWidget: React.FC<EeAcFilterWidgetProps> = ({ config }) =>
                     ? `Time-Domain Scope (${freqHz} Hz · Input Gray, Output Amber)`
                     : `Same Filter Step Response (τ = ${ac.tauMs} ms)`}
                 </span>
-                <span className="font-mono text-amber-800 dark:text-amber-300">
+                <span className="shrink-0 whitespace-nowrap font-mono text-amber-800 dark:text-amber-300">
                   f_c = {ac.cutoffHz} Hz
                 </span>
               </div>

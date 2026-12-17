@@ -12,48 +12,65 @@ interface MathKeypadProps {
   /** Currently selected unit on the answer field, if any. */
   selectedUnit?: string | null;
   disabled?: boolean;
+  /** Compact height calibration for side-by-side mobile landscape layout. */
+  compact?: boolean;
+  /** Hide the bottom unit strip when the parent renders unit buttons in an adjacent column. */
+  hideUnits?: boolean;
   onAction: (action: KeypadAction) => void;
 }
-
-const DIGIT_KEY_CLASS =
-  'flex min-h-[40px] sm:min-h-[44px] items-center justify-center rounded-xl border border-[#D4C6B0] bg-[#FBF7F0] font-mono text-[17px] font-bold tabular-nums text-[#16364E] shadow-[0_1px_0_rgba(22,54,78,0.08)] transition-all duration-100 hover:border-[#225D58] hover:bg-[#F4ECE0] active:translate-y-[1px] active:bg-[#EAE0CE] disabled:opacity-50 select-none';
-
-const OP_KEY_CLASS =
-  'flex min-h-[40px] sm:min-h-[44px] items-center justify-center rounded-xl border border-[#CBBCA4] bg-[#EFE6D7] font-mono text-[16px] font-bold text-[#16364E] shadow-[0_1px_0_rgba(22,54,78,0.06)] transition-all duration-100 hover:border-[#225D58] hover:bg-[#E7DCCA] active:translate-y-[1px] active:bg-[#DFD2BC] disabled:opacity-50 select-none';
-
-const ACTION_KEY_CLASS =
-  'flex min-h-[40px] sm:min-h-[44px] items-center justify-center rounded-xl border border-[#CBBCA4] bg-[#E8DFCE] font-mono text-[14px] font-bold text-[#334E63] shadow-[0_1px_0_rgba(22,54,78,0.06)] transition-all duration-100 hover:border-[#B84316]/60 hover:bg-[#E5D7C3] hover:text-[#16364E] active:translate-y-[1px] disabled:opacity-50 select-none';
-
-const EQUALS_KEY_CLASS =
-  'col-span-2 flex min-h-[40px] sm:min-h-[44px] items-center justify-center rounded-xl border border-[#1E534E] bg-[#225D58] font-mono text-[18px] font-bold text-[#FBF7F0] shadow-[0_1px_0_rgba(22,54,78,0.16)] transition-all duration-100 hover:bg-[#194A46] active:translate-y-[1px] disabled:opacity-50 select-none';
-
-const SYMBOL_KEY_CLASS =
-  'flex min-h-[34px] sm:min-h-[38px] flex-1 items-center justify-center rounded-lg border border-[#CBBCA4] bg-[#F4ECE0] px-2 font-mono text-[13px] font-bold text-[#225D58] transition-all duration-100 hover:border-[#225D58] hover:bg-[#E4EFEA] active:translate-y-[1px] disabled:opacity-50 select-none';
 
 function formatKeyLabel(token: string): string {
   if (token === 'pi') return 'π';
   if (token === 'sqrt(') return '√(';
   if (token === '*') return '×';
+  if (token === '/') return '÷';
   if (token === '-') return '−';
   return token;
 }
 
 /**
- * Tactile on-screen calculator & unit keypad designed for effortless phone math
- * (including live `=` evaluation and selectable unit buttons) without relying
- * on the system soft keyboard.
+ * Tactile on-screen calculator & unit keypad using standard 4-column phone-calculator
+ * ergonomics (`÷ × − +` down the right edge, `7-8-9 / 4-5-6 / 1-2-3 / 0-.` numpad,
+ * prominent `=` key, and `touch-manipulation` to eliminate iOS Safari tap delay & zoom).
  */
 export const MathKeypad: React.FC<MathKeypadProps> = ({
   customKeypad,
   unitOptions = [],
   selectedUnit = null,
   disabled = false,
+  compact = false,
+  hideUnits = false,
   onAction,
 }) => {
   const { extraSymbols } = useMemo(
     () => buildMathKeypadLayout(customKeypad),
     [customKeypad]
   );
+
+  const keyHeight = compact ? 'min-h-[38px]' : 'min-h-[44px] sm:min-h-[46px]';
+  const digitClass = `flex ${keyHeight} touch-manipulation items-center justify-center rounded-xl border border-[#D4C6B0] bg-[#FBF7F0] font-mono ${
+    compact ? 'text-[16px]' : 'text-[18px]'
+  } font-bold tabular-nums text-[#16364E] shadow-[0_1px_0_rgba(22,54,78,0.08)] transition-all duration-100 hover:border-[#225D58] hover:bg-[#F4ECE0] active:translate-y-[1px] active:scale-[0.97] active:bg-[#EAE0CE] disabled:opacity-50 select-none`;
+
+  const opClass = `flex ${keyHeight} touch-manipulation items-center justify-center rounded-xl border border-[#CBBCA4] bg-[#EAE0CE] font-mono ${
+    compact ? 'text-[17px]' : 'text-[19px]'
+  } font-bold text-[#16364E] shadow-[0_1px_0_rgba(22,54,78,0.07)] transition-all duration-100 hover:border-[#225D58] hover:bg-[#E1D4BE] active:translate-y-[1px] active:scale-[0.97] active:bg-[#D8C8AE] disabled:opacity-50 select-none`;
+
+  const utilityClass = `flex ${keyHeight} touch-manipulation items-center justify-center rounded-xl border border-[#CBBCA4] bg-[#EFE6D7] font-mono ${
+    compact ? 'text-[14px]' : 'text-[15px]'
+  } font-bold text-[#334E63] shadow-[0_1px_0_rgba(22,54,78,0.06)] transition-all duration-100 hover:border-[#225D58] hover:bg-[#E5D7C3] hover:text-[#16364E] active:translate-y-[1px] active:scale-[0.97] disabled:opacity-50 select-none`;
+
+  const clearClass = `flex ${keyHeight} touch-manipulation items-center justify-center rounded-xl border border-[#D95826]/35 bg-[#FBECE5] font-mono ${
+    compact ? 'text-[14px]' : 'text-[15px]'
+  } font-bold text-[#B84316] shadow-[0_1px_0_rgba(184,67,22,0.08)] transition-all duration-100 hover:border-[#B84316]/65 hover:bg-[#F7DFD3] active:translate-y-[1px] active:scale-[0.97] disabled:opacity-50 select-none`;
+
+  const equalsClass = `col-span-2 flex ${keyHeight} touch-manipulation items-center justify-center rounded-xl border border-[#1E534E] bg-[#225D58] font-mono ${
+    compact ? 'text-[18px]' : 'text-[20px]'
+  } font-bold text-[#FBF7F0] shadow-[0_1px_0_rgba(22,54,78,0.16)] transition-all duration-100 hover:bg-[#194A46] active:translate-y-[1px] active:scale-[0.98] disabled:opacity-50 select-none`;
+
+  const symbolClass = `flex ${
+    compact ? 'min-h-[32px]' : 'min-h-[36px] sm:min-h-[38px]'
+  } flex-1 touch-manipulation items-center justify-center rounded-lg border border-[#CBBCA4] bg-[#FBF7F0] px-2 font-mono text-[13px] font-bold text-[#225D58] transition-all duration-100 hover:border-[#225D58] hover:bg-[#E4EFEA] active:translate-y-[1px] disabled:opacity-50 select-none`;
 
   const renderDigit = (digit: string) => (
     <button
@@ -62,7 +79,7 @@ export const MathKeypad: React.FC<MathKeypadProps> = ({
       disabled={disabled}
       data-testid={`math-key-${digit}`}
       onClick={() => onAction({ type: 'insert', token: digit })}
-      className={DIGIT_KEY_CLASS}
+      className={digitClass}
     >
       {digit}
     </button>
@@ -76,7 +93,7 @@ export const MathKeypad: React.FC<MathKeypadProps> = ({
       aria-label={ariaLabel}
       data-testid={`math-key-${testIdSuffix}`}
       onClick={() => onAction({ type: 'insert', token })}
-      className={OP_KEY_CLASS}
+      className={opClass}
     >
       {formatKeyLabel(token)}
     </button>
@@ -87,7 +104,9 @@ export const MathKeypad: React.FC<MathKeypadProps> = ({
       role="group"
       aria-label="Calculator and unit keypad"
       data-testid="math-keypad"
-      className="space-y-1.5 rounded-2xl border border-[#DFD4C2] bg-[#F4ECE0]/80 p-2 sm:p-2.5"
+      className={`rounded-2xl border border-[#DFD4C2] bg-[#F4ECE0]/90 ${
+        compact ? 'space-y-1 p-1.5' : 'space-y-1.5 p-2 sm:p-2.5'
+      }`}
     >
       {extraSymbols.length > 0 && (
         <div className="flex items-center gap-1.5" data-testid="math-keypad-symbols">
@@ -98,7 +117,7 @@ export const MathKeypad: React.FC<MathKeypadProps> = ({
               disabled={disabled}
               aria-label={`Insert ${sym}`}
               onClick={() => onAction({ type: 'insert', token: sym })}
-              className={SYMBOL_KEY_CLASS}
+              className={symbolClass}
             >
               {formatKeyLabel(sym)}
             </button>
@@ -106,64 +125,84 @@ export const MathKeypad: React.FC<MathKeypadProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-5 gap-1.5">
-        {renderDigit('7')}
-        {renderDigit('8')}
-        {renderDigit('9')}
-        {renderOperator('/', 'Divide or fraction', 'div')}
-        <button
-          type="button"
-          disabled={disabled}
-          aria-label="Backspace"
-          data-testid="math-key-backspace"
-          onClick={() => onAction({ type: 'backspace' })}
-          className={ACTION_KEY_CLASS}
-        >
-          <Delete className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
-        </button>
-
-        {renderDigit('4')}
-        {renderDigit('5')}
-        {renderDigit('6')}
-        {renderOperator('×', 'Multiply', 'mul')}
-        {renderOperator('+', 'Plus', 'plus')}
-
-        {renderDigit('1')}
-        {renderDigit('2')}
-        {renderDigit('3')}
-        {renderOperator('-', 'Minus or negative', 'minus')}
-        {renderOperator('%', 'Percent', 'pct')}
-
+      {/* Standard 4-Column Calculator Layout: C / ⌫ / % / ÷, then 7-8-9 ×, 4-5-6 −, 1-2-3 +, 0 . = */}
+      <div className={`grid grid-cols-4 ${compact ? 'gap-1' : 'gap-1.5'}`}>
         <button
           type="button"
           disabled={disabled}
           aria-label="Clear answer"
           data-testid="math-key-clear"
           onClick={() => onAction({ type: 'clear' })}
-          className={ACTION_KEY_CLASS}
+          className={clearClass}
         >
           C
         </button>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label="Backspace"
+          data-testid="math-key-backspace"
+          onClick={() => onAction({ type: 'backspace' })}
+          className={utilityClass}
+        >
+          <Delete className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label="Percent"
+          data-testid="math-key-pct"
+          onClick={() => onAction({ type: 'insert', token: '%' })}
+          className={utilityClass}
+        >
+          %
+        </button>
+        {renderOperator('÷', 'Divide or fraction', 'div')}
+
+        {renderDigit('7')}
+        {renderDigit('8')}
+        {renderDigit('9')}
+        {renderOperator('×', 'Multiply', 'mul')}
+
+        {renderDigit('4')}
+        {renderDigit('5')}
+        {renderDigit('6')}
+        {renderOperator('-', 'Minus or negative', 'minus')}
+
+        {renderDigit('1')}
+        {renderDigit('2')}
+        {renderDigit('3')}
+        {renderOperator('+', 'Plus', 'plus')}
+
         {renderDigit('0')}
-        {renderOperator('.', 'Decimal point', 'dot')}
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label="Decimal point"
+          data-testid="math-key-dot"
+          onClick={() => onAction({ type: 'insert', token: '.' })}
+          className={digitClass}
+        >
+          .
+        </button>
         <button
           type="button"
           disabled={disabled}
           aria-label="Calculate expression"
           data-testid="math-key-equals"
           onClick={() => onAction({ type: 'evaluate' })}
-          className={EQUALS_KEY_CLASS}
+          className={equalsClass}
         >
           =
         </button>
       </div>
 
-      {unitOptions.length > 0 && (
+      {!hideUnits && unitOptions.length > 0 && (
         <div
           data-testid="math-keypad-units"
           className="flex items-center gap-1.5 border-t border-[#DFD4C2] pt-1.5"
         >
-          <span className="shrink-0 font-mono text-[11px] font-semibold text-[#476072] pr-0.5">
+          <span className="shrink-0 pr-0.5 font-mono text-[11px] font-semibold text-[#476072]">
             Unit
           </span>
           <div className="grid flex-1 grid-cols-4 gap-1.5">
@@ -178,7 +217,7 @@ export const MathKeypad: React.FC<MathKeypadProps> = ({
                   aria-label={`Select unit ${unit}`}
                   data-testid={`math-unit-${unit}`}
                   onClick={() => onAction({ type: 'select-unit', unit })}
-                  className={`flex min-h-[36px] sm:min-h-[38px] items-center justify-center truncate rounded-lg border px-1.5 font-mono text-[12px] sm:text-[13px] font-bold transition-all duration-100 active:translate-y-[1px] disabled:opacity-50 select-none ${
+                  className={`flex min-h-[38px] touch-manipulation items-center justify-center truncate rounded-lg border px-1.5 font-mono text-[12px] font-bold transition-all duration-100 active:translate-y-[1px] disabled:opacity-50 select-none sm:text-[13px] ${
                     isSelected
                       ? 'border-[#1E534E] bg-[#225D58] text-[#FBF7F0] shadow-[0_1px_0_rgba(22,54,78,0.16)]'
                       : 'border-[#CBBCA4] bg-[#FBF7F0] text-[#16364E] hover:border-[#225D58] hover:bg-[#E4EFEA]'
