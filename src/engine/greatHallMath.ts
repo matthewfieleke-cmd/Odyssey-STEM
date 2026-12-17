@@ -27,7 +27,7 @@ export const HALL_ARCHWAY_X = 7.2; // Left (-7.2m) & Right (+7.2m) open Gothic p
 export const HALL_PIER_X_ABS = 6.6;
 export const HALL_PIER_Z_POSITIONS = [3.1, 0.5, -6.5, -20.5, -34.5, -48.5, -62.5] as const;
 export const HALL_PIER_COLLISION_RADIUS_M = 1.74;
-export const HALL_BAY_OPENING_HALF_WIDTH_Z = 4.25;
+export const HALL_BAY_OPENING_HALF_WIDTH_Z = 2.45;
 
 /** Tears of the Kingdom brisk traversal speeds (m/s) + legacy constant for compatibility. */
 export const TOTK_JOG_MPS = 4.4;
@@ -338,9 +338,9 @@ export function computeTotkSphericalCamera(
     camZ = clamped.z;
   }
 
-  // Elevated cathedral horizon gaze (`pitch + 0.042`) frames Bay 0's pointed arch peak, ornate Gothic gables,
-  // foreground two-tier chandeliers, and soaring pointed vault ribs inside 16:9 while grounding Odysseus like 0:55
-  const effectiveRayPitch = clampHall(pitch + 0.042, -1.02, 1.32);
+  // Elevated cathedral horizon gaze (`pitch + 0.072`) frames the tall 7.75m rounded Gothic arch crowns,
+  // ornate carved filigree gables, foreground two-tier chandeliers, and soaring vault ribs inside 16:9 like 0:55
+  const effectiveRayPitch = clampHall(pitch + 0.072, -1.02, 1.32);
   const rayDist = 15.85;
   const cosP = Math.cos(effectiveRayPitch);
   const sinP = Math.sin(effectiveRayPitch);
@@ -411,7 +411,7 @@ export function clampToGreatHallFloor(
   // Trigger room entry ONLY when Odysseus purposefully steps across the actual golden archway sill (|x| >= 6.38m),
   // allowing him to walk freely right up beside any archway (|x| = 5.55..6.30m) under 100% manual control!
   const insidePortalArchway =
-    matchedBay && Math.abs(clampedX) >= 6.38 && Math.abs(clampedZ - matchedBay.worldZ) <= 4.05
+    matchedBay && Math.abs(clampedX) >= 6.38 && Math.abs(clampedZ - matchedBay.worldZ) <= 2.45
       ? matchedBay
       : null;
 
@@ -945,9 +945,9 @@ export function resolveAimedArchway(
       (arch.side === 'right' && lookDirX > 0.34);
     const readyForScrollEntry =
       facingOutward &&
-      dist <= 4.8 &&
+      dist <= 4.5 &&
       Math.abs(wizardX) >= 4.75 &&
-      Math.abs(wizardZ - arch.worldZ) <= 4.05 &&
+      Math.abs(wizardZ - arch.worldZ) <= 2.45 &&
       angleRad <= 0.56;
 
     const score = focusStrength01 + (readyForScrollEntry ? 0.35 : 0);
@@ -1423,8 +1423,8 @@ export function stepGreatHallState(
     : clampHall(state.walkSpeedMps / (TOTK_JOG_MPS * 0.72), 0, 1);
 
   // 5. Tears of the Kingdom floor-safe spherical camera (unbounded 360° yaw + -58°..+72° pitch)
-  const baseFollowDist = isPortrait ? 4.85 : 5.22;
-  const baseCamHeight = isPortrait ? 1.72 : 1.56;
+  const baseFollowDist = isPortrait ? 4.85 : 5.25;
+  const baseCamHeight = isPortrait ? 1.72 : 1.54;
   const walkCamBob = reducedMotion
     ? 0
     : Math.abs(Math.sin(state.stridePhaseRad)) * (0.022 + state.sprintBlend01 * 0.014) * strideAmplitude01;
@@ -1447,7 +1447,7 @@ export function stepGreatHallState(
     }),
   });
 
-  const baseFov = isPortrait ? 66 : 50;
+  const baseFov = isPortrait ? 66 : 52;
   const speedFovKick = clampHall(state.walkSpeedMps * 0.55, 0, 3.2) + state.sprintBlend01 * 3.8;
   const glideFovKick = crossingBloom01 * 4.5;
   const fovDeg = baseFov + speedFovKick + glideFovKick;

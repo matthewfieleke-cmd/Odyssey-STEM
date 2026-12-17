@@ -15,12 +15,17 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { SubjectId } from '../types/curriculum';
 import {
+  CATHEDRAL_ARCH_APEX_Y,
+  CATHEDRAL_ARCH_HALF_W,
+  CATHEDRAL_ARCH_SPRING_Y,
   batchMergeStaticGroupByMaterial,
   createFilmMatchedChandelierGeometries,
   createInnerPortalGoldRimGeometry,
   createOrnateGothicBayTraceryGeometries,
+  createOrnateGothicPierCapitalGeometry,
   createPointedArchPortalVistaGeometry,
   createSoaringGothicVaultGeometry,
+  traceRoundedGothicArchPath,
 } from './greatHallCathedralGeometry';
 import {
   GREAT_HALL_ARCHWAYS,
@@ -111,6 +116,8 @@ export interface GreatHallMaterialUrls {
   gothicAshlarStone: string;
   weatheredOakWood: string;
   farStainedGlassApse: string;
+  gothicFiligreeStone?: string;
+  gothicFlutedColumnStone?: string;
 }
 
 export interface GreatHallWebglStageOptions {
@@ -832,12 +839,45 @@ export function mountGreatHallWebglStage(
     })
   );
 
-  const darkTraceryRecessMat = track(
+  // Warm shadowed Cotswold limestone cavetto recess between nested archivolts (zero harsh black boxes!)
+  const warmTraceryRecessMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x1c150f,
-      roughness: 0.92,
+      color: 0x7a6852,
+      emissive: 0x1a1209,
+      emissiveIntensity: 0.14,
+      roughness: 0.86,
       metalness: 0.03,
-      envMapIntensity: 0.1,
+      envMapIntensity: 0.22,
+    })
+  );
+
+  // Bespoke high-craft carved Gothic limestone filigree material for the ornate gable & spandrel stonework
+  const filigreeStoneMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xf4e8d4,
+      map: stoneMicro.fallbackAlbedo,
+      bumpMap: isSoftwareGl ? null : stoneMicro.bump,
+      bumpScale: 0.065,
+      emissive: 0x261b0e,
+      emissiveIntensity: 0.16,
+      roughness: 0.64,
+      metalness: 0.05,
+      envMapIntensity: 0.44,
+    })
+  );
+
+  // Carved fluted Gothic compound-pier limestone material matching the film's ornate clustered columns
+  const flutedPierMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xf1e5cf,
+      map: stoneMicro.fallbackAlbedo,
+      bumpMap: isSoftwareGl ? null : stoneMicro.bump,
+      bumpScale: 0.055,
+      emissive: 0x22170c,
+      emissiveIntensity: 0.14,
+      roughness: 0.66,
+      metalness: 0.04,
+      envMapIntensity: 0.42,
     })
   );
 
@@ -918,6 +958,93 @@ export function mountGreatHallWebglStage(
     englishOakMat.needsUpdate = true;
     requestRender();
   });
+
+  // Helper: build a crisp luminance bump map from a loaded stone photograph for true GPU micro-relief
+  const buildLuminanceBumpTexture = (
+    img: HTMLImageElement,
+    repeatX: number,
+    repeatY: number,
+    wrapMode: THREE.Wrapping
+  ): THREE.CanvasTexture | null => {
+    const bw = 512;
+    const bh = 512;
+    const c = document.createElement('canvas');
+    c.width = bw;
+    c.height = bh;
+    const cx = c.getContext('2d');
+    if (!cx) return null;
+    cx.drawImage(img, 0, 0, bw, bh);
+    const id = cx.getImageData(0, 0, bw, bh);
+    const d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = Math.min(255, Math.max(0, Math.round(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114)));
+      d[i] = lum;
+      d[i + 1] = lum;
+      d[i + 2] = lum;
+    }
+    cx.putImageData(id, 0, 0);
+    const bTex = new THREE.CanvasTexture(c);
+    bTex.wrapS = wrapMode;
+    bTex.wrapT = wrapMode;
+    bTex.repeat.set(repeatX, repeatY);
+    bTex.anisotropy = maxAniso;
+    return bTex;
+  };
+
+  if (hallTextureUrls.gothicFiligreeStone) {
+    const filImg = new Image();
+    filImg.crossOrigin = 'anonymous';
+    filImg.onload = () => {
+      if (disposed) return;
+      const tex = new THREE.Texture(filImg);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.anisotropy = maxAniso;
+      tex.needsUpdate = true;
+      track(tex);
+      filigreeStoneMat.map = tex;
+      if (!isSoftwareGl) {
+        const bTex = buildLuminanceBumpTexture(filImg, 1, 1, THREE.ClampToEdgeWrapping);
+        if (bTex) {
+          track(bTex);
+          filigreeStoneMat.bumpMap = bTex;
+          filigreeStoneMat.bumpScale = 0.088;
+        }
+      }
+      filigreeStoneMat.needsUpdate = true;
+      requestRender();
+    };
+    filImg.src = hallTextureUrls.gothicFiligreeStone;
+  }
+
+  if (hallTextureUrls.gothicFlutedColumnStone) {
+    const colImg = new Image();
+    colImg.crossOrigin = 'anonymous';
+    colImg.onload = () => {
+      if (disposed) return;
+      const tex = new THREE.Texture(colImg);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(1.5, 2.6);
+      tex.anisotropy = maxAniso;
+      tex.needsUpdate = true;
+      track(tex);
+      flutedPierMat.map = tex;
+      if (!isSoftwareGl) {
+        const bTex = buildLuminanceBumpTexture(colImg, 1.5, 2.6, THREE.RepeatWrapping);
+        if (bTex) {
+          track(bTex);
+          flutedPierMat.bumpMap = bTex;
+          flutedPierMat.bumpScale = 0.072;
+        }
+      }
+      flutedPierMat.needsUpdate = true;
+      requestRender();
+    };
+    colImg.src = hallTextureUrls.gothicFlutedColumnStone;
+  }
 
   const wroughtIronMat = track(
     new THREE.MeshStandardMaterial({
@@ -1178,8 +1305,7 @@ export function mountGreatHallWebglStage(
   const colonnetteGeo = track(new THREE.CylinderGeometry(0.11, 0.12, 12.1, 8));
   const vaultShaftGeo = track(new THREE.CylinderGeometry(0.115, 0.125, 12.35, 8));
   const annuletBandGeo = track(new THREE.BoxGeometry(0.68, 0.14, 1.16));
-  const capitalGeo = track(new THREE.CylinderGeometry(0.74, 0.44, 0.68, 8));
-  const capitalAbacusGeo = track(new THREE.BoxGeometry(0.92, 0.16, 1.34));
+  const ornateCapGeo = track(createOrnateGothicPierCapitalGeometry());
   const sconceBracketGeo = track(new THREE.BoxGeometry(0.32, 0.06, 0.06));
   const sconceBraceGeo = track(new THREE.TorusGeometry(0.13, 0.022, 6, 12, Math.PI));
   const sconceCupGeo = track(new THREE.CylinderGeometry(0.11, 0.048, 0.19, 8));
@@ -1199,7 +1325,7 @@ export function mountGreatHallWebglStage(
   const ribRightGeo = track(new THREE.TubeGeometry(ribCurveRight, 16, 0.19, 7, false));
   const bossGeo = track(new THREE.CylinderGeometry(0.34, 0.34, 0.18, 10));
 
-  const PIER_ARCADE_X = 7.08;
+  const PIER_ARCADE_X = 7.20;
   for (const pz of pierZPositions) {
     for (const sideSign of [-1, 1] as const) {
       const pierGroup = new THREE.Group();
@@ -1213,41 +1339,44 @@ export function mountGreatHallWebglStage(
       plinthHigh.position.set(inwardDir * 0.14, 0.62, 0);
       pierGroup.add(plinthLow, plinthHigh);
 
-      // Sleek compound Gothic pier core & bundled respond shafts (`|x_inner| ≈ 6.86m`)
-      const core = new THREE.Mesh(mainPierGeo, pierStoneMat);
+      // Sleek fluted compound Gothic pier core & bundled respond shafts (`|x_inner| ≈ 6.92m`)
+      const core = new THREE.Mesh(mainPierGeo, flutedPierMat);
       core.position.y = 6.85;
       core.castShadow = !isSoftwareGl;
       core.receiveShadow = !isSoftwareGl;
       pierGroup.add(core);
 
       const shaftOffsets: Array<[number, number]> = [
-        [inwardDir * 0.16, 0.42],
-        [inwardDir * 0.16, -0.42],
+        [inwardDir * 0.14, 0.42],
+        [inwardDir * 0.14, -0.42],
         [0, 0.54],
         [0, -0.54],
       ];
       for (const [ox, oz] of shaftOffsets) {
-        const col = new THREE.Mesh(colonnetteGeo, trimStoneMat);
+        const col = new THREE.Mesh(colonnetteGeo, flutedPierMat);
         col.position.set(ox, 6.82, oz);
         pierGroup.add(col);
       }
 
       const vShaft = new THREE.Mesh(vaultShaftGeo, trimStoneMat);
-      vShaft.position.set(inwardDir * 0.20, 6.95, 0);
+      vShaft.position.set(inwardDir * 0.16, 6.95, 0);
       pierGroup.add(vShaft);
 
-      // Mid-height Gothic shaft-ring annulets tying pier shafts into the archway springline & triforium cornice
-      for (const ay of [3.82, 8.64]) {
+      // Mid-height Gothic shaft-ring annulets tying pier shafts into the rounded archway springline (`y = 5.20m`)
+      for (const ay of [5.20, 7.60]) {
         const annulet = new THREE.Mesh(annuletBandGeo, trimStoneMat);
         annulet.position.set(inwardDir * 0.08, ay, 0);
         pierGroup.add(annulet);
       }
 
-      const cap = new THREE.Mesh(capitalGeo, trimStoneMat);
-      cap.position.set(inwardDir * 0.10, 12.68, 0);
-      const abacus = new THREE.Mesh(capitalAbacusGeo, trimStoneMat);
-      abacus.position.set(inwardDir * 0.10, 13.04, 0);
-      pierGroup.add(cap, abacus);
+      // Ornate sculpted Corinthian/foliate arcade capital (`y = 7.65..8.97m`) crowning the pier beside each arch crown
+      const arcadeCap = new THREE.Mesh(ornateCapGeo, trimStoneMat);
+      arcadeCap.position.set(inwardDir * 0.08, 7.65, 0);
+      // Upper vault-springing ornate capital crown (`y = 11.95..13.27m`) catching the cathedral vault ribs
+      const vaultCap = new THREE.Mesh(ornateCapGeo, trimStoneMat);
+      vaultCap.position.set(inwardDir * 0.08, 11.95, 0);
+      vaultCap.scale.set(0.92, 0.94, 0.92);
+      pierGroup.add(arcadeCap, vaultCap);
 
       // Ornate wrought-iron & antique-brass Gothic torch sconce on each pier face
       const bracket = new THREE.Mesh(sconceBracketGeo, wroughtIronMat);
@@ -1302,10 +1431,10 @@ export function mountGreatHallWebglStage(
     })
   );
 
-  const clerestorySidePaneGeo = track(new THREE.PlaneGeometry(1.48, 1.72));
-  const clerestorySideArchGeo = track(new THREE.CircleGeometry(0.74, 12, 0, Math.PI));
-  const clerestoryCenterPaneGeo = track(new THREE.PlaneGeometry(1.68, 2.08));
-  const clerestoryCenterArchGeo = track(new THREE.CircleGeometry(0.84, 12, 0, Math.PI));
+  const clerestorySidePaneGeo = track(new THREE.PlaneGeometry(1.40, 1.52));
+  const clerestorySideArchGeo = track(new THREE.CircleGeometry(0.70, 12, 0, Math.PI));
+  const clerestoryCenterPaneGeo = track(new THREE.PlaneGeometry(1.58, 1.62));
+  const clerestoryCenterArchGeo = track(new THREE.CircleGeometry(0.79, 12, 0, Math.PI));
   const sunbeamTex = track(createFeatheredSunbeamTexture());
   const sunbeamGeo = track(new THREE.PlaneGeometry(5.6, 16.5));
   const sunbeamMat = track(
@@ -1330,13 +1459,13 @@ export function mountGreatHallWebglStage(
     xRibGroup.add(centerBoss);
     staticArchGroup.add(xRibGroup);
 
-    // Triplet Clerestory Stained-Glass Lancet Windows aligned 1-to-1 with the carved stone mullions
+    // Triplet Clerestory Stained-Glass Lancet Windows aligned 1-to-1 with the carved stone mullions beneath the formeret
     for (const sideSign of [-1, 1] as const) {
       const glassMat = sideSign === 1 ? rightClerestoryMat : leftClerestoryMat;
-      for (const zOff of [-3.55, 0, 3.55]) {
+      for (const zOff of [-3.15, 0, 3.15]) {
         const isCenter = zOff === 0;
         const winGroup = new THREE.Group();
-        winGroup.position.set(sideSign * 7.06, isCenter ? 11.28 : 11.1, bz + zOff);
+        winGroup.position.set(sideSign * 7.06, isCenter ? 11.72 : 11.12, bz + zOff);
         winGroup.rotation.y = sideSign === -1 ? Math.PI * 0.5 : -Math.PI * 0.5;
 
         const pane = new THREE.Mesh(
@@ -1347,7 +1476,7 @@ export function mountGreatHallWebglStage(
           isCenter ? clerestoryCenterArchGeo : clerestorySideArchGeo,
           glassMat
         );
-        topArch.position.y = isCenter ? 1.04 : 0.86;
+        topArch.position.y = isCenter ? 0.81 : 0.76;
         winGroup.add(pane, topArch);
         staticArchGroup.add(winGroup);
       }
@@ -1373,7 +1502,7 @@ export function mountGreatHallWebglStage(
     const vDado = new THREE.Mesh(vestibuleDadoGeo, cathedralOakMat);
     vDado.position.set(sideSign * 6.92, 1.18, -1.55);
     const vCornice = new THREE.Mesh(vestibuleCorniceGeo, trimStoneMat);
-    vCornice.position.set(sideSign * 6.88, 8.64, -1.55);
+    vCornice.position.set(sideSign * 6.88, 9.48, -1.55);
     staticArchGroup.add(vWall, vDado, vCornice);
 
     const glassMat = sideSign === 1 ? rightClerestoryMat : leftClerestoryMat;
@@ -1400,7 +1529,7 @@ export function mountGreatHallWebglStage(
     staticArchGroup.add(vRibGroup);
   }
 
-  // ── 4. Eight High-Gothic Pointed Portals + Ornate Spandrel/Gable Tracery + All-8 Clear Vistas ─
+  // ── 4. Eight Tall, Slender, Gracefully Rounded High-Gothic Portals + Intricate Filigree Gables ─
   const bayWallShape = new THREE.Shape();
   bayWallShape.moveTo(-7.0, 0);
   bayWallShape.lineTo(7.0, 0);
@@ -1408,15 +1537,15 @@ export function mountGreatHallWebglStage(
   bayWallShape.lineTo(-7.0, 13.75);
   bayWallShape.closePath();
 
-  // Graceful tall pointed High-Gothic lancet archway opening (`±4.46m = 8.92m` wide × `6.50m` tall)
-  // rising from `y = 2.96m` springline to a crisp Gothic point so Bay 0..3 arch peaks match 0:55!
+  // Tall, slender, gracefully rounded High-Gothic archway opening (`±3.35m = 6.70m` wide × `7.75m` tall,
+  // `springY = 4.92m`) matching the `0:55` intro film arch silhouette 1-to-1!
   const archHole = new THREE.Path();
-  archHole.moveTo(-4.46, 0);
-  archHole.lineTo(4.46, 0);
-  archHole.lineTo(4.46, 2.96);
-  archHole.quadraticCurveTo(3.08, 5.36, 0, 6.50);
-  archHole.quadraticCurveTo(-3.08, 5.36, -4.46, 2.96);
-  archHole.closePath();
+  traceRoundedGothicArchPath(
+    archHole,
+    CATHEDRAL_ARCH_HALF_W,
+    CATHEDRAL_ARCH_SPRING_Y,
+    CATHEDRAL_ARCH_APEX_Y
+  );
   bayWallShape.holes.push(archHole);
 
   const bayWallExtrudeGeo = track(
@@ -1427,7 +1556,7 @@ export function mountGreatHallWebglStage(
       steps: 1,
       bevelSize: 0.032,
       bevelThickness: 0.032,
-      curveSegments: 16,
+      curveSegments: 22,
     })
   );
   const uvAttr = bayWallExtrudeGeo.attributes.uv;
@@ -1438,13 +1567,14 @@ export function mountGreatHallWebglStage(
 
   const bayTraceryGeos = createOrnateGothicBayTraceryGeometries();
   track(bayTraceryGeos.stoneGeo);
-  track(bayTraceryGeos.darkRecessGeo);
+  track(bayTraceryGeos.filigreePanelGeo);
+  track(bayTraceryGeos.warmRecessGeo);
 
-  const thresholdStepGeo = track(new THREE.BoxGeometry(0.92, 0.055, 9.04));
-  const innerPortalGoldRimGeo = track(createInnerPortalGoldRimGeometry(4.42, 2.94, 3.04, 5.32, 6.44));
-  const neonIconPlaneGeo = track(new THREE.PlaneGeometry(1.88, 1.88));
-  const pointedVistaGeo = track(createPointedArchPortalVistaGeometry(4.62, 2.98, 3.18, 5.42, 6.56));
-  const floorReflectionPoolGeo = track(new THREE.PlaneGeometry(6.6, 9.2));
+  const thresholdStepGeo = track(new THREE.BoxGeometry(0.92, 0.055, 6.16));
+  const innerPortalGoldRimGeo = track(createInnerPortalGoldRimGeometry());
+  const neonIconPlaneGeo = track(new THREE.PlaneGeometry(1.78, 1.78));
+  const pointedVistaGeo = track(createPointedArchPortalVistaGeometry());
+  const floorReflectionPoolGeo = track(new THREE.PlaneGeometry(6.2, 7.0));
 
   const goldenRimMats = new Map<SubjectId, THREE.MeshStandardMaterial>();
   const neonIconMats = new Map<SubjectId, THREE.MeshBasicMaterial>();
@@ -1466,10 +1596,13 @@ export function mountGreatHallWebglStage(
     const ornateStoneMesh = new THREE.Mesh(bayTraceryGeos.stoneGeo, trimStoneMat);
     ornateStoneMesh.rotation.y = bayRotY;
     ornateStoneMesh.position.x = -sideSign * 0.08;
-    const ornateRecessMesh = new THREE.Mesh(bayTraceryGeos.darkRecessGeo, darkTraceryRecessMat);
+    const ornateFiligreeMesh = new THREE.Mesh(bayTraceryGeos.filigreePanelGeo, filigreeStoneMat);
+    ornateFiligreeMesh.rotation.y = bayRotY;
+    ornateFiligreeMesh.position.x = -sideSign * 0.08;
+    const ornateRecessMesh = new THREE.Mesh(bayTraceryGeos.warmRecessGeo, warmTraceryRecessMat);
     ornateRecessMesh.rotation.y = bayRotY;
     ornateRecessMesh.position.x = -sideSign * 0.08;
-    archGroup.add(ornateStoneMesh, ornateRecessMesh);
+    archGroup.add(ornateStoneMesh, ornateFiligreeMesh, ornateRecessMesh);
 
     // Single merged molten-gold inner portal rim (`#FFD67A`) per archway (`dynamic = true` for individual focus pulse)
     const goldRimMat = track(
@@ -1487,7 +1620,8 @@ export function mountGreatHallWebglStage(
     archGroup.add(portalGoldRimMesh);
     goldenRimMats.set(arch.subjectId, goldRimMat);
 
-    // Pure glowing cyan neon holographic subject icon floating clearly in the upper Gothic arch (`y = 4.16m`)
+    // Pure glowing cyan neon holographic subject icon floating clearly inside the upper rounded arch crown
+    // (`y = 5.32m`, strictly parallel to the archway plane with `0.22m` depth clearance ahead of `vistaAlcove` so it NEVER clips!)
     const iconTex = track(createPortalNeonIconTexture(arch.iconId, maxAniso));
     const iconMat = track(
       new THREE.MeshBasicMaterial({
@@ -1500,8 +1634,9 @@ export function mountGreatHallWebglStage(
       })
     );
     const iconMesh = new THREE.Mesh(neonIconPlaneGeo, iconMat);
-    iconMesh.position.set(-sideSign * 0.06, 4.16, 0);
-    iconMesh.rotation.y = sideSign === -1 ? Math.PI * 0.36 : -Math.PI * 0.36;
+    iconMesh.position.set(-sideSign * 0.08, 5.55, 0);
+    iconMesh.rotation.y = bayRotY;
+    iconMesh.renderOrder = 4;
     iconMesh.userData.dynamic = true;
     archGroup.add(iconMesh);
     neonIconMats.set(arch.subjectId, iconMat);
@@ -1541,7 +1676,7 @@ export function mountGreatHallWebglStage(
     archGroup.add(spillPlane);
     thresholdSpillMats.set(arch.subjectId, spillMat);
 
-    // Threshold-Plane Pointed-Arch 3D Subject World Vista (`x = sideSign * 0.08m`, right behind the golden rim)
+    // Threshold-Plane Rounded-Arch 3D Subject World Vista (`x = sideSign * 0.14m`, cleanly `0.22m` behind the glowing icon!)
     const chamberTexUrl = chamberImageUrls[arch.subjectId];
     const mirror = chamberMirrorX?.[arch.subjectId] ?? 1;
     const cacheKey = `${arch.subjectId}:${chamberTexUrl}:${mirror}`;
@@ -1594,8 +1729,8 @@ export function mountGreatHallWebglStage(
     }
 
     const vistaAlcove = new THREE.Mesh(pointedVistaGeo, vistaMat);
-    vistaAlcove.position.set(sideSign * 0.08, 0, 0);
-    vistaAlcove.rotation.y = sideSign === -1 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    vistaAlcove.position.set(sideSign * 0.14, 0, 0);
+    vistaAlcove.rotation.y = bayRotY;
     vistaAlcove.userData.dynamic = true;
     archGroup.add(vistaAlcove);
 
@@ -1609,12 +1744,12 @@ export function mountGreatHallWebglStage(
   track(chandGeos.waxGeo);
   track(chandGeos.flameGeo);
 
-  // Framed 100% inside the 16:9 viewport matching the exact 0:55 film chandelier lanes (`x = ±4.12m, y = 5.08m`)
+  // Harmoniously framed inside the 16:9 viewport alongside the taller `7.75m` rounded archways & ornate gables
   const chandelierZonesZ = [-14.8, -28.2, -41.5, -54.8];
   for (const cz of chandelierZonesZ) {
     for (const sideSign of [-1, 1] as const) {
-      const cx = sideSign * 4.12;
-      const cy = 5.08;
+      const cx = sideSign * 4.05;
+      const cy = 6.18;
       const chand = new THREE.Group();
       chand.position.set(cx, cy, cz);
 
@@ -1852,7 +1987,7 @@ export function mountGreatHallWebglStage(
     arch: GreatHallArchwaySpec
   ): boolean => {
     const onSide = arch.side === 'left' ? wx <= -4.45 : wx >= 4.45;
-    return onSide && Math.abs(wz - arch.worldZ) <= 4.05;
+    return onSide && Math.abs(wz - arch.worldZ) <= 2.45;
   };
 
   let renderInFlight = false;
@@ -2568,7 +2703,7 @@ export function mountGreatHallWebglStage(
       if (iconMesh) {
         const s = 1 + focus * 0.14;
         const bob = reduced ? 0 : Math.sin(navState.timeSec * 1.9 + i * 0.9) * 0.05;
-        iconMesh.position.y = 4.18 + bob;
+        iconMesh.position.y = 5.55 + bob;
         iconMesh.scale.set(s, s, 1);
       }
       const sm = thresholdSpillMats.get(spec.subjectId);
@@ -2587,7 +2722,7 @@ export function mountGreatHallWebglStage(
       const spec = GREAT_HALL_ARCHWAYS[i];
       const slot = portalsBuffer[i];
       const sideSign = spec.side === 'left' ? -1 : 1;
-      _projVec.set(spec.worldX - sideSign * 0.08, 4.18, spec.worldZ);
+      _projVec.set(spec.worldX - sideSign * 0.08, 3.65, spec.worldZ);
       const dist = Math.hypot(
         spec.worldX - navState.wizardX,
         spec.worldZ - navState.wizardZ

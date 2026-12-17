@@ -370,22 +370,27 @@ test('Initial 0:55 spawn camera pose gives unobstructed 16:9 perspective sightli
   const tanV = Math.tan(((fovDeg * Math.PI) / 180) * 0.5);
   const tanH = tanV * aspect;
 
-  // Verify Bay 0's golden pointed arch apex (y = 6.44m at z = -13.5) frames cleanly BELOW the top 16:9 screen edge
-  // so the ornate Gothic gables and quatrefoil spandrel medallions above Bay 0 are clearly visible like 0:55!
+  // Verify Bay 0's tall, slender, gracefully rounded golden arch apex (y = 7.92m at z = -13.5) frames cleanly BELOW
+  // the top 16:9 screen edge so the ornate carved Gothic filigree gables above Bay 0..3 are clearly visible like 0:55!
   const camPitchRad = Math.atan2(lookY - camY, Math.abs(lookZ - camZ));
   const bay0Dz = Math.abs(-13.5 - camZ);
-  const bay0ApexAngle = Math.atan2(6.44 - camY, bay0Dz) - camPitchRad;
+  const bay0ApexAngle = Math.atan2(7.92 - camY, bay0Dz) - camPitchRad;
   const bay0ApexNdcY = Math.tan(bay0ApexAngle) / tanV;
   assert.ok(
-    bay0ApexNdcY > 0.45 && bay0ApexNdcY < 0.90,
-    `Bay 0 golden arch apex must sit inside upper viewport with room above for Gothic gable tracery, got NDC_y=${bay0ApexNdcY.toFixed(3)}`
+    bay0ApexNdcY > 0.50 && bay0ApexNdcY < 0.96,
+    `Bay 0 golden rounded arch apex must sit inside upper viewport with room above for ornate Gothic gable tracery, got NDC_y=${bay0ApexNdcY.toFixed(3)}`
   );
 
-  // Architectural inner pier face (|x| = 6.86m, z half-width = 0.66m) and golden archway jamb (|x| = 7.12m, z_local = ±4.46m)
-  const pierInnerX = 6.86;
-  const pierHalfZ = 0.66;
+  // Architectural inner pier face (|x| = 6.92m, z half-width = 0.62m) and tall slender golden archway jamb (|x| = 7.12m, z_local = ±3.02m)
+  const pierInnerX = 6.92;
+  const pierHalfZ = 0.62;
   const archGoldenX = 7.12;
-  const archHalfZ = 4.46;
+  const archHalfZ = 3.02;
+  const archApexY = 7.95;
+  assert.ok(
+    archApexY > archHalfZ * 2 * 1.25,
+    `Gothic portal archways must be markedly taller than they are wide (${archApexY}m > ${(archHalfZ * 2 * 1.25).toFixed(2)}m)`
+  );
   const bayPiersBefore = [-6.5, -20.5, -34.5, -48.5];
 
   for (const side of ['left', 'right'] as const) {

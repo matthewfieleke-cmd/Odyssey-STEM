@@ -9,6 +9,8 @@ import type { SubjectId } from '../types/curriculum';
 import hallLimestoneFlagstonesImg from '../assets/images/hall_limestone_flagstones_1797172413368.jpg';
 import hallGothicAshlarStoneImg from '../assets/images/hall_gothic_ashlar_stone_1797172411983.jpg';
 import hallWeatheredOakWoodImg from '../assets/images/hall_weathered_oak_wood_1797172414723.jpg';
+import hallGothicFiligreeStoneImg from '../assets/images/gothic_filigree_limestone_1797473573631.jpg';
+import hallGothicFlutedColumnStoneImg from '../assets/images/gothic_fluted_capital_stone_1797473575330.jpg';
 import vistaBigHistoryPyramidsImg from '../assets/images/vista_bighistory_pyramids_1797182962930.jpg';
 import vistaChemistryCrystalsImg from '../assets/images/vista_chemistry_crystals_1797182963322.jpg';
 import vistaEeLightningPeaksImg from '../assets/images/vista_ee_lightning_peaks_1797182965383.jpg';
@@ -29,6 +31,8 @@ export interface GreatHallTextureUrls {
   gothicAshlarStone: string;
   weatheredOakWood: string;
   farStainedGlassApse: string;
+  gothicFiligreeStone?: string;
+  gothicFlutedColumnStone?: string;
 }
 
 /**
@@ -67,6 +71,8 @@ export const GREAT_HALL_TEXTURE_URLS: GreatHallTextureUrls = {
   gothicAshlarStone: hallGothicAshlarStoneImg,
   weatheredOakWood: hallWeatheredOakWoodImg,
   farStainedGlassApse: resolveBuiltInAssetUrl('assets/hall_055_apse.jpg'),
+  gothicFiligreeStone: hallGothicFiligreeStoneImg,
+  gothicFlutedColumnStone: hallGothicFlutedColumnStoneImg,
 };
 
 /**
