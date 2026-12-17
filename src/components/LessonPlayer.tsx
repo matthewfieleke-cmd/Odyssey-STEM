@@ -786,18 +786,19 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
         </div>
       </header>
 
-      {/* Paginated Slide Stage (Full-width fit on prose/checks; native 1.0x scroll for interactive workbenches in phone landscape) */}
+      {/* Paginated Zero-Scroll Slide Stage (full-width fit on every slide across portrait, landscape, and desktop) */}
       <NoScrollSlideViewport
         slideKey={activeSlide.id}
         maxWidthClass={
-          activeSlide.kind === 'step-explore' ||
-          activeSlide.kind === 'intro-overview'
-            ? 'max-w-5xl'
-            : 'max-w-4xl'
+          isMobileLandscape
+            ? 'max-w-none'
+            : activeSlide.kind === 'step-explore' ||
+                activeSlide.kind === 'intro-overview'
+              ? 'max-w-5xl'
+              : 'max-w-4xl'
         }
         fillHeight={activeSlide.kind !== 'step-explore'}
         fillWidth={true}
-        allowVerticalScroll={isMobileLandscape && activeSlide.kind === 'step-explore'}
         compactPadding={isMobileLandscape}
         animationClass={animClass}
       >
@@ -1085,82 +1086,138 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
 
           {/* STEP EXPLORE SLIDE (DEDICATED INTERACTIVE WORKBENCH / SIMULATION) */}
           {activeSlide.kind === 'step-explore' && currentStep && (
-            <article className={`min-w-0 w-full ${isMobileLandscape ? 'space-y-1.5' : 'space-y-2'}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                <div className="min-w-0">
-                  <div className="font-mono text-[11px] font-semibold text-[#225D58]">
-                    {currentStep.phase}
-                    {activeStepGuide
-                      ? ` · ${activeStepGuide.principleAnchorTitle}`
-                      : ''}
-                  </div>
-                  <h1
-                    className={`text-balance font-display font-bold leading-snug text-[#16364E] ${
-                      isMobileLandscape ? 'text-[15px]' : 'text-base sm:text-xl'
-                    }`}
-                  >
-                    <RichText text={currentStep.title} />
-                  </h1>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {activeProfessorNote && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveSheet('deeper')}
-                      className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#CBBCA4] bg-[#FBF7F0] px-2.5 text-xs font-semibold text-[#16364E] hover:border-[#225D58] whitespace-nowrap shrink-0"
-                    >
-                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#225D58]" aria-hidden="true" />
-                      <span>Deeper</span>
-                    </button>
-                  )}
-                  {activeHowWeKnow && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveSheet('evidence')}
-                      className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#CBBCA4] bg-[#FBF7F0] px-2.5 text-xs font-semibold text-[#16364E] hover:border-[#D95826] whitespace-nowrap shrink-0"
-                    >
-                      <FileText className="h-3.5 w-3.5 shrink-0 text-[#B84316]" aria-hidden="true" />
-                      <span>Evidence</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {(() => {
-                const exploreGoal = getExploreGoal(currentStep.id);
-                return (
-                  <div className={`px-1 ${isMobileLandscape ? 'space-y-0.5' : 'space-y-1'}`}>
-                    {exploreGoal && (
-                      <p
-                        data-testid="explore-slide-goal"
-                        className={`leading-snug text-[#16364E] ${
-                          isMobileLandscape ? 'text-[11.5px]' : 'text-[12.5px] sm:text-sm'
-                        }`}
-                      >
-                        <strong className="font-semibold text-[#225D58]">Goal: </strong>
-                        <RichText text={exploreGoal} />
-                      </p>
-                    )}
-                    <p
-                      className={`leading-snug text-[#476072] ${
-                        isMobileLandscape ? 'text-[11.5px]' : 'text-xs sm:text-[13.5px]'
+            <article
+              data-testid="step-explore-article"
+              className={
+                isMobileLandscape && currentStep.widget
+                  ? 'grid min-w-0 w-full grid-cols-[minmax(210px,24%)_minmax(0,1fr)] items-center gap-3'
+                  : 'min-w-0 w-full space-y-2'
+              }
+            >
+              <div
+                className={
+                  isMobileLandscape && currentStep.widget
+                    ? 'flex min-w-0 flex-col gap-2.5 rounded-2xl border border-[#D4C6B0] bg-[#FBF7F0] p-3.5'
+                    : 'space-y-1.5'
+                }
+              >
+                <div
+                  className={
+                    isMobileLandscape && currentStep.widget
+                      ? 'space-y-1.5'
+                      : 'flex flex-wrap items-center justify-between gap-2 px-1'
+                  }
+                >
+                  <div className="min-w-0">
+                    <div className="font-mono text-[11px] font-semibold text-[#225D58]">
+                      {currentStep.phase}
+                      {activeStepGuide
+                        ? ` · ${activeStepGuide.principleAnchorTitle}`
+                        : ''}
+                    </div>
+                    <h1
+                      className={`text-balance font-display font-bold leading-snug text-[#16364E] ${
+                        isMobileLandscape ? 'mt-0.5 text-lg' : 'text-base sm:text-xl'
                       }`}
                     >
-                      <RichText text={currentStep.prompt} />
-                      {!exploreGoal && activeStepGuide && currentStep.prompt.length < 135 && (
-                        <span className="text-[#225D58]">
-                          {' '}
-                          <RichText text={activeStepGuide.coachBridge} />
-                        </span>
-                      )}
-                    </p>
+                      <RichText text={currentStep.title} />
+                    </h1>
                   </div>
-                );
-              })()}
+
+                  {!(isMobileLandscape && currentStep.widget) && (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {activeProfessorNote && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveSheet('deeper')}
+                          className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#CBBCA4] bg-[#FBF7F0] px-2.5 text-xs font-semibold text-[#16364E] hover:border-[#225D58] whitespace-nowrap shrink-0"
+                        >
+                          <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#225D58]" aria-hidden="true" />
+                          <span>Deeper</span>
+                        </button>
+                      )}
+                      {activeHowWeKnow && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveSheet('evidence')}
+                          className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#CBBCA4] bg-[#FBF7F0] px-2.5 text-xs font-semibold text-[#16364E] hover:border-[#D95826] whitespace-nowrap shrink-0"
+                        >
+                          <FileText className="h-3.5 w-3.5 shrink-0 text-[#B84316]" aria-hidden="true" />
+                          <span>Evidence</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {(() => {
+                  const exploreGoal = getExploreGoal(currentStep.id);
+                  return (
+                    <div
+                      className={
+                        isMobileLandscape && currentStep.widget
+                          ? 'space-y-1.5'
+                          : 'space-y-1 px-1'
+                      }
+                    >
+                      {exploreGoal && (
+                        <p
+                          data-testid="explore-slide-goal"
+                          className={`leading-snug text-[#16364E] ${
+                            isMobileLandscape ? 'text-[13px]' : 'text-[12.5px] sm:text-sm'
+                          }`}
+                        >
+                          <strong className="font-semibold text-[#225D58]">Goal: </strong>
+                          <RichText text={exploreGoal} />
+                        </p>
+                      )}
+                      <p
+                        className={`leading-snug text-[#476072] ${
+                          isMobileLandscape ? 'text-[12.5px]' : 'text-xs sm:text-[13.5px]'
+                        }`}
+                      >
+                        <RichText text={currentStep.prompt} />
+                        {!exploreGoal && activeStepGuide && currentStep.prompt.length < 135 && (
+                          <span className="text-[#225D58]">
+                            {' '}
+                            <RichText text={activeStepGuide.coachBridge} />
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  );
+                })()}
+
+                {isMobileLandscape &&
+                  currentStep.widget &&
+                  (activeProfessorNote || activeHowWeKnow) && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {activeProfessorNote && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveSheet('deeper')}
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#CBBCA4] bg-[#F4ECE0] px-2.5 text-xs font-semibold text-[#16364E] hover:border-[#225D58] whitespace-nowrap shrink-0"
+                        >
+                          <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#225D58]" aria-hidden="true" />
+                          <span>Deeper</span>
+                        </button>
+                      )}
+                      {activeHowWeKnow && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveSheet('evidence')}
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#CBBCA4] bg-[#F4ECE0] px-2.5 text-xs font-semibold text-[#16364E] hover:border-[#D95826] whitespace-nowrap shrink-0"
+                        >
+                          <FileText className="h-3.5 w-3.5 shrink-0 text-[#B84316]" aria-hidden="true" />
+                          <span>Evidence</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+              </div>
 
               {currentStep.widget && (
-                <div data-testid="lesson-interactive-stage">
+                <div data-testid="lesson-interactive-stage" className="min-w-0">
                   <WidgetRenderer
                     key={`${currentStep.id}-${currentStep.widget.type}`}
                     config={currentStep.widget}
