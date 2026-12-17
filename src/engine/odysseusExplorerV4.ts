@@ -692,9 +692,9 @@ export function computeExplorerV4DiveOdie01(rawT01: number): number {
 
 export function computeExplorerV4ReturnOdie01(rawT01: number): number {
   const t = sat(rawT01);
-  if (t <= 0.44) return 1;
-  if (t >= 0.77) return 0;
-  return 1 - ease((t - 0.44) / (0.77 - 0.44));
+  if (t <= 0.46) return 1;
+  if (t >= 0.80) return 0;
+  return 1 - ease((t - 0.46) / (0.80 - 0.46));
 }
 
 export type GroundState = {

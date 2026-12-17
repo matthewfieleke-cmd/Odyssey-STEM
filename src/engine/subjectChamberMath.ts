@@ -55,7 +55,7 @@ export const CHAMBER_CONJURE_DURATION_SEC = 1.25;
 
 /** Single-stage in-world 3D volumetric transfiguration durations (seconds). */
 export const IN_WORLD_3D_DIVE_DURATION_SEC = 2.95;
-export const IN_WORLD_3D_RETURN_DURATION_SEC = 1.85;
+export const IN_WORLD_3D_RETURN_DURATION_SEC = 2.85;
 
 /**
  * Grand elevated curved 3D observatory arc of Subtopic monoliths (`~19.2m` ahead of spawn):
@@ -1498,7 +1498,7 @@ export function sampleInWorld3DReturnTimeline(
   const lateralSign = vortexLanding.x >= cardStart.x ? 1 : -1;
   const perpX = (-dz / chord) * lateralSign;
   const perpZ = (dx / chord) * lateralSign;
-  const emergeDist = clampHall(chord * 0.44, 1.35, 2.65);
+  const emergeDist = clampHall(chord * 0.48, 1.55, 2.95);
 
   const p1 = {
     x: cardStart.x + cardNormX * emergeDist,
@@ -1506,58 +1506,61 @@ export function sampleInWorld3DReturnTimeline(
     z: cardStart.z + cardNormZ * emergeDist,
   };
   const p2 = {
-    x: lerpHall(cardStart.x, vortexLanding.x, 0.68) + perpX * Math.min(1.2, chord * 0.16),
-    y: lerpHall(cardStart.y, vortexLanding.y, 0.56) + 0.18,
-    z: lerpHall(cardStart.z, vortexLanding.z, 0.68) + perpZ * Math.min(1.2, chord * 0.16),
+    x: lerpHall(cardStart.x, vortexLanding.x, 0.64) + perpX * Math.min(1.85, chord * 0.22),
+    y: lerpHall(cardStart.y, vortexLanding.y, 0.50) + 0.38,
+    z: lerpHall(cardStart.z, vortexLanding.z, 0.64) + perpZ * Math.min(1.85, chord * 0.22),
   };
 
-  const swoopU = clampHall(t / 0.52, 0, 1);
+  // Extended 1.71s soaring swoop out of the subtopic card (matching the 1.71s forward dive flight)
+  const swoopU = clampHall(t / 0.60, 0, 1);
   const arc = evalPortalAlignedBezierFlight(cardStart, p1, p2, vortexLanding, swoopU);
 
   const horizLen = Math.hypot(arc.tangent.x, arc.tangent.z);
   const odieYawRad =
     horizLen > 1e-5 ? Math.atan2(-arc.tangent.x, -arc.tangent.z) : settle.wizardBodyYaw;
   const odiePitchRad =
-    horizLen > 1e-5 ? clampHall(Math.atan2(arc.tangent.y, horizLen), -0.68, 0.55) : -0.18;
+    horizLen > 1e-5 ? clampHall(Math.atan2(arc.tangent.y, horizLen), -0.64, 0.52) : -0.16;
   const odieBankRollRad =
-    lateralSign * 0.34 * Math.sin(smoothstepHall01(swoopU) * Math.PI);
+    lateralSign * 0.38 * Math.sin(smoothstepHall01(swoopU) * Math.PI);
 
-  // Odie stays crisp during swoop (0..0.44), then dissolves inside the golden-teal vortex (0.44..0.72)
-  const odieVisible = t < 0.73;
+  // Odie stays crisp throughout the extended swoop (0..0.46), then dissolves inside the golden-teal vortex (0.46..0.78)
+  const odieVisible = t < 0.79;
   const odieDissolve01 =
-    t >= 0.73 ? 1 : smoothstepHall01(clampHall((t - 0.44) / 0.28, 0, 1));
+    t >= 0.79 ? 1 : smoothstepHall01(clampHall((t - 0.46) / 0.32, 0, 1));
 
-  // Twin 3D volumetric ribbons coil around the landing spot (0.28 .. 0.88)
-  const vortexActive = t >= 0.28 && t <= 0.9;
-  const vortexProgress01 = clampHall((t - 0.28) / 0.58, 0, 1);
+  // Twin 3D volumetric ribbons coil around the landing spot (0.36 .. 0.92)
+  const vortexActive = t >= 0.36 && t <= 0.92;
+  const vortexProgress01 = clampHall((t - 0.36) / 0.54, 0, 1);
   const vortexIntensity01 =
-    smoothstepHall01(clampHall((t - 0.28) / 0.16, 0, 1)) *
-    (1 - smoothstepHall01(clampHall((t - 0.68) / 0.22, 0, 1)));
+    smoothstepHall01(clampHall((t - 0.36) / 0.14, 0, 1)) *
+    (1 - smoothstepHall01(clampHall((t - 0.72) / 0.20, 0, 1)));
 
-  // 3D Odysseus reforms from golden-turquoise light (0.44 .. 0.78) and lowers his cloak/staff (0.70 .. 1.00)
-  const wizardVisible = t >= 0.44;
+  // 3D Odysseus reforms from golden-turquoise light (0.46 .. 0.80) and lowers his cloak/staff (0.72 .. 1.00)
+  const wizardVisible = t >= 0.46;
   const wizardDissolve01 =
-    t < 0.44 ? 1 : 1 - smoothstepHall01(clampHall((t - 0.44) / 0.33, 0, 1));
-  const settleArms = smoothstepHall01(clampHall((t - 0.68) / 0.32, 0, 1));
+    t < 0.46 ? 1 : 1 - smoothstepHall01(clampHall((t - 0.46) / 0.34, 0, 1));
+  const settleArms = smoothstepHall01(clampHall((t - 0.72) / 0.28, 0, 1));
   const wizardSpread01 = 1 - settleArms;
   const wizardStaffRaise01 = 1 - settleArms;
 
-  // Camera glides smoothly from watching Odie burst out of the elevated card back to Odysseus's shoulder rig
-  const camSettle = smoothstepHall01(clampHall((t - 0.12) / 0.88, 0, 1));
-  const startCamX = settle.wizardX + (cardStart.x - settle.wizardX) * 0.22;
-  const startCamY = 2.25;
-  const startCamZ = settle.wizardZ + 3.95;
+  // Camera opens closer to the elevated card on a three-quarter hero angle so Odie fills the frame as he bursts out,
+  // tracking his extended swoop closely before pulling smoothly back behind Odysseus as he reforms.
+  const camSettle = smoothstepHall01(clampHall((t - 0.08) / 0.88, 0, 1));
+  const startCamX = lerpHall(cardStart.x, settle.endCamera.camX, 0.44) - perpX * 1.15;
+  const startCamY = lerpHall(cardStart.y, settle.endCamera.camY, 0.42) + 0.18;
+  const startCamZ = lerpHall(cardStart.z, settle.endCamera.camZ, 0.44) - perpZ * 1.15;
 
   const camX = lerpHall(startCamX, settle.endCamera.camX, camSettle);
   const camY = lerpHall(startCamY, settle.endCamera.camY, camSettle);
   const camZ = lerpHall(startCamZ, settle.endCamera.camZ, camSettle);
 
-  const lookX = lerpHall(arc.pos.x, settle.endCamera.lookX, smoothstepHall01(clampHall((t - 0.35) / 0.65, 0, 1)));
-  const lookY = lerpHall(arc.pos.y, settle.endCamera.lookY, smoothstepHall01(clampHall((t - 0.35) / 0.65, 0, 1)));
-  const lookZ = lerpHall(arc.pos.z, settle.endCamera.lookZ, smoothstepHall01(clampHall((t - 0.35) / 0.65, 0, 1)));
+  const lookBlend = smoothstepHall01(clampHall((t - 0.48) / 0.52, 0, 1));
+  const lookX = lerpHall(arc.pos.x, settle.endCamera.lookX, lookBlend);
+  const lookY = lerpHall(arc.pos.y, settle.endCamera.lookY, lookBlend);
+  const lookZ = lerpHall(arc.pos.z, settle.endCamera.lookZ, lookBlend);
   const fovDeg = lerpHall(settle.endCamera.fovDeg + 4.0, settle.endCamera.fovDeg, camSettle);
 
-  const portalVeilAlpha = 1 - smoothstepHall01(clampHall(t / 0.22, 0, 1));
+  const portalVeilAlpha = 1 - smoothstepHall01(clampHall(t / 0.10, 0, 1));
 
   return {
     t01: t,
@@ -1574,8 +1577,8 @@ export function sampleInWorld3DReturnTimeline(
     odieYawRad,
     odiePitchRad,
     odieBankRollRad,
-    odieFlapPhaseRad: t * Math.PI * 9.5,
-    odieFlapAmp01: 1 - smoothstepHall01(clampHall((t - 0.45) / 0.25, 0, 1)) * 0.5,
+    odieFlapPhaseRad: t * Math.PI * 13.5,
+    odieFlapAmp01: 1 - smoothstepHall01(clampHall((t - 0.54) / 0.24, 0, 1)) * 0.45,
     camera: { camX, camY, camZ, lookX, lookY, lookZ, fovDeg },
     portalVeilAlpha,
   };

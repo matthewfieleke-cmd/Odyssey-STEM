@@ -565,11 +565,6 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       typeof window !== 'undefined' &&
       Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
-    if (initialReturnCardIdx >= 0 && !prefersReduced) {
-      stopTransfigAudioRef.current?.();
-      stopTransfigAudioRef.current = playTernToWizardAudioSequence(soundMutedRef.current);
-    }
-
     let lastDevGlbSyncMs = 0;
     let lastDevGlbVisual = 'original';
     let lastDevGlbFallback = 'none';
@@ -589,6 +584,12 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       bundledV4ModelUrl: BUILT_IN_ODYSSEUS_V4_MODEL_URL,
       initiallyConjured: initiallyConjuredRef.current,
       returningFromCardIndex: initialReturnCardIdx >= 0 ? initialReturnCardIdx : null,
+      onReturnTransfigurationStart: () => {
+        if (!prefersReduced) {
+          stopTransfigAudioRef.current?.();
+          stopTransfigAudioRef.current = playTernToWizardAudioSequence(soundMutedRef.current);
+        }
+      },
       onReturnTransfigurationComplete: () => {
         onReturnTransfigurationCompleteRef.current?.();
       },

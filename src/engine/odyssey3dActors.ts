@@ -86,31 +86,6 @@ if (uDissolve01 > 0.001) {
   return material;
 }
 
-function createWovenFabricBumpTexture(maxAniso: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#808080';
-    ctx.fillRect(0, 0, 128, 128);
-    for (let y = 0; y < 128; y += 2) {
-      ctx.fillStyle = y % 4 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.16)';
-      ctx.fillRect(0, y, 128, 1);
-    }
-    for (let x = 0; x < 128; x += 2) {
-      ctx.fillStyle = x % 4 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)';
-      ctx.fillRect(x, 0, 1, 128);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 6);
-  tex.anisotropy = maxAniso;
-  return tex;
-}
-
 /**
  * Pure geometry builder for Odysseus's soft, continuous flowing wavy silver-ivory hair mantle
  * and front cheek/shoulder waves (`IMG_2371` & `IMG_2374`), keeping every crown vertex tucked
@@ -385,7 +360,7 @@ export function computeOdysseusBeardPitchRad(
 
 
 // ============================================================================
-// 3D ODIE ARCTIC TERN RIG (Matching 0:01 of Odyssey-Intro-55s.mp4)
+// 3D ODIE ARCTIC TERN RIG (Exact Match to 0:00–0:03 of Odyssey-Intro-55s.mp4)
 // ============================================================================
 
 export interface Odie3DRig {
@@ -411,9 +386,182 @@ export interface Odie3DUpdateState {
 }
 
 /**
- * Builds the 3D articulated Odie Arctic Tern rig (facing -Z at yaw = 0, full wingspan ~1.86m)
- * with velvet-white belly, deep spruce-teal dorsal mantle, jet-navy crown cap, coral-crimson beak & feet,
- * 3-joint articulated wings with luminous warm-cream underwings, and forked swallow-tail streamers.
+ * Generates a 512x256 procedural feather-plumage CanvasTexture matching Odie's exact
+ * intro-film coloration (0:00–0:03 of Odyssey-Intro-55s.mp4):
+ *   • Upper wing: rich peacock/spruce-teal coverts (`#196e75` -> `#288996`), subtle azure-teal
+ *     carpal sheen along leading edge, and deep midnight-spruce outer primary flight feathers (`#0b2c35`).
+ *   • Underwing: luminous sea-teal linings (`#1e767d` -> `#32949c`) with translucent sky-aqua
+ *     leading feather webs (`#6cb3be`) and dark spruce-slate primary tips.
+ */
+function createOdieWingPlumageTexture(
+  surface: 'upper' | 'under',
+  maxAniso: number
+): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Span runs u: 0 (shoulder) -> 1 (wingtip); chord runs v: 0 (leading edge) -> 1 (trailing edge)
+  const spanGrad = ctx.createLinearGradient(0, 0, w, 0);
+  if (surface === 'upper') {
+    spanGrad.addColorStop(0.0, '#1a7078'); // deep spruce-teal shoulder coverts
+    spanGrad.addColorStop(0.36, '#23828d'); // vibrant ocean-teal mid wing
+    spanGrad.addColorStop(0.62, '#1a6874'); // deeper outer wing coverts
+    spanGrad.addColorStop(0.84, '#0f3f4a'); // dark spruce primaries
+    spanGrad.addColorStop(1.0, '#09222b'); // midnight-spruce wingtip
+  } else {
+    spanGrad.addColorStop(0.0, '#217980'); // sea-teal inner underwing
+    spanGrad.addColorStop(0.40, '#2d8d94'); // luminous turquoise-teal mid underwing
+    spanGrad.addColorStop(0.72, '#1a626b'); // shaded outer primaries underside
+    spanGrad.addColorStop(1.0, '#0c2c34'); // dark spruce primary tips
+  }
+  ctx.fillStyle = spanGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Chord-wise shading: luminous leading edge arch -> subtle darker trailing feather tips
+  const chordGrad = ctx.createLinearGradient(0, 0, 0, h);
+  if (surface === 'upper') {
+    chordGrad.addColorStop(0.0, 'rgba(92, 198, 214, 0.34)'); // crisp sunlit teal leading edge
+    chordGrad.addColorStop(0.28, 'rgba(38, 134, 146, 0.06)');
+    chordGrad.addColorStop(0.75, 'rgba(8, 34, 42, 0.24)');
+    chordGrad.addColorStop(1.0, 'rgba(6, 22, 30, 0.48)');
+  } else {
+    chordGrad.addColorStop(0.0, 'rgba(148, 218, 226, 0.42)'); // bright aqua translucent leading band
+    chordGrad.addColorStop(0.36, 'rgba(88, 178, 188, 0.14)');
+    chordGrad.addColorStop(0.78, 'rgba(10, 44, 52, 0.26)');
+    chordGrad.addColorStop(1.0, 'rgba(7, 26, 34, 0.44)');
+  }
+  ctx.fillStyle = chordGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Layered overlapping flight-feather vanes & rachis shafts radiating from leading wing arm
+  const featherCount = 26;
+  for (let i = 0; i < featherCount; i++) {
+    const t = i / (featherCount - 1);
+    const x0 = t * w * 0.96;
+    const x1 = Math.min(w, x0 + (0.04 + 0.14 * t) * w);
+    const yTop = h * (0.06 + 0.12 * (1 - t));
+    const yBot = h;
+
+    // Subtle alternating feather vane luminance for crisp individual-feather read
+    ctx.strokeStyle =
+      surface === 'upper'
+        ? i % 2 === 0
+          ? 'rgba(116, 214, 224, 0.18)'
+          : 'rgba(6, 26, 34, 0.28)'
+        : i % 2 === 0
+          ? 'rgba(176, 234, 240, 0.20)'
+          : 'rgba(8, 32, 40, 0.26)';
+    ctx.lineWidth = Math.max(2, (w / featherCount) * 0.52);
+    ctx.beginPath();
+    ctx.moveTo(x0, yTop);
+    ctx.quadraticCurveTo((x0 + x1) * 0.5 + 8, (yTop + yBot) * 0.52, x1, yBot);
+    ctx.stroke();
+
+    // Fine dark rachis shaft separating each flight feather
+    ctx.strokeStyle = 'rgba(5, 22, 28, 0.42)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x0, yTop);
+    ctx.quadraticCurveTo((x0 + x1) * 0.5 + 6, (yTop + yBot) * 0.52, x1, yBot);
+    ctx.stroke();
+  }
+
+  // Soft scalloped rows of lesser & median covert feathers along the upper leading third
+  for (let row = 0; row < 3; row++) {
+    const ry = h * (0.12 + row * 0.11);
+    const count = 16 - row * 2;
+    const step = (w * 0.78) / count;
+    for (let c = 0; c < count; c++) {
+      const cx = (c + 0.5 + (row % 2) * 0.35) * step;
+      ctx.beginPath();
+      ctx.arc(cx, ry, step * 0.54, 0.08 * Math.PI, 0.92 * Math.PI);
+      ctx.strokeStyle =
+        surface === 'upper' ? 'rgba(90, 196, 206, 0.20)' : 'rgba(140, 216, 222, 0.18)';
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, Math.max(1, maxAniso));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Fine directional feather-barbule micro-relief bump texture for Odie's plumage.
+ */
+function createOdieFeatherBumpTexture(maxAniso: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 64; i++) {
+    const x = (i / 64) * size;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(210,210,210,0.38)' : 'rgba(48,48,48,0.38)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 22, size);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 2);
+  tex.anisotropy = Math.min(4, Math.max(1, maxAniso));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Normalizes planar X/Z UVs on an extruded wing mesh so `u` spans `[0..1]` from shoulder to tip
+ * and `v` spans `[0..1]` from leading edge (`-Z`) to trailing edge (`+Z`).
+ */
+function assignWingPlanarUvs(
+  geo: THREE.BufferGeometry,
+  sideSign: number,
+  uMinX: number,
+  uMaxX: number,
+  vLeadZ: number,
+  vTrailZ: number,
+  uOffset: number,
+  uScale: number
+): void {
+  const pos = geo.attributes.position;
+  if (!pos) return;
+  const uvs = new Float32Array(pos.count * 2);
+  const spanDenom = Math.max(1e-4, uMaxX - uMinX);
+  const chordDenom = Math.max(1e-4, vTrailZ - vLeadZ);
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i) * sideSign; // positive outward from shoulder
+    const pz = pos.getZ(i);
+    const localU = THREE.MathUtils.clamp((px - uMinX) / spanDenom, 0, 1);
+    const localV = THREE.MathUtils.clamp((pz - vLeadZ) / chordDenom, 0, 1);
+    uvs[i * 2] = uOffset + localU * uScale;
+    uvs[i * 2 + 1] = 1 - localV; // CanvasTexture flipY=true: v=1 is top (leading edge)
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
+/**
+ * Builds the 3D articulated Odie Arctic Tern rig matching 0:00–0:03 of `Odyssey-Intro-55s.mp4`
+ * (facing `-Z` at `yaw = 0`, full wingspan `~2.04m`):
+ *   • Plush snow-white breast, belly, throat & cheeks
+ *   • Deep peacock/spruce-teal dorsal mantle & feathered cambered wings with splayed dark primary tips
+ *   • Luminous sea-teal / aqua underwings
+ *   • Sleek jet-black crown cap, glossy obsidian eyes & sharp coral-vermilion beak
+ *   • Visible coral-red tucked legs & delicate webbed feet
+ *   • Iconic long, deeply forked dark-spruce swallow-tail streamers with crisp white inner V-wedge
  */
 export function createOdie3DRig(maxAniso: number, isSoftwareGl: boolean): Odie3DRig {
   const group = new THREE.Group();
@@ -438,9 +586,14 @@ export function createOdie3DRig(maxAniso: number, isSoftwareGl: boolean): Odie3D
     materials.push(m);
     return m;
   };
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    textures.push(t);
+    return t;
+  };
 
-  const featherBump = createWovenFabricBumpTexture(maxAniso);
-  textures.push(featherBump);
+  const featherBump = trackTex(createOdieFeatherBumpTexture(maxAniso));
+  const upperWingTex = trackTex(createOdieWingPlumageTexture('upper', maxAniso));
+  const underWingTex = trackTex(createOdieWingPlumageTexture('under', maxAniso));
 
   const makeBirdPbr = (
     params: THREE.MeshStandardMaterialParameters,
@@ -451,27 +604,28 @@ export function createOdie3DRig(maxAniso: number, isSoftwareGl: boolean): Odie3D
     return trackMat(mat);
   };
 
+  // Plush snow-white chest, belly, throat & cheeks (`odie_ref_01/03/07`)
   const whitePlumageMat = makeBirdPbr(
     {
-      color: 0xf8fafc,
-      roughness: 0.62,
-      metalness: 0.04,
-      emissive: 0x1e293b,
-      emissiveIntensity: 0.14,
+      color: 0xf7f9fb,
+      roughness: 0.56,
+      metalness: 0.03,
+      emissive: 0x22303c,
+      emissiveIntensity: 0.16,
       bumpMap: featherBump,
-      bumpScale: 0.005,
+      bumpScale: 0.004,
     },
     'white'
   );
 
-  // Film-accurate luminous pale silvery-pearl Arctic Tern dorsal mantle & upper wing plumage (`0:01` film match)
+  // Rich deep peacock/spruce-teal dorsal mantle saddle matching the intro film 1-to-1
   const spruceMantleMat = makeBirdPbr(
     {
-      color: 0xdbe6f2,
-      roughness: 0.52,
-      metalness: 0.06,
-      emissive: 0x334155,
-      emissiveIntensity: 0.16,
+      color: 0x1a727a,
+      roughness: 0.48,
+      metalness: 0.08,
+      emissive: 0x0b353b,
+      emissiveIntensity: 0.24,
       bumpMap: featherBump,
       bumpScale: 0.007,
       side: THREE.DoubleSide,
@@ -479,53 +633,82 @@ export function createOdie3DRig(maxAniso: number, isSoftwareGl: boolean): Odie3D
     'mantle'
   );
 
-  const slateWingtipMat = makeBirdPbr(
+  // Textured feathered peacock/spruce-teal upper wing plumage
+  const upperWingMat = makeBirdPbr(
     {
-      color: 0x1e293b,
-      roughness: 0.48,
+      color: 0xffffff,
+      map: upperWingTex,
+      roughness: 0.46,
+      metalness: 0.08,
+      emissive: 0x0b3940,
+      emissiveIntensity: 0.24,
+      bumpMap: featherBump,
+      bumpScale: 0.007,
+      side: THREE.DoubleSide,
+    },
+    'upper-wing'
+  );
+
+  // Luminous sea-teal / aqua underwing linings matching `odie_ref_01/05/07` & `intro_start_03`
+  const underWingMat = makeBirdPbr(
+    {
+      color: 0xffffff,
+      map: underWingTex,
+      roughness: 0.52,
+      metalness: 0.05,
+      emissive: 0x0f474e,
+      emissiveIntensity: 0.26,
+      bumpMap: featherBump,
+      bumpScale: 0.005,
+      side: THREE.DoubleSide,
+    },
+    'under-wing'
+  );
+
+  // Deep midnight-spruce outer primary wingtips & forked swallow-tail streamers
+  const darkSpruceTipMat = makeBirdPbr(
+    {
+      color: 0x0e333c,
+      roughness: 0.44,
       metalness: 0.1,
+      emissive: 0x061d24,
+      emissiveIntensity: 0.18,
+      bumpMap: featherBump,
+      bumpScale: 0.005,
       side: THREE.DoubleSide,
     },
-    'tip'
+    'spruce-tip'
   );
 
-  const creamUnderwingMat = makeBirdPbr(
-    {
-      color: 0xfff8e7,
-      roughness: 0.64,
-      metalness: 0.04,
-      emissive: 0x3b2d13,
-      emissiveIntensity: 0.16,
-      side: THREE.DoubleSide,
-    },
-    'underwing'
-  );
-
+  // Sleek jet-black / midnight-navy crown cap
   const navyCrownMat = makeBirdPbr(
     {
-      color: 0x0d1526,
-      roughness: 0.42,
-      metalness: 0.12,
+      color: 0x090f1a,
+      roughness: 0.36,
+      metalness: 0.14,
+      emissive: 0x050912,
+      emissiveIntensity: 0.12,
     },
     'crown'
   );
 
+  // Vivid coral-vermilion pointed beak & webbed feet
   const coralBeakMat = makeBirdPbr(
     {
-      color: 0xee4b38,
-      roughness: 0.28,
+      color: 0xf1472f,
+      roughness: 0.26,
       metalness: 0.08,
-      emissive: 0x3d0c05,
-      emissiveIntensity: 0.15,
+      emissive: 0x4c1006,
+      emissiveIntensity: 0.24,
     },
     'coral'
   );
 
   const eyeGlossMat = makeBirdPbr(
     {
-      color: 0x090d14,
-      roughness: 0.08,
-      metalness: 0.2,
+      color: 0x06090f,
+      roughness: 0.06,
+      metalness: 0.25,
     },
     'eye'
   );
@@ -533,123 +716,213 @@ export function createOdie3DRig(maxAniso: number, isSoftwareGl: boolean): Odie3D
   const bodyGroup = new THREE.Group();
   group.add(bodyGroup);
 
-  // Aerodynamic Fuselage (rotated along Z so nose faces -Z, tail +Z)
+  // 1. Sleek Snow-White Aerodynamic Fuselage (full proud breast tapering cleanly to tail base)
   const bodyPts = [
-    new THREE.Vector2(0.005, -0.34), // tail base (+Z after rotation)
-    new THREE.Vector2(0.055, -0.2),
-    new THREE.Vector2(0.115, -0.04),
-    new THREE.Vector2(0.132, 0.1), // full breast
-    new THREE.Vector2(0.096, 0.24), // neck transition
-    new THREE.Vector2(0.02, 0.32),
+    new THREE.Vector2(0.005, -0.35), // tail base (+Z after rotation)
+    new THREE.Vector2(0.052, -0.22),
+    new THREE.Vector2(0.108, -0.06),
+    new THREE.Vector2(0.142, 0.08), // full proud snow-white breast (`odie_ref_07`)
+    new THREE.Vector2(0.112, 0.22), // graceful chest-to-throat curve
+    new THREE.Vector2(0.066, 0.30), // neck
+    new THREE.Vector2(0.022, 0.34),
   ];
-  const fuselageGeo = trackGeo(new THREE.LatheGeometry(bodyPts, 20));
+  const fuselageGeo = trackGeo(new THREE.LatheGeometry(bodyPts, 24));
   fuselageGeo.rotateX(-Math.PI / 2); // +Y lathe becomes -Z forward!
-  fuselageGeo.scale(0.92, 0.86, 1.0);
+  fuselageGeo.scale(0.92, 0.90, 1.04);
   const fuselage = new THREE.Mesh(fuselageGeo, whitePlumageMat);
   fuselage.castShadow = !isSoftwareGl;
   bodyGroup.add(fuselage);
 
-  // Spruce-teal dorsal mantle saddle on upper back
-  const saddleGeo = trackGeo(new THREE.SphereGeometry(0.122, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.52));
-  saddleGeo.scale(0.9, 0.55, 1.85);
+  // 2. Deep Peacock/Spruce-Teal Dorsal Mantle Saddle wrapping smoothly from nape across back to tail base
+  const saddleGeo = trackGeo(
+    new THREE.SphereGeometry(0.126, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56)
+  );
+  saddleGeo.scale(0.95, 0.56, 2.08);
   const saddle = new THREE.Mesh(saddleGeo, spruceMantleMat);
-  saddle.position.set(0, 0.042, 0.01);
+  saddle.position.set(0, 0.044, 0.03);
   bodyGroup.add(saddle);
 
-  // Sculpted Head & Sleek Jet-Navy Arctic Tern Crown Cap
+  // Subtle tapered spruce-teal upper rump bridge linking mantle cleanly into the forked swallow-tail
+  const rumpGeo = trackGeo(new THREE.ConeGeometry(0.072, 0.24, 12));
+  rumpGeo.rotateX(Math.PI / 2);
+  rumpGeo.scale(1.05, 0.44, 1.0);
+  const rump = new THREE.Mesh(rumpGeo, spruceMantleMat);
+  rump.position.set(0, 0.036, 0.28);
+  bodyGroup.add(rump);
+
+  // 3. Sculpted Head, Crisp Jet-Black Arctic Tern Crown Cap, Expressive Eyes & Coral-Vermilion Beak
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.068, -0.31);
+  headGroup.position.set(0, 0.074, -0.325);
   bodyGroup.add(headGroup);
 
   const headSphere = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(0.084, 16, 14)),
+    trackGeo(new THREE.SphereGeometry(0.088, 18, 16)),
     whitePlumageMat
   );
-  headSphere.scale.set(0.88, 0.94, 1.18);
+  headSphere.scale.set(0.88, 0.94, 1.22);
   headGroup.add(headSphere);
 
-  // Jet-navy cap covering forehead, crown, and sweeping back to nape
+  // Sleek jet-black cap sweeping from upper bill base across crown and down back of nape
   const crownGeo = trackGeo(
-    new THREE.SphereGeometry(0.087, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.54)
+    new THREE.SphereGeometry(0.091, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.54)
   );
-  crownGeo.scale(0.89, 0.92, 1.26);
+  crownGeo.scale(0.90, 0.93, 1.29);
   const crownCap = new THREE.Mesh(crownGeo, navyCrownMat);
-  crownCap.rotation.x = 0.22;
-  crownCap.position.set(0, 0.008, 0.008);
+  crownCap.rotation.x = 0.26;
+  crownCap.position.set(0, 0.011, 0.012);
   headGroup.add(crownCap);
 
-  // Sharp Coral-Red Beak pointing -Z
-  const beakGeo = trackGeo(new THREE.ConeGeometry(0.025, 0.165, 10));
-  beakGeo.rotateX(-Math.PI / 2);
-  const beak = new THREE.Mesh(beakGeo, coralBeakMat);
-  beak.position.set(0, -0.006, -0.155);
-  headGroup.add(beak);
+  // Tapered jet-black nape tail flowing cleanly into the spruce-teal mantle
+  const napeGeo = trackGeo(new THREE.ConeGeometry(0.056, 0.14, 10));
+  napeGeo.rotateX(Math.PI * 0.56);
+  napeGeo.scale(1.05, 0.45, 1.0);
+  const nape = new THREE.Mesh(napeGeo, navyCrownMat);
+  nape.position.set(0, 0.035, 0.105);
+  headGroup.add(nape);
 
-  // Glossy Dark Eyes + White Specular Catchlights
-  const eyeGeo = trackGeo(new THREE.SphereGeometry(0.014, 10, 8));
-  const catchGeo = trackGeo(new THREE.SphereGeometry(0.0045, 6, 6));
+  // Sharp, vivid coral-vermilion needle beak pointing cleanly -Z (`odie_ref_01/03/07`)
+  const upperBillGeo = trackGeo(new THREE.ConeGeometry(0.025, 0.185, 10));
+  upperBillGeo.rotateX(-Math.PI / 2);
+  upperBillGeo.scale(0.82, 0.72, 1.0);
+  const upperBill = new THREE.Mesh(upperBillGeo, coralBeakMat);
+  upperBill.position.set(0, 0.0, -0.168);
+  headGroup.add(upperBill);
+
+  const lowerBillGeo = trackGeo(new THREE.ConeGeometry(0.019, 0.165, 8));
+  lowerBillGeo.rotateX(-Math.PI / 2);
+  lowerBillGeo.scale(0.76, 0.55, 1.0);
+  const lowerBill = new THREE.Mesh(lowerBillGeo, coralBeakMat);
+  lowerBill.position.set(0, -0.012, -0.156);
+  lowerBill.rotation.x = 0.05;
+  headGroup.add(lowerBill);
+
+  // Glossy obsidian eyes tucked cleanly on the black cap border + crisp white catchlight
+  const eyeGeo = trackGeo(new THREE.SphereGeometry(0.0145, 10, 8));
+  const catchGeo = trackGeo(new THREE.SphereGeometry(0.0046, 6, 6));
   const catchMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
   for (const side of [-1, 1]) {
     const eye = new THREE.Mesh(eyeGeo, eyeGlossMat);
-    eye.position.set(side * 0.064, 0.018, -0.042);
+    eye.position.set(side * 0.067, 0.017, -0.044);
     headGroup.add(eye);
 
     const catchDot = new THREE.Mesh(catchGeo, catchMat);
-    catchDot.position.set(side * 0.075, 0.023, -0.048);
+    catchDot.position.set(side * 0.078, 0.022, -0.050);
     headGroup.add(catchDot);
   }
 
-  // Tucked Coral-Red Legs/Feet under tail base
-  const footGeo = trackGeo(new THREE.ConeGeometry(0.022, 0.09, 6));
-  footGeo.rotateX(Math.PI * 0.45);
+  // 4. Clearly Visible Coral-Red Tucked Legs & Delicate Webbed Feet (`odie_ref_01/03/07` & `intro_start_03`)
+  const tarsusGeo = trackGeo(new THREE.CylinderGeometry(0.010, 0.0085, 0.115, 8));
+  const webFootShape = new THREE.Shape();
+  webFootShape.moveTo(0, 0);
+  webFootShape.lineTo(-0.032, -0.058);
+  webFootShape.quadraticCurveTo(0, -0.046, 0.032, -0.058);
+  webFootShape.closePath();
+  const webFootGeo = trackGeo(
+    new THREE.ExtrudeGeometry(webFootShape, {
+      depth: 0.007,
+      bevelEnabled: false,
+    })
+  );
+  webFootGeo.rotateX(-Math.PI * 0.35);
+
   for (const side of [-1, 1]) {
-    const foot = new THREE.Mesh(footGeo, coralBeakMat);
-    foot.position.set(side * 0.038, -0.072, 0.22);
-    bodyGroup.add(foot);
+    const legGroup = new THREE.Group();
+    legGroup.position.set(side * 0.046, -0.078, 0.15);
+    legGroup.rotation.set(0.58, side * 0.12, side * 0.16);
+
+    const tarsus = new THREE.Mesh(tarsusGeo, coralBeakMat);
+    tarsus.position.y = -0.05;
+    legGroup.add(tarsus);
+
+    const webFoot = new THREE.Mesh(webFootGeo, coralBeakMat);
+    webFoot.position.set(0, -0.102, 0.004);
+    legGroup.add(webFoot);
+
+    bodyGroup.add(legGroup);
   }
 
-  // Long Forked White Arctic Tern Swallow-Tail Streamers
+  // 5. Iconic Deeply Forked Dark-Spruce Swallow-Tail Streamers + Crisp White Inner V-Wedge
+  //    Matches the dramatic sweeping dark swallow-tail silhouette in `odie_ref_01/03/07` & `intro_start_03`!
   const tailPivot = new THREE.Group();
-  tailPivot.position.set(0, 0.015, 0.31);
+  tailPivot.position.set(0, 0.012, 0.32);
   bodyGroup.add(tailPivot);
 
-  const tailFan = new THREE.Mesh(
-    trackGeo(new THREE.ConeGeometry(0.075, 0.22, 6)),
-    whitePlumageMat
+  // Crisp snow-white inner tail covert wedge nestled between the twin dark outer streamers
+  const innerTailShape = new THREE.Shape();
+  innerTailShape.moveTo(-0.052, 0);
+  innerTailShape.lineTo(0.052, 0);
+  innerTailShape.lineTo(0.095, 0.23);
+  innerTailShape.lineTo(0, 0.13);
+  innerTailShape.lineTo(-0.095, 0.23);
+  innerTailShape.closePath();
+  const innerTailGeo = trackGeo(
+    new THREE.ExtrudeGeometry(innerTailShape, {
+      depth: 0.009,
+      bevelEnabled: true,
+      bevelThickness: 0.003,
+      bevelSize: 0.003,
+      bevelSegments: 1,
+    })
   );
-  tailFan.rotation.x = Math.PI / 2;
-  tailFan.scale.set(1.2, 0.22, 1.0);
-  tailFan.position.z = 0.09;
-  tailPivot.add(tailFan);
+  innerTailGeo.rotateX(Math.PI / 2); // +Y shape becomes +Z trailing!
+  const innerTailMesh = new THREE.Mesh(innerTailGeo, whitePlumageMat);
+  innerTailMesh.position.y = -0.002;
+  tailPivot.add(innerTailMesh);
 
-  const streamerGeo = trackGeo(new THREE.ConeGeometry(0.024, 0.44, 6));
-  streamerGeo.rotateX(Math.PI / 2);
-  streamerGeo.scale(0.85, 0.24, 1.0);
+  // Twin sweeping long dark-spruce outer swallow-tail streamer blades (`~0.62m` dramatic V-fork)
   for (const side of [-1, 1]) {
-    const streamer = new THREE.Mesh(streamerGeo, whitePlumageMat);
-    streamer.position.set(side * 0.068, 0.0, 0.25);
-    streamer.rotation.y = side * 0.16;
-    tailPivot.add(streamer);
+    const streamerShape = new THREE.Shape();
+    streamerShape.moveTo(side * 0.022, 0.0);
+    streamerShape.quadraticCurveTo(side * 0.088, 0.12, side * 0.245, 0.61); // needle-sharp outer streamer tip!
+    streamerShape.quadraticCurveTo(side * 0.105, 0.26, side * 0.006, 0.10);
+    streamerShape.closePath();
+
+    const streamerGeo = trackGeo(
+      new THREE.ExtrudeGeometry(streamerShape, {
+        depth: 0.008,
+        bevelEnabled: true,
+        bevelThickness: 0.002,
+        bevelSize: 0.002,
+        bevelSegments: 1,
+      })
+    );
+    streamerGeo.rotateX(Math.PI / 2);
+    const streamerMesh = new THREE.Mesh(streamerGeo, darkSpruceTipMat);
+    streamerMesh.position.y = 0.006;
+    streamerMesh.castShadow = !isSoftwareGl;
+    tailPivot.add(streamerMesh);
+
+    // Subtle spruce-teal dorsal sheen strip on upper inner tail base
+    const accentShape = new THREE.Shape();
+    accentShape.moveTo(side * 0.02, 0.0);
+    accentShape.quadraticCurveTo(side * 0.075, 0.11, side * 0.145, 0.32);
+    accentShape.quadraticCurveTo(side * 0.075, 0.17, side * 0.015, 0.08);
+    accentShape.closePath();
+    const accentGeo = trackGeo(new THREE.ShapeGeometry(accentShape));
+    accentGeo.rotateX(Math.PI / 2);
+    const accentMesh = new THREE.Mesh(accentGeo, spruceMantleMat);
+    accentMesh.position.y = 0.010;
+    tailPivot.add(accentMesh);
   }
 
-  // 3-Joint Articulated Swept Tern Wings (Inner Wing + Outer Wrist/Primaries, ~1.86m total span)
+  // 6. Sculpted 3-Joint Cambered Feathered Wings (~2.04m graceful wingspan) with Splayed Primary Tips
   const buildArticulatedWing = (
     sideSign: number
   ): { shoulderPivot: THREE.Group; wristPivot: THREE.Group } => {
     const shoulderPivot = new THREE.Group();
-    shoulderPivot.position.set(sideSign * 0.09, 0.042, -0.05);
+    shoulderPivot.position.set(sideSign * 0.092, 0.046, -0.055);
 
-    // Inner wing blade (0 -> 0.42m)
+    // Inner wing blade (shoulder 0 -> wrist 0.46m): curved leading arm + softly scalloped secondary trailing edge
     const innerShape = new THREE.Shape();
-    innerShape.moveTo(0, 0.11); // leading edge near shoulder (-Z after rotateX)
-    innerShape.lineTo(sideSign * 0.42, 0.07); // leading wrist
-    innerShape.lineTo(sideSign * 0.4, -0.14); // trailing wrist
-    innerShape.lineTo(0, -0.17); // trailing root
+    innerShape.moveTo(0, 0.125); // leading edge at shoulder (-Z after rotateX)
+    innerShape.quadraticCurveTo(sideSign * 0.24, 0.145, sideSign * 0.46, 0.085); // graceful forward carpal arch
+    innerShape.lineTo(sideSign * 0.44, -0.175); // trailing wrist
+    innerShape.quadraticCurveTo(sideSign * 0.24, -0.215, 0, -0.195); // full curved secondary feathers
     innerShape.closePath();
 
     const innerUpperGeo = trackGeo(
       new THREE.ExtrudeGeometry(innerShape, {
-        depth: 0.014,
+        depth: 0.016,
         bevelEnabled: true,
         bevelThickness: 0.005,
         bevelSize: 0.006,
@@ -657,31 +930,34 @@ export function createOdie3DRig(maxAniso: number, isSoftwareGl: boolean): Odie3D
       })
     );
     innerUpperGeo.rotateX(-Math.PI / 2);
-    const innerUpper = new THREE.Mesh(innerUpperGeo, spruceMantleMat);
-    innerUpper.position.y = 0.004;
+    assignWingPlanarUvs(innerUpperGeo, sideSign, 0, 0.46, -0.145, 0.215, 0.0, 0.48);
+    const innerUpper = new THREE.Mesh(innerUpperGeo, upperWingMat);
+    innerUpper.position.y = 0.005;
     innerUpper.castShadow = !isSoftwareGl;
     shoulderPivot.add(innerUpper);
 
     const innerUnderGeo = trackGeo(new THREE.ShapeGeometry(innerShape));
     innerUnderGeo.rotateX(-Math.PI / 2);
-    const innerUnder = new THREE.Mesh(innerUnderGeo, creamUnderwingMat);
-    innerUnder.position.y = -0.005;
+    assignWingPlanarUvs(innerUnderGeo, sideSign, 0, 0.46, -0.145, 0.215, 0.0, 0.48);
+    const innerUnder = new THREE.Mesh(innerUnderGeo, underWingMat);
+    innerUnder.position.y = -0.006;
     shoulderPivot.add(innerUnder);
 
-    // Outer wrist & swept pointed Arctic Tern primary feathers (0.42m -> 0.93m)
+    // Outer wrist & swept pointed Arctic Tern primary wing (0.45m -> 1.02m)
     const wristPivot = new THREE.Group();
-    wristPivot.position.set(sideSign * 0.41, 0, -0.02);
+    wristPivot.position.set(sideSign * 0.45, 0.004, -0.018);
     shoulderPivot.add(wristPivot);
 
     const outerShape = new THREE.Shape();
-    outerShape.moveTo(0, 0.085);
-    outerShape.quadraticCurveTo(sideSign * 0.28, 0.03, sideSign * 0.53, -0.16); // swept pointed tip!
-    outerShape.quadraticCurveTo(sideSign * 0.24, -0.17, 0, -0.125);
+    outerShape.moveTo(0, 0.095);
+    outerShape.quadraticCurveTo(sideSign * 0.26, 0.055, sideSign * 0.56, -0.155); // long swept leading primary!
+    outerShape.quadraticCurveTo(sideSign * 0.34, -0.195, sideSign * 0.16, -0.185);
+    outerShape.quadraticCurveTo(sideSign * 0.08, -0.175, 0, -0.158);
     outerShape.closePath();
 
     const outerUpperGeo = trackGeo(
       new THREE.ExtrudeGeometry(outerShape, {
-        depth: 0.009,
+        depth: 0.011,
         bevelEnabled: true,
         bevelThickness: 0.003,
         bevelSize: 0.004,
@@ -689,28 +965,56 @@ export function createOdie3DRig(maxAniso: number, isSoftwareGl: boolean): Odie3D
       })
     );
     outerUpperGeo.rotateX(-Math.PI / 2);
-    const outerUpper = new THREE.Mesh(outerUpperGeo, spruceMantleMat);
-    outerUpper.position.y = 0.003;
+    assignWingPlanarUvs(outerUpperGeo, sideSign, 0, 0.56, -0.095, 0.195, 0.46, 0.54);
+    const outerUpper = new THREE.Mesh(outerUpperGeo, upperWingMat);
+    outerUpper.position.y = 0.004;
     outerUpper.castShadow = !isSoftwareGl;
     wristPivot.add(outerUpper);
 
     const outerUnderGeo = trackGeo(new THREE.ShapeGeometry(outerShape));
     outerUnderGeo.rotateX(-Math.PI / 2);
-    const outerUnder = new THREE.Mesh(outerUnderGeo, creamUnderwingMat);
-    outerUnder.position.y = -0.004;
+    assignWingPlanarUvs(outerUnderGeo, sideSign, 0, 0.56, -0.095, 0.195, 0.46, 0.54);
+    const outerUnder = new THREE.Mesh(outerUnderGeo, underWingMat);
+    outerUnder.position.y = -0.005;
     wristPivot.add(outerUnder);
 
-    // Dark slate-teal outer primary feather tips (authentic Arctic Tern wingtip accent)
-    const tipShape = new THREE.Shape();
-    tipShape.moveTo(sideSign * 0.28, 0.02);
-    tipShape.lineTo(sideSign * 0.535, -0.162);
-    tipShape.lineTo(sideSign * 0.34, -0.168);
-    tipShape.closePath();
-    const tipGeo = trackGeo(new THREE.ShapeGeometry(tipShape));
-    tipGeo.rotateX(-Math.PI / 2);
-    const tipMesh = new THREE.Mesh(tipGeo, slateWingtipMat);
-    tipMesh.position.y = 0.015;
-    wristPivot.add(tipMesh);
+    // 5 Sculpted Splayed Primary Wingtip Feathers (gives the unmistakable feathered cinema silhouette!)
+    const primarySpecs = [
+      { rootX: 0.32, rootZ: 0.02, tipX: 0.615, tipZ: 0.175, width: 0.024, liftY: 0.014 },
+      { rootX: 0.27, rootZ: 0.05, tipX: 0.565, tipZ: 0.215, width: 0.025, liftY: 0.010 },
+      { rootX: 0.22, rootZ: 0.08, tipX: 0.495, tipZ: 0.242, width: 0.025, liftY: 0.006 },
+      { rootX: 0.17, rootZ: 0.10, tipX: 0.415, tipZ: 0.254, width: 0.025, liftY: 0.002 },
+      { rootX: 0.11, rootZ: 0.12, tipX: 0.325, tipZ: 0.252, width: 0.026, liftY: -0.001 },
+    ];
+    for (let p = 0; p < primarySpecs.length; p++) {
+      const f = primarySpecs[p];
+      const fShape = new THREE.Shape();
+      fShape.moveTo(sideSign * f.rootX, -f.rootZ + f.width * 0.5);
+      fShape.quadraticCurveTo(
+        sideSign * (f.rootX + f.tipX) * 0.52,
+        -(f.rootZ + f.tipZ) * 0.48 + f.width * 0.38,
+        sideSign * f.tipX,
+        -f.tipZ
+      );
+      fShape.quadraticCurveTo(
+        sideSign * (f.rootX + f.tipX) * 0.48,
+        -(f.rootZ + f.tipZ) * 0.52 - f.width * 0.42,
+        sideSign * f.rootX,
+        -f.rootZ - f.width * 0.5
+      );
+      fShape.closePath();
+
+      const fGeo = trackGeo(
+        new THREE.ExtrudeGeometry(fShape, {
+          depth: 0.005,
+          bevelEnabled: false,
+        })
+      );
+      fGeo.rotateX(-Math.PI / 2);
+      const fMesh = new THREE.Mesh(fGeo, darkSpruceTipMat);
+      fMesh.position.y = f.liftY;
+      wristPivot.add(fMesh);
+    }
 
     return { shoulderPivot, wristPivot };
   };
@@ -747,23 +1051,23 @@ export function updateOdie3DRig(rig: Odie3DRig, state: Odie3DUpdateState): void 
 
   const amp = THREE.MathUtils.clamp(state.flapAmplitude01, 0, 1);
   const s = Math.sin(state.flapPhaseRad);
-  const delayed = Math.sin(state.flapPhaseRad - 0.65);
+  const delayed = Math.sin(state.flapPhaseRad - 0.68);
 
-  // Subtle counter-bob of bird body against downstroke
-  rig.bodyGroup.position.y = -s * 0.045 * amp;
+  // Subtle buoyant counter-bob of bird body against each downstroke
+  rig.bodyGroup.position.y = -s * 0.052 * amp;
 
-  // Graceful gull/tern dihedral arch + delayed wrist follow-through
-  const shoulderAngle = s * 0.58 * amp + (1 - amp) * 0.08;
-  const wristAngle = delayed * 0.42 * amp - (1 - amp) * 0.05;
-  const featherPitch = Math.cos(state.flapPhaseRad) * 0.14 * amp;
+  // Graceful Arctic Tern gull-wing dihedral arch + fluid delayed wrist follow-through
+  const shoulderAngle = s * 0.62 * amp + (1 - amp) * 0.11;
+  const wristAngle = delayed * 0.48 * amp - (1 - amp) * 0.08;
+  const featherPitch = Math.cos(state.flapPhaseRad) * 0.16 * amp;
 
   rig.leftShoulderPivot.rotation.set(featherPitch, 0, -shoulderAngle);
-  rig.leftWristPivot.rotation.set(featherPitch * 0.6, 0, -wristAngle);
+  rig.leftWristPivot.rotation.set(featherPitch * 0.65, 0, -wristAngle);
 
   rig.rightShoulderPivot.rotation.set(featherPitch, 0, shoulderAngle);
-  rig.rightWristPivot.rotation.set(featherPitch * 0.6, 0, wristAngle);
+  rig.rightWristPivot.rotation.set(featherPitch * 0.65, 0, wristAngle);
 
-  rig.tailPivot.rotation.x = Math.sin(state.flapPhaseRad + 0.8) * 0.08 * amp - 0.04;
+  rig.tailPivot.rotation.x = Math.sin(state.flapPhaseRad + 0.8) * 0.09 * amp - 0.05;
   rig.tailPivot.rotation.z = -state.bankRollRad * 0.25;
 }
 

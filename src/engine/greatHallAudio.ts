@@ -349,11 +349,85 @@ export class GreatHallSoundscapeController {
   }
 }
 
+interface WingFlapOptions {
+  gain: number;
+  pitchScale: number;
+  durationSec: number;
+  noiseOffsetSec: number;
+}
+
 /**
- * Schedules the ~3.0-second film-matched in-world 3D `Odysseus -> Golden-Teal Vortex -> Odie Card Dive` score:
+ * Synthesizes one realistic feathered wingbeat with two layered acoustic components:
+ *   1. Warm aerodynamic downstroke air-displacement thump (380 Hz -> 135 Hz)
+ *   2. Crisp feathered primary-tip whoosh (+16ms offset, 1140 Hz -> 360 Hz)
+ * Both feed the dry bus and the vaulted cathedral convolver so wingbeats breathe naturally in the chamber.
+ */
+function scheduleRealisticWingFlap(
+  ctx: AudioContext,
+  pink: AudioBuffer,
+  master: GainNode,
+  reverbSend: GainNode,
+  startSec: number,
+  opts: WingFlapOptions,
+  nodes: AudioScheduledSourceNode[]
+): void {
+  const { gain, pitchScale, durationSec, noiseOffsetSec } = opts;
+  const bufLen = pink.duration;
+
+  // Layer 1: Aerodynamic downstroke air-displacement body thump
+  const body = ctx.createBufferSource();
+  body.buffer = pink;
+  const bodyBp = ctx.createBiquadFilter();
+  bodyBp.type = 'bandpass';
+  bodyBp.Q.value = 1.45;
+  bodyBp.frequency.setValueAtTime(380 * pitchScale, startSec);
+  bodyBp.frequency.exponentialRampToValueAtTime(135 * pitchScale, startSec + durationSec * 0.88);
+
+  const bodyEnv = ctx.createGain();
+  bodyEnv.gain.setValueAtTime(0.0001, startSec);
+  bodyEnv.gain.linearRampToValueAtTime(gain * 0.92, startSec + 0.036);
+  bodyEnv.gain.exponentialRampToValueAtTime(0.0001, startSec + durationSec);
+
+  body.connect(bodyBp);
+  bodyBp.connect(bodyEnv);
+  bodyEnv.connect(master);
+  bodyEnv.connect(reverbSend);
+  const bodyOffset = ((noiseOffsetSec % bufLen) + bufLen) % Math.max(0.1, bufLen - durationSec - 0.05);
+  body.start(startSec, bodyOffset, durationSec + 0.02);
+  body.stop(startSec + durationSec + 0.03);
+  nodes.push(body);
+
+  // Layer 2: Feathered primary-tip whoosh slightly trailing the downstroke crest
+  const whooshStart = startSec + 0.016;
+  const whooshDur = durationSec * 0.84;
+  const whoosh = ctx.createBufferSource();
+  whoosh.buffer = pink;
+  const whooshBp = ctx.createBiquadFilter();
+  whooshBp.type = 'bandpass';
+  whooshBp.Q.value = 2.1;
+  whooshBp.frequency.setValueAtTime(1140 * pitchScale, whooshStart);
+  whooshBp.frequency.exponentialRampToValueAtTime(360 * pitchScale, whooshStart + whooshDur * 0.86);
+
+  const whooshEnv = ctx.createGain();
+  whooshEnv.gain.setValueAtTime(0.0001, whooshStart);
+  whooshEnv.gain.linearRampToValueAtTime(gain * 0.68, whooshStart + 0.028);
+  whooshEnv.gain.exponentialRampToValueAtTime(0.0001, whooshStart + whooshDur);
+
+  whoosh.connect(whooshBp);
+  whooshBp.connect(whooshEnv);
+  whooshEnv.connect(master);
+  whooshEnv.connect(reverbSend);
+  const whooshOffset = (((noiseOffsetSec + 0.63) % bufLen) + bufLen) % Math.max(0.1, bufLen - whooshDur - 0.05);
+  whoosh.start(whooshStart, whooshOffset, whooshDur + 0.02);
+  whoosh.stop(whooshStart + whooshDur + 0.03);
+  nodes.push(whoosh);
+}
+
+/**
+ * Schedules the ~2.95-second film-matched in-world 3D `Odysseus -> Golden-Teal Vortex -> Odie Card Dive` score:
  *   • 0.0s - 0.8s: Sun-staff invocation & warm D-major9 chord swell
  *   • 0.25s - 2.1s: Helical golden-teal plasma & feather vortex shimmer
- *   • 1.2s - 2.9s: Crystalline emergence chime + Odie's soaring Arctic tern wingbeats into the card
+ *   • 1.2s - 2.9s: Crystalline emergence chime + Odie's soaring wingbeats into the card
  */
 export function playWizardToTernAudioSequence(muted: boolean): () => void {
   if (muted) return () => {};
@@ -367,6 +441,9 @@ export function playWizardToTernAudioSequence(muted: boolean): () => void {
   const master = ctx.createGain();
   master.gain.setValueAtTime(1.0, now);
   master.connect(ctx.destination);
+  const reverbSend = ctx.createGain();
+  reverbSend.gain.setValueAtTime(0.32, now);
+  reverbSend.connect(getCathedralConvolver(ctx));
   const nodes: AudioScheduledSourceNode[] = [];
   const pink = getPinkNoise(ctx);
 
@@ -431,25 +508,27 @@ export function playWizardToTernAudioSequence(muted: boolean): () => void {
     nodes.push(osc);
   });
 
-  [1.45, 1.88, 2.32].forEach((sec, idx) => {
-    const t = now + sec;
-    const flap = ctx.createBufferSource();
-    flap.buffer = pink;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = 1.9;
-    bp.frequency.setValueAtTime(940 - idx * 80, t);
-    bp.frequency.exponentialRampToValueAtTime(320, t + 0.22);
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(0.095, t + 0.032);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-    flap.connect(bp);
-    bp.connect(env);
-    env.connect(master);
-    flap.start(t, idx * 0.3, 0.26);
-    flap.stop(t + 0.26);
-    nodes.push(flap);
+  // 4 layered feathered wingbeats as Odie launches out of the vortex and dives into the card
+  [
+    { sec: 1.26, gain: 0.135, pitch: 1.06, dur: 0.25 },
+    { sec: 1.62, gain: 0.145, pitch: 1.00, dur: 0.26 },
+    { sec: 1.98, gain: 0.135, pitch: 0.94, dur: 0.25 },
+    { sec: 2.34, gain: 0.110, pitch: 0.89, dur: 0.23 },
+  ].forEach((beat, idx) => {
+    scheduleRealisticWingFlap(
+      ctx,
+      pink,
+      master,
+      reverbSend,
+      now + beat.sec,
+      {
+        gain: beat.gain,
+        pitchScale: beat.pitch,
+        durationSec: beat.dur,
+        noiseOffsetSec: idx * 0.31,
+      },
+      nodes
+    );
   });
 
   return () => {
@@ -458,6 +537,9 @@ export function playWizardToTernAudioSequence(muted: boolean): () => void {
       master.gain.cancelScheduledValues(t);
       master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), t);
       master.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+      reverbSend.gain.cancelScheduledValues(t);
+      reverbSend.gain.setValueAtTime(Math.max(0.0001, reverbSend.gain.value), t);
+      reverbSend.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
     } catch {
       // Ignore
     }
@@ -471,6 +553,7 @@ export function playWizardToTernAudioSequence(muted: boolean): () => void {
       });
       try {
         master.disconnect();
+        reverbSend.disconnect();
       } catch {
         // Ignore
       }
@@ -478,6 +561,12 @@ export function playWizardToTernAudioSequence(muted: boolean): () => void {
   };
 }
 
+/**
+ * Schedules the ~2.85-second return flight audio sequence (`Odie card emergence -> soaring wingbeats -> Odysseus reformation`):
+ *   • 0.08s - 1.75s: 5 rhythmic feathered flapping wingbeats + airy glide slipstream echoing in the chamber
+ *   • 1.08s - 2.52s: Reverse golden-turquoise reformation vortex swirl
+ *   • 1.34s - 2.78s: Warm descending D-major9 reformation chord as Odysseus materializes
+ */
 export function playTernToWizardAudioSequence(muted: boolean): () => void {
   if (muted) return () => {};
   const ctx = getCtx();
@@ -485,40 +574,138 @@ export function playTernToWizardAudioSequence(muted: boolean): () => void {
   if (ctx.state === 'suspended') {
     void ctx.resume().catch(() => {});
   }
+
   const now = ctx.currentTime + 0.01;
   const master = ctx.createGain();
   master.gain.setValueAtTime(1.0, now);
   master.connect(ctx.destination);
+  const reverbSend = ctx.createGain();
+  reverbSend.gain.setValueAtTime(0.36, now);
+  reverbSend.connect(getCathedralConvolver(ctx));
   const nodes: AudioScheduledSourceNode[] = [];
+  const pink = getPinkNoise(ctx);
 
-  [880.0, 739.99, 587.33, 220.0].forEach((hz, idx) => {
-    const t = now + 0.18 + idx * 0.14;
+  // 1. Five distinct rhythmic flapping wingbeats across Odie's emergence & extended swoop
+  //    (brisk emergence flaps -> strong soaring strokes -> broad braking flare into the vortex)
+  [
+    { sec: 0.08, gain: 0.145, pitch: 1.08, dur: 0.24 },
+    { sec: 0.42, gain: 0.160, pitch: 1.02, dur: 0.26 },
+    { sec: 0.78, gain: 0.165, pitch: 0.97, dur: 0.27 },
+    { sec: 1.14, gain: 0.155, pitch: 0.92, dur: 0.27 },
+    { sec: 1.50, gain: 0.135, pitch: 0.85, dur: 0.29 },
+  ].forEach((beat, idx) => {
+    scheduleRealisticWingFlap(
+      ctx,
+      pink,
+      master,
+      reverbSend,
+      now + beat.sec,
+      {
+        gain: beat.gain,
+        pitchScale: beat.pitch,
+        durationSec: beat.dur,
+        noiseOffsetSec: 0.15 + idx * 0.29,
+      },
+      nodes
+    );
+  });
+
+  // 2. Soft airy glide slipstream underneath the soaring arc (0.12s .. 1.68s)
+  {
+    const breeze = ctx.createBufferSource();
+    breeze.buffer = pink;
+    breeze.loop = true;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.6;
+    bp.frequency.setValueAtTime(520, now + 0.12);
+    bp.frequency.exponentialRampToValueAtTime(780, now + 0.78);
+    bp.frequency.exponentialRampToValueAtTime(380, now + 1.66);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now + 0.12);
+    env.gain.linearRampToValueAtTime(0.034, now + 0.45);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 1.68);
+
+    breeze.connect(bp);
+    bp.connect(env);
+    env.connect(master);
+    env.connect(reverbSend);
+    breeze.start(now + 0.12);
+    breeze.stop(now + 1.72);
+    nodes.push(breeze);
+  }
+
+  // 3. Reverse golden-turquoise reformation vortex swirl (1.08s .. 2.52s)
+  {
+    const swirl = ctx.createBufferSource();
+    swirl.buffer = pink;
+    swirl.loop = true;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2.0;
+    bp.frequency.setValueAtTime(1260, now + 1.08);
+    bp.frequency.exponentialRampToValueAtTime(620, now + 1.82);
+    bp.frequency.exponentialRampToValueAtTime(310, now + 2.50);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now + 1.08);
+    env.gain.linearRampToValueAtTime(0.072, now + 1.58);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 2.52);
+
+    swirl.connect(bp);
+    bp.connect(env);
+    env.connect(master);
+    swirl.start(now + 1.08);
+    swirl.stop(now + 2.56);
+    nodes.push(swirl);
+  }
+
+  // 4. Warm descending reformation chord as Odysseus materializes from the vortex
+  [880.0, 739.99, 587.33, 293.66, 220.0].forEach((hz, idx) => {
+    const t = now + 1.34 + idx * 0.13;
     const osc = ctx.createOscillator();
-    osc.type = idx === 3 ? 'triangle' : 'sine';
+    osc.type = idx >= 3 ? 'triangle' : 'sine';
     osc.frequency.setValueAtTime(hz, t);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(idx === 3 ? 0.025 : 0.017, t + 0.03);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.72);
+    env.gain.linearRampToValueAtTime(idx >= 3 ? 0.024 : 0.017, t + 0.032);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.82);
     osc.connect(env);
     env.connect(master);
     osc.start(t);
-    osc.stop(t + 0.75);
+    osc.stop(t + 0.86);
     nodes.push(osc);
   });
 
   return () => {
+    const t = ctx.currentTime;
     try {
-      master.disconnect();
+      master.gain.cancelScheduledValues(t);
+      master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), t);
+      master.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+      reverbSend.gain.cancelScheduledValues(t);
+      reverbSend.gain.setValueAtTime(Math.max(0.0001, reverbSend.gain.value), t);
+      reverbSend.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
     } catch {
       // Ignore
     }
-    nodes.forEach((n) => {
+    window.setTimeout(() => {
+      nodes.forEach((n) => {
+        try {
+          n.stop();
+        } catch {
+          // Ignore
+        }
+      });
       try {
-        n.stop();
+        master.disconnect();
+        reverbSend.disconnect();
       } catch {
         // Ignore
       }
-    });
+    }, 110);
   };
 }

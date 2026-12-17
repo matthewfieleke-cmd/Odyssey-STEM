@@ -173,6 +173,7 @@ export interface SubjectChamberWebglStageOptions {
   bundledV4ModelUrl?: string;
   initiallyConjured?: boolean;
   returningFromCardIndex?: number | null;
+  onReturnTransfigurationStart?: () => void;
   onReturnTransfigurationComplete?: () => void;
   wizardVisible?: boolean;
   reducedMotion?: boolean;
@@ -1218,6 +1219,7 @@ export function mountSubjectChamberWebglStage(
   let transfigLastFrameMs: number | null = null;
   let diveCompleteCb: (() => void) | null = null;
   let diveCompleted = false;
+  let returnStarted = false;
   let returnCompleted = false;
   let lastCameraPose: SubjectChamberCameraPose = {
     camX: navState.wizardX,
@@ -2160,6 +2162,10 @@ export function mountSubjectChamberWebglStage(
         if (transfigLastFrameMs === null) {
           transfigLastFrameMs = nowMs;
           stepWallSec = 0;
+          if (!returnStarted) {
+            returnStarted = true;
+            options.onReturnTransfigurationStart?.();
+          }
         } else {
           const maxTransfigStep = isSoftwareGl ? 1.85 : 0.12;
           stepWallSec = Math.min(Math.max(0.004, (nowMs - transfigLastFrameMs) / 1000), maxTransfigStep);

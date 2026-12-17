@@ -224,7 +224,7 @@ test('Odysseus walks between, around, and deep behind the conjured 3D Subtopic m
 
 test('Single-stage in-world 3D Odysseus <-> Odie volumetric transformation guarantees STRICT ZERO POP-BACK and smooth 3D card flight', () => {
   assert.equal(IN_WORLD_3D_DIVE_DURATION_SEC, 2.95);
-  assert.equal(IN_WORLD_3D_RETURN_DURATION_SEC, 1.85);
+  assert.equal(IN_WORLD_3D_RETURN_DURATION_SEC, 2.85);
 
   const arc = buildChamberCardArcLayout(5);
   const targetCard = arc[3];
@@ -303,6 +303,17 @@ test('Single-stage in-world 3D Odysseus <-> Odie volumetric transformation guara
   });
   assert.equal(r0.odieVisible, true);
   assert.equal(r0.wizardVisible, false);
+
+  const rSoar = sampleInWorld3DReturnTimeline(0.45, targetCard, {
+    wizardX: st.wizardX,
+    wizardZ: st.wizardZ,
+    wizardBodyYaw: st.wizardBodyYaw,
+    endCamera: baseStep.camera,
+  });
+  assert.equal(rSoar.odieVisible, true, '3D Odie stays fully visible across the extended return swoop');
+  assert.equal(rSoar.odieDissolve01, 0, '3D Odie has not begun dissolving before t=0.46');
+  assert.equal(rSoar.wizardVisible, false, 'Odysseus does not materialize prematurely during Odie return flight');
+  assert.ok(rSoar.odieFlapAmp01 >= 0.95, 'Odie maintains full flapping wingbeats during return swoop');
 
   const rVortex = sampleInWorld3DReturnTimeline(0.55, targetCard, {
     wizardX: st.wizardX,
