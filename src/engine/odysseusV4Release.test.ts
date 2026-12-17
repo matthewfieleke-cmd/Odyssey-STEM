@@ -4,9 +4,13 @@ import {
   APPROVED_ODYSSEUS_V4_BYTE_LENGTH,
   APPROVED_ODYSSEUS_V4_FILE_NAME,
   APPROVED_ODYSSEUS_V4_SHA256,
+  BundledGlbTimeoutError,
   ODYSSEUS_V4_ASSET_REL_PATH,
   createSingleFlightAssetController,
+  isTransientGlbLoadError,
+  runWithSingleSilentRetry,
   validateBundledGlbFetchPayload,
+  withTimeout,
 } from './odysseusV4Release';
 
 function encodeUtf8Buffer(text: string): ArrayBuffer {
@@ -234,4 +238,72 @@ test('bundled public/assets/models/Odysseus-Explorer-v4.glb is 14,375,112 bytes 
     assert.equal(gltf.skins?.[0]?.joints?.length, 61);
   }
 });
+
+test('withTimeout resolves fast promises and aborts stalled promises cleanly', async () => {
+  const fast = await withTimeout(Promise.resolve('ok'), 200, 'should not fire');
+  assert.equal(fast, 'ok');
+
+  let aborted = false;
+  await assert.rejects(
+    () =>
+      withTimeout(
+        new Promise<string>(() => {
+          // Intentionally never resolves (simulates hung mobile fetch stream)
+        }),
+        25,
+        'Connection timed out',
+        () => {
+          aborted = true;
+        }
+      ),
+    (err: unknown) => {
+      assert.ok(err instanceof BundledGlbTimeoutError);
+      assert.match(err.message, /Connection timed out/);
+      return true;
+    }
+  );
+  assert.equal(aborted, true);
+});
+
+test('runWithSingleSilentRetry retries once on transient timeout/network error and skips retry on deterministic errors', async () => {
+  const attempts: Array<{ attemptIndex: number; isRetry: boolean }> = [];
+  const recovered = await runWithSingleSilentRetry(async (att) => {
+    attempts.push(att);
+    if (att.attemptIndex === 0) {
+      throw new BundledGlbTimeoutError('Timed out on 5G handoff');
+    }
+    return 'loaded-on-retry';
+  });
+  assert.equal(recovered, 'loaded-on-retry');
+  assert.deepEqual(attempts, [
+    { attemptIndex: 0, isRetry: false },
+    { attemptIndex: 1, isRetry: true },
+  ]);
+
+  // Deterministic 404 / HTML fallback error must NOT trigger a redundant retry
+  let deterministicCalls = 0;
+  await assert.rejects(
+    () =>
+      runWithSingleSilentRetry(async () => {
+        deterministicCalls += 1;
+        throw new Error('Could not download Odysseus-Explorer-v4.glb (HTTP 404).');
+      }),
+    /HTTP 404/
+  );
+  assert.equal(deterministicCalls, 1);
+  assert.equal(isTransientGlbLoadError(new BundledGlbTimeoutError('x')), true);
+  assert.equal(isTransientGlbLoadError(new Error('HTTP 404')), false);
+});
+
+test('public/sw.js bypasses Service Worker stream interception for .glb models, .mp4 videos, and Range requests', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const swSource = fs.readFileSync(path.resolve(process.cwd(), 'public', 'sw.js'), 'utf8');
+  assert.match(swSource, /STREAM_BYPASS_EXT_RE/);
+  assert.match(swSource, /glb/);
+  assert.match(swSource, /mp4/);
+  assert.match(swSource, /request\.headers\.has\(['"]range['"]\)/i);
+  assert.doesNotMatch(swSource, /isValidBinaryGlbResponse/);
+});
+
 

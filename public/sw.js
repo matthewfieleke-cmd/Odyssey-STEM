@@ -1,4 +1,4 @@
-const CACHE_NAME = 'odyssey-pwa-v10-firetv-icons';
+const CACHE_NAME = 'odyssey-pwa-v11-stream-safe';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -21,43 +21,12 @@ const DEV_BYPASS_PREFIXES = [
 ];
 
 /**
- * Verifies a `.glb` HTTP response is an actual binary glTF 2.0 container (`'glTF'` magic, HTTP 200)
- * rather than an SPA HTML fallback, Git LFS text pointer, or partial/error payload.
+ * Large binary 3D models & streaming media MUST bypass the Service Worker so
+ * mobile WebKit (iOS Safari / Chrome on iOS, especially Incognito/Private mode)
+ * never stalls on ReadableStream.tee() backpressure, HTTP 206 Range responses,
+ * or ephemeral Cache Storage quota limits.
  */
-async function isValidBinaryGlbResponse(response) {
-  if (!response || response.status !== 200) return false;
-  const contentType = (response.headers.get('content-type') || '').toLowerCase();
-  if (contentType.includes('text/html') || contentType.includes('text/plain')) {
-    return false;
-  }
-  try {
-    const reader = response.clone().body?.getReader();
-    if (!reader) return false;
-    const header = new Uint8Array(4);
-    let filled = 0;
-    while (filled < 4) {
-      const { value, done } = await reader.read();
-      if (done || !value) break;
-      const take = Math.min(4 - filled, value.byteLength);
-      header.set(value.subarray(0, take), filled);
-      filled += take;
-    }
-    try {
-      await reader.cancel();
-    } catch {
-      // Ignore stream cancel errors
-    }
-    return (
-      filled === 4 &&
-      header[0] === 0x67 &&
-      header[1] === 0x6c &&
-      header[2] === 0x54 &&
-      header[3] === 0x46
-    );
-  } catch {
-    return false;
-  }
-}
+const STREAM_BYPASS_EXT_RE = /\.(?:glb|gltf|mp4|webm|m4v|mov|mp3|ogg|wav)$/i;
 
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
@@ -67,7 +36,12 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.allSettled(PRECACHE_URLS.map((url) => cache.add(url)))
+      )
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -82,12 +56,32 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function safeCachePut(cacheKey, response) {
+  if (!response) return;
+  // Never attempt to cache HTTP 206 Partial Content or non-200 error responses
+  if (response.status !== 200 && response.type !== 'opaque') return;
+  try {
+    const copy = response.clone();
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.put(cacheKey, copy))
+      .catch(() => {
+        // Ignore Incognito / private-browsing Cache Storage quota rejections
+      });
+  } catch {
+    // Ignore clone/stream errors
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+
+  // Never intercept Range requests (HTML5 video/audio streaming)
+  if (request.headers.has('range')) return;
 
   const isSameOrigin = url.origin === self.location.origin;
 
@@ -96,54 +90,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation requests: network first bypassing HTTP cache so GitHub Pages updates activate immediately
+  // Never intercept large binary 3D models (`.glb`) or video/audio files:
+  // let the browser's native HTTP/2 pipeline & HTTP cache handle them directly.
+  if (isSameOrigin && STREAM_BYPASS_EXT_RE.test(url.pathname)) {
+    return;
+  }
+
+  // Navigation requests: network first bypassing HTTP cache so updates activate immediately
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request, { cache: 'no-store' })
         .then((response) => {
           if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+            safeCachePut('./index.html', response);
           }
           return response;
         })
         .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./')))
-    );
-    return;
-  }
-
-  // Binary 3D character/prop models (`.glb`): validate binary `'glTF'` magic before caching or serving,
-  // and honor `{ cache: 'reload' | 'no-store' }` so clicking Retry always reaches the network cleanly.
-  if (isSameOrigin && /\.glb$/i.test(url.pathname)) {
-    const bypassCache = request.cache === 'reload' || request.cache === 'no-store';
-    event.respondWith(
-      (async () => {
-        const cache = await caches.open(CACHE_NAME);
-        if (!bypassCache) {
-          const cached = await cache.match(request);
-          if (cached) {
-            if (await isValidBinaryGlbResponse(cached)) {
-              return cached;
-            }
-            await cache.delete(request);
-          }
-        }
-        try {
-          const networkResponse = await fetch(
-            bypassCache ? new Request(request, { cache: 'no-store' }) : request
-          );
-          if (await isValidBinaryGlbResponse(networkResponse)) {
-            await cache.put(request, networkResponse.clone());
-          }
-          return networkResponse;
-        } catch (err) {
-          const fallback = await cache.match(request);
-          if (fallback && (await isValidBinaryGlbResponse(fallback))) {
-            return fallback;
-          }
-          throw err;
-        }
-      })()
     );
     return;
   }
@@ -160,8 +123,7 @@ self.addEventListener('fetch', (event) => {
       fetch(request, { cache: 'no-store' })
         .then((response) => {
           if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            safeCachePut(request, response);
           }
           return response;
         })
@@ -170,7 +132,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin media/icons & Google Fonts: stale-while-revalidate
+  // Same-origin images/icons & Google Fonts: stale-while-revalidate
   const isGoogleFont =
     url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com';
 
@@ -180,8 +142,7 @@ self.addEventListener('fetch', (event) => {
         const networkFetch = fetch(request)
           .then((response) => {
             if (response && (response.ok || response.type === 'opaque')) {
-              const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+              safeCachePut(request, response);
             }
             return response;
           })

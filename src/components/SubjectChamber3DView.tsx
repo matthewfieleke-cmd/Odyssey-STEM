@@ -219,6 +219,13 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!wizardPresenceVisible || devGlbSessionActive) return;
+    if (bundledV4State.status === 'ready' && !stageAvatarReady) {
+      stageHandleRef.current?.requestRender();
+    }
+  }, [wizardPresenceVisible, devGlbSessionActive, bundledV4State.status, stageAvatarReady]);
+
+  useEffect(() => {
     if (!import.meta.env.DEV) return;
     return subscribeDevGlbSession(() => {
       const active = isDevGlbSessionActive();

@@ -59,7 +59,7 @@ export const WebglContextRecoveryOverlay: React.FC<WebglContextRecoveryOverlayPr
       role="status"
       aria-live="polite"
       data-testid="webgl-context-recovery-overlay"
-      className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#090D16]/94 px-6 text-center text-[#F8F3E8]"
+      className="absolute inset-0 z-[45] flex flex-col items-center justify-center bg-[#090D16]/94 px-6 text-center text-[#F8F3E8]"
     >
       <div className="flex max-w-sm flex-col items-center rounded-2xl border border-[#F3C979]/35 bg-[#121622]/96 px-6 py-6 shadow-[0_24px_60px_rgba(0,0,0,0.78)]">
         <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-[#F3C979]/40 bg-[#1B2233] text-[#F3C979]">

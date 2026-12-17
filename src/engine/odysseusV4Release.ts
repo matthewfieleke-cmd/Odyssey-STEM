@@ -289,3 +289,96 @@ export function createSingleFlightAssetController<T>(
     },
   };
 }
+
+/** Per-attempt network download timeout for the 14.4 MB bundled Odysseus v4 GLB. */
+export const ODYSSEUS_V4_FETCH_TIMEOUT_MS = 25_000;
+
+/** Maximum time allowed for Three.js GLTFLoader.parseAsync before surfacing a retryable error. */
+export const ODYSSEUS_V4_PARSE_TIMEOUT_MS = 20_000;
+
+export class BundledGlbTimeoutError extends Error {
+  public readonly isTimeout = true;
+  constructor(message: string) {
+    super(message);
+    this.name = 'BundledGlbTimeoutError';
+  }
+}
+
+/**
+ * Races an async operation against a bounded timer and invokes `onTimeout` (e.g., `AbortController.abort()`)
+ * if the timer elapses first, guaranteeing the caller never hangs indefinitely on stalled streams.
+ */
+export function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string,
+  onTimeout?: () => void
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timerId = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try {
+        onTimeout?.();
+      } catch {
+        // Ignore abort callback errors
+      }
+      reject(new BundledGlbTimeoutError(timeoutMessage));
+    }, Math.max(1, timeoutMs));
+
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timerId);
+        resolve(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timerId);
+        reject(err);
+      }
+    );
+  });
+}
+
+/**
+ * Distinguishes transient network/stream/timeout errors (safe to auto-retry once silently)
+ * from deterministic payload errors (HTTP 404, SPA HTML fallback, Git LFS pointer, corrupt GLB).
+ */
+export function isTransientGlbLoadError(err: unknown): boolean {
+  if (err instanceof BundledGlbTimeoutError) return true;
+  if (!err || typeof err !== 'object') return false;
+  const maybe = err as { transient?: boolean; name?: string; message?: string };
+  if (maybe.transient === true) return true;
+  if (maybe.name === 'AbortError') return true;
+  const msg = typeof maybe.message === 'string' ? maybe.message.toLowerCase() : '';
+  return (
+    msg.includes('timed out') ||
+    msg.includes('network error') ||
+    msg.includes('interrupted download') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('load failed')
+  );
+}
+
+/**
+ * Executes an async asset load with up to 1 silent automatic retry on transient failures
+ * (such as mobile 5G handoffs or stalled streams) before propagating the error cleanly to the UI.
+ */
+export async function runWithSingleSilentRetry<T>(
+  fn: (attempt: { attemptIndex: number; isRetry: boolean }) => Promise<T>,
+  shouldRetry: (err: unknown) => boolean = isTransientGlbLoadError
+): Promise<T> {
+  try {
+    return await fn({ attemptIndex: 0, isRetry: false });
+  } catch (firstErr) {
+    if (!shouldRetry(firstErr)) {
+      throw firstErr;
+    }
+    return await fn({ attemptIndex: 1, isRetry: true });
+  }
+}
+

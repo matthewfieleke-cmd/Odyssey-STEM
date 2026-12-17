@@ -25,6 +25,7 @@ import {
   type GreatHallWebglStageHandle,
 } from '../engine/greatHallWebglStage';
 import {
+  ensureBundledOdysseusV4Loaded,
   getBundledOdysseusV4State,
   getBundledOdysseusV4TemplateSync,
   retryBundledOdysseusV4Load,
@@ -215,6 +216,23 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       // Error message is surfaced via bundledV4State subscription
     });
   }, []);
+
+  // Safety net: guarantee the bundled model load is active when entering the Hall and
+  // prompt a stage render if the template finished loading before a frame updated `stageAvatarReady`.
+  useEffect(() => {
+    if (devHallGlbTestActive) return;
+    if (
+      (introState === 'dissolving' || introState === 'done') &&
+      bundledV4State.status === 'idle'
+    ) {
+      void ensureBundledOdysseusV4Loaded(BUILT_IN_ODYSSEUS_V4_MODEL_URL).catch(() => {
+        // Error surfaced via bundledV4State subscription
+      });
+    }
+    if (bundledV4State.status === 'ready' && !stageAvatarReady) {
+      stageHandleRef.current?.requestRender();
+    }
+  }, [introState, bundledV4State.status, stageAvatarReady, devHallGlbTestActive]);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;

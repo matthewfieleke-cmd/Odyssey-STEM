@@ -95,8 +95,12 @@ import {
 } from './odysseusExplorerV4';
 import {
   APPROVED_ODYSSEUS_V4_FILE_NAME,
+  ODYSSEUS_V4_FETCH_TIMEOUT_MS,
+  ODYSSEUS_V4_PARSE_TIMEOUT_MS,
   createSingleFlightAssetController,
+  runWithSingleSilentRetry,
   validateBundledGlbFetchPayload,
+  withTimeout,
   type BundledAssetLoadState,
 } from './odysseusV4Release';
 import {
@@ -2270,11 +2274,14 @@ async function parseBundledV4TemplateFromBuffer(
     return url;
   });
 
-  const parseBuffer = sourceBuffer.slice(0);
   const loader = new GLTFLoader(manager);
   let gltf: GLTF;
   try {
-    gltf = await loader.parseAsync(parseBuffer, '');
+    gltf = await withTimeout(
+      loader.parseAsync(sourceBuffer, ''),
+      ODYSSEUS_V4_PARSE_TIMEOUT_MS,
+      `Timed out preparing ${fileName}. Please tap Retry to try again.`
+    );
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);
     const wrapped = new Error(`Failed to parse ${fileName}: ${rawMsg}`) as Error & {
@@ -2328,14 +2335,32 @@ async function parseBundledV4TemplateFromBuffer(
 
 let cachedBundledByteLength = 0;
 
-const bundledOdysseusV4Controller = createSingleFlightAssetController<ParsedLocalGlbTemplate>(
-  async (url, { forceReload }) => {
+async function fetchBundledV4ArrayBufferWithTimeout(
+  url: string,
+  bypassHttpCache: boolean
+): Promise<{
+  buffer: ArrayBuffer;
+  status: number;
+  ok: boolean;
+  contentType: string | null;
+}> {
+  const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const fetchInit: RequestInit = {
+    ...(bypassHttpCache ? { cache: 'no-store' } : {}),
+    ...(abortController ? { signal: abortController.signal } : {}),
+  };
+
+  const downloadPromise = (async () => {
     let response: Response;
     try {
-      response = await fetch(url, forceReload ? { cache: 'reload' } : undefined);
+      response = await fetch(url, fetchInit);
     } catch (netErr) {
       const msg = netErr instanceof Error ? netErr.message : String(netErr);
-      throw new Error(`Network error loading ${APPROVED_ODYSSEUS_V4_FILE_NAME}: ${msg}`);
+      const err = new Error(
+        `Network error loading ${APPROVED_ODYSSEUS_V4_FILE_NAME}: ${msg}`
+      ) as Error & { transient?: boolean };
+      err.transient = true;
+      throw err;
     }
 
     let buffer: ArrayBuffer;
@@ -2343,13 +2368,41 @@ const bundledOdysseusV4Controller = createSingleFlightAssetController<ParsedLoca
       buffer = await response.arrayBuffer();
     } catch (readErr) {
       const msg = readErr instanceof Error ? readErr.message : String(readErr);
-      throw new Error(`Interrupted download for ${APPROVED_ODYSSEUS_V4_FILE_NAME}: ${msg}`);
+      const err = new Error(
+        `Interrupted download for ${APPROVED_ODYSSEUS_V4_FILE_NAME}: ${msg}`
+      ) as Error & { transient?: boolean };
+      err.transient = true;
+      throw err;
     }
 
-    const validation = validateBundledGlbFetchPayload(buffer, {
+    return {
+      buffer,
       status: response.status,
       ok: response.ok,
       contentType: response.headers.get('content-type'),
+    };
+  })();
+
+  return withTimeout(
+    downloadPromise,
+    ODYSSEUS_V4_FETCH_TIMEOUT_MS,
+    `Connection timed out while loading ${APPROVED_ODYSSEUS_V4_FILE_NAME}. Check your signal and tap Retry.`,
+    () => abortController?.abort()
+  );
+}
+
+const bundledOdysseusV4Controller = createSingleFlightAssetController<ParsedLocalGlbTemplate>(
+  async (url, { forceReload }) => {
+    const fetched = forceReload
+      ? await fetchBundledV4ArrayBufferWithTimeout(url, true)
+      : await runWithSingleSilentRetry(({ isRetry }) =>
+          fetchBundledV4ArrayBufferWithTimeout(url, isRetry)
+        );
+
+    const validation = validateBundledGlbFetchPayload(fetched.buffer, {
+      status: fetched.status,
+      ok: fetched.ok,
+      contentType: fetched.contentType,
       url,
     });
 
@@ -2359,11 +2412,12 @@ const bundledOdysseusV4Controller = createSingleFlightAssetController<ParsedLoca
       throw err;
     }
 
+    const byteLength = fetched.buffer.byteLength;
     const template = await parseBundledV4TemplateFromBuffer(
       APPROVED_ODYSSEUS_V4_FILE_NAME,
-      buffer
+      fetched.buffer
     );
-    cachedBundledByteLength = buffer.byteLength;
+    cachedBundledByteLength = byteLength;
     return template;
   },
   (tpl) => {
