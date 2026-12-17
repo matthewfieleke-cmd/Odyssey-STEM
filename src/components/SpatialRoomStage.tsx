@@ -77,6 +77,7 @@ import {
   renderOdysseusOverShoulder,
 } from '../engine/odysseusVisualRig';
 import { isSoftwareRenderer } from '../engine/softwareRendererDetect';
+import { MobileLandscapePrompt } from './MobileLandscapePrompt';
 import { FlightSoundToggle, OdysseyMascot } from './OdysseyBrand';
 import { AmbientPhenomenonGlyph } from './AmbientPhenomenonGlyph';
 import { renderScientificText } from './Term';
@@ -2016,6 +2017,12 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
         />
       )}
 
+      {/* Portrait Mobile Rotate-to-Landscape Encouragement Banner */}
+      <MobileLandscapePrompt
+        variant="floating"
+        hidden={isDiving || Boolean(launchingItemId)}
+      />
+
       {/* Mobile Right-Edge Machined Knurled Virtual Haptic Scroll Wheel */}
       <VirtualHapticScrollWheel
         onThrust={handleVirtualWheelThrust}
@@ -2031,7 +2038,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       <header
         ref={headerRef}
         data-spatial-hud="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-3 pt-safe tv-safe-x"
+        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between gap-2 px-safe-x pt-safe tv-safe-x"
       >
         <div className="pointer-events-auto flex min-w-0 items-center gap-2 pt-1.5">
           <button
@@ -2085,7 +2092,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       <footer
         ref={footerRef}
         data-spatial-hud="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center px-3 pb-safe tv-safe-x"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col items-center px-safe-x pb-safe tv-safe-x"
       >
         <div className="pointer-events-auto mb-2 flex w-full max-w-[366px] items-center justify-between gap-1.5 rounded-2xl border border-white/14 bg-[#081322]/86 p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.65)]">
           <button

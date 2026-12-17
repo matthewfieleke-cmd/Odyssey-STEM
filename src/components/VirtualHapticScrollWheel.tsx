@@ -9,6 +9,7 @@ import {
   stepVirtualScrollWheel,
   type ProjectedWheelKnurlRidge,
 } from '../engine/virtualScrollWheelMath';
+import { useMobileViewport } from '../hooks/useMobileViewport';
 
 export interface VirtualHapticScrollWheelProps {
   /** Emits signed depth thrust units (>0 fly forward, <0 fly backward) matching desktop wheel feel. */
@@ -220,11 +221,17 @@ export const VirtualHapticScrollWheel: React.FC<VirtualHapticScrollWheelProps> =
     }
   };
 
+  const { showTouchControls, isMobileLandscape } = useMobileViewport();
+
+  if (!showTouchControls) {
+    return null;
+  }
+
   return (
     <aside
       data-web-hud="true"
       data-testid="virtual-haptic-scroll-wheel-aside"
-      className={`fixed top-1/2 right-1 z-30 -translate-y-1/2 transition-opacity duration-200 md:hidden ${
+      className={`fixed top-1/2 right-safe z-30 -translate-y-1/2 transition-opacity duration-200 ${
         hidden
           ? 'pointer-events-none opacity-0'
           : 'pointer-events-auto opacity-100'
@@ -245,7 +252,9 @@ export const VirtualHapticScrollWheel: React.FC<VirtualHapticScrollWheelProps> =
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
         onKeyDown={handleKeyDown}
-        className="group relative flex h-[172px] w-[46px] cursor-ns-resize touch-none items-center justify-center rounded-2xl focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none"
+        className={`group relative flex ${
+          isMobileLandscape ? 'h-[128px] w-[44px]' : 'h-[172px] w-[46px]'
+        } cursor-ns-resize touch-none items-center justify-center rounded-2xl focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none`}
       >
         {/* Outer Recessed Anodized Bezel Housing */}
         <div
@@ -258,7 +267,9 @@ export const VirtualHapticScrollWheel: React.FC<VirtualHapticScrollWheelProps> =
               ? '0 10px 26px rgba(0, 0, 0, 0.85), 0 0 16px rgba(243, 201, 121, 0.24)'
               : '0 10px 24px rgba(0, 0, 0, 0.78)',
           }}
-          className="relative flex h-[146px] w-[24px] flex-col items-center overflow-hidden rounded-full border bg-[#050C18]/94 p-[2px] transition-colors duration-150"
+          className={`relative flex ${
+            isMobileLandscape ? 'h-[108px] w-[22px]' : 'h-[146px] w-[24px]'
+          } flex-col items-center overflow-hidden rounded-full border bg-[#050C18]/94 p-[2px] transition-colors duration-150`}
         >
           {/* 3D Cylindrical Drum Barrel */}
           <div className="relative h-full w-full overflow-hidden rounded-full bg-gradient-to-b from-[#02050B] via-[#112036] to-[#02050B]">

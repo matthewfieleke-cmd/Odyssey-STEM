@@ -55,6 +55,8 @@ import {
   type SubjectChamberFrameTelemetry,
   type SubjectChamberWebglStageHandle,
 } from '../engine/subjectChamberWebglStage';
+import { MobileLandscapePrompt } from './MobileLandscapePrompt';
+import { MobileWalkThumbstick } from './MobileWalkThumbstick';
 import { OdysseusAvatarCover } from './OdysseusAvatarCover';
 import { FlightSoundToggle } from './OdysseyBrand';
 import type { SpatialRoomItem } from './SpatialRoomStage';
@@ -69,6 +71,7 @@ import {
   WebglContextRecoveryOverlay,
   useWebglContextRecovery,
 } from './WebglContextRecoveryOverlay';
+import { useMobileViewport } from '../hooks/useMobileViewport';
 
 const LazyGreatHallDevGlbPanel = import.meta.env.DEV
   ? React.lazy(() => import('./GreatHallDevGlbPanel'))
@@ -173,6 +176,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   const wheelSliderRef = useRef<HTMLDivElement | null>(null);
   const lastWheelPctRef = useRef<number>(-1);
   const [hudCollapsed, setHudCollapsed] = useState(false);
+  const { isMobileLandscape, showLandscapeThumbstick } = useMobileViewport();
 
   const [devGlbSessionActive, setDevGlbSessionActive] = useState<boolean>(
     () => import.meta.env.DEV && isDevGlbSessionActive()
@@ -217,6 +221,14 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       // Error message surfaced via bundledV4State subscription
     });
   }, []);
+
+  const handleMobileStickMove = useCallback(
+    (moveRight: number, moveForward: number, dtSec: number, sprintHeld: boolean) => {
+      if (diveInProgressRef.current || avatarCoverVisibleRef.current) return;
+      stageHandleRef.current?.applyStickMove(moveRight, moveForward, dtSec, sprintHeld);
+    },
+    []
+  );
 
   useEffect(() => {
     if (!wizardPresenceVisible || devGlbSessionActive) return;
@@ -1635,7 +1647,9 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       {/* Clean 3-Zone Top Bar (Zero backdrop-filter, Zero pill badges) */}
       <header
         data-chamber-hud="true"
-        className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-4 bg-gradient-to-b from-[#070B13]/84 via-[#070B13]/38 to-transparent px-4 py-2.5 tv-safe-x tv-safe-top sm:gap-6 sm:px-7 sm:py-3"
+        className={`pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between bg-gradient-to-b from-[#070B13]/84 via-[#070B13]/38 to-transparent px-safe-x tv-safe-x tv-safe-top ${
+          isMobileLandscape ? 'gap-3 py-1.5' : 'gap-4 py-2.5 sm:gap-6 sm:px-7 sm:py-3'
+        }`}
       >
         {/* Zone 1: Back to Great Hall */}
         <button
@@ -1656,12 +1670,16 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
           <h1 className="truncate font-display font-bold tracking-tight whitespace-nowrap text-[#F8F4EC]">
             {roomTitle}
           </h1>
-          <span aria-hidden="true" className="hidden text-[#64748B] sm:inline">
-            ·
-          </span>
-          <span className="hidden truncate text-[#CBD5E1] sm:inline">
-            {roomSubtitle}
-          </span>
+          {!isMobileLandscape && (
+            <>
+              <span aria-hidden="true" className="hidden text-[#64748B] sm:inline">
+                ·
+              </span>
+              <span className="hidden truncate text-[#CBD5E1] sm:inline">
+                {roomSubtitle}
+              </span>
+            </>
+          )}
           <span aria-hidden="true" className="text-[#64748B]">
             ·
           </span>
@@ -1697,6 +1715,19 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         </Suspense>
       )}
 
+      {/* Portrait Mobile Prompt Encouraging Horizontal Widescreen Play */}
+      <MobileLandscapePrompt variant="floating" hidden={avatarCoverVisible} />
+
+      {/* Bottom-Left 360° Analog Walking Thumbstick for Horizontal (Landscape) Mobile Play */}
+      {showLandscapeThumbstick && (
+        <MobileWalkThumbstick
+          onStickMove={handleMobileStickMove}
+          onEngage={unlockAudioAndStartScore}
+          hidden={avatarCoverVisible}
+          ariaLabel="Subject room walking thumbstick: drag up to walk forward onto the sigil, down to step back, left or right to strafe"
+        />
+      )}
+
       {/* Right-Edge Tactile Virtual Haptic Scroll Wheel (calibrated walkingMode) */}
       <VirtualHapticScrollWheel
         onThrust={handleVirtualWheelThrust}
@@ -1708,44 +1739,62 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         ariaLabel="Subject room walking wheel: roll upward to walk Odysseus forward toward the floor sigil and 3D monolith cards, roll downward to step back"
       />
 
-      {/* Unified Collapsible Bottom Control Dock (<= 13% mobile height, zero truncated copy on mobile!) */}
+      {/* Unified Collapsible Bottom Control Dock (<= 13% mobile height, centered between left stick & right wheel in landscape) */}
       <div
         data-chamber-hud="true"
-        className="pointer-events-none fixed inset-x-0 bottom-2 z-30 flex flex-col items-center px-3 tv-safe-x tv-safe-bottom sm:bottom-3.5"
+        className={`pointer-events-none fixed inset-x-0 z-30 flex flex-col items-center tv-safe-x tv-safe-bottom ${
+          isMobileLandscape ? 'bottom-1.5 px-28' : 'bottom-2 px-3 sm:bottom-3.5'
+        }`}
       >
-        <button
-          type="button"
-          onClick={() => setHudCollapsed((prev) => !prev)}
-          aria-expanded={!hudCollapsed}
-          aria-label={hudCollapsed ? 'Show room controls' : 'Hide room controls'}
-          className="pointer-events-auto mb-1 inline-flex items-center gap-1 rounded-t-md bg-[#090D16]/88 px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-[#CBD5E1] transition-colors hover:text-[#F8F4EC]"
-        >
-          {hudCollapsed ? (
-            <>
-              <ChevronUp className="h-3 w-3" aria-hidden="true" />
-              <span>Show Controls</span>
-            </>
-          ) : (
-            <>
-              <ChevronDown className="h-3 w-3" aria-hidden="true" />
-              <span>Hide Controls</span>
-            </>
-          )}
-        </button>
+        {(!isMobileLandscape || hudCollapsed) && (
+          <button
+            type="button"
+            onClick={() => setHudCollapsed((prev) => !prev)}
+            aria-expanded={!hudCollapsed}
+            aria-label={hudCollapsed ? 'Show room controls' : 'Hide room controls'}
+            className="pointer-events-auto mb-1 inline-flex items-center gap-1 rounded-t-md bg-[#090D16]/88 px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-[#CBD5E1] transition-colors hover:text-[#F8F4EC]"
+          >
+            {hudCollapsed ? (
+              <>
+                <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                <span>Show Controls</span>
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                <span>Hide Controls</span>
+              </>
+            )}
+          </button>
+        )}
 
         {!hudCollapsed && (
-          <div className="pointer-events-auto flex w-full max-w-[820px] items-center justify-between gap-2.5 rounded-xl border border-[#F3C979]/22 bg-[#090D16]/90 px-3 py-1.5 shadow-[0_12px_32px_rgba(2,6,14,0.75)] sm:gap-3 sm:px-4 sm:py-2">
+          <div
+            className={`pointer-events-auto flex w-full items-center justify-between rounded-xl border border-[#F3C979]/22 bg-[#090D16]/90 shadow-[0_12px_32px_rgba(2,6,14,0.75)] ${
+              isMobileLandscape
+                ? 'max-w-[436px] gap-2 px-2.5 py-1'
+                : 'max-w-[820px] gap-2.5 px-3 py-1.5 sm:gap-3 sm:px-4 sm:py-2'
+            }`}
+          >
             {conjureState === 'glimmer' ? (
               <div className="min-w-0 flex-1">
-                <p className="font-display text-xs font-semibold whitespace-nowrap text-[#F8F4EC] sm:hidden">
+                <p
+                  className={`truncate font-display text-xs font-semibold text-[#F8F4EC] ${
+                    isMobileLandscape ? '' : 'whitespace-nowrap sm:hidden'
+                  }`}
+                >
                   Walk onto golden sigil to conjure
                 </p>
-                <p className="hidden truncate font-display text-sm font-semibold text-[#F8F4EC] sm:block">
-                  Walk forward onto the golden floor sigil to conjure topics
-                </p>
-                <p className="hidden truncate text-xs text-[#94A3B8] sm:block">
-                  Scroll or Left Stick to walk · Cursor or Right Stick to look 360° · Walk around or through portal
-                </p>
+                {!isMobileLandscape && (
+                  <>
+                    <p className="hidden truncate font-display text-sm font-semibold text-[#F8F4EC] sm:block">
+                      Walk forward onto the golden floor sigil to conjure topics
+                    </p>
+                    <p className="hidden truncate text-xs text-[#94A3B8] sm:block">
+                      Scroll or Left Stick to walk · Cursor or Right Stick to look 360° · Walk around or through portal
+                    </p>
+                  </>
+                )}
               </div>
             ) : (
               <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
@@ -1774,25 +1823,47 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
                 <div className="min-w-0 flex-1 pl-0.5 sm:pl-1">
-                  <p className="truncate font-display text-xs font-semibold text-[#F8F4EC] sm:text-sm">
+                  <p
+                    className={`truncate font-display text-xs font-semibold text-[#F8F4EC] ${
+                      isMobileLandscape ? '' : 'sm:text-sm'
+                    }`}
+                  >
                     {activeItem ? `${activeItem.indexLabel}. ${activeItem.title}` : roomTitle}
                   </p>
-                  <p className="hidden truncate text-xs text-[#94A3B8] sm:block">
-                    Drag a 3D monolith (or hold LT + Right Stick) to spin · Click or press A to dive in as Odie
-                  </p>
+                  {!isMobileLandscape && (
+                    <p className="hidden truncate text-xs text-[#94A3B8] sm:block">
+                      Drag a 3D monolith (or hold LT + Right Stick) to spin · Click or press A to dive in as Odie
+                    </p>
+                  )}
                 </div>
               </div>
             )}
 
-            <button
-              type="button"
-              data-testid="spatial-primary-cta"
-              onClick={handlePrimaryExploreClick}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#D99B38] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-[#090D16] transition-colors hover:bg-[#F3C979] focus-visible:ring-2 focus-visible:ring-[#FDE68A] focus-visible:outline-none sm:px-3.5 sm:text-sm"
-            >
-              <span>{conjureState === 'glimmer' ? 'Conjure Cards' : 'Explore'}</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="spatial-primary-cta"
+                onClick={handlePrimaryExploreClick}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#D99B38] font-semibold whitespace-nowrap text-[#090D16] transition-colors hover:bg-[#F3C979] focus-visible:ring-2 focus-visible:ring-[#FDE68A] focus-visible:outline-none ${
+                  isMobileLandscape
+                    ? 'min-h-[34px] px-2.5 py-1 text-xs'
+                    : 'min-h-[36px] px-3 py-1.5 text-xs sm:px-3.5 sm:text-sm'
+                }`}
+              >
+                <span>{conjureState === 'glimmer' ? 'Conjure Cards' : 'Explore'}</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              {isMobileLandscape && (
+                <button
+                  type="button"
+                  onClick={() => setHudCollapsed(true)}
+                  aria-label="Hide room controls"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/12 bg-white/5 text-[#CBD5E1] transition-colors hover:text-[#F8F4EC]"
+                >
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

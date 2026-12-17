@@ -46,6 +46,8 @@ import {
 import { isTvBackKey, isTvSelectKey } from '../engine/spatialFocusNav';
 import { SpatialCardTactileController } from '../engine/spatialCardHaptics';
 import type { SubjectId, UserProgress } from '../types/curriculum';
+import { MobileLandscapePrompt } from './MobileLandscapePrompt';
+import { MobileWalkThumbstick } from './MobileWalkThumbstick';
 import { OdysseusAvatarCover } from './OdysseusAvatarCover';
 import { FlightSoundToggle } from './OdysseyBrand';
 import {
@@ -63,6 +65,7 @@ import {
   WebglContextRecoveryOverlay,
   useWebglContextRecovery,
 } from './WebglContextRecoveryOverlay';
+import { useMobileViewport } from '../hooks/useMobileViewport';
 
 export interface GreatHallViewProps {
   progress: UserProgress;
@@ -162,6 +165,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const triedCloudFallbackRef = useRef(false);
 
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const { isMobilePortrait, isMobileLandscape, showLandscapeThumbstick } = useMobileViewport();
   const [aimedSubjectId, setAimedSubjectId] = useState<SubjectId | null>(
     returningFromSubjectId
   );
@@ -709,6 +713,14 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       handleScrollThrust(thrustUnits, { isTouchWheel: true });
     },
     [handleScrollThrust]
+  );
+
+  const handleMobileStickMove = useCallback(
+    (moveRight: number, moveForward: number, dtSec: number, sprintHeld: boolean) => {
+      if (introStateRef.current !== 'done' || avatarCoverVisibleRef.current) return;
+      stageHandleRef.current?.applyStickMove(moveRight, moveForward, dtSec, sprintHeld);
+    },
+    []
   );
 
   // Native non-passive wheel listener supporting both notched desktop mice & trackpads without page bounce
@@ -1325,7 +1337,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             transition: 'opacity 650ms cubic-bezier(0.22, 1, 0.36, 1)',
             pointerEvents: introState === 'done' ? undefined : 'none',
           }}
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-8 px-3.5 pt-safe tv-safe-x sm:px-6"
+          className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-4 px-safe-x pt-safe tv-safe-x sm:gap-8 sm:px-6 ${
+            isMobileLandscape ? 'py-1' : ''
+          }`}
         >
           {/* Zone 1: Single-element Brand Wordmark */}
           <a
@@ -1334,39 +1348,41 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
               e.preventDefault();
               handleJumpToBay(0);
             }}
-            className="pointer-events-auto py-1.5 font-display text-base font-bold tracking-tight whitespace-nowrap text-[#FBF6EA] drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] shrink-0 sm:py-2.5 sm:text-lg focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none"
+            className="pointer-events-auto py-1.5 font-display text-base font-bold tracking-tight whitespace-nowrap text-[#FBF6EA] drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] shrink-0 sm:py-2 sm:text-lg focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none"
           >
             Odyssey
           </a>
 
-          {/* Zone 2: 4 Clean Single-Line Architectural Bay Links (`0:55` Order) */}
-          <nav
-            aria-label="Great Hall Bays"
-            className="pointer-events-auto hidden items-center gap-6 rounded-xl border border-white/10 bg-[#110D0A]/88 px-4 py-1.5 text-xs font-medium text-[#D6CEC0] md:flex"
-          >
-            {bayPairs.map((bp) => {
-              const isCurrent = activeBayIndex === bp.bayIndex;
-              const leftName = getSubjectById(bp.leftId)?.shortName ?? '';
-              const rightName = getSubjectById(bp.rightId)?.shortName ?? '';
-              return (
-                <button
-                  key={bp.bayIndex}
-                  type="button"
-                  onClick={() => handleJumpToBay(bp.bayIndex)}
-                  className={`whitespace-nowrap shrink-0 py-1 transition-colors hover:text-[#FBF6EA] hover:underline focus-visible:outline-none ${
-                    isCurrent
-                      ? 'font-semibold text-[#F3C979] underline decoration-[#F3C979]/70 underline-offset-4'
-                      : 'text-[#C8BFAEE6]'
-                  }`}
-                >
-                  {leftName} &amp; {rightName}
-                </button>
-              );
-            })}
-          </nav>
+          {/* Zone 2: 4 Clean Single-Line Architectural Bay Links (`0:55` Order — hidden in short phone landscape to keep sky unobstructed) */}
+          {!isMobileLandscape && (
+            <nav
+              aria-label="Great Hall Bays"
+              className="pointer-events-auto hidden items-center gap-6 rounded-xl border border-white/10 bg-[#110D0A]/88 px-4 py-1.5 text-xs font-medium text-[#D6CEC0] md:flex"
+            >
+              {bayPairs.map((bp) => {
+                const isCurrent = activeBayIndex === bp.bayIndex;
+                const leftName = getSubjectById(bp.leftId)?.shortName ?? '';
+                const rightName = getSubjectById(bp.rightId)?.shortName ?? '';
+                return (
+                  <button
+                    key={bp.bayIndex}
+                    type="button"
+                    onClick={() => handleJumpToBay(bp.bayIndex)}
+                    className={`whitespace-nowrap shrink-0 py-1 transition-colors hover:text-[#FBF6EA] hover:underline focus-visible:outline-none ${
+                      isCurrent
+                        ? 'font-semibold text-[#F3C979] underline decoration-[#F3C979]/70 underline-offset-4'
+                        : 'text-[#C8BFAEE6]'
+                    }`}
+                  >
+                    {leftName} &amp; {rightName}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
 
           {/* Zone 3: 1 Primary Audio Toggle Action */}
-          <div className="pointer-events-auto flex items-center py-0.5 shrink-0 sm:py-2">
+          <div className="pointer-events-auto flex items-center py-0.5 shrink-0 sm:py-1.5">
             <FlightSoundToggle
               muted={soundMuted}
               onToggle={onToggleSound}
@@ -1397,6 +1413,22 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           </Suspense>
         )}
 
+      {/* Portrait Mobile Rotate-to-Landscape Encouragement Banner */}
+      <MobileLandscapePrompt
+        variant="floating"
+        hidden={introState !== 'done' || avatarCoverVisible}
+      />
+
+      {/* Horizontal (Landscape) Mobile Left-Thumb 360° Walking Stick */}
+      {showLandscapeThumbstick && (
+        <MobileWalkThumbstick
+          onStickMove={handleMobileStickMove}
+          onEngage={unlockHallSoundscape}
+          hidden={introState !== 'done' || avatarCoverVisible}
+          ariaLabel="Great Hall left walking thumbstick: push forward to walk down the hall, sideways to strafe"
+        />
+      )}
+
       {/* Right-Edge Mobile Machined 3D Knurled Haptic Scroll Wheel (calibrated walkingMode) */}
       <VirtualHapticScrollWheel
         onThrust={handleTouchWheelThrust}
@@ -1417,9 +1449,13 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             transition: 'opacity 650ms cubic-bezier(0.22, 1, 0.36, 1)',
             pointerEvents: introState === 'done' ? undefined : 'none',
           }}
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center px-3 pb-safe tv-safe-x"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center px-safe-x pb-safe tv-safe-x"
         >
-          <div className="pointer-events-auto flex w-full max-w-[820px] flex-col items-center">
+          <div
+            className={`pointer-events-auto flex w-full flex-col items-center ${
+              isMobileLandscape ? 'max-w-[436px]' : 'max-w-[820px]'
+            }`}
+          >
             <button
               type="button"
               data-testid="hall-toggle-controls"
@@ -1427,7 +1463,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
               aria-expanded={!dockCollapsed}
               aria-label={dockCollapsed ? 'Show Great Hall controls' : 'Hide Great Hall controls'}
               className={`${
-                dockCollapsed ? 'inline-flex mb-1' : 'hidden sm:inline-flex'
+                dockCollapsed
+                  ? 'inline-flex mb-1'
+                  : isMobileLandscape
+                    ? 'hidden'
+                    : 'hidden sm:inline-flex'
               } h-6 items-center gap-1 rounded-t-lg border border-b-0 border-white/12 bg-[#110D0A]/90 px-3 text-[11px] font-medium whitespace-nowrap text-[#D6CEC0] transition-colors hover:text-[#FBF6EA]`}
             >
               {dockCollapsed ? (
@@ -1444,12 +1484,20 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             </button>
 
             {!dockCollapsed && (
-              <div className="mb-1.5 flex w-full items-center justify-between gap-2 rounded-xl border border-white/14 bg-[#110D0A]/92 px-2.5 py-1 shadow-[0_14px_34px_rgba(0,0,0,0.78)] sm:mb-2.5 sm:gap-2.5 sm:rounded-2xl sm:px-3.5 sm:py-2">
+              <div
+                className={`flex w-full items-center justify-between gap-2 rounded-xl border border-white/14 bg-[#110D0A]/92 shadow-[0_14px_34px_rgba(0,0,0,0.78)] ${
+                  isMobileLandscape
+                    ? 'mb-1 px-2.5 py-1'
+                    : 'mb-1.5 px-2.5 py-1 sm:mb-2.5 sm:gap-2.5 sm:rounded-2xl sm:px-3.5 sm:py-2'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => setDockCollapsed(true)}
                   aria-label="Hide Great Hall controls"
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#D6CEC0] transition-colors hover:bg-white/10 hover:text-[#FBF6EA] sm:hidden"
+                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#D6CEC0] transition-colors hover:bg-white/10 hover:text-[#FBF6EA] ${
+                    isMobileLandscape ? '' : 'sm:hidden'
+                  }`}
                 >
                   <ChevronDown className="h-4 w-4 text-[#F3C979]" aria-hidden="true" />
                 </button>
@@ -1459,23 +1507,37 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                     <span className="truncate font-display text-[12.5px] font-bold sm:text-[13.5px]">
                       {focusedStats.name}
                     </span>
-                    <span aria-hidden="true" className="hidden text-[#8C8273] sm:inline">
-                      ·
-                    </span>
-                    <span className="hidden truncate text-[#E2C792] sm:inline">
-                      {focusedStats.spec.chamberTitle}
-                    </span>
+                    {!isMobileLandscape && (
+                      <>
+                        <span aria-hidden="true" className="hidden text-[#8C8273] sm:inline">
+                          ·
+                        </span>
+                        <span className="hidden truncate text-[#E2C792] sm:inline">
+                          {focusedStats.spec.chamberTitle}
+                        </span>
+                      </>
+                    )}
                   </div>
-                  <p className="hidden truncate text-[11px] text-[#B8AFA0] sm:block">
-                    {readyForScrollEntry
-                      ? `Near ${focusedStats.name} — walk straight through the archway or press Enter / A to step inside`
-                      : 'Move cursor or Right Stick for 360° look · Scroll or Left Stick to walk right up to any archway'}
-                  </p>
-                  <p className="truncate text-[10.5px] text-[#B8AFA0] sm:hidden">
-                    {readyForScrollEntry
-                      ? 'Step through or tap Enter'
-                      : 'Scroll · Drag 360°'}
-                  </p>
+                  {!isMobileLandscape ? (
+                    <>
+                      <p className="hidden truncate text-[11px] text-[#B8AFA0] sm:block">
+                        {readyForScrollEntry
+                          ? `Near ${focusedStats.name} — walk straight through the archway or press Enter / A to step inside`
+                          : 'Move cursor or Right Stick for 360° look · Scroll or Left Stick to walk right up to any archway'}
+                      </p>
+                      <p className="truncate text-[10.5px] text-[#B8AFA0] sm:hidden">
+                        {readyForScrollEntry
+                          ? 'Step through or tap Enter'
+                          : 'Scroll · Drag 360°'}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="truncate text-[10.5px] text-[#B8AFA0]">
+                      {readyForScrollEntry
+                        ? 'Walk through or tap Enter'
+                        : 'Left stick walk · Drag right 360°'}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -1485,11 +1547,15 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                     onClick={handleReplayIntro}
                     aria-label="Replay 55-Second Odyssey Film"
                     title="Replay 55-Second Odyssey Film"
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-2.5 text-xs font-medium whitespace-nowrap text-[#E6DEC8] transition-colors hover:border-[#F3C979]/50 hover:bg-white/10 sm:min-h-[40px] sm:px-3"
+                    className={`inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-2.5 text-xs font-medium whitespace-nowrap text-[#E6DEC8] transition-colors hover:border-[#F3C979]/50 hover:bg-white/10 ${
+                      isMobileLandscape ? 'min-h-[36px]' : 'min-h-[38px] sm:min-h-[40px] sm:px-3'
+                    }`}
                   >
                     <Play className="h-3.5 w-3.5 shrink-0 text-[#F3C979]" aria-hidden="true" />
-                    <span className="hidden sm:inline">Replay Film</span>
-                    <span className="sm:hidden">Film</span>
+                    <span className={isMobileLandscape ? 'hidden' : 'hidden sm:inline'}>
+                      Replay Film
+                    </span>
+                    <span className={isMobileLandscape ? 'inline' : 'sm:hidden'}>Film</span>
                   </button>
 
                   <button
@@ -1505,7 +1571,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                         handleEnterSubject(targetId);
                       }
                     }}
-                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#1A5653] px-3 text-xs font-semibold whitespace-nowrap text-[#FBF6EA] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors hover:bg-[#226B67] active:scale-95 sm:min-h-[40px] sm:px-3.5"
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#1A5653] px-3 text-xs font-semibold whitespace-nowrap text-[#FBF6EA] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors hover:bg-[#226B67] active:scale-95 ${
+                      isMobileLandscape ? 'min-h-[36px]' : 'min-h-[38px] sm:min-h-[40px] sm:px-3.5'
+                    }`}
                   >
                     <span>Enter {focusedStats.shortName}</span>
                     <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#F3C979]" aria-hidden="true" />
@@ -1559,7 +1627,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           {introState === 'curtain' && (
             <div
               data-testid="odyssey-title-curtain"
-              className="absolute inset-0 flex flex-col items-center justify-between bg-[radial-gradient(circle_at_50%_38%,#2E2419_0%,#0D0A07_78%)] px-6 py-8 text-center tv-safe-frame"
+              className={`absolute inset-0 flex flex-col items-center justify-between bg-[radial-gradient(circle_at_50%_38%,#2E2419_0%,#0D0A07_78%)] px-safe-x text-center tv-safe-frame ${
+                isMobileLandscape ? 'py-3' : 'px-6 py-8'
+              }`}
             >
               {!posterLoadFailed && (
                 <img
@@ -1590,7 +1660,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 <svg
                   viewBox="0 0 120 120"
                   aria-hidden="true"
-                  className="mb-4 h-20 w-20 text-[#F3C979] drop-shadow-[0_6px_22px_rgba(243,201,121,0.35)] sm:h-24 sm:w-24"
+                  className={`text-[#F3C979] drop-shadow-[0_6px_22px_rgba(243,201,121,0.35)] ${
+                    isMobileLandscape ? 'mb-2 h-14 w-14' : 'mb-4 h-20 w-20 sm:h-24 sm:w-24'
+                  }`}
                 >
                   <circle
                     cx="60"
@@ -1621,10 +1693,18 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                   <circle cx="60" cy="60" r="8.5" fill="#FFF8E6" />
                 </svg>
 
-                <h1 className="font-display text-4xl font-bold tracking-tight text-balance text-[#FBF6EA] drop-shadow-[0_4px_18px_rgba(0,0,0,0.85)] sm:text-5xl">
+                <h1
+                  className={`font-display font-bold tracking-tight text-balance text-[#FBF6EA] drop-shadow-[0_4px_18px_rgba(0,0,0,0.85)] ${
+                    isMobileLandscape ? 'text-3xl' : 'text-4xl sm:text-5xl'
+                  }`}
+                >
                   Odyssey
                 </h1>
-                <p className="mt-2 max-w-md text-sm text-[#DED5C3] text-balance sm:text-base">
+                <p
+                  className={`max-w-md text-[#DED5C3] text-balance ${
+                    isMobileLandscape ? 'mt-1 text-xs' : 'mt-2 text-sm sm:text-base'
+                  }`}
+                >
                   Step through the Great Hall into eight living worlds of science, engineering, and history.
                 </p>
 
@@ -1633,16 +1713,26 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                   data-start="true"
                   data-testid="begin-odyssey-btn"
                   onClick={handleBeginOdyssey}
-                  className="mt-7 inline-flex min-h-[48px] items-center gap-2.5 rounded-xl border border-[#F3C979]/70 bg-[#1A5653] px-7 py-3 text-sm font-semibold whitespace-nowrap text-[#FBF6EA] shadow-[0_14px_34px_rgba(0,0,0,0.72)] transition-all duration-150 hover:border-[#F3C979] hover:bg-[#226B67] focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none active:scale-95 sm:text-base"
+                  className={`inline-flex items-center gap-2.5 rounded-xl border border-[#F3C979]/70 bg-[#1A5653] font-semibold whitespace-nowrap text-[#FBF6EA] shadow-[0_14px_34px_rgba(0,0,0,0.72)] transition-all duration-150 hover:border-[#F3C979] hover:bg-[#226B67] focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none active:scale-95 ${
+                    isMobileLandscape
+                      ? 'mt-3.5 min-h-[44px] px-6 py-2 text-sm'
+                      : 'mt-7 min-h-[48px] px-7 py-3 text-sm sm:text-base'
+                  }`}
                 >
                   <Play className="h-4 w-4 fill-[#F3C979] text-[#F3C979]" aria-hidden="true" />
                   <span>Begin Odyssey</span>
                 </button>
+
+                <MobileLandscapePrompt variant="curtain" />
               </div>
 
               {/* Flat Borderless Control Hint in Bottom Safe Margin */}
               <p className="relative z-10 text-xs text-[#C2B8A6]">
-                Scroll Forward to Walk · Move Cursor to Turn · Enter or Gamepad A to Step Inside
+                {isMobileLandscape
+                  ? 'Left Stick to Walk · Drag Right Side to Look 360° · Tap Enter'
+                  : isMobilePortrait
+                    ? 'Roll Side Wheel to Walk · Drag Screen to Look 360° · Tap Enter'
+                    : 'Scroll Forward to Walk · Move Cursor to Turn · Enter or Gamepad A to Step Inside'}
               </p>
             </div>
           )}

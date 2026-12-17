@@ -120,6 +120,40 @@ html[data-fire-tv="true"] {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom), var(--tv-safe-y));
 }
 
+.px-safe-x {
+  padding-left: max(0.75rem, env(safe-area-inset-left), var(--tv-safe-x));
+  padding-right: max(0.75rem, env(safe-area-inset-right), var(--tv-safe-x));
+}
+
+.left-safe {
+  left: max(0.75rem, env(safe-area-inset-left));
+}
+
+.right-safe {
+  right: max(0.25rem, env(safe-area-inset-right));
+}
+
+@keyframes odysseyRotatePhoneGlyph {
+  0%,
+  20% {
+    transform: rotate(0deg);
+  }
+  50%,
+  75% {
+    transform: rotate(90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.odyssey-rotate-phone-glyph {
+  transform-box: view-box;
+  transform-origin: 12px 14px;
+  will-change: transform;
+  animation: odysseyRotatePhoneGlyph 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 html[data-fire-tv="true"] .tv-safe-x {
   padding-left: var(--tv-safe-x) !important;
   padding-right: var(--tv-safe-x) !important;
