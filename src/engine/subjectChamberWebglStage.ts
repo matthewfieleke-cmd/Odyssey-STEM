@@ -1259,15 +1259,18 @@ export function mountSubjectChamberWebglStage(
   const keyLight = new THREE.DirectionalLight(palette.keyLightHex, 1.26);
   keyLight.position.set(11.0, 18.5, 9.5);
   if (!isSoftwareGl) {
+    const chamberShadowMapSize = fireTv.isFireTv ? fireTv.shadowMapSize : 2048;
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(fireTv.shadowMapSize, fireTv.shadowMapSize);
+    keyLight.shadow.mapSize.set(chamberShadowMapSize, chamberShadowMapSize);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 64;
     keyLight.shadow.camera.left = -26;
     keyLight.shadow.camera.right = 26;
     keyLight.shadow.camera.top = 26;
     keyLight.shadow.camera.bottom = -26;
+    keyLight.shadow.radius = 2.4;
     keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.02;
   }
   scene.add(keyLight);
 

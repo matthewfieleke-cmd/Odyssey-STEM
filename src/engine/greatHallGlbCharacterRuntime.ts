@@ -114,10 +114,6 @@ import {
   withTimeout,
   type BundledAssetLoadState,
 } from './odysseusV4Release';
-import {
-  createOdysseusShadowProxy,
-  type OdysseusShadowProxyHandle,
-} from './webglPerformanceEngine';
 
 export type CanTestGesturesMap = Record<Gesture, boolean>;
 export type CanTriggerReviewActionsMap = Record<ReviewAction, boolean>;
@@ -274,6 +270,7 @@ type ActiveGlbInstance =
       staffDissolveBag: DissolveUniformBag;
       standaloneStaffOriginals: Map<THREE.Mesh, THREE.Material | THREE.Material[]> | null;
       standaloneStaffClones: THREE.Material[];
+      sunStaffMeshes: THREE.Mesh[];
       currentStaffOnlyDissolve01: number;
       sunRig: V4SunRig;
       walkClipDurationSec: number;
@@ -655,10 +652,21 @@ function sanitizeOdysseusV4TemplateScene(root: THREE.Object3D): void {
   });
 }
 
-function prepareDisplayRoot(root: THREE.Object3D, _isSoftwareGl: boolean): void {
+function prepareDisplayRoot(root: THREE.Object3D, isSoftwareGl: boolean): void {
   root.position.set(0, 0, 0);
   root.rotation.set(0, 0, 0);
   root.scale.set(1, 1, 1);
+
+  const tunicGroundProp = root.getObjectByName('TunicGroundProp') ?? null;
+  const isUnderParkedProp = (obj: THREE.Object3D): boolean => {
+    if (!tunicGroundProp) return false;
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (cur === tunicGroundProp) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
 
   // Reuse stage lighting & shadow caster; disable embedded GLB lights so there are never duplicate
   // lights; disable frustum culling on ALL meshes (body, SunStaff, SunCore) so raised staff/hat never clip!
@@ -670,10 +678,9 @@ function prepareDisplayRoot(root: THREE.Object3D, _isSoftwareGl: boolean): void 
     }
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
-      // Casting is delegated to the lightweight ~160-tri invisible OdysseusShadowProxy onto the floor.
-      // Keep receiveShadow OFF on Odysseus's meshes so the low-poly cylinder proxy inside his torso/skirt
-      // never casts faceted vertical shadow-acne stripes across his flowing cloth pleats!
-      mesh.castShadow = false;
+      // Cast Odysseus's real-time animated 3D shadow directly from his live GLB meshes onto the floor!
+      // Keep receiveShadow OFF on Odysseus's meshes so layered tunic/skin pleats never self-shadow with acne.
+      mesh.castShadow = !isSoftwareGl && !isUnderParkedProp(mesh);
       mesh.receiveShadow = false;
       mesh.frustumCulled = false;
     }
@@ -911,7 +918,6 @@ export class GreatHallGlbCharacterRuntime {
   private readonly onRequestRender: () => void;
   private readonly options: GreatHallGlbRuntimeOptions;
   private readonly mountGroup: THREE.Group;
-  private readonly shadowProxy: OdysseusShadowProxyHandle;
 
   private disposed = false;
   private loadGeneration = 0;
@@ -940,8 +946,6 @@ export class GreatHallGlbCharacterRuntime {
     this.mountGroup = new THREE.Group();
     this.mountGroup.name = 'OdysseyDevGlbCharacterMount';
     this.mountGroup.visible = false;
-    this.shadowProxy = createOdysseusShadowProxy(1.94, isSoftwareGl);
-    this.mountGroup.add(this.shadowProxy.group);
     this.scene.add(this.mountGroup);
 
     this.snapshot = this.createEmptySnapshot();
@@ -1690,6 +1694,13 @@ export class GreatHallGlbCharacterRuntime {
 
       const sunRig = this.createV4SunRig(clonedRoot);
       const sunStaffNode = clonedRoot.getObjectByName('SunStaff') ?? null;
+      const sunStaffMeshes: THREE.Mesh[] = [];
+      if (sunStaffNode) {
+        sunStaffNode.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (mesh.isMesh) sunStaffMeshes.push(mesh);
+        });
+      }
       const legacyRoots = this.options.legacyRoots ?? [];
       if (opts.sessionUserEnabled) {
         hideLegacy(legacyRoots);
@@ -1701,10 +1712,6 @@ export class GreatHallGlbCharacterRuntime {
       let standaloneStaffOriginals: Map<THREE.Mesh, THREE.Material | THREE.Material[]> | null = null;
       const standaloneStaffClones: THREE.Material[] = [];
 
-      const instRef: { current: Extract<ActiveGlbInstance, { kind: 'explorer-v4' }> | null } = {
-        current: null,
-      };
-
       if (this.options.birdRoot && this.options.setBirdCut) {
         const setBirdCut = this.options.setBirdCut;
         try {
@@ -1712,23 +1719,24 @@ export class GreatHallGlbCharacterRuntime {
             avatar: clonedRoot,
             bird: this.options.birdRoot,
             legacy: legacyRoots,
-            patch: (material, mesh) => {
-              const bag = isMeshUnderSunStaff(mesh, sunStaffNode)
-                ? staffDissolveBag
-                : wizardDissolveBag;
+            patch: (material, mesh, target) => {
+              const bag =
+                target === 'staff' || isMeshUnderSunStaff(mesh, sunStaffNode)
+                  ? staffDissolveBag
+                  : wizardDissolveBag;
               applyEmissiveDissolveShader(material, bag, 'explorer-v4');
             },
             setWizardCut: (amountGone, clock) => {
-              const staffOnly = instRef.current?.currentStaffOnlyDissolve01 ?? 0;
               wizardDissolveBag.uDissolve01.value = amountGone;
               wizardDissolveBag.uDissolveTime.value = clock;
-              staffDissolveBag.uDissolve01.value = Math.max(amountGone, staffOnly);
+            },
+            setStaffOnlyCut: (amountGone, clock) => {
+              staffDissolveBag.uDissolve01.value = amountGone;
               staffDissolveBag.uDissolveTime.value = clock;
             },
             setBirdCut,
             setSunStrength: (amountVisible) => {
-              const staffOnly = instRef.current?.currentStaffOnlyDissolve01 ?? 0;
-              this.applyV4SunStrength(sunRig, amountVisible * (1 - staffOnly));
+              this.applyV4SunStrength(sunRig, amountVisible);
             },
           });
         } catch (err) {
@@ -1781,13 +1789,13 @@ export class GreatHallGlbCharacterRuntime {
         staffDissolveBag,
         standaloneStaffOriginals,
         standaloneStaffClones,
+        sunStaffMeshes,
         currentStaffOnlyDissolve01: 0,
         sunRig,
         walkClipDurationSec,
         walkCycleMeters: contract.walkCycle.walkCycleMeters,
         lastSample: null,
       };
-      instRef.current = nextInstance;
     } else if (contract.isExplorerV3) {
       let player: ExplorerV3Player;
       try {
@@ -1865,9 +1873,12 @@ export class GreatHallGlbCharacterRuntime {
       if (opts.sessionUserEnabled) {
         hideLegacy(this.options.legacyRoots ?? []);
         if (nextInstance.viewBinding) {
-          nextInstance.viewBinding.present(0, 0, true);
+          nextInstance.viewBinding.present(0, 0, true, 0);
         } else {
           nextInstance.staffDissolveBag.uDissolve01.value = 0;
+          for (const sm of nextInstance.sunStaffMeshes) {
+            sm.castShadow = !this.isSoftwareGl;
+          }
           this.applyV4SunStrength(nextInstance.sunRig, 1);
         }
       } else {
@@ -2291,7 +2302,6 @@ export class GreatHallGlbCharacterRuntime {
     if (!Number.isFinite(input.simDtSec) || input.simDtSec <= 0) {
       const staffOnly = inst.currentStaffOnlyDissolve01;
       this.mountGroup.visible = onStage;
-      this.shadowProxy.group.visible = onStage && odie01 < 0.72;
       inst.sunRig.lastRaise01 = staffRaise01;
       if (inst.wizardDissolveBag.uEmblemGlow01) {
         inst.wizardDissolveBag.uEmblemGlow01.value = staffRaise01;
@@ -2301,11 +2311,15 @@ export class GreatHallGlbCharacterRuntime {
       }
       this.syncV4SunCorePosition(inst);
       if (inst.viewBinding) {
-        inst.viewBinding.present(odie01, effectClockSec, onStage);
+        inst.viewBinding.present(odie01, effectClockSec, onStage, staffOnly);
       } else {
         inst.root.visible = onStage;
         inst.staffDissolveBag.uDissolve01.value = staffOnly;
         inst.staffDissolveBag.uDissolveTime.value = effectClockSec;
+        const staffCasts = !this.isSoftwareGl && onStage && staffOnly < 0.35;
+        for (const sm of inst.sunStaffMeshes) {
+          sm.castShadow = staffCasts;
+        }
         this.applyV4SunStrength(inst.sunRig, onStage ? 1 - staffOnly : 0);
       }
       this.snapshot = {
@@ -2371,17 +2385,20 @@ export class GreatHallGlbCharacterRuntime {
       inst.staffDissolveBag.uEmblemGlow01.value = inst.sunRig.lastRaise01;
     }
     this.mountGroup.visible = onStage;
-    this.shadowProxy.group.visible = onStage && odie01 < 0.72;
     this.syncV4SunCorePosition(inst);
 
     // 3. Present Odysseus + Odie complementary dissolve / staff-only dissolve / sun strength AFTER posing
     if (inst.viewBinding) {
-      inst.viewBinding.present(odie01, effectClockSec, onStage);
+      inst.viewBinding.present(odie01, effectClockSec, onStage, staffOnlyDissolve01);
     } else {
       hideLegacy(legacyRoots);
       inst.root.visible = onStage;
       inst.staffDissolveBag.uDissolve01.value = staffOnlyDissolve01;
       inst.staffDissolveBag.uDissolveTime.value = effectClockSec;
+      const staffCasts = !this.isSoftwareGl && onStage && staffOnlyDissolve01 < 0.35;
+      for (const sm of inst.sunStaffMeshes) {
+        sm.castShadow = staffCasts;
+      }
       this.applyV4SunStrength(inst.sunRig, onStage ? 1 - staffOnlyDissolve01 : 0);
     }
 
@@ -2711,7 +2728,6 @@ export class GreatHallGlbCharacterRuntime {
     this.disposed = true;
     this.loadGeneration += 1;
     this.clearActiveInstance();
-    this.shadowProxy.dispose();
     if (this.mountGroup.parent === this.scene) {
       this.scene.remove(this.mountGroup);
     }

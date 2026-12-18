@@ -665,80 +665,26 @@ function createWetStonePortalStreakTexture(glowHex: string): THREE.CanvasTexture
 }
 
 /**
- * Procedural grounded diagonal cloak + pointed-hat + staff cast shadow matching `0:55`,
- * anchored at Odysseus's boots (`v = 0.12`) and stretching backward-left toward the camera (`v -> 0.96`).
+ * Subtle symmetric radial boot-contact ambient occlusion grounding disc directly under Odysseus's feet.
+ * Contains zero pre-drawn cloak, hat, or staff silhouette — Odysseus's actual animated GLB meshes cast his real 3D shadow.
  */
-function createOdysseusDiagonalShadowTexture(): THREE.CanvasTexture {
-  const w = 256;
-  const h = 512;
+function createOdysseusContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const half = size * 0.5;
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
+  c.width = size;
+  c.height = size;
   const ctx = c.getContext('2d')!;
 
-  ctx.clearRect(0, 0, w, h);
+  ctx.clearRect(0, 0, size, size);
 
-  // Soft outer penumbra pass + crisp boot-contact core pass
-  const passes: Array<{ blur: number; alpha: number; scaleW: number }> = [
-    { blur: 22, alpha: 0.42, scaleW: 1.14 },
-    { blur: 10, alpha: 0.52, scaleW: 1.0 },
-    { blur: 3, alpha: 0.36, scaleW: 0.88 },
-  ];
-
-  for (const p of passes) {
-    ctx.save();
-    ctx.filter = `blur(${p.blur}px)`;
-    const grad = ctx.createLinearGradient(w * 0.5, 44, w * 0.5, h - 18);
-    grad.addColorStop(0, `rgba(7, 6, 5, ${(p.alpha * 0.95).toFixed(3)})`);
-    grad.addColorStop(0.35, `rgba(8, 7, 5, ${(p.alpha * 0.82).toFixed(3)})`);
-    grad.addColorStop(0.75, `rgba(9, 7, 5, ${(p.alpha * 0.48).toFixed(3)})`);
-    grad.addColorStop(1, 'rgba(9, 7, 5, 0)');
-    ctx.fillStyle = grad;
-
-    const cx = w * 0.47;
-    const hw0 = 36 * p.scaleW;
-    const hwMid = 62 * p.scaleW;
-    const hwShoulder = 52 * p.scaleW;
-
-    // Cloak & pointed hat silhouette projected diagonally across flagstones
-    ctx.beginPath();
-    ctx.moveTo(cx - hw0, 48);
-    ctx.lineTo(cx + hw0, 48);
-    ctx.quadraticCurveTo(cx + hwMid, 190, cx + hwShoulder, 325);
-    // Hat brim & pointed hat tip at far end
-    ctx.lineTo(cx + 34 * p.scaleW, 355);
-    ctx.lineTo(cx + 12 * p.scaleW, 372);
-    ctx.lineTo(cx - 4, 468);
-    ctx.lineTo(cx - 18 * p.scaleW, 374);
-    ctx.lineTo(cx - 38 * p.scaleW, 355);
-    ctx.lineTo(cx - hwShoulder, 325);
-    ctx.quadraticCurveTo(cx - hwMid, 190, cx - hw0, 48);
-    ctx.closePath();
-    ctx.fill();
-
-    // Parallel diagonal staff shadow shaft + sun-head finial
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 7.5 * p.scaleW;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx + 48, 52);
-    ctx.lineTo(cx + 62, 396);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(cx + 63, 404, 15 * p.scaleW, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  // Tight boot & staff ferule ambient occlusion grounding at `y = 48`
-  const ao = ctx.createRadialGradient(w * 0.48, 50, 4, w * 0.48, 50, 56);
-  ao.addColorStop(0, 'rgba(5, 4, 3, 0.72)');
-  ao.addColorStop(0.6, 'rgba(5, 4, 3, 0.28)');
-  ao.addColorStop(1, 'rgba(5, 4, 3, 0)');
+  const ao = ctx.createRadialGradient(half, half, 4, half, half, half * 0.94);
+  ao.addColorStop(0, 'rgba(6, 5, 4, 0.78)');
+  ao.addColorStop(0.45, 'rgba(7, 6, 4, 0.42)');
+  ao.addColorStop(0.78, 'rgba(8, 7, 5, 0.12)');
+  ao.addColorStop(1, 'rgba(8, 7, 5, 0)');
   ctx.fillStyle = ao;
-  ctx.fillRect(w * 0.15, 10, w * 0.7, 92);
+  ctx.fillRect(0, 0, size, size);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -2257,16 +2203,17 @@ export function mountGreatHallWebglStage(
   sunKeyLight.target.position.set(-2.2, 0, HALL_START_Z + 3.2);
   scene.add(sunKeyLight.target);
   if (!isSoftwareGl) {
+    const hallShadowMapSize = fireTv.isFireTv ? fireTv.shadowMapSize : 2048;
     sunKeyLight.castShadow = true;
-    sunKeyLight.shadow.mapSize.width = fireTv.shadowMapSize;
-    sunKeyLight.shadow.mapSize.height = fireTv.shadowMapSize;
+    sunKeyLight.shadow.mapSize.width = hallShadowMapSize;
+    sunKeyLight.shadow.mapSize.height = hallShadowMapSize;
     sunKeyLight.shadow.camera.near = 2;
     sunKeyLight.shadow.camera.far = 42;
     sunKeyLight.shadow.camera.left = -13;
     sunKeyLight.shadow.camera.right = 13;
     sunKeyLight.shadow.camera.top = 15;
     sunKeyLight.shadow.camera.bottom = -15;
-    sunKeyLight.shadow.radius = 3.2;
+    sunKeyLight.shadow.radius = 2.4;
     sunKeyLight.shadow.bias = -0.0005;
     sunKeyLight.shadow.normalBias = 0.02;
   }
@@ -2303,29 +2250,26 @@ export function mountGreatHallWebglStage(
   odysseusTealFillLight.position.set(-1.5, 1.85, HALL_START_Z + 2.0);
   scene.add(odysseusBackRimLight, odysseusTealFillLight);
 
-  // Grounded long diagonal cloak+hat+staff cast shadow (`~213°` backward-left toward camera) + wet-stone staff golden glint
-  const odysseusShadowTex = track(createOdysseusDiagonalShadowTexture());
-  const odysseusShadowGeo = track(new THREE.PlaneGeometry(2.85, 5.15));
-  // Shift plane pivot so local `(0, 0)` sits at Odysseus's boots (`y_canvas = 48` -> `localY = +2.09m`), extending `+Z` toward camera after `-90°` X rotation
-  odysseusShadowGeo.translate(0, -2.09, 0);
+  // Subtle symmetric boot-contact AO grounding disc under Odysseus's feet (real-time GLB meshes cast his animated 3D shadow)
+  const odysseusShadowTex = track(createOdysseusContactShadowTexture());
+  const odysseusShadowGeo = track(new THREE.PlaneGeometry(1.35, 1.35));
   const odysseusShadowMat = track(
     new THREE.MeshBasicMaterial({
       map: odysseusShadowTex,
       transparent: true,
-      opacity: isSoftwareGl ? 0.78 : 0.48,
+      opacity: isSoftwareGl ? 0.36 : 0.14,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
-  const odysseusDiagonalShadowMesh = new THREE.Mesh(odysseusShadowGeo, odysseusShadowMat);
-  odysseusDiagonalShadowMesh.rotation.order = 'YXZ';
-  odysseusDiagonalShadowMesh.rotation.x = -Math.PI * 0.5;
-  odysseusDiagonalShadowMesh.rotation.y = -0.58;
-  odysseusDiagonalShadowMesh.position.set(0, 0.017, HALL_START_Z);
-  odysseusDiagonalShadowMesh.renderOrder = 2;
-  scene.add(odysseusDiagonalShadowMesh);
+  const odysseusContactShadowMesh = new THREE.Mesh(odysseusShadowGeo, odysseusShadowMat);
+  odysseusContactShadowMesh.name = 'OdysseusBootContactAO';
+  odysseusContactShadowMesh.rotation.x = -Math.PI * 0.5;
+  odysseusContactShadowMesh.position.set(0, 0.017, HALL_START_Z);
+  odysseusContactShadowMesh.renderOrder = 2;
+  scene.add(odysseusContactShadowMesh);
 
   const staffGlintTex = track(createStaffWetFloorGlintTexture());
   const staffGlintGeo = track(new THREE.PlaneGeometry(0.95, 2.15));
@@ -3132,8 +3076,8 @@ export function mountGreatHallWebglStage(
 
     const avatarReadyForFloor =
       isExplorerV4 || (allowDevOverride && devGlbSnapshot?.status === 'loaded');
-    odysseusDiagonalShadowMesh.visible = avatarReadyForFloor;
-    odysseusDiagonalShadowMesh.position.set(navState.wizardX, 0.017, navState.wizardZ);
+    odysseusContactShadowMesh.visible = avatarReadyForFloor;
+    odysseusContactShadowMesh.position.set(navState.wizardX, 0.017, navState.wizardZ);
     const staffRightX = navState.wizardX + Math.cos(navState.wizardBodyYaw) * 0.48;
     const staffRightZ = navState.wizardZ - Math.sin(navState.wizardBodyYaw) * 0.48;
     odysseusStaffGlintMesh.visible =

@@ -1394,7 +1394,7 @@ test('v4 Great Hall mobile wheel walk-through: Biology at 60Hz & 30Hz, all 8 arc
   assert.equal(reentry.dispatchCount, 1);
 });
 
-test('v4 idle gesture scheduler (createExplorer & explorerState): 40 starts = 10 each, no adjacent repeats, 30-35s start-to-start incl. 9s IdleHat, activity reset, clearance, testOnce, and reducedMotion', () => {
+test('v4 idle gesture scheduler (createExplorer & explorerState): 40 starts = 10 each, no adjacent repeats, 15-20s quiet gap between gestures incl. 9s IdleHat, activity reset, clearance, testOnce, and reducedMotion', () => {
   const durations: Record<Gesture, number> = {
     IdleBeard: 5.45,
     IdleStaff: 3.4,
@@ -1420,11 +1420,14 @@ test('v4 idle gesture scheduler (createExplorer & explorerState): 40 starts = 10
     try {
       const { root, clips } = buildSyntheticV4Rig();
       const player = createExplorer(root, clips);
-      const starts: Array<{ gesture: Gesture; time: number }> = [];
+      const events: Array<{ gesture: Gesture; startTime: number; endTime: number | null }> = [];
       let prevGesture: Gesture | undefined;
       let simTime = 0;
 
-      while (starts.length < 40 && simTime < 2000) {
+      while (
+        (events.length < 40 || events[events.length - 1]?.endTime === null) &&
+        simTime < 2000
+      ) {
         simTime += dt;
         const sample = player.update({
           dt,
@@ -1436,13 +1439,17 @@ test('v4 idle gesture scheduler (createExplorer & explorerState): 40 starts = 10
           reducedMotion: false,
         });
         assert.ok(sample, 'createExplorer.update must return a sample for positive dt');
-        if (sample.gesture && sample.gesture !== prevGesture) {
-          starts.push({ gesture: sample.gesture, time: simTime });
+        if (prevGesture && sample.gesture !== prevGesture) {
+          const lastEv = events[events.length - 1];
+          if (lastEv && lastEv.endTime === null) lastEv.endTime = simTime;
+        }
+        if (sample.gesture && sample.gesture !== prevGesture && events.length < 40) {
+          events.push({ gesture: sample.gesture, startTime: simTime, endTime: null });
         }
         prevGesture = sample.gesture;
       }
 
-      assert.equal(starts.length, 40, 'Should observe 40 automatic starts in open space');
+      assert.equal(events.length, 40, 'Should observe 40 automatic starts in open space');
 
       // Exact balance: 10 of each gesture
       const counts: Record<Gesture, number> = {
@@ -1451,7 +1458,7 @@ test('v4 idle gesture scheduler (createExplorer & explorerState): 40 starts = 10
         IdleHat: 0,
         IdleBack: 0,
       };
-      for (const s of starts) counts[s.gesture]++;
+      for (const s of events) counts[s.gesture]++;
       assert.deepEqual(counts, {
         IdleBeard: 10,
         IdleStaff: 10,
@@ -1460,35 +1467,32 @@ test('v4 idle gesture scheduler (createExplorer & explorerState): 40 starts = 10
       });
 
       // Zero adjacent repeats across all 40 starts (including across 4-gesture round boundaries)
-      for (let i = 1; i < starts.length; i++) {
+      for (let i = 1; i < events.length; i++) {
         assert.notEqual(
-          starts[i]!.gesture,
-          starts[i - 1]!.gesture,
-          `Adjacent repeat at index ${i}: ${starts[i]!.gesture}`
+          events[i]!.gesture,
+          events[i - 1]!.gesture,
+          `Adjacent repeat at index ${i}: ${events[i]!.gesture}`
         );
       }
 
-      // First wait and every subsequent start-to-start interval within [30, 35] s to the nearest tick
+      // First wait and every subsequent quiet gap between gestures within [15, 20] s to the nearest tick
       assert.ok(
-        starts[0]!.time >= 30 - 1e-6 && starts[0]!.time <= 35 + dt + 1e-6,
-        `First start ${starts[0]!.time.toFixed(3)}s outside 30-35s`
+        events[0]!.startTime >= 15 - 1e-6 && events[0]!.startTime <= 20 + dt + 1e-6,
+        `First start ${events[0]!.startTime.toFixed(3)}s outside 15-20s`
       );
       let hatFollowedChecked = 0;
-      for (let i = 1; i < starts.length; i++) {
-        const delta = starts[i]!.time - starts[i - 1]!.time;
+      for (let i = 1; i < events.length; i++) {
+        const prevEnd = events[i - 1]!.endTime!;
+        const quietGap = events[i]!.startTime - prevEnd;
         assert.ok(
-          delta >= 30 - 1e-6 && delta <= 35 + dt + 1e-6,
-          `Interval ${i} after ${starts[i - 1]!.gesture} was ${delta.toFixed(3)}s (expected 30-35s)`
+          quietGap >= 15 - 1e-6 && quietGap <= 20 + dt + 1e-6,
+          `Quiet gap ${i} after ${events[i - 1]!.gesture} was ${quietGap.toFixed(3)}s (expected 15-20s)`
         );
-        if (starts[i - 1]!.gesture === 'IdleHat') {
+        if (events[i - 1]!.gesture === 'IdleHat') {
           hatFollowedChecked++;
-          assert.ok(
-            delta <= 35 + dt + 1e-6,
-            `9s IdleHat must not extend start-to-start interval beyond 35s (got ${delta.toFixed(3)}s)`
-          );
         }
       }
-      assert.ok(hatFollowedChecked >= 9, 'Must explicitly verify start-to-start intervals following 9s IdleHat');
+      assert.ok(hatFollowedChecked >= 9, 'Must explicitly verify 15-20s quiet gaps following 9s IdleHat');
     } finally {
       Math.random = origRandom;
     }
@@ -1536,33 +1540,39 @@ test('v4 idle gesture scheduler (createExplorer & explorerState): 40 starts = 10
     );
   }
 
-  // 3. Explicit worst-case check: 9-second IdleHat with fixed random starts next gesture at start-to-start interval (not +9s)
+  // 3. Explicit check: 9-second IdleHat with fixed random waits full 15-20s quiet gap AFTER finishing
   {
-    const st = explorerState(durations, () => 0.51); // 0.51 -> interval = 32.55s; picks index 2 ('IdleHat') first!
+    const st = explorerState(durations, () => 0.51); // 0.51 -> interval = 17.55s; picks index 2 ('IdleHat') first!
     let t = 0;
-    const starts: Array<{ gesture: Gesture; time: number }> = [];
+    const events: Array<{ gesture: Gesture; startTime: number; endTime: number | null }> = [];
     let prev: Gesture | undefined;
-    while (starts.length < 2 && t < 100) {
+    while (events.length < 2 && t < 100) {
       t += dt;
       const s = st.sample(idleFrame());
-      if (s?.gesture && s.gesture !== prev) starts.push({ gesture: s.gesture, time: t });
+      if (prev && s?.gesture !== prev) {
+        const lastEv = events[events.length - 1];
+        if (lastEv && lastEv.endTime === null) lastEv.endTime = t;
+      }
+      if (s?.gesture && s.gesture !== prev) {
+        events.push({ gesture: s.gesture, startTime: t, endTime: null });
+      }
       prev = s?.gesture;
     }
-    assert.equal(starts[0]!.gesture, 'IdleHat');
-    const gapAfterHat = starts[1]!.time - starts[0]!.time;
+    assert.equal(events[0]!.gesture, 'IdleHat');
+    const quietGapAfterHat = events[1]!.startTime - events[0]!.endTime!;
     assert.ok(
-      Math.abs(gapAfterHat - 32.55) <= dt + 1e-6,
-      `Expected ~32.55s start-to-start after 9s IdleHat, got ${gapAfterHat.toFixed(3)}s`
+      Math.abs(quietGapAfterHat - 17.55) <= dt + 1e-6,
+      `Expected ~17.55s quiet gap after 9s IdleHat finishes, got ${quietGapAfterHat.toFixed(3)}s`
     );
   }
 
-  // 4. Moving before the deadline starts a fresh 30-35s wait (and busy/steering do not queue missed gestures)
+  // 4. Moving before the deadline starts a fresh 15-20s wait (and busy/steering do not queue missed gestures)
   {
-    const st = explorerState(durations, () => 0.0); // deterministic 30.0s intervals
+    const st = explorerState(durations, () => 0.0); // deterministic 15.0s intervals
     let t = 0;
     let firstStart: number | null = null;
-    // Stay idle for 25s -> must NOT trigger
-    for (let i = 0; i < Math.round(25 / dt); i++) {
+    // Stay idle for 12s -> must NOT trigger
+    for (let i = 0; i < Math.round(12 / dt); i++) {
       t += dt;
       const s = st.sample(idleFrame());
       assert.equal(s?.gesture, undefined, `Must not fire at ${t.toFixed(2)}s`);
@@ -1574,8 +1584,8 @@ test('v4 idle gesture scheduler (createExplorer & explorerState): 40 starts = 10
       assert.equal(s?.gesture, undefined);
     }
     const stoppedAt = t;
-    // Remain idle until first gesture fires (must wait fresh ~30s after stopping, NOT fire at t=30s)
-    for (let i = 0; i < Math.round(45 / dt); i++) {
+    // Remain idle until first gesture fires (must wait fresh ~15s after stopping, NOT fire at t=15s)
+    for (let i = 0; i < Math.round(25 / dt); i++) {
       t += dt;
       const s = st.sample(idleFrame());
       if (s?.gesture) {
@@ -1586,17 +1596,17 @@ test('v4 idle gesture scheduler (createExplorer & explorerState): 40 starts = 10
     assert.ok(firstStart !== null, 'Gesture should fire after fresh wait');
     const waitedAfterStop = firstStart - stoppedAt;
     assert.ok(
-      waitedAfterStop >= 30 - 1e-6 && waitedAfterStop <= 30.5,
-      `Fresh wait after stopping should be ~30s, got ${waitedAfterStop.toFixed(3)}s (total t=${firstStart.toFixed(2)}s)`
+      waitedAfterStop >= 15 - 1e-6 && waitedAfterStop <= 15.5,
+      `Fresh wait after stopping should be ~15s, got ${waitedAfterStop.toFixed(3)}s (total t=${firstStart.toFixed(2)}s)`
     );
 
-    // Steering/busy over 40s must not queue a missed gesture on release
+    // Steering/busy over 30s must not queue a missed gesture on release
     const stBusy = explorerState(durations, () => 0.0);
-    for (let i = 0; i < Math.round(40 / dt); i++) {
+    for (let i = 0; i < Math.round(30 / dt); i++) {
       const s = stBusy.sample(idleFrame({ busy: true }));
       assert.equal(s?.gesture, undefined);
     }
-    for (let i = 0; i < Math.round(20 / dt); i++) {
+    for (let i = 0; i < Math.round(12 / dt); i++) {
       const s = stBusy.sample(idleFrame({ busy: false }));
       assert.equal(s?.gesture, undefined, 'No missed gesture may fire immediately after busy ends');
     }
@@ -1974,7 +1984,7 @@ function buildSyntheticV5Rig() {
   };
 }
 
-test('Explorer v5 Mantle_* track filtering, OdysseusSkin-only facial expressions (no doubled procedural blinks), and automatic 30-35s idle schedule excluding review actions', () => {
+test('Explorer v5 Mantle_* track filtering, OdysseusSkin-only facial expressions (no doubled procedural blinks), and live 15-20s automatic idle rotation including JumpingJacks and StaffMartialArts', () => {
   assert.equal(stripMantleTrackPrefix('Mantle_LeftThigh.quaternion'), 'LeftThigh.quaternion');
   assert.equal(stripMantleTrackPrefix('LeftThigh.quaternion'), 'LeftThigh.quaternion');
   assert.equal(isExplorerLegTrackName('Mantle_LeftThigh.quaternion'), true);
@@ -1983,48 +1993,133 @@ test('Explorer v5 Mantle_* track filtering, OdysseusSkin-only facial expressions
   assert.equal(isExplorerLegTrackName('Mantle_LeftUpperArm.quaternion'), false);
   assert.equal(isExplorerLegTrackName('Mantle_Spine.quaternion'), false);
 
-  const rig = buildSyntheticV5Rig();
-  const player = createExplorer(rig.root, rig.clips);
-  assert.equal(player.gestureRevision, 5);
-  assert.deepEqual(player.availableReviewActions, ['JumpingJacks', 'StaffMartialArts']);
+  const makeRng = (seedInit: number) => {
+    let s = seedInit >>> 0;
+    return () => {
+      s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+      return s / 0x100000000;
+    };
+  };
 
-  // Advance across 200 seconds of quiet idle:
-  // 1) Automatic idle gestures must come ONLY from the 4 approved v4 gestures (never JumpingJacks or StaffMartialArts)
-  // 2) Procedural blinks must be 0 on revision 5 (no doubling baked expressions)
-  // 3) OdysseusOuterTunic fabric-correction morphs must remain untouched by procedural face offsets (all 0 in idle)
-  const dt = 0.05;
-  const seenAutoGestures = new Set<string>();
-  for (let i = 0; i < Math.round(200 / dt); i++) {
-    const s = player.update({
-      dt,
-      distance: 0,
-      steering: false,
-      busy: false,
-      hatClear: true,
-      wideClear: true,
-      focus: { id: 'archway:physics', right: 0.35, up: 0.1 },
-    });
-    assert.ok(s);
-    assert.equal(s.reviewAction, undefined, 'Review actions must NEVER fire automatically');
-    assert.equal(s.face.Blink, 0, 'Revision 5 must not add procedural blinks on top of baked clips');
-    if (s.gesture) seenAutoGestures.add(s.gesture);
-    for (const inf of rig.outerTunic.morphTargetInfluences!) {
-      assert.equal(inf, 0, 'Facial expressions must never write into OdysseusOuterTunic fabric morphs');
+  const origRandom = Math.random;
+  Math.random = makeRng(20261218);
+  try {
+    const rig = buildSyntheticV5Rig();
+    const player = createExplorer(rig.root, rig.clips);
+    assert.equal(player.gestureRevision, 5);
+    assert.deepEqual(player.availableReviewActions, ['JumpingJacks', 'StaffMartialArts']);
+
+    // Observe 60 automatic live idle animations in open space:
+    // 1) Balanced 6-item rotation: 10 each of IdleBeard, IdleStaff, IdleHat, IdleBack, JumpingJacks, StaffMartialArts
+    // 2) Zero adjacent repeats and 15-20s quiet gap between every consecutive idle animation
+    // 3) Procedural blinks remain 0 on revision 5; OdysseusOuterTunic morphs untouched during non-martial clips
+    const dt = 0.05;
+    const events: Array<{ item: string; startTime: number; endTime: number | null }> = [];
+    let prevItem: string | undefined;
+    let simTime = 0;
+
+    while (
+      (events.length < 60 || events[events.length - 1]?.endTime === null) &&
+      simTime < 2600
+    ) {
+      simTime += dt;
+      const s = player.update({
+        dt,
+        distance: 0,
+        steering: false,
+        busy: false,
+        hatClear: true,
+        wideClear: true,
+        focus: { id: 'archway:physics', right: 0.35, up: 0.1 },
+      })!;
+      assert.ok(s);
+      assert.equal(s.face.Blink, 0, 'Revision 5 must not add procedural blinks on top of baked clips');
+      if (s.reviewAction !== 'StaffMartialArts') {
+        for (const inf of rig.outerTunic.morphTargetInfluences!) {
+          assert.equal(inf, 0, 'Facial expressions must never write into OdysseusOuterTunic fabric morphs');
+        }
+      }
+      const curItem = s.reviewAction ?? s.gesture;
+      if (prevItem && curItem !== prevItem) {
+        const lastEv = events[events.length - 1];
+        if (lastEv && lastEv.endTime === null) lastEv.endTime = simTime;
+      }
+      if (curItem && curItem !== prevItem && events.length < 60) {
+        events.push({ item: curItem, startTime: simTime, endTime: null });
+      }
+      prevItem = curItem;
     }
-  }
-  assert.ok(seenAutoGestures.size >= 3, 'Expected automatic v4 idle gestures to keep running on 30-35s schedule');
-  for (const g of seenAutoGestures) {
-    assert.ok(
-      g === 'IdleBeard' || g === 'IdleStaff' || g === 'IdleHat' || g === 'IdleBack',
-      `Unexpected automatic gesture ${g}`
-    );
-  }
 
-  player.dispose();
+    assert.equal(events.length, 60, 'Should observe 60 automatic live idle animations on v5');
+    const counts: Record<string, number> = {
+      IdleBeard: 0,
+      IdleStaff: 0,
+      IdleHat: 0,
+      IdleBack: 0,
+      JumpingJacks: 0,
+      StaffMartialArts: 0,
+    };
+    for (const ev of events) counts[ev.item] = (counts[ev.item] ?? 0) + 1;
+    assert.deepEqual(counts, {
+      IdleBeard: 10,
+      IdleStaff: 10,
+      IdleHat: 10,
+      IdleBack: 10,
+      JumpingJacks: 10,
+      StaffMartialArts: 10,
+    });
+
+    assert.ok(
+      events[0]!.startTime >= 15 - 1e-6 && events[0]!.startTime <= 20 + dt + 1e-6,
+      `First v5 start ${events[0]!.startTime.toFixed(3)}s outside 15-20s`
+    );
+    for (let i = 1; i < events.length; i++) {
+      assert.notEqual(events[i]!.item, events[i - 1]!.item, `Adjacent repeat at ${i}: ${events[i]!.item}`);
+      const quietGap = events[i]!.startTime - events[i - 1]!.endTime!;
+      assert.ok(
+        quietGap >= 15 - 1e-6 && quietGap <= 20 + dt + 1e-6,
+        `v5 quiet gap ${i} after ${events[i - 1]!.item} was ${quietGap.toFixed(3)}s (expected 15-20s)`
+      );
+    }
+
+    // Clearance check on v5: when wideClear=false & hatClear=true, JumpingJacks, StaffMartialArts, and IdleBack are suppressed
+    const tightStarts: string[] = [];
+    let prevTight: string | undefined;
+    for (let i = 0; i < Math.round(320 / dt) && tightStarts.length < 9; i++) {
+      const s = player.update({
+        dt,
+        distance: 0,
+        steering: false,
+        busy: false,
+        hatClear: true,
+        wideClear: false,
+      })!;
+      const cur = s.reviewAction ?? s.gesture;
+      if (cur && cur !== prevTight) tightStarts.push(cur);
+      prevTight = cur;
+    }
+    assert.equal(tightStarts.length, 9);
+    for (let i = 0; i < tightStarts.length; i++) {
+      assert.ok(
+        tightStarts[i] === 'IdleBeard' || tightStarts[i] === 'IdleStaff' || tightStarts[i] === 'IdleHat',
+        `Wide-clearance action ${tightStarts[i]} must not fire when wideClear=false`
+      );
+      if (i > 0) assert.notEqual(tightStarts[i], tightStarts[i - 1]);
+    }
+
+    player.dispose();
+  } finally {
+    Math.random = origRandom;
+  }
 });
 
-test('Explorer v5 JumpingJacks (3.10s) performs staff-only magical dissolve while invisible, never interpolates visible staff between held and floor poses, locks grounded translation, and cancels cleanly mid-motion', () => {
+test('Explorer v5 JumpingJacks (3.10s) performs staff-only magical dissolve while invisible, gates real-time staff/body castShadow cleanly, never interpolates visible staff between held and floor poses, locks grounded translation, and cancels cleanly mid-motion', () => {
   const rig = buildSyntheticV5Rig();
+  const staffShaftMesh = rig.sunStaff.children[0] as THREE.Mesh;
+  rig.skinMesh.castShadow = true;
+  rig.outerTunic.castShadow = true;
+  staffShaftMesh.castShadow = true;
+  rig.sunCore.castShadow = true;
   const player = createExplorer(rig.root, rig.clips);
 
   const wizardBag = makeDissolveBag();
@@ -2116,8 +2211,12 @@ test('Explorer v5 JumpingJacks (3.10s) performs staff-only magical dissolve whil
     })!;
     view.present(0, i * dt, true, s.staffDissolve01);
 
-    // Body never dissolves during staff-only dissolve!
+    // Body never dissolves during staff-only dissolve and keeps casting Odysseus's real-time shadow!
     assert.equal(wizardBag.uDissolve01.value, 0);
+    assert.equal(rig.skinMesh.castShadow, true);
+    assert.equal(rig.outerTunic.castShadow, true);
+    assert.equal(staffShaftMesh.castShadow, s.staffDissolve01 < 0.35);
+    assert.equal(rig.sunCore.castShadow, s.staffDissolve01 < 0.35);
     assert.ok(Math.abs(staffBag.uDissolve01.value - s.staffDissolve01) < 1e-9);
     assert.ok(Math.abs(lastSunStrength - (1 - s.staffDissolve01)) < 1e-9);
 
@@ -2202,6 +2301,18 @@ test('Explorer v5 JumpingJacks (3.10s) performs staff-only magical dissolve whil
     rig.sunStaff.position.distanceTo(heldStaffPos) < 1e-3,
     'Equipped held staff must be restored'
   );
+
+  // Full Odie transfiguration (`odie01 >= 0.35`) disables real-time castShadow on both body and staff, and `0` restores both
+  view.present(0.8, 5.0, true, 0);
+  assert.equal(rig.skinMesh.castShadow, false);
+  assert.equal(rig.outerTunic.castShadow, false);
+  assert.equal(staffShaftMesh.castShadow, false);
+  assert.equal(rig.sunCore.castShadow, false);
+  view.present(0, 5.5, true, 0);
+  assert.equal(rig.skinMesh.castShadow, true);
+  assert.equal(rig.outerTunic.castShadow, true);
+  assert.equal(staffShaftMesh.castShadow, true);
+  assert.equal(rig.sunCore.castShadow, true);
 
   view.dispose();
   player.dispose();

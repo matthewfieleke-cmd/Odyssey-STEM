@@ -387,7 +387,8 @@ export function explorerState(
     phase = 0,
     moving = 0,
     fast = 0;
-  let last: Gesture | undefined,
+  type LiveIdleItem = Gesture | ReviewAction;
+  let last: LiveIdleItem | undefined,
     gesture: Gesture | undefined,
     g = 0,
     rate = 1,
@@ -395,11 +396,19 @@ export function explorerState(
   let review: ReviewActionLifecycle | undefined;
   let queuedReview: { action: ReviewAction; onComplete?: () => void } | undefined;
 
-  // Automatic idle schedule strictly uses the 4 approved v4 idle gestures on the 30–35 s schedule.
+  // Automatic live idle schedule: 15–20 s quiet gap between idle animations,
+  // rotating fairly through the 4 idle gestures plus live JumpingJacks & StaffMartialArts when available.
   const gestures: Gesture[] = ['IdleBeard', 'IdleStaff', 'IdleHat', 'IdleBack'];
-  const interval = () => 30 + 5 * random();
+  const liveIdlePool: LiveIdleItem[] = [...gestures];
+  if (typeof actionSeconds.JumpingJacks === 'number' && actionSeconds.JumpingJacks > 0) {
+    liveIdlePool.push('JumpingJacks');
+  }
+  if (typeof actionSeconds.StaffMartialArts === 'number' && actionSeconds.StaffMartialArts > 0) {
+    liveIdlePool.push('StaffMartialArts');
+  }
+  const interval = () => 15 + 5 * random();
   let next = interval();
-  let remaining = gestures.slice();
+  let remaining: LiveIdleItem[] = liveIdlePool.slice();
   let focusId = '',
     dwell = 0,
     attention = 0,
@@ -499,11 +508,12 @@ export function explorerState(
     const toStart = queuedReview ?? requestedFromFrame;
     queuedReview = undefined;
 
-    if (toStart && canStartSafeIdle) {
-      const clipDuration = actionSeconds[toStart.action]!;
+    function launchReviewAction(action: ReviewAction, onComplete?: () => void) {
+      const clipDuration = actionSeconds[action]!;
+      last = action;
       idle = 0;
       next = interval();
-      if (toStart.action === 'JumpingJacks') {
+      if (action === 'JumpingJacks') {
         review = {
           action: 'JumpingJacks',
           phase: 'enter-dissolve-out',
@@ -513,7 +523,7 @@ export function explorerState(
           staffDissolveProgress01: 0,
           staffOnFloor: false,
           cancelled: false,
-          onComplete: toStart.onComplete,
+          onComplete,
         };
       } else {
         review = {
@@ -523,8 +533,52 @@ export function explorerState(
           clipDuration,
           bodyBlendProgress01: 0,
           cancelled: false,
-          onComplete: toStart.onComplete,
+          onComplete,
         };
+      }
+    }
+
+    const hadActiveIdleAtTickStart = Boolean(review || gesture);
+
+    if (toStart && canStartSafeIdle) {
+      remaining = remaining.filter((k) => k !== toStart.action);
+      launchReviewAction(toStart.action, toStart.onComplete);
+    } else if (!hadActiveIdleAtTickStart) {
+      if (!quiet && idle > 0) next = interval();
+      idle = quiet ? idle + dt : 0;
+
+      if (quiet && moving === 0 && (f.testOnce || idle + 1e-9 >= next)) {
+        const isSafeItem = (k: LiveIdleItem) => {
+          if (k === 'IdleHat') return Boolean(f.hatClear ?? f.wideClear);
+          if (k === 'IdleBack' || k === 'JumpingJacks' || k === 'StaffMartialArts') {
+            return Boolean(f.wideClear);
+          }
+          return true;
+        };
+        let pick: LiveIdleItem | undefined = f.testOnce;
+        if (!pick) {
+          const eligible = (k: LiveIdleItem) => k !== last && isSafeItem(k);
+          let choices = remaining.filter(eligible);
+          if (!choices.length) {
+            remaining = liveIdlePool.slice();
+            choices = remaining.filter(eligible);
+          }
+          if (choices.length) pick = choices[Math.floor(random() * choices.length)];
+        }
+        if (pick && isSafeItem(pick)) {
+          if (!f.testOnce) remaining = remaining.filter((k) => k !== pick);
+          if (pick === 'JumpingJacks' || pick === 'StaffMartialArts') {
+            launchReviewAction(pick);
+          } else {
+            gesture = pick;
+            last = pick;
+            g = 0;
+            rate = 1;
+            returning = 0;
+            idle = 0;
+            next = interval();
+          }
+        }
       }
     }
 
@@ -576,6 +630,8 @@ export function explorerState(
             reviewAction = undefined;
             reviewActionTime = 0;
             reviewActionWeight = 0;
+            idle = 0;
+            next = interval();
           }
         }
       } else {
@@ -678,34 +734,6 @@ export function explorerState(
     }
 
     const quietWithoutReview = quiet && !review;
-    if (!quietWithoutReview && idle > 0) next = interval();
-    idle = quietWithoutReview ? idle + dt : 0;
-
-    if (!review && !gesture && quietWithoutReview && moving === 0 && (f.testOnce || idle + 1e-9 >= next)) {
-      const safe = (k: Gesture) =>
-        (k !== 'IdleHat' || (f.hatClear ?? f.wideClear)) &&
-        (k !== 'IdleBack' || f.wideClear);
-      let pick = f.testOnce;
-      if (!pick) {
-        const eligible = (k: Gesture) => k !== last && safe(k);
-        let choices = remaining.filter(eligible);
-        if (!choices.length) {
-          remaining = gestures.slice();
-          choices = remaining.filter(eligible);
-        }
-        if (choices.length) pick = choices[Math.floor(random() * choices.length)];
-      }
-      if (pick && safe(pick)) {
-        if (!f.testOnce) remaining = remaining.filter((k) => k !== pick);
-        gesture = pick;
-        last = pick;
-        g = 0;
-        rate = 1;
-        returning = 0;
-        idle = 0;
-        next = interval();
-      }
-    }
     if (gesture) {
       const len = seconds[gesture];
       if (
@@ -722,6 +750,8 @@ export function explorerState(
       if (g <= 0 || g >= len || wing + cast >= 0.999999) {
         gesture = undefined;
         g = returning = 0;
+        idle = 0;
+        next = interval();
       }
     }
     const span = gesture === 'IdleStaff' ? 0.59 : 0.46;
@@ -1233,7 +1263,7 @@ export function bindExplorerView(c: ViewConfig) {
     });
     shadows.forEach((cast, mesh) => {
       const meshCut = isUnderStaff(mesh) ? Math.max(p, sCut) : p;
-      mesh.castShadow = cast && meshCut === 0 && onStage;
+      mesh.castShadow = cast && meshCut < 0.35 && onStage;
     });
     c.setSunStrength?.(onStage ? (1 - p) * (1 - sCut) : 0);
     avatar.visible = onStage && p < 1;
