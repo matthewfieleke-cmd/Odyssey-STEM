@@ -596,7 +596,7 @@ test('evaluateHallWalkGlbContract validates Odysseus-Explorer-v4 (gestureRevisio
   assert.match(missingFacial.blockingError ?? '', /StaffConjure/);
 });
 
-test('evaluateHallWalkGlbContract validates Odysseus-Explorer-v5-rev2 (gestureRevision 5, 61 body joints + Mantle_* outer tunic, 7 facial morphs, exact 11 clips, stationary review actions) and rejects incomplete v5 rigs', () => {
+test('evaluateHallWalkGlbContract validates Odysseus-Explorer-v5-rev3 (gestureRevision 5, 61 body joints + Mantle_* outer tunic, 7 facial morphs, exact 11 clips, stationary review actions) and rejects incomplete v5 rigs', () => {
   const validBounds = {
     min: { x: -0.45, y: 0, z: -0.35 },
     max: { x: 0.45, y: 1.903, z: 0.35 },
@@ -614,7 +614,7 @@ test('evaluateHallWalkGlbContract validates Odysseus-Explorer-v5-rev2 (gestureRe
     { index: 6, name: 'IdleBack', durationSec: 5.85, trackCount: 221 },
     { index: 7, name: 'StaffConjure', durationSec: 2.0, trackCount: 221 },
     { index: 8, name: 'TransfigureSpread', durationSec: 2.0, trackCount: 221 },
-    { index: 9, name: 'JumpingJacks', durationSec: 3.1, trackCount: 225 },
+    { index: 9, name: 'JumpingJacks', durationSec: 7.2, trackCount: 225 },
     { index: 10, name: 'StaffMartialArts', durationSec: 11.9, trackCount: 225 },
   ];
   const v5Inspection = {

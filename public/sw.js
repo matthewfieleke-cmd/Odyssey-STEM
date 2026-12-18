@@ -1,4 +1,4 @@
-const CACHE_NAME = 'odyssey-pwa-v12-odysseus-v5-rev2';
+const CACHE_NAME = 'odyssey-pwa-v13-odysseus-v5-rev3';
 const PRECACHE_URLS = [
   './',
   './index.html',

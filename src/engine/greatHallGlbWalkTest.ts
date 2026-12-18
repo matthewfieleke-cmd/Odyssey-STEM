@@ -66,7 +66,7 @@ export interface KnownWalkModelProfile {
 }
 
 export const KNOWN_HALL_WALK_PROFILES: Readonly<Record<string, KnownWalkModelProfile>> = {
-  'odysseus-explorer-v5-rev2.glb': {
+  'odysseus-explorer-v5-rev3.glb': {
     fileName: HALL_EXPLORER_V5_FILENAME,
     walkCycleMeters: 1.4,
     expectedWalkDurationSec: 1.4,
@@ -175,7 +175,7 @@ export type HallGlbFallbackReason =
 export interface HallWalkGlbContractReport {
   /** True when the GLB passes validation for Explorer v5, Explorer v4, Explorer v3, or legacy Walk test. */
   compatible: boolean;
-  /** True when the asset is recognized and validated as `Odysseus-Explorer-v5-rev2.glb` (`gestureRevision === 5`). */
+  /** True when the asset is recognized and validated as `Odysseus-Explorer-v5-rev3.glb` (`gestureRevision === 5`). */
   isExplorerV5: boolean;
   /** True when the asset is recognized and validated as `Odysseus-Explorer-v4.glb` (`gestureRevision === 4`). */
   isExplorerV4: boolean;
@@ -402,7 +402,7 @@ export function extractGestureRevisionFromUserDataCandidates(
 /**
  * Resolves `walkCycleMeters` (1 complete cycle = 2 steps) from:
  *   1. Imported node `userData.walkCycleMeters` (captured before wrapping or cloning)
- *   2. Exact filename fallbacks (`Odysseus-Explorer-v5-rev2.glb` / `v4` / `v3` -> 1.40 m; `Odysseus-Long-Stride.glb` -> 1.40 m; `Odysseus-Walk-Preview.glb` -> 0.96 m)
+ *   2. Exact filename fallbacks (`Odysseus-Explorer-v5-rev3.glb` / `v4` / `v3` -> 1.40 m; `Odysseus-Long-Stride.glb` -> 1.40 m; `Odysseus-Walk-Preview.glb` -> 0.96 m)
  *   3. Legacy fallback for unknown models lacking metadata (`0.80 * walkClip.duration`, preserving existing behavior)
  */
 export function resolveWalkCycleMetadata(params: {
@@ -543,9 +543,9 @@ export function computeDistanceMatchedWalkTimeScale(
 
 /**
  * Evaluates whether a parsed GLB satisfies:
- *   - `Odysseus-Explorer-v5-rev2.glb` (`Odysseus.userData.gestureRevision === 5`):
+ *   - `Odysseus-Explorer-v5-rev3.glb` (`Odysseus.userData.gestureRevision === 5`):
  *     61 original body joints on `OdysseusSkin` (7 original facial morphs), `OdysseusOuterTunic`
- *     (`Mantle_*` tailoring skin + 4 fabric morphs), `SunStaff`, `SunCore`, `RightHandSocket`,
+ *     (`Mantle_*` tailoring skin + fabric morphs), `SunStaff`, `SunCore`, `RightHandSocket`,
  *     `Head`, and exact 11 clips (`Idle`, `Walk`, `Explore`, `IdleBeard`, `IdleHat`,
  *     `IdleStaff`, `IdleBack`, `StaffConjure`, `TransfigureSpread`, `JumpingJacks`,
  *     `StaffMartialArts`). Capabilities come strictly from the actual animation list.
@@ -668,18 +668,18 @@ export function evaluateHallWalkGlbContract(
       ...(rigInfo?.interactionClipsMissingFacialTracks ?? []),
     ];
     if (missingClips.length > 0) {
-      blockingError = `Explorer v5-rev2 missing required clip(s): ${missingClips.join(', ')}.`;
+      blockingError = `Explorer v5-rev3 missing required clip(s): ${missingClips.join(', ')}.`;
     } else if (
       animations.length !== ODYSSEUS_EXPLORER_V5_ALL_CLIPS.length ||
       unexpectedClips.length > 0
     ) {
-      blockingError = `Explorer v5-rev2 expected exact ${ODYSSEUS_EXPLORER_V5_ALL_CLIPS.length} clips (found ${animations.length}${
+      blockingError = `Explorer v5-rev3 expected exact ${ODYSSEUS_EXPLORER_V5_ALL_CLIPS.length} clips (found ${animations.length}${
         unexpectedClips.length > 0 ? `; unexpected: ${unexpectedClips.join(', ')}` : ''
       }).`;
     } else if (missingFacialTracks.length > 0) {
-      blockingError = `Explorer v5-rev2 missing facial morph tracks in: ${missingFacialTracks.join(', ')}.`;
+      blockingError = `Explorer v5-rev3 missing facial morph tracks in: ${missingFacialTracks.join(', ')}.`;
     } else if (!jointsMatchExpected) {
-      blockingError = `Explorer v5-rev2 expected ${ODYSSEUS_EXPLORER_V5_EXPECTED_BODY_JOINT_COUNT} original body joints on ${ODYSSEUS_EXPLORER_V4_SKIN_NAME} (found: ${bodySkinJointCount}).`;
+      blockingError = `Explorer v5-rev3 expected ${ODYSSEUS_EXPLORER_V5_EXPECTED_BODY_JOINT_COUNT} original body joints on ${ODYSSEUS_EXPLORER_V4_SKIN_NAME} (found: ${bodySkinJointCount}).`;
     } else if (
       !rigInfo?.odysseusNodePresent ||
       !odysseusSkinPresent ||
@@ -698,12 +698,12 @@ export function evaluateHallWalkGlbContract(
       if (!rigInfo?.sunStaffPresent || !rigInfo?.sunStaffParentName) missingParts.push('SunStaff');
       if (!rigInfo?.sunCorePresent) missingParts.push('SunCore');
       if (!rightHandSocket.present) missingParts.push('RightHandSocket');
-      blockingError = `Incomplete Explorer v5-rev2 rig (missing: ${missingParts.join(', ')}).`;
+      blockingError = `Incomplete Explorer v5-rev3 rig (missing: ${missingParts.join(', ')}).`;
     } else if (
       rigInfo.morphTargetNames.length !== ODYSSEUS_EXPLORER_V4_MORPH_NAMES.length ||
       rigInfo.missingMorphTargetNames.length > 0
     ) {
-      blockingError = `Explorer v5-rev2 facial morph mismatch on ${ODYSSEUS_EXPLORER_V4_SKIN_NAME} (found ${rigInfo.morphTargetNames.length}/${ODYSSEUS_EXPLORER_V4_MORPH_NAMES.length}${
+      blockingError = `Explorer v5-rev3 facial morph mismatch on ${ODYSSEUS_EXPLORER_V4_SKIN_NAME} (found ${rigInfo.morphTargetNames.length}/${ODYSSEUS_EXPLORER_V4_MORPH_NAMES.length}${
         rigInfo.missingMorphTargetNames.length > 0
           ? `; missing: ${rigInfo.missingMorphTargetNames.join(', ')}`
           : ''
@@ -714,8 +714,8 @@ export function evaluateHallWalkGlbContract(
       notes.push('SunCore mesh has no emissive material.');
     }
     const jjClip = animations.find((a) => a.name === 'JumpingJacks');
-    if (jjClip && Math.abs(jjClip.durationSec - 3.1) > 0.15) {
-      notes.push(`JumpingJacks duration is ${jjClip.durationSec.toFixed(2)}s (expected ~3.10s).`);
+    if (jjClip && Math.abs(jjClip.durationSec - 7.2) > 0.15) {
+      notes.push(`JumpingJacks duration is ${jjClip.durationSec.toFixed(2)}s (expected ~7.20s).`);
     }
     const smaClip = animations.find((a) => a.name === 'StaffMartialArts');
     if (smaClip && Math.abs(smaClip.durationSec - 11.9) > 0.25) {

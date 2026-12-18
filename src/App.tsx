@@ -105,7 +105,7 @@ function OdysseyGameApp({
     return attachGlobalMediaLifecycle();
   }, []);
 
-  // Preload permanent default Odysseus v5-rev2 (with automatic verified v4 fallback) during title curtain / intro film
+  // Preload permanent default Odysseus v5-rev3 (with automatic verified v4 fallback) during title curtain / intro film
   useEffect(() => {
     void ensureBundledOdysseusV4Loaded(BUILT_IN_ODYSSEUS_V5_MODEL_URL).catch(() => {
       // Handled by GreatHallView / SubjectChamber3DView transition cover + Retry UI

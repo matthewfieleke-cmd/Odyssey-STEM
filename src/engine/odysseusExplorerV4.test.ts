@@ -1797,7 +1797,7 @@ function buildSyntheticV5Rig() {
   const v4 = buildSyntheticV4Rig();
   v4.root.userData = { gestureRevision: 5, walkCycleMeters: 1.4 };
 
-  // Add Mantle_* tailoring skeleton + OdysseusOuterTunic with 4 fabric-correction morphs
+  // Add Mantle_* tailoring skeleton + OdysseusOuterTunic with fabric-correction morphs
   const mantlePelvis = new THREE.Bone();
   mantlePelvis.name = 'Mantle_Pelvis';
   v4.root.add(mantlePelvis);
@@ -1851,7 +1851,7 @@ function buildSyntheticV5Rig() {
     IdleBack: 5.85,
     StaffConjure: 2.0,
     TransfigureSpread: 2.0,
-    JumpingJacks: 3.1,
+    JumpingJacks: 7.2,
     StaffMartialArts: 11.9,
   };
 
@@ -1881,31 +1881,28 @@ function buildSyntheticV5Rig() {
       );
     }
 
+    const cloth = (weights: Partial<Record<typeof ODYSSEUS_EXPLORER_V5_ROBE_MORPH_NAMES[number], number>>) =>
+      ODYSSEUS_EXPLORER_V5_ROBE_MORPH_NAMES.map((id) => weights[id] ?? 0);
+
     if (name === 'JumpingJacks') {
-      // Floor staff pose throughout JumpingJacks clip
+      const times = [0, 1.05, 6.15, dur];
+      const held = [0.42, 0.88, -0.16];
+      const floor = [0.62, 0.0423, -0.394];
       tracks.push(
         new THREE.VectorKeyframeTrack(
           'SunStaff.position',
-          [0, dur * 0.5, dur],
-          [0.62, 0.0423, -0.394, 0.62, 0.0423, -0.394, 0.62, 0.0423, -0.394]
+          times,
+          [...held, ...floor, ...floor, ...held]
         ),
         new THREE.QuaternionKeyframeTrack(
           'SunStaff.quaternion',
-          [0, dur * 0.5, dur],
-          [
-            qFloorStaff.x,
-            qFloorStaff.y,
-            qFloorStaff.z,
-            qFloorStaff.w,
-            qFloorStaff.x,
-            qFloorStaff.y,
-            qFloorStaff.z,
-            qFloorStaff.w,
-            qFloorStaff.x,
-            qFloorStaff.y,
-            qFloorStaff.z,
-            qFloorStaff.w,
-          ]
+          times,
+          [q0, qFloorStaff, qFloorStaff, q0].flatMap((q) => q.toArray())
+        ),
+        new THREE.NumberKeyframeTrack(
+          'OdysseusOuterTunic.morphTargetInfluences',
+          [0, 1.05, 2.05, 5.15, 6.15, dur],
+          [{}, { StaffBend: 1 }, {}, {}, { StaffBend: 1 }, {}].flatMap(cloth)
         )
       );
     } else if (name === 'StaffMartialArts') {
@@ -1940,8 +1937,14 @@ function buildSyntheticV5Rig() {
         ),
         new THREE.NumberKeyframeTrack(
           'OdysseusOuterTunic.morphTargetInfluences',
-          [0, 4.2, 8.6, dur],
-          [0, 0, 0, 0, 0.9, 0.6, 0, 0, 0.3, 0, 0.4, 0.85, 0, 0, 0, 0]
+          [0, 4.2, 5.2, 8.6, dur],
+          [
+            {},
+            { LowGuard: 0.9, KneeRight: 0.6 },
+            { LowGuard: 0.9, KneeRight: 0.6 },
+            { LowGuard: 0.3, KneeLeft: 0.4, SideKick: 0.85 },
+            {},
+          ].flatMap(cloth)
         )
       );
     } else {
@@ -2012,7 +2015,7 @@ test('Explorer v5 Mantle_* track filtering, OdysseusSkin-only facial expressions
     // Observe 60 automatic live idle animations in open space:
     // 1) Balanced 6-item rotation: 10 each of IdleBeard, IdleStaff, IdleHat, IdleBack, JumpingJacks, StaffMartialArts
     // 2) Zero adjacent repeats and 15-20s quiet gap between every consecutive idle animation
-    // 3) Procedural blinks remain 0 on revision 5; OdysseusOuterTunic morphs untouched during non-martial clips
+    // 3) Procedural blinks remain 0 on revision 5; OdysseusOuterTunic morphs neutral outside the two exercises
     const dt = 0.05;
     const events: Array<{ item: string; startTime: number; endTime: number | null }> = [];
     let prevItem: string | undefined;
@@ -2034,7 +2037,7 @@ test('Explorer v5 Mantle_* track filtering, OdysseusSkin-only facial expressions
       })!;
       assert.ok(s);
       assert.equal(s.face.Blink, 0, 'Revision 5 must not add procedural blinks on top of baked clips');
-      if (s.reviewAction !== 'StaffMartialArts') {
+      if (!s.reviewAction) {
         for (const inf of rig.outerTunic.morphTargetInfluences!) {
           assert.equal(inf, 0, 'Facial expressions must never write into OdysseusOuterTunic fabric morphs');
         }
@@ -2113,7 +2116,7 @@ test('Explorer v5 Mantle_* track filtering, OdysseusSkin-only facial expressions
   }
 });
 
-test('Explorer v5 JumpingJacks (3.10s) performs staff-only magical dissolve while invisible, gates real-time staff/body castShadow cleanly, never interpolates visible staff between held and floor poses, locks grounded translation, and cancels cleanly mid-motion', () => {
+test('Explorer v5 JumpingJacks sets the visible staff down and picks it up in 7.20s, locks only while grounded, and cancels safely', () => {
   const rig = buildSyntheticV5Rig();
   const staffShaftMesh = rig.sunStaff.children[0] as THREE.Mesh;
   rig.skinMesh.castShadow = true;
@@ -2194,13 +2197,14 @@ test('Explorer v5 JumpingJacks (3.10s) performs staff-only magical dissolve whil
     true
   );
 
-  let prevStaffOnFloor = false;
-  let sawEntryInvisibleSwitch = false;
-  let sawFloorVisibleClip = false;
-  let sawExitInvisibleSwitch = false;
+  let sawSetDown = false;
+  let sawPickup = false;
+  let floorTicks = 0;
+  let reachedFloor = false;
+  let bendCount = 0;
   let maxClipTimeSeen = 0;
 
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 760; i++) {
     const s = player.update({
       dt,
       distance: 0,
@@ -2211,7 +2215,7 @@ test('Explorer v5 JumpingJacks (3.10s) performs staff-only magical dissolve whil
     })!;
     view.present(0, i * dt, true, s.staffDissolve01);
 
-    // Body never dissolves during staff-only dissolve and keeps casting Odysseus's real-time shadow!
+    // Normal exercise never hides the staff, its light or the avatar.
     assert.equal(wizardBag.uDissolve01.value, 0);
     assert.equal(rig.skinMesh.castShadow, true);
     assert.equal(rig.outerTunic.castShadow, true);
@@ -2220,43 +2224,38 @@ test('Explorer v5 JumpingJacks (3.10s) performs staff-only magical dissolve whil
     assert.ok(Math.abs(staffBag.uDissolve01.value - s.staffDissolve01) < 1e-9);
     assert.ok(Math.abs(lastSunStrength - (1 - s.staffDissolve01)) < 1e-9);
 
-    // CRITICAL INVARIANT: Any switch of `staffOnFloor` MUST occur ONLY when staff is 100% dissolved (`staffDissolve01 === 1`)!
-    if (s.staffOnFloor !== prevStaffOnFloor) {
-      assert.equal(
-        s.staffDissolve01,
-        1,
-        `Staff switched held<->floor while visible! dissolve=${s.staffDissolve01}`
-      );
-      if (s.staffOnFloor) sawEntryInvisibleSwitch = true;
-      else sawExitInvisibleSwitch = true;
-      prevStaffOnFloor = s.staffOnFloor;
+    assert.equal(s.staffDissolve01, 0);
+    const t = s.reviewActionTime;
+    const y = rig.sunStaff.position.y;
+    const bend = rig.outerTunic.morphTargetInfluences![
+      rig.outerTunic.morphTargetDictionary!.StaffBend!
+    ]!;
+    if (Math.abs(t - 1.05) < 1e-5 || Math.abs(t - 6.15) < 1e-5) {
+      assert.ok(bend > 0.999, 'The robe must follow both bends');
+      bendCount++;
     }
-
-    // Whenever visible (`staffDissolve01 < 0.99`), SunStaff must be strictly AT held pose OR AT floor pose (never interpolated mid-body!)
-    if (s.staffDissolve01 < 0.99) {
-      const y = rig.sunStaff.position.y;
-      if (s.staffOnFloor) {
-        assert.ok(Math.abs(rig.sunStaff.position.x - 0.62) < 1e-3);
-        assert.ok(Math.abs(y - 0.0423) < 1e-3);
-        assert.ok(Math.abs(rig.sunStaff.position.z - -0.394) < 1e-3);
-        assert.equal(player.isStaffGroundedLocked(), true);
-        if (s.staffDissolve01 === 0) sawFloorVisibleClip = true;
-      } else {
-        assert.ok(
-          rig.sunStaff.position.distanceTo(heldStaffPos) < 1e-3,
-          `Expected held staff pos (${heldStaffPos.toArray().join(',')}), got (${rig.sunStaff.position.toArray().join(',')})`
-        );
-      }
+    const onFloor = t >= 1.05 - 1e-6 && t <= 6.15 + 1e-6;
+    assert.equal(s.staffOnFloor, onFloor);
+    assert.equal(player.isStaffGroundedLocked(), onFloor);
+    if (onFloor) {
+      reachedFloor = true;
+      floorTicks++;
+      assert.ok(Math.abs(rig.sunStaff.position.x - 0.62) < 1e-3);
+      assert.ok(Math.abs(y - 0.0423) < 1e-3);
+      assert.ok(Math.abs(rig.sunStaff.position.z + 0.394) < 1e-3);
+    } else if (y > 0.2 && y < 0.7) {
+      if (reachedFloor) sawPickup = true;
+      else sawSetDown = true;
     }
-
-    maxClipTimeSeen = Math.max(maxClipTimeSeen, s.reviewActionTime);
-    if (!player.isReviewActionActive() && sawExitInvisibleSwitch) break;
+    maxClipTimeSeen = Math.max(maxClipTimeSeen, t);
+    if (!player.isReviewActionActive()) break;
   }
 
-  assert.equal(sawEntryInvisibleSwitch, true);
-  assert.equal(sawFloorVisibleClip, true);
-  assert.equal(sawExitInvisibleSwitch, true);
-  assert.ok(Math.abs(maxClipTimeSeen - 3.1) < 0.02, `Expected 3.10s JumpingJacks, got ${maxClipTimeSeen}`);
+  assert.ok(sawSetDown && sawPickup);
+  assert.equal(bendCount, 2);
+  assert.equal(floorTicks, 511);
+  assert.ok(rig.sunStaff.position.distanceTo(heldStaffPos) < 1e-3);
+  assert.ok(Math.abs(maxClipTimeSeen - 7.2) < 0.02, `Expected 7.20s JumpingJacks, got ${maxClipTimeSeen}`);
   assert.equal(completedCount, 1);
   assert.equal(player.isStaffGroundedLocked(), false);
 
@@ -2276,6 +2275,7 @@ test('Explorer v5 JumpingJacks (3.10s) performs staff-only magical dissolve whil
 
   // Player provides input -> cancelReviewAction()
   player.cancelReviewAction();
+  const frozenFloor = rig.sunStaff.position.clone();
   let prevFloorCancel = true;
   let cancelSwitchedInvisible = false;
   for (let i = 0; i < 50; i++) {
@@ -2287,6 +2287,9 @@ test('Explorer v5 JumpingJacks (3.10s) performs staff-only magical dissolve whil
       hatClear: true,
       wideClear: true,
     })!;
+    if (s.staffOnFloor) {
+      assert.ok(rig.sunStaff.position.distanceTo(frozenFloor) < 1e-5);
+    }
     if (s.staffOnFloor !== prevFloorCancel) {
       assert.equal(s.staffDissolve01, 1, 'Cancel recovery must switch floor->held strictly while invisible');
       cancelSwitchedInvisible = true;
@@ -2353,6 +2356,12 @@ test('Explorer v5 StaffMartialArts (11.90s) plays full body at 1.0x speed, prese
     assert.equal(s.staffOnFloor, false);
     assert.equal(s.staffDissolve01, 0);
 
+    // A cached Three.js sample need not be rewritten. A per-frame reset would
+    // drop the robe to neutral on the second tick of this one-second hold.
+    if (s.reviewActionTime > 4.22 && s.reviewActionTime < 5.18) {
+      assert.ok(Math.abs(rig.outerTunic.morphTargetInfluences![0]! - 0.9) < 1e-5);
+      assert.ok(Math.abs(rig.outerTunic.morphTargetInfluences![1]! - 0.6) < 1e-5);
+    }
     if (s.reviewAction === 'StaffMartialArts' && s.reviewActionTime > 3.9 && s.reviewActionTime < 4.5) {
       if (rig.sunStaff.position.y > 1.25 && rig.sunStaff.position.z < -0.45) {
         sawGripSlidePose = true;

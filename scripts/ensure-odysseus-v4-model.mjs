@@ -1,17 +1,17 @@
 /**
- * Idempotent dev & production build safeguard for the approved Odysseus v5-rev2 primary binary model
- * (`public/assets/models/Odysseus-Explorer-v5-rev2.glb`) and verified Odysseus v4 fallback binary
+ * Idempotent dev & production build safeguard for the approved Odysseus v5-rev3 primary binary model
+ * (`public/assets/models/Odysseus-Explorer-v5-rev3.glb`) and verified Odysseus v4 fallback binary
  * (`public/assets/models/Odysseus-Explorer-v4.glb`).
  *
- * 1. `Odysseus-Explorer-v5-rev2.glb`:
- *    - Exact byte size: 16,921,604 bytes
- *    - Exact SHA-256: baa5c65384dc567df93243fc48757b0189c8eeca040c25b60e11ce61eab193c2
+ * 1. `Odysseus-Explorer-v5-rev3.glb`:
+ *    - Exact byte size: 17913464 bytes
+ *    - Exact SHA-256: 75ea77e830289bab43e489d5be97a5170a613d100f49900337f6de5716392b54
  *    - Contract: gestureRevision === 5, 61 original body joints (`OdysseusRig`),
  *      7 original face control names on `OdysseusSkin`, and exact 11 animation clips:
  *      Idle, Walk, Explore, IdleBeard, IdleHat, IdleStaff, IdleBack, StaffConjure,
  *      TransfigureSpread, JumpingJacks, StaffMartialArts.
- *    - If missing or invalid on disk, attempts atomic download from the pinned GitHub commit;
- *      if unavailable or mismatched, stops the v5 install, reports the exact path, and keeps
+ *    - If missing or invalid, optionally fetch a replacement from ODYSSEUS_V5_RAW_URL.
+ *      If unavailable or mismatched, stop the v5 install, report the exact path, and keep
  *      verified v4 ready as fallback.
  *
  * 2. `Odysseus-Explorer-v4.glb` (preserved fallback):
@@ -26,13 +26,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
-export const ODYSSEUS_V5_RAW_URL =
-  'https://raw.githubusercontent.com/matthewfieleke-cmd/Odyssey-STEM/45b7f6d9ea9ba1c95930f69b56a6b0f935a13b91/Odysseus-Explorer-v5-rev2.glb';
+// The game ships with the verified binary under public/assets/models. A separate
+// asset host is optional and subject to the same file and SHA-256 checks.
+export const ODYSSEUS_V5_RAW_URL = process.env.ODYSSEUS_V5_RAW_URL?.trim() ?? '';
 
-export const ODYSSEUS_V5_REL_OUTPUT_PATH = 'public/assets/models/Odysseus-Explorer-v5-rev2.glb';
-export const EXPECTED_ODYSSEUS_V5_BYTES = 16_921_604;
+export const ODYSSEUS_V5_REL_OUTPUT_PATH = 'public/assets/models/Odysseus-Explorer-v5-rev3.glb';
+export const EXPECTED_ODYSSEUS_V5_BYTES = 17913464;
 export const EXPECTED_ODYSSEUS_V5_SHA256 =
-  'baa5c65384dc567df93243fc48757b0189c8eeca040c25b60e11ce61eab193c2';
+  '75ea77e830289bab43e489d5be97a5170a613d100f49900337f6de5716392b54';
 
 export const EXPECTED_ODYSSEUS_V5_FACE_MORPHS = Object.freeze([
   'Curious',
@@ -83,8 +84,8 @@ const GLB_MAGIC_ASCII = 'glTF';
 const GLB_JSON_CHUNK_TYPE = 0x4e4f534a; // 'JSON'
 
 /**
- * Validates a raw Buffer containing `Odysseus-Explorer-v5-rev2.glb` against the exact v5-rev2 release contract:
- * 16,921,604 bytes, SHA-256 match, glTF 2.0 binary header, gestureRevision === 5, 61 original body joints,
+ * Validates a raw Buffer containing `Odysseus-Explorer-v5-rev3.glb` against the exact v5-rev3 release contract:
+ * 17913464 bytes, SHA-256 match, glTF 2.0 binary header, gestureRevision === 5, 61 original body joints,
  * 7 original face control names on `OdysseusSkin`, and exact 11 animation clips.
  */
 export function verifyOdysseusV5GlbBuffer(glbBuf) {
@@ -184,6 +185,14 @@ export function verifyOdysseusV5GlbBuffer(glbBuf) {
       ok: false,
       reason: `Expected 7 original face controls (${EXPECTED_ODYSSEUS_V5_FACE_MORPHS.join(', ')}), found (${faceTargetNames.join(', ')}).`,
     };
+  }
+
+  const cloth = gltf.nodes.find((n) => n?.name === 'OdysseusOuterTunic');
+  const shapes = gltf.meshes?.[cloth?.mesh]?.extras?.targetNames;
+  for (const name of ['LowGuard', 'KneeRight', 'KneeLeft', 'SideKick', 'MantleClearance', 'LegClearance', 'StaffBend']) {
+    if (!Array.isArray(shapes) || !shapes.includes(name)) {
+      return { ok: false, reason: `Missing tunic correction: ${name}` };
+    }
   }
 
   return {
@@ -294,7 +303,7 @@ let inFlightEnsureV5Promise = null;
 let inFlightEnsureV4Promise = null;
 
 /**
- * Ensures `public/assets/models/Odysseus-Explorer-v5-rev2.glb` exists and passes full binary verification.
+ * Ensures `public/assets/models/Odysseus-Explorer-v5-rev3.glb` exists and passes full binary verification.
  * If missing or incorrect and unable to recover, stops the v5 install without writing invalid bytes
  * and reports the exact local path (`outPath`).
  */
@@ -302,7 +311,7 @@ export async function ensureOdysseusV5Model(options = {}) {
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
   const rootDir = options.rootDir ? path.resolve(options.rootDir) : path.resolve(scriptDir, '..');
   const quiet = Boolean(options.quiet);
-  const allowDownload = options.allowDownload !== false;
+  const allowDownload = options.allowDownload !== false && Boolean(ODYSSEUS_V5_RAW_URL);
   const outPath = path.resolve(rootDir, ODYSSEUS_V5_REL_OUTPUT_PATH);
 
   if (fs.existsSync(outPath)) {
@@ -359,14 +368,14 @@ export async function ensureOdysseusV5Model(options = {}) {
       const response = await fetch(ODYSSEUS_V5_RAW_URL);
       if (!response.ok) {
         throw new Error(
-          `Failed to download Odysseus-Explorer-v5-rev2.glb (HTTP ${response.status} ${response.statusText})`
+          `Failed to download Odysseus-Explorer-v5-rev3.glb (HTTP ${response.status} ${response.statusText})`
         );
       }
       const downloadedBuf = Buffer.from(await response.arrayBuffer());
       const check = verifyOdysseusV5GlbBuffer(downloadedBuf);
       if (!check.ok) {
         throw new Error(
-          `Downloaded Odysseus-Explorer-v5-rev2.glb failed verification: ${check.reason}`
+          `Downloaded Odysseus-Explorer-v5-rev3.glb failed verification: ${check.reason}`
         );
       }
 
@@ -501,7 +510,7 @@ export async function ensureOdysseusV4Model(options = {}) {
 }
 
 /**
- * Verifies/prepares BOTH primary `Odysseus-Explorer-v5-rev2.glb` and fallback `Odysseus-Explorer-v4.glb`.
+ * Verifies/prepares BOTH primary `Odysseus-Explorer-v5-rev3.glb` and fallback `Odysseus-Explorer-v4.glb`.
  */
 export async function ensureOdysseusModels(options = {}) {
   const [v5, v4] = await Promise.all([

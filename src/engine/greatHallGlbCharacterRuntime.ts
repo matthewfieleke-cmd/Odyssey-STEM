@@ -148,7 +148,7 @@ export interface HallGlbRuntimeSnapshot {
   /** Currently rendered single wizard (`'original'` is default & fallback for pre-v4 models). */
   activeVisual: 'original' | 'glb';
   fallbackReason: HallGlbFallbackReason | null;
-  /** True when the loaded asset is `Odysseus-Explorer-v5-rev2.glb` (`gestureRevision === 5`). */
+  /** True when the loaded asset is `Odysseus-Explorer-v5-rev3.glb` (`gestureRevision === 5`). */
   isExplorerV5: boolean;
   /** True when the loaded asset is `Odysseus-Explorer-v4.glb` (`gestureRevision === 4`). */
   isExplorerV4: boolean;
@@ -1181,7 +1181,7 @@ export class GreatHallGlbCharacterRuntime {
   }
 
   /**
-   * True when `Odysseus-Explorer-v5-rev2.glb` (`gestureRevision === 5`) or
+   * True when `Odysseus-Explorer-v5-rev3.glb` (`gestureRevision === 5`) or
    * `Odysseus-Explorer-v4.glb` (`gestureRevision === 4`) is loaded and active.
    * When true, there is ZERO fallback to the legacy procedural wizard.
    */
@@ -1195,7 +1195,7 @@ export class GreatHallGlbCharacterRuntime {
   }
 
   /**
-   * True specifically when `Odysseus-Explorer-v5-rev2.glb` (`gestureRevision === 5`) is loaded and active.
+   * True specifically when `Odysseus-Explorer-v5-rev3.glb` (`gestureRevision === 5`) is loaded and active.
    */
   public isExplorerV5Active(): boolean {
     return this.isExplorerV4Active() && Boolean(this.snapshot.isExplorerV5);
@@ -1453,7 +1453,7 @@ export class GreatHallGlbCharacterRuntime {
   }
 
   /**
-   * Triggers one of the stationary v5 review actions (`JumpingJacks` 3.10 s or `StaffMartialArts` 11.90 s)
+   * Triggers one of the stationary v5 review actions (`JumpingJacks` 7.20 s or `StaffMartialArts` 11.90 s)
    * when Odysseus is settled in a safe idle state (`wideClear`). Outside automatic idle selection.
    */
   public triggerReviewAction(action: ReviewAction, onComplete?: () => void): boolean {
@@ -1504,7 +1504,7 @@ export class GreatHallGlbCharacterRuntime {
 
   /**
    * True only during JumpingJacks while `SunStaff` is physically placed on the ground
-   * (prevents translating the actor until the brief staff-only dissolve restores held pose).
+   * (the 65 ms emergency fade applies only if player input interrupts the exercise).
    */
   public isStaffGroundedLocked(): boolean {
     if (
@@ -1602,7 +1602,7 @@ export class GreatHallGlbCharacterRuntime {
   }
 
   /**
-   * Synchronously mounts the permanent bundled `Odysseus-Explorer-v5-rev2.glb` (or verified v4 fallback)
+   * Synchronously mounts the permanent bundled `Odysseus-Explorer-v5-rev3.glb` (or verified v4 fallback)
    * template via `SkeletonUtils.clone` BEFORE frame 0 / prewarm whenever already cached in memory
    * (zero repeated network downloads across Great Hall <-> Subject Chamber transitions,
    * zero legacy procedural wizard flash).
@@ -1686,7 +1686,7 @@ export class GreatHallGlbCharacterRuntime {
           fileName,
           fileSizeBytes,
           opts.sessionScale,
-          `Explorer ${contract.isExplorerV5 ? 'v5-rev2' : 'v4'} initialization failed: ${err instanceof Error ? err.message : String(err)}`,
+          `Explorer ${contract.isExplorerV5 ? 'v5-rev3' : 'v4'} initialization failed: ${err instanceof Error ? err.message : String(err)}`,
           contract.notes
         );
         return false;
@@ -1746,7 +1746,7 @@ export class GreatHallGlbCharacterRuntime {
             fileName,
             fileSizeBytes,
             opts.sessionScale,
-            `Explorer ${contract.isExplorerV5 ? 'v5-rev2' : 'v4'} dissolve view binding failed: ${err instanceof Error ? err.message : String(err)}`,
+            `Explorer ${contract.isExplorerV5 ? 'v5-rev3' : 'v4'} dissolve view binding failed: ${err instanceof Error ? err.message : String(err)}`,
             contract.notes
           );
           return false;
@@ -2735,7 +2735,7 @@ export class GreatHallGlbCharacterRuntime {
 }
 
 export interface BundledOdysseusReleaseReport {
-  activeRelease: 'v5-rev2' | 'v4-fallback' | null;
+  activeRelease: 'v5-rev3' | 'v4-fallback' | null;
   requestedV5Path: string | null;
   activeUrl: string | null;
   activeFileName: string | null;
@@ -2911,8 +2911,8 @@ async function fetchBundledGlbArrayBufferWithTimeout(
 
 /**
  * Pure, testable loader pipeline that:
- *   1. Fetches `v5Url` (`Odysseus-Explorer-v5-rev2.glb`) and verifies the served HTTP response
- *      (exact `16,921,604` bytes + SHA-256 `baa5c65384dc567df93243fc48757b0189c8eeca040c25b60e11ce61eab193c2`)
+ *   1. Fetches `v5Url` (`Odysseus-Explorer-v5-rev3.glb`) and verifies the served HTTP response
+ *      (exact `17913464` bytes + SHA-256 `75ea77e830289bab43e489d5be97a5170a613d100f49900337f6de5716392b54`)
  *      and `gestureRevision === 5` contract.
  *   2. If missing or incorrect, STOPS the v5 install, reports the exact `v5Url` path, and
  *      automatically falls back to the verified `Odysseus-Explorer-v4.glb` (`14,375,112` bytes,
@@ -2973,7 +2973,7 @@ export async function loadBundledOdysseusWithFallback<TTemplate>(params: {
       return {
         template,
         report: {
-          activeRelease: 'v5-rev2',
+          activeRelease: 'v5-rev3',
           requestedV5Path: v5Url,
           activeUrl: v5Url,
           activeFileName: APPROVED_ODYSSEUS_V5_FILE_NAME,

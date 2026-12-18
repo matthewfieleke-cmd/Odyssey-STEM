@@ -26,7 +26,7 @@ export default defineConfig(() => {
           let readyV5Promise = ensureOdysseusV5Model({rootDir: __dirname});
           let readyV4Promise = ensureOdysseusV4Model({rootDir: __dirname});
           server.middlewares.use((req, _res, next) => {
-            if (req.url && req.url.includes('Odysseus-Explorer-v5-rev2.glb')) {
+            if (req.url && req.url.includes('Odysseus-Explorer-v5-rev3.glb')) {
               const modelPath = path.resolve(__dirname, ODYSSEUS_V5_REL_OUTPUT_PATH);
               const present =
                 fs.existsSync(modelPath) &&
@@ -77,7 +77,7 @@ export default defineConfig(() => {
           };
           copyVerifiedIfNeeded(
             ODYSSEUS_V5_REL_OUTPUT_PATH,
-            'dist/assets/models/Odysseus-Explorer-v5-rev2.glb',
+            'dist/assets/models/Odysseus-Explorer-v5-rev3.glb',
             EXPECTED_ODYSSEUS_V5_BYTES
           );
           copyVerifiedIfNeeded(

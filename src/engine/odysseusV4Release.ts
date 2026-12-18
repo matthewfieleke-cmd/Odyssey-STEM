@@ -6,11 +6,11 @@
 
 import { inspectGlbArrayBuffer, type GlbPreflightResult } from './glbPreviewUtils';
 
-export const ODYSSEUS_V5_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v5-rev2.glb';
-export const APPROVED_ODYSSEUS_V5_FILE_NAME = 'Odysseus-Explorer-v5-rev2.glb';
-export const APPROVED_ODYSSEUS_V5_BYTE_LENGTH = 16_921_604;
+export const ODYSSEUS_V5_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v5-rev3.glb';
+export const APPROVED_ODYSSEUS_V5_FILE_NAME = 'Odysseus-Explorer-v5-rev3.glb';
+export const APPROVED_ODYSSEUS_V5_BYTE_LENGTH = 17913464;
 export const APPROVED_ODYSSEUS_V5_SHA256 =
-  'baa5c65384dc567df93243fc48757b0189c8eeca040c25b60e11ce61eab193c2';
+  '75ea77e830289bab43e489d5be97a5170a613d100f49900337f6de5716392b54';
 
 export const ODYSSEUS_V4_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v4.glb';
 export const APPROVED_ODYSSEUS_V4_FILE_NAME = 'Odysseus-Explorer-v4.glb';
@@ -270,7 +270,7 @@ export function validateBundledGlbFetchPayload(
 
 /**
  * Strictly verifies the served HTTP response payload for an approved Odysseus release binary
- * (`Odysseus-Explorer-v5-rev2.glb` or `Odysseus-Explorer-v4.glb`), checking HTTP status,
+ * (`Odysseus-Explorer-v5-rev3.glb` or `Odysseus-Explorer-v4.glb`), checking HTTP status,
  * binary glTF structure, exact byte size, and exact SHA-256 checksum.
  */
 export async function verifyServedOdysseusReleasePayload(
