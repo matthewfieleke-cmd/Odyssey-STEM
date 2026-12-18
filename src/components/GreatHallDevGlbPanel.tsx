@@ -14,6 +14,7 @@ import type { HallGlbRuntimeSnapshot } from '../engine/greatHallGlbCharacterRunt
 import {
   HALL_EXPLORER_V3_FILENAME,
   HALL_EXPLORER_V4_FILENAME,
+  HALL_EXPLORER_V5_FILENAME,
   HALL_LONG_STRIDE_FILENAME,
   HALL_MEASURED_PACE_MODEL_MPS,
   HALL_WALK_EXPECTED_HEIGHT_M,
@@ -26,6 +27,7 @@ import {
   ODYSSEUS_EXPLORER_V3_GESTURES,
   type Gesture,
 } from '../engine/odysseusExplorerV3';
+import type { ReviewAction } from '../engine/odysseusExplorerV4';
 
 export interface GreatHallDevGlbPanelProps {
   stageLabel?: string;
@@ -35,6 +37,8 @@ export interface GreatHallDevGlbPanelProps {
   onToggleMeasuredPace: () => void;
   onSetUniformScale: (scale: number) => void;
   onTriggerGesture?: (gesture: Gesture) => void;
+  onTriggerReviewAction?: (action: ReviewAction) => void;
+  onCancelReviewAction?: () => void;
   onRestoreOriginal: () => void;
   onExitTest: () => void;
 }
@@ -70,6 +74,11 @@ function formatWalkCycleSource(snapshot: HallGlbRuntimeSnapshot): string {
   return 'legacy fallback';
 }
 
+const REVIEW_ACTION_LABELS: Record<ReviewAction, { short: string; dur: string }> = {
+  JumpingJacks: { short: 'JumpingJacks', dur: '3.10s' },
+  StaffMartialArts: { short: 'StaffMartialArts', dur: '11.90s' },
+};
+
 export const GreatHallDevGlbPanel: React.FC<GreatHallDevGlbPanelProps> = ({
   stageLabel = 'Great Hall',
   snapshot,
@@ -78,6 +87,8 @@ export const GreatHallDevGlbPanel: React.FC<GreatHallDevGlbPanelProps> = ({
   onToggleMeasuredPace,
   onSetUniformScale,
   onTriggerGesture,
+  onTriggerReviewAction,
+  onCancelReviewAction,
   onRestoreOriginal,
   onExitTest,
 }) => {
@@ -89,7 +100,8 @@ export const GreatHallDevGlbPanel: React.FC<GreatHallDevGlbPanelProps> = ({
   const isLoaded = status === 'loaded';
   const isLoading = status === 'loading';
   const isError = status === 'error';
-  const isV4 = Boolean(snapshot?.isExplorerV4);
+  const isV5 = Boolean(snapshot?.isExplorerV5);
+  const isV4 = Boolean(snapshot?.isExplorerV4) || isV5;
   const isV3 = Boolean(snapshot?.isExplorerV3);
   const isExplorer = isV4 || isV3;
   const activeVisual = snapshot?.activeVisual ?? 'original';
@@ -140,14 +152,14 @@ export const GreatHallDevGlbPanel: React.FC<GreatHallDevGlbPanelProps> = ({
               {stageLabel} GLB Test
             </span>
             <span className="shrink-0 rounded bg-[#2A221A] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#F3C979]">
-              {isV4 ? 'REV 4' : isV3 ? 'REV 3' : 'DEV'}
+              {isV5 ? 'REV 5' : isV4 ? 'REV 4' : isV3 ? 'REV 3' : 'DEV'}
             </span>
           </div>
           <p
             data-testid="hall-glb-active-model"
             className="mt-0.5 truncate text-[10.5px] text-[#B8AFA0]"
           >
-            {snapshot?.fileName ? snapshot.fileName : `Local-only · ${HALL_EXPLORER_V4_FILENAME}`}
+            {snapshot?.fileName ? snapshot.fileName : `Local-only · ${HALL_EXPLORER_V5_FILENAME}`}
           </p>
         </div>
 
@@ -379,6 +391,60 @@ export const GreatHallDevGlbPanel: React.FC<GreatHallDevGlbPanelProps> = ({
                   </strong>
                 </span>
               </div>
+
+              {isV5 &&
+                onTriggerReviewAction &&
+                snapshot.availableReviewActions &&
+                snapshot.availableReviewActions.length > 0 && (
+                  <div className="mt-2 border-t border-white/10 pt-2">
+                    <div className="mb-1 flex items-center justify-between text-[10px] text-[#B8AFA0]">
+                      <span>Stationary Review Actions</span>
+                      {snapshot.activeReviewAction && onCancelReviewAction && (
+                        <button
+                          type="button"
+                          data-testid="hall-glb-review-cancel"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onCancelReviewAction();
+                          }}
+                          className="rounded border border-rose-400/50 bg-rose-950/60 px-1.5 py-0.5 font-mono text-[9.5px] text-rose-200 hover:bg-rose-900/70"
+                        >
+                          Stop ({snapshot.reviewActionTimeSec.toFixed(1)}s)
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {snapshot.availableReviewActions.map((act) => {
+                        const enabled = Boolean(snapshot.canTriggerReviewActions?.[act]);
+                        const isPlaying = snapshot.activeReviewAction === act;
+                        const meta = REVIEW_ACTION_LABELS[act];
+                        return (
+                          <button
+                            key={act}
+                            type="button"
+                            data-testid={`hall-glb-review-${act}`}
+                            disabled={!enabled && !isPlaying}
+                            onPointerDown={stopBubble}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onTriggerReviewAction(act);
+                            }}
+                            className={`flex items-center justify-between rounded-md border px-2 py-1 font-mono text-[10px] transition-colors ${
+                              isPlaying
+                                ? 'border-emerald-400/70 bg-emerald-950/70 text-emerald-200'
+                                : enabled
+                                  ? 'border-[#F3C979]/35 bg-[#221B14] text-[#FBF6EA] hover:border-[#F3C979] hover:bg-[#2C231A]'
+                                  : 'cursor-not-allowed border-white/8 bg-white/3 text-[#70685D]'
+                            }`}
+                          >
+                            <span className="truncate">{meta.short}</span>
+                            <span className="ml-1 shrink-0 text-[9.5px] opacity-75">{meta.dur}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
             </div>
           )}
         </div>
@@ -592,10 +658,10 @@ export const GreatHallDevGlbPanel: React.FC<GreatHallDevGlbPanelProps> = ({
 
       {detailsOpen && !isLoaded && !isError && (
         <p className="mt-2 text-[10.5px] leading-snug text-[#B8AFA0]">
-          Select local <span className="font-mono text-[#E2C792]">{HALL_EXPLORER_V4_FILENAME}</span>{' '}
-          (or <span className="font-mono text-[#CFC6B4]">{HALL_EXPLORER_V3_FILENAME}</span> /{' '}
-          <span className="font-mono text-[#CFC6B4]">{HALL_LONG_STRIDE_FILENAME}</span> /{' '}
-          <span className="font-mono text-[#CFC6B4]">Odysseus-Walk-Preview.glb</span>). Stays in
+          Select local <span className="font-mono text-[#E2C792]">{HALL_EXPLORER_V5_FILENAME}</span>{' '}
+          (or <span className="font-mono text-[#CFC6B4]">{HALL_EXPLORER_V4_FILENAME}</span> /{' '}
+          <span className="font-mono text-[#CFC6B4]">{HALL_EXPLORER_V3_FILENAME}</span> /{' '}
+          <span className="font-mono text-[#CFC6B4]">{HALL_LONG_STRIDE_FILENAME}</span>). Stays in
           memory across Great Hall &amp; Subject Chambers.
         </p>
       )}

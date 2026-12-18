@@ -27,7 +27,7 @@ import { getSpatialWarpState } from './engine/spatialWarpBridge';
 import { routeToHash, useHashRoute, type AppRoute } from './hooks/useHashRoute';
 import { useTheme } from './hooks/useTheme';
 import { GreatHallView } from './components/GreatHallView';
-import { BUILT_IN_ODYSSEUS_V4_MODEL_URL } from './components/spatialWorldAssets';
+import { BUILT_IN_ODYSSEUS_V5_MODEL_URL } from './components/spatialWorldAssets';
 import { SubtopicGridView } from './components/SubtopicGridView';
 import { SubtopicLessonsView } from './components/SubtopicLessonsView';
 import { LessonPlayer } from './components/LessonPlayer';
@@ -105,9 +105,9 @@ function OdysseyGameApp({
     return attachGlobalMediaLifecycle();
   }, []);
 
-  // Preload permanent default Odysseus v4 once in the background during the title curtain / intro film
+  // Preload permanent default Odysseus v5-rev2 (with automatic verified v4 fallback) during title curtain / intro film
   useEffect(() => {
-    void ensureBundledOdysseusV4Loaded(BUILT_IN_ODYSSEUS_V4_MODEL_URL).catch(() => {
+    void ensureBundledOdysseusV4Loaded(BUILT_IN_ODYSSEUS_V5_MODEL_URL).catch(() => {
       // Handled by GreatHallView / SubjectChamber3DView transition cover + Retry UI
     });
   }, []);

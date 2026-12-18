@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   HALL_EXPLORER_V3_FILENAME,
   HALL_EXPLORER_V4_FILENAME,
+  HALL_EXPLORER_V5_FILENAME,
   HALL_IDLE_WALK_BLEND_SEC,
   HALL_LONG_STRIDE_FILENAME,
   HALL_MEASURED_PACE_MODEL_MPS,
@@ -595,4 +596,122 @@ test('evaluateHallWalkGlbContract validates Odysseus-Explorer-v4 (gestureRevisio
   assert.match(missingFacial.blockingError ?? '', /StaffConjure/);
 });
 
+test('evaluateHallWalkGlbContract validates Odysseus-Explorer-v5-rev2 (gestureRevision 5, 61 body joints + Mantle_* outer tunic, 7 facial morphs, exact 11 clips, stationary review actions) and rejects incomplete v5 rigs', () => {
+  const validBounds = {
+    min: { x: -0.45, y: 0, z: -0.35 },
+    max: { x: 0.45, y: 1.903, z: 0.35 },
+    size: { x: 0.9, y: 1.903, z: 0.7 },
+    center: { x: 0, y: 0.9515, z: 0 },
+    isEmpty: false,
+  };
+  const v5Clips = [
+    { index: 0, name: 'Idle', durationSec: 4.35, trackCount: 220 },
+    { index: 1, name: 'Walk', durationSec: 1.4, trackCount: 220 },
+    { index: 2, name: 'Explore', durationSec: 0.9, trackCount: 220 },
+    { index: 3, name: 'IdleBeard', durationSec: 5.45, trackCount: 221 },
+    { index: 4, name: 'IdleHat', durationSec: 9.0, trackCount: 221 },
+    { index: 5, name: 'IdleStaff', durationSec: 3.4, trackCount: 221 },
+    { index: 6, name: 'IdleBack', durationSec: 5.85, trackCount: 221 },
+    { index: 7, name: 'StaffConjure', durationSec: 2.0, trackCount: 221 },
+    { index: 8, name: 'TransfigureSpread', durationSec: 2.0, trackCount: 221 },
+    { index: 9, name: 'JumpingJacks', durationSec: 3.1, trackCount: 225 },
+    { index: 10, name: 'StaffMartialArts', durationSec: 11.9, trackCount: 225 },
+  ];
+  const v5Inspection = {
+    gestureRevision: 5,
+    gestureRevisionNodeName: 'Odysseus',
+    odysseusNodePresent: true,
+    odysseusSkinPresent: true,
+    odysseusOuterTunicPresent: true,
+    bodySkinJointCount: 61,
+    headNodePresent: true,
+    sunStaffPresent: true,
+    sunStaffParentName: 'Odysseus',
+    sunCorePresent: true,
+    sunCoreEmissive: true,
+    morphTargetNames: ['Curious', 'Smile', 'Blink', 'LookRight', 'LookLeft', 'Scrunch', 'LookUp'],
+    missingMorphTargetNames: [],
+    gestureClipsMissingFacialTracks: [],
+    interactionClipsMissingFacialTracks: [],
+  };
 
+  const v5Skins = [
+    { skinIndex: 0, jointCount: 61, meshNames: ['OdysseusSkin'], jointNames: [] },
+    { skinIndex: 1, jointCount: 49, meshNames: ['OdysseusOuterTunic'], jointNames: [] },
+  ];
+  const v5Meshes = [
+    { name: 'OdysseusSkin', jointCount: 61, vertexCount: 16000, triangleCount: 24000 },
+    { name: 'OdysseusOuterTunic', jointCount: 49, vertexCount: 7000, triangleCount: 12000 },
+  ];
+
+  const ok = evaluateHallWalkGlbContract(
+    validBounds,
+    v5Skins,
+    v5Meshes,
+    v5Clips,
+    {
+      present: true,
+      nodeName: 'RightHandSocket',
+      parentName: 'RightHand',
+      worldPosition: { x: 0.3, y: 0.9, z: -0.1 },
+    },
+    {
+      fileName: HALL_EXPLORER_V5_FILENAME,
+      userDataWalkCycleMeters: 1.4,
+      userDataNodeName: 'Odysseus',
+      explorerV3: v5Inspection,
+    }
+  );
+  assert.equal(ok.compatible, true);
+  assert.equal(ok.isExplorerV5, true);
+  assert.equal(ok.isExplorerV4, true);
+  assert.equal(ok.isExplorerV3, false);
+  assert.equal(ok.gestureRevision, 5);
+  assert.equal(ok.expectedJointCount, 61);
+  assert.equal(ok.jointsMatchExpected, true);
+  assert.equal(ok.odysseusSkinPresent, true);
+  assert.equal(ok.odysseusOuterTunicPresent, true);
+  assert.deepEqual(ok.availableReviewActions, ['JumpingJacks', 'StaffMartialArts']);
+  assert.equal(ok.walkCycle.defaultMeasuredPace, false);
+  assert.equal(ok.notes.length, 0);
+
+  // Missing StaffMartialArts clip fails v5 contract cleanly
+  const missingMartial = evaluateHallWalkGlbContract(
+    validBounds,
+    v5Skins,
+    v5Meshes,
+    v5Clips.filter((c) => c.name !== 'StaffMartialArts'),
+    {
+      present: true,
+      nodeName: 'RightHandSocket',
+      parentName: 'RightHand',
+      worldPosition: { x: 0.3, y: 0.9, z: -0.1 },
+    },
+    {
+      fileName: HALL_EXPLORER_V5_FILENAME,
+      explorerV3: v5Inspection,
+    }
+  );
+  assert.equal(missingMartial.compatible, false);
+  assert.match(missingMartial.blockingError ?? '', /StaffMartialArts/);
+
+  // Missing OdysseusOuterTunic fails v5 contract cleanly
+  const missingTunic = evaluateHallWalkGlbContract(
+    validBounds,
+    [v5Skins[0]],
+    [v5Meshes[0]],
+    v5Clips,
+    {
+      present: true,
+      nodeName: 'RightHandSocket',
+      parentName: 'RightHand',
+      worldPosition: { x: 0.3, y: 0.9, z: -0.1 },
+    },
+    {
+      fileName: HALL_EXPLORER_V5_FILENAME,
+      explorerV3: { ...v5Inspection, odysseusOuterTunicPresent: false },
+    }
+  );
+  assert.equal(missingTunic.compatible, false);
+  assert.match(missingTunic.blockingError ?? '', /OdysseusOuterTunic/);
+});

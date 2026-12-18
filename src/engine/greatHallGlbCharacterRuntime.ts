@@ -87,20 +87,30 @@ import {
 import {
   ODYSSEUS_EXPLORER_V4_INTERACTION_CLIPS,
   ODYSSEUS_EXPLORER_V4_SKIN_NAME,
+  ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME,
   bindExplorerView,
   createExplorer as createExplorerV4,
   hideLegacy,
   type ExplorerV4Player,
   type ExplorerV4Sample,
   type ExplorerViewBinding,
+  type ReviewAction,
 } from './odysseusExplorerV4';
 import {
+  APPROVED_ODYSSEUS_V4_BYTE_LENGTH,
   APPROVED_ODYSSEUS_V4_FILE_NAME,
+  APPROVED_ODYSSEUS_V4_SHA256,
+  APPROVED_ODYSSEUS_V5_BYTE_LENGTH,
+  APPROVED_ODYSSEUS_V5_FILE_NAME,
+  APPROVED_ODYSSEUS_V5_SHA256,
+  ODYSSEUS_V4_ASSET_REL_PATH,
   ODYSSEUS_V4_FETCH_TIMEOUT_MS,
   ODYSSEUS_V4_PARSE_TIMEOUT_MS,
+  ODYSSEUS_V5_ASSET_REL_PATH,
   createSingleFlightAssetController,
   runWithSingleSilentRetry,
   validateBundledGlbFetchPayload,
+  verifyServedOdysseusReleasePayload,
   withTimeout,
   type BundledAssetLoadState,
 } from './odysseusV4Release';
@@ -110,6 +120,7 @@ import {
 } from './webglPerformanceEngine';
 
 export type CanTestGesturesMap = Record<Gesture, boolean>;
+export type CanTriggerReviewActionsMap = Record<ReviewAction, boolean>;
 
 export interface GreatHallGlbRuntimeOptions {
   /** Dedicated visual roots of the legacy procedural wizard (never the scene or shared ancestor). */
@@ -141,6 +152,8 @@ export interface HallGlbRuntimeSnapshot {
   /** Currently rendered single wizard (`'original'` is default & fallback for pre-v4 models). */
   activeVisual: 'original' | 'glb';
   fallbackReason: HallGlbFallbackReason | null;
+  /** True when the loaded asset is `Odysseus-Explorer-v5-rev2.glb` (`gestureRevision === 5`). */
+  isExplorerV5: boolean;
   /** True when the loaded asset is `Odysseus-Explorer-v4.glb` (`gestureRevision === 4`). */
   isExplorerV4: boolean;
   /** True when the loaded asset is `Odysseus-Explorer-v3.glb` (`gestureRevision === 3`). */
@@ -150,7 +163,7 @@ export interface HallGlbRuntimeSnapshot {
   actualGroundSpeedMps: number;
   /** Ground speed in model meters/sec (`worldSpeed / effectiveUniformScale`). */
   actualGroundSpeedModelMps: number;
-  /** Active Walk playback rate (legacy 2-clip mode) or effective gait rate (Explorer v3/v4). */
+  /** Active Walk playback rate (legacy 2-clip mode) or effective gait rate (Explorer v3/v4/v5). */
   walkTimeScale: number;
   /** Live step cadence (steps/minute; 1 cycle = 2 steps). */
   stepsPerMinute: number;
@@ -163,6 +176,13 @@ export interface HallGlbRuntimeSnapshot {
   activeGesture: Gesture | null;
   gestureTimeSec: number;
   gestureWeight01: number;
+  activeReviewAction: ReviewAction | null;
+  reviewActionTimeSec: number;
+  reviewActionWeight01: number;
+  staffDissolve01: number;
+  staffOnFloor: boolean;
+  availableReviewActions: ReviewAction[];
+  canTriggerReviewActions: CanTriggerReviewActionsMap;
   staffRaise01: number;
   transfigureSpread01: number;
   odie01: number;
@@ -171,7 +191,7 @@ export interface HallGlbRuntimeSnapshot {
   focusId: string | null;
   arrivedCount: number;
   canTestGestures: CanTestGesturesMap;
-  /** Render-time assertion counter: must remain 0 whenever v4 is active. */
+  /** Render-time assertion counter: must remain 0 whenever v4/v5 is active. */
   legacyWizardDrawAttemptsInV4: number;
   /** Resolved meters per full Walk cycle (2 steps) and where it came from. */
   walkCycleMeters: number;
@@ -250,7 +270,11 @@ type ActiveGlbInstance =
       ownsGeometryAndMaterials: boolean;
       player: ExplorerV4Player;
       viewBinding: ExplorerViewBinding | null;
-      wizardDissolveBag: DissolveUniformBag | null;
+      wizardDissolveBag: DissolveUniformBag;
+      staffDissolveBag: DissolveUniformBag;
+      standaloneStaffOriginals: Map<THREE.Mesh, THREE.Material | THREE.Material[]> | null;
+      standaloneStaffClones: THREE.Material[];
+      currentStaffOnlyDissolve01: number;
       sunRig: V4SunRig;
       walkClipDurationSec: number;
       walkCycleMeters: number;
@@ -282,6 +306,21 @@ const EMPTY_CAN_TEST_GESTURES: CanTestGesturesMap = {
   IdleHat: false,
   IdleBack: false,
 };
+
+const EMPTY_CAN_TRIGGER_REVIEW_ACTIONS: CanTriggerReviewActionsMap = {
+  JumpingJacks: false,
+  StaffMartialArts: false,
+};
+
+function isMeshUnderSunStaff(mesh: THREE.Object3D, sunStaffNode: THREE.Object3D | null): boolean {
+  if (!sunStaffNode) return false;
+  let cur: THREE.Object3D | null = mesh;
+  while (cur) {
+    if (cur === sunStaffNode) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
 
 function createV4SunHaloTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
@@ -670,6 +709,8 @@ function inspectLoadedGltf(gltf: GLTF): {
   let socketNode: THREE.Object3D | null = null;
   let odysseusNode: THREE.Object3D | null = null;
   let odysseusSkinPresent = false;
+  let odysseusOuterTunicPresent = false;
+  let bodySkinJointCount = 0;
   let headNode: THREE.Object3D | null = null;
   let sunStaffNode: THREE.Object3D | null = null;
   let sunCoreNode: THREE.Object3D | null = null;
@@ -716,14 +757,20 @@ function inspectLoadedGltf(gltf: GLTF): {
 
     if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
       const sm = obj as THREE.SkinnedMesh;
+      const jointCount = sm.skeleton ? sm.skeleton.bones.length : 0;
       if (sm.name === ODYSSEUS_EXPLORER_V4_SKIN_NAME) {
         odysseusSkinPresent = true;
+        bodySkinJointCount = jointCount;
+      } else if (sm.name === ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME) {
+        odysseusOuterTunicPresent = true;
       }
       if (sm.morphTargetDictionary && sm.morphTargetInfluences) {
         if (
-          !faceMorphMesh ||
           sm.name === ODYSSEUS_EXPLORER_V4_SKIN_NAME ||
-          sm.morphTargetDictionary.Curious !== undefined
+          (!faceMorphMesh &&
+            sm.name !== ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME &&
+            sm.morphTargetDictionary.Curious !== undefined) ||
+          (!faceMorphMesh && sm.name !== ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME)
         ) {
           faceMorphMesh = sm;
         }
@@ -735,7 +782,6 @@ function inspectLoadedGltf(gltf: GLTF): {
       const triangleCount = geom?.index
         ? Math.floor(geom.index.count / 3)
         : Math.floor(vertexCount / 3);
-      const jointCount = sm.skeleton ? sm.skeleton.bones.length : 0;
 
       skinnedMeshes.push({
         name: sm.name || '(unnamed SkinnedMesh)',
@@ -786,10 +832,17 @@ function inspectLoadedGltf(gltf: GLTF): {
     (name) => !morphDict || morphDict[name] === undefined
   );
 
+  const hasBodyFacialMorphTrack = (clip: THREE.AnimationClip): boolean =>
+    clip.tracks.some(
+      (t) =>
+        t.name.includes('morphTargetInfluences') &&
+        !t.name.startsWith(`${ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME}.`)
+    );
+
   const gestureClipsMissingFacialTracks: string[] = [];
   for (const gName of ODYSSEUS_EXPLORER_V3_GESTURES) {
     const clip = rawClips.find((c) => c.name === gName);
-    if (clip && !clip.tracks.some((t) => t.name.includes('morphTargetInfluences'))) {
+    if (clip && !hasBodyFacialMorphTrack(clip)) {
       gestureClipsMissingFacialTracks.push(gName);
     }
   }
@@ -797,7 +850,7 @@ function inspectLoadedGltf(gltf: GLTF): {
   const interactionClipsMissingFacialTracks: string[] = [];
   for (const iName of ODYSSEUS_EXPLORER_V4_INTERACTION_CLIPS) {
     const clip = rawClips.find((c) => c.name === iName);
-    if (clip && !clip.tracks.some((t) => t.name.includes('morphTargetInfluences'))) {
+    if (clip && !hasBodyFacialMorphTrack(clip)) {
       interactionClipsMissingFacialTracks.push(iName);
     }
   }
@@ -828,6 +881,8 @@ function inspectLoadedGltf(gltf: GLTF): {
     gestureRevisionNodeName: gestureRev?.nodeName ?? null,
     odysseusNodePresent: odysseusNode !== null,
     odysseusSkinPresent,
+    odysseusOuterTunicPresent,
+    bodySkinJointCount: bodySkinJointCount || skins[0]?.jointCount || 0,
     headNodePresent: headNode !== null,
     sunStaffPresent: foundStaff !== null,
     sunStaffParentName: foundStaff?.parent ? foundStaff.parent.name || '(root)' : null,
@@ -904,6 +959,7 @@ export class GreatHallGlbCharacterRuntime {
       characterScale: 1.0,
       activeVisual: 'original',
       fallbackReason: null,
+      isExplorerV5: false,
       isExplorerV4: false,
       isExplorerV3: false,
       gestureRevision: null,
@@ -920,6 +976,13 @@ export class GreatHallGlbCharacterRuntime {
       activeGesture: null,
       gestureTimeSec: 0,
       gestureWeight01: 0,
+      activeReviewAction: null,
+      reviewActionTimeSec: 0,
+      reviewActionWeight01: 0,
+      staffDissolve01: 0,
+      staffOnFloor: false,
+      availableReviewActions: [],
+      canTriggerReviewActions: { ...EMPTY_CAN_TRIGGER_REVIEW_ACTIONS },
       staffRaise01: 0,
       transfigureSpread01: 0,
       odie01: 0,
@@ -1052,6 +1115,20 @@ export class GreatHallGlbCharacterRuntime {
       } catch {
         // Ignore teardown errors
       }
+      if (inst.standaloneStaffOriginals) {
+        inst.standaloneStaffOriginals.forEach((origMat, mesh) => {
+          mesh.material = origMat;
+        });
+        inst.standaloneStaffOriginals.clear();
+      }
+      for (const mat of inst.standaloneStaffClones) {
+        try {
+          mat.dispose();
+        } catch {
+          // Ignore teardown errors
+        }
+      }
+      inst.standaloneStaffClones.length = 0;
       try {
         inst.player.dispose();
       } catch {
@@ -1089,6 +1166,8 @@ export class GreatHallGlbCharacterRuntime {
   public getSnapshot(): HallGlbRuntimeSnapshot {
     return {
       ...this.snapshot,
+      availableReviewActions: [...this.snapshot.availableReviewActions],
+      canTriggerReviewActions: { ...this.snapshot.canTriggerReviewActions },
       canTestGestures: { ...this.snapshot.canTestGestures },
     };
   }
@@ -1098,7 +1177,8 @@ export class GreatHallGlbCharacterRuntime {
   }
 
   /**
-   * True when `Odysseus-Explorer-v4.glb` (`gestureRevision === 4`) is loaded and active.
+   * True when `Odysseus-Explorer-v5-rev2.glb` (`gestureRevision === 5`) or
+   * `Odysseus-Explorer-v4.glb` (`gestureRevision === 4`) is loaded and active.
    * When true, there is ZERO fallback to the legacy procedural wizard.
    */
   public isExplorerV4Active(): boolean {
@@ -1108,6 +1188,13 @@ export class GreatHallGlbCharacterRuntime {
       this.activeInstance.kind === 'explorer-v4' &&
       this.snapshot.userEnabled
     );
+  }
+
+  /**
+   * True specifically when `Odysseus-Explorer-v5-rev2.glb` (`gestureRevision === 5`) is loaded and active.
+   */
+  public isExplorerV5Active(): boolean {
+    return this.isExplorerV4Active() && Boolean(this.snapshot.isExplorerV5);
   }
 
   /**
@@ -1361,6 +1448,72 @@ export class GreatHallGlbCharacterRuntime {
     return true;
   }
 
+  /**
+   * Triggers one of the stationary v5 review actions (`JumpingJacks` 3.10 s or `StaffMartialArts` 11.90 s)
+   * when Odysseus is settled in a safe idle state (`wideClear`). Outside automatic idle selection.
+   */
+  public triggerReviewAction(action: ReviewAction, onComplete?: () => void): boolean {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind !== 'explorer-v4' ||
+      !this.snapshot.userEnabled
+    ) {
+      return false;
+    }
+    const started = this.activeInstance.player.triggerReviewAction(action, onComplete);
+    if (started) {
+      this.onRequestRender();
+    }
+    return started;
+  }
+
+  /**
+   * Immediately cancels any active or queued review action on player input or game event,
+   * clearing stale callbacks and smoothly restoring the equipped staff.
+   */
+  public cancelReviewAction(): void {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind !== 'explorer-v4'
+    ) {
+      return;
+    }
+    if (this.activeInstance.player.isReviewActionActive()) {
+      this.activeInstance.player.cancelReviewAction();
+      this.onRequestRender();
+    }
+  }
+
+  public isReviewActionActive(): boolean {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind !== 'explorer-v4' ||
+      !this.snapshot.userEnabled
+    ) {
+      return false;
+    }
+    return this.activeInstance.player.isReviewActionActive();
+  }
+
+  /**
+   * True only during JumpingJacks while `SunStaff` is physically placed on the ground
+   * (prevents translating the actor until the brief staff-only dissolve restores held pose).
+   */
+  public isStaffGroundedLocked(): boolean {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind !== 'explorer-v4' ||
+      !this.snapshot.userEnabled
+    ) {
+      return false;
+    }
+    return this.activeInstance.player.isStaffGroundedLocked();
+  }
+
   public setEnabled(enabled: boolean): void {
     if (this.disposed) return;
     const next = Boolean(enabled);
@@ -1372,6 +1525,7 @@ export class GreatHallGlbCharacterRuntime {
     if (!next) {
       this.explorerSpeedModelMps = 0;
       if (this.activeInstance?.kind === 'explorer-v4') {
+        this.activeInstance.player.cancelReviewAction();
         this.applyV4SunStrength(this.activeInstance.sunRig, 0);
       }
       this.mountGroup.visible = false;
@@ -1444,8 +1598,8 @@ export class GreatHallGlbCharacterRuntime {
   }
 
   /**
-   * Synchronously mounts the permanent bundled `Odysseus-Explorer-v4.glb` template via
-   * `SkeletonUtils.clone` BEFORE frame 0 / prewarm whenever already cached in memory
+   * Synchronously mounts the permanent bundled `Odysseus-Explorer-v5-rev2.glb` (or verified v4 fallback)
+   * template via `SkeletonUtils.clone` BEFORE frame 0 / prewarm whenever already cached in memory
    * (zero repeated network downloads across Great Hall <-> Subject Chamber transitions,
    * zero legacy procedural wizard flash).
    */
@@ -1459,7 +1613,7 @@ export class GreatHallGlbCharacterRuntime {
       return false;
     }
     return this.mountParsedTemplate(
-      APPROVED_ODYSSEUS_V4_FILE_NAME,
+      getBundledOdysseusActiveFileName(),
       getBundledOdysseusV4ByteLength(),
       template,
       {
@@ -1519,7 +1673,7 @@ export class GreatHallGlbCharacterRuntime {
       Number.isFinite(walkClip.duration) && walkClip.duration > 1e-4 ? walkClip.duration : 1.4;
 
     let nextInstance: ActiveGlbInstance;
-    if (contract.isExplorerV4) {
+    if (contract.isExplorerV5 || contract.isExplorerV4) {
       let player: ExplorerV4Player;
       try {
         player = createExplorerV4(clonedRoot, template.animations);
@@ -1528,39 +1682,53 @@ export class GreatHallGlbCharacterRuntime {
           fileName,
           fileSizeBytes,
           opts.sessionScale,
-          `Explorer v4 initialization failed: ${err instanceof Error ? err.message : String(err)}`,
+          `Explorer ${contract.isExplorerV5 ? 'v5-rev2' : 'v4'} initialization failed: ${err instanceof Error ? err.message : String(err)}`,
           contract.notes
         );
         return false;
       }
 
       const sunRig = this.createV4SunRig(clonedRoot);
+      const sunStaffNode = clonedRoot.getObjectByName('SunStaff') ?? null;
       const legacyRoots = this.options.legacyRoots ?? [];
       if (opts.sessionUserEnabled) {
         hideLegacy(legacyRoots);
       }
 
+      const wizardDissolveBag = createFreshDissolveBag();
+      const staffDissolveBag = createFreshDissolveBag();
       let viewBinding: ExplorerViewBinding | null = null;
-      let wizardDissolveBag: DissolveUniformBag | null = null;
+      let standaloneStaffOriginals: Map<THREE.Mesh, THREE.Material | THREE.Material[]> | null = null;
+      const standaloneStaffClones: THREE.Material[] = [];
+
+      const instRef: { current: Extract<ActiveGlbInstance, { kind: 'explorer-v4' }> | null } = {
+        current: null,
+      };
+
       if (this.options.birdRoot && this.options.setBirdCut) {
-        wizardDissolveBag = createFreshDissolveBag();
-        const bag = wizardDissolveBag;
         const setBirdCut = this.options.setBirdCut;
         try {
           viewBinding = bindExplorerView({
             avatar: clonedRoot,
             bird: this.options.birdRoot,
             legacy: legacyRoots,
-            patch: (material) => {
+            patch: (material, mesh) => {
+              const bag = isMeshUnderSunStaff(mesh, sunStaffNode)
+                ? staffDissolveBag
+                : wizardDissolveBag;
               applyEmissiveDissolveShader(material, bag, 'explorer-v4');
             },
             setWizardCut: (amountGone, clock) => {
-              bag.uDissolve01.value = amountGone;
-              bag.uDissolveTime.value = clock;
+              const staffOnly = instRef.current?.currentStaffOnlyDissolve01 ?? 0;
+              wizardDissolveBag.uDissolve01.value = amountGone;
+              wizardDissolveBag.uDissolveTime.value = clock;
+              staffDissolveBag.uDissolve01.value = Math.max(amountGone, staffOnly);
+              staffDissolveBag.uDissolveTime.value = clock;
             },
             setBirdCut,
             setSunStrength: (amountVisible) => {
-              this.applyV4SunStrength(sunRig, amountVisible);
+              const staffOnly = instRef.current?.currentStaffOnlyDissolve01 ?? 0;
+              this.applyV4SunStrength(sunRig, amountVisible * (1 - staffOnly));
             },
           });
         } catch (err) {
@@ -1570,11 +1738,37 @@ export class GreatHallGlbCharacterRuntime {
             fileName,
             fileSizeBytes,
             opts.sessionScale,
-            `Explorer v4 dissolve view binding failed: ${err instanceof Error ? err.message : String(err)}`,
+            `Explorer ${contract.isExplorerV5 ? 'v5-rev2' : 'v4'} dissolve view binding failed: ${err instanceof Error ? err.message : String(err)}`,
             contract.notes
           );
           return false;
         }
+      } else if (sunStaffNode) {
+        // Great Hall (no Odie birdRoot): bind dedicated staff-only magical dissolve shader on SunStaff + SunCore
+        standaloneStaffOriginals = new Map();
+        const staffCloneMap = new Map<string, THREE.Material>();
+        sunStaffNode.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh || !mesh.material) return;
+          standaloneStaffOriginals!.set(mesh, mesh.material);
+          const cloneStaffMat = (src: THREE.Material): THREE.Material => {
+            let mat = staffCloneMap.get(src.uuid);
+            if (!mat) {
+              mat = src.clone();
+              staffCloneMap.set(src.uuid, mat);
+              standaloneStaffClones.push(mat);
+              const pbr = mat as THREE.MeshStandardMaterial;
+              if (pbr.isMeshStandardMaterial) {
+                applyEmissiveDissolveShader(pbr, staffDissolveBag, 'explorer-v4');
+              }
+              mat.needsUpdate = true;
+            }
+            return mat;
+          };
+          mesh.material = Array.isArray(mesh.material)
+            ? mesh.material.map(cloneStaffMat)
+            : cloneStaffMat(mesh.material);
+        });
       }
 
       nextInstance = {
@@ -1584,11 +1778,16 @@ export class GreatHallGlbCharacterRuntime {
         player,
         viewBinding,
         wizardDissolveBag,
+        staffDissolveBag,
+        standaloneStaffOriginals,
+        standaloneStaffClones,
+        currentStaffOnlyDissolve01: 0,
         sunRig,
         walkClipDurationSec,
         walkCycleMeters: contract.walkCycle.walkCycleMeters,
         lastSample: null,
       };
+      instRef.current = nextInstance;
     } else if (contract.isExplorerV3) {
       let player: ExplorerV3Player;
       try {
@@ -1668,6 +1867,7 @@ export class GreatHallGlbCharacterRuntime {
         if (nextInstance.viewBinding) {
           nextInstance.viewBinding.present(0, 0, true);
         } else {
+          nextInstance.staffDissolveBag.uDissolve01.value = 0;
           this.applyV4SunStrength(nextInstance.sunRig, 1);
         }
       } else {
@@ -1691,6 +1891,7 @@ export class GreatHallGlbCharacterRuntime {
       characterScale: appliedScale,
       activeVisual: opts.sessionUserEnabled ? 'glb' : 'original',
       fallbackReason: opts.sessionUserEnabled ? null : 'user-ab-original',
+      isExplorerV5: contract.isExplorerV5,
       isExplorerV4: contract.isExplorerV4,
       isExplorerV3: contract.isExplorerV3,
       gestureRevision: contract.gestureRevision,
@@ -1707,6 +1908,13 @@ export class GreatHallGlbCharacterRuntime {
       activeGesture: null,
       gestureTimeSec: 0,
       gestureWeight01: 0,
+      activeReviewAction: null,
+      reviewActionTimeSec: 0,
+      reviewActionWeight01: 0,
+      staffDissolve01: 0,
+      staffOnFloor: false,
+      availableReviewActions: [...contract.availableReviewActions],
+      canTriggerReviewActions: { ...EMPTY_CAN_TRIGGER_REVIEW_ACTIONS },
       staffRaise01: 0,
       transfigureSpread01: 0,
       odie01: 0,
@@ -1960,7 +2168,8 @@ export class GreatHallGlbCharacterRuntime {
       return this.getSnapshot();
     }
 
-    if (contract.isExplorerV4) {
+    // Apply old v4 UV-seam & texture adjustments ONLY on v4 (keep embedded materials, tangents & vertex colors on v5!)
+    if (contract.isExplorerV4 && !contract.isExplorerV5) {
       sanitizeOdysseusV4TemplateScene(gltf.scene);
     }
 
@@ -2080,18 +2289,24 @@ export class GreatHallGlbCharacterRuntime {
 
     // Skip paused / zero-dt ticks cleanly without advancing mixer, while keeping view presentation accurate
     if (!Number.isFinite(input.simDtSec) || input.simDtSec <= 0) {
+      const staffOnly = inst.currentStaffOnlyDissolve01;
       this.mountGroup.visible = onStage;
       this.shadowProxy.group.visible = onStage && odie01 < 0.72;
       inst.sunRig.lastRaise01 = staffRaise01;
-      if (inst.wizardDissolveBag?.uEmblemGlow01) {
+      if (inst.wizardDissolveBag.uEmblemGlow01) {
         inst.wizardDissolveBag.uEmblemGlow01.value = staffRaise01;
+      }
+      if (inst.staffDissolveBag.uEmblemGlow01) {
+        inst.staffDissolveBag.uEmblemGlow01.value = staffRaise01;
       }
       this.syncV4SunCorePosition(inst);
       if (inst.viewBinding) {
         inst.viewBinding.present(odie01, effectClockSec, onStage);
       } else {
         inst.root.visible = onStage;
-        this.applyV4SunStrength(inst.sunRig, onStage ? 1 : 0);
+        inst.staffDissolveBag.uDissolve01.value = staffOnly;
+        inst.staffDissolveBag.uDissolveTime.value = effectClockSec;
+        this.applyV4SunStrength(inst.sunRig, onStage ? 1 - staffOnly : 0);
       }
       this.snapshot = {
         ...this.snapshot,
@@ -2137,34 +2352,42 @@ export class GreatHallGlbCharacterRuntime {
       staffRaise01,
       transfigureSpread01,
       testOnce,
+      cancelReviewAction: !onStage || odie01 > 0.01,
     });
 
     if (sample) {
       inst.lastSample = sample;
     }
     const s = sample ?? inst.lastSample;
+    const staffOnlyDissolve01 = s?.staffDissolve01 ?? 0;
+    inst.currentStaffOnlyDissolve01 = staffOnlyDissolve01;
 
     // 2. Refresh world matrices and read the displayed SunCore world position
     inst.sunRig.lastRaise01 = s?.raise ?? staffRaise01;
-    if (inst.wizardDissolveBag?.uEmblemGlow01) {
+    if (inst.wizardDissolveBag.uEmblemGlow01) {
       inst.wizardDissolveBag.uEmblemGlow01.value = inst.sunRig.lastRaise01;
+    }
+    if (inst.staffDissolveBag.uEmblemGlow01) {
+      inst.staffDissolveBag.uEmblemGlow01.value = inst.sunRig.lastRaise01;
     }
     this.mountGroup.visible = onStage;
     this.shadowProxy.group.visible = onStage && odie01 < 0.72;
     this.syncV4SunCorePosition(inst);
 
-    // 3. Present Odysseus + Odie complementary dissolve / visibility / sun strength AFTER posing
+    // 3. Present Odysseus + Odie complementary dissolve / staff-only dissolve / sun strength AFTER posing
     if (inst.viewBinding) {
       inst.viewBinding.present(odie01, effectClockSec, onStage);
     } else {
       hideLegacy(legacyRoots);
       inst.root.visible = onStage;
-      this.applyV4SunStrength(inst.sunRig, onStage ? 1 : 0);
+      inst.staffDissolveBag.uDissolve01.value = staffOnlyDissolve01;
+      inst.staffDissolveBag.uDissolveTime.value = effectClockSec;
+      this.applyV4SunStrength(inst.sunRig, onStage ? 1 - staffOnlyDissolve01 : 0);
     }
 
     const speedModelMps = distanceModelM / input.simDtSec;
     const speedWorldMps = safeWorldDist / input.simDtSec;
-    // v4 gait formula: phase += distance / (1.4 + 0.22 * fast)
+    // v4/v5 gait formula: phase += distance / (1.4 + 0.22 * fast)
     const effectiveCycleM = s ? 1.4 + 0.22 * s.fast : 1.4;
     const cyclesAdvanced = distanceModelM / effectiveCycleM;
     const stepsPerMinute = (speedModelMps / effectiveCycleM) * 2 * 60;
@@ -2186,13 +2409,20 @@ export class GreatHallGlbCharacterRuntime {
       transfigureSpread01 < 0.01 &&
       speedModelMps < 0.012 &&
       stride === 0 &&
-      !s?.gesture;
+      !s?.gesture &&
+      !s?.reviewAction;
 
     const canTestGestures: CanTestGesturesMap = {
       IdleBeard: settledStationary,
       IdleStaff: settledStationary,
       IdleHat: settledStationary && hatClear,
       IdleBack: settledStationary && wideClear,
+    };
+
+    const availableSet = new Set(inst.player.availableReviewActions);
+    const canTriggerReviewActions: CanTriggerReviewActionsMap = {
+      JumpingJacks: settledStationary && wideClear && availableSet.has('JumpingJacks'),
+      StaffMartialArts: settledStationary && wideClear && availableSet.has('StaffMartialArts'),
     };
 
     this.snapshot = {
@@ -2212,6 +2442,13 @@ export class GreatHallGlbCharacterRuntime {
       activeGesture: s?.gesture ?? null,
       gestureTimeSec: s?.g ?? 0,
       gestureWeight01: s?.weight ?? 0,
+      activeReviewAction: s?.reviewAction ?? null,
+      reviewActionTimeSec: s?.reviewActionTime ?? 0,
+      reviewActionWeight01: s?.reviewActionWeight ?? 0,
+      staffDissolve01: staffOnlyDissolve01,
+      staffOnFloor: Boolean(s?.staffOnFloor),
+      availableReviewActions: [...inst.player.availableReviewActions],
+      canTriggerReviewActions,
       staffRaise01: s?.raise ?? staffRaise01,
       transfigureSpread01: s?.spread ?? transfigureSpread01,
       odie01,
@@ -2481,9 +2718,28 @@ export class GreatHallGlbCharacterRuntime {
   }
 }
 
-async function parseBundledV4TemplateFromBuffer(
+export interface BundledOdysseusReleaseReport {
+  activeRelease: 'v5-rev2' | 'v4-fallback' | null;
+  requestedV5Path: string | null;
+  activeUrl: string | null;
+  activeFileName: string | null;
+  servedByteLength: number;
+  servedSha256: string | null;
+  v5StoppedPath: string | null;
+  v5StopReason: string | null;
+}
+
+export interface FetchedGlbHttpPayload {
+  buffer: ArrayBuffer;
+  status: number;
+  ok: boolean;
+  contentType: string | null;
+}
+
+async function parseBundledExplorerTemplateFromBuffer(
   fileName: string,
-  sourceBuffer: ArrayBuffer
+  sourceBuffer: ArrayBuffer,
+  expectedRevision: 4 | 5
 ): Promise<ParsedLocalGlbTemplate> {
   const blockedUrls: string[] = [];
   const manager = new THREE.LoadingManager();
@@ -2529,11 +2785,16 @@ async function parseBundledV4TemplateFromBuffer(
     }
   );
 
-  if (!contract.compatible || !contract.isExplorerV4) {
+  const matchesExpectedRev =
+    expectedRevision === 5
+      ? contract.isExplorerV5
+      : contract.isExplorerV4 && !contract.isExplorerV5;
+
+  if (!contract.compatible || !matchesExpectedRev) {
     disposeObjectSubtree(gltf.scene);
     const reason =
       contract.blockingError ??
-      `Bundled ${fileName} did not match the approved Odysseus v4 contract (gestureRevision=${String(
+      `Bundled ${fileName} did not match the approved Odysseus v${expectedRevision} contract (gestureRevision=${String(
         contract.gestureRevision
       )}).`;
     const err = new Error(reason) as Error & { details?: string[] };
@@ -2541,7 +2802,10 @@ async function parseBundledV4TemplateFromBuffer(
     throw err;
   }
 
-  sanitizeOdysseusV4TemplateScene(gltf.scene);
+  // Keep embedded materials, tangents, and vertex colors pure on v5; run v4 seam sanitizer only on v4 fallback!
+  if (contract.isExplorerV4 && !contract.isExplorerV5) {
+    sanitizeOdysseusV4TemplateScene(gltf.scene);
+  }
 
   return {
     scene: gltf.scene,
@@ -2559,16 +2823,29 @@ async function parseBundledV4TemplateFromBuffer(
 }
 
 let cachedBundledByteLength = 0;
+let cachedBundledReleaseReport: BundledOdysseusReleaseReport = {
+  activeRelease: null,
+  requestedV5Path: null,
+  activeUrl: null,
+  activeFileName: null,
+  servedByteLength: 0,
+  servedSha256: null,
+  v5StoppedPath: null,
+  v5StopReason: null,
+};
 
-async function fetchBundledV4ArrayBufferWithTimeout(
+function deriveV4FallbackUrl(primaryUrl: string): string {
+  if (primaryUrl.includes(APPROVED_ODYSSEUS_V5_FILE_NAME)) {
+    return primaryUrl.replace(APPROVED_ODYSSEUS_V5_FILE_NAME, APPROVED_ODYSSEUS_V4_FILE_NAME);
+  }
+  return `./${ODYSSEUS_V4_ASSET_REL_PATH}`;
+}
+
+async function fetchBundledGlbArrayBufferWithTimeout(
   url: string,
+  fileLabel: string,
   bypassHttpCache: boolean
-): Promise<{
-  buffer: ArrayBuffer;
-  status: number;
-  ok: boolean;
-  contentType: string | null;
-}> {
+): Promise<FetchedGlbHttpPayload> {
   const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const fetchInit: RequestInit = {
     ...(bypassHttpCache ? { cache: 'no-store' } : {}),
@@ -2581,9 +2858,9 @@ async function fetchBundledV4ArrayBufferWithTimeout(
       response = await fetch(url, fetchInit);
     } catch (netErr) {
       const msg = netErr instanceof Error ? netErr.message : String(netErr);
-      const err = new Error(
-        `Network error loading ${APPROVED_ODYSSEUS_V4_FILE_NAME}: ${msg}`
-      ) as Error & { transient?: boolean };
+      const err = new Error(`Network error loading ${fileLabel} at ${url}: ${msg}`) as Error & {
+        transient?: boolean;
+      };
       err.transient = true;
       throw err;
     }
@@ -2594,7 +2871,7 @@ async function fetchBundledV4ArrayBufferWithTimeout(
     } catch (readErr) {
       const msg = readErr instanceof Error ? readErr.message : String(readErr);
       const err = new Error(
-        `Interrupted download for ${APPROVED_ODYSSEUS_V4_FILE_NAME}: ${msg}`
+        `Interrupted download for ${fileLabel} at ${url}: ${msg}`
       ) as Error & { transient?: boolean };
       err.transient = true;
       throw err;
@@ -2611,38 +2888,159 @@ async function fetchBundledV4ArrayBufferWithTimeout(
   return withTimeout(
     downloadPromise,
     ODYSSEUS_V4_FETCH_TIMEOUT_MS,
-    `Connection timed out while loading ${APPROVED_ODYSSEUS_V4_FILE_NAME}. Check your signal and tap Retry.`,
+    `Connection timed out while loading ${fileLabel}. Check your signal and tap Retry.`,
     () => abortController?.abort()
   );
 }
 
+/**
+ * Pure, testable loader pipeline that:
+ *   1. Fetches `v5Url` (`Odysseus-Explorer-v5-rev2.glb`) and verifies the served HTTP response
+ *      (exact `16,921,604` bytes + SHA-256 `baa5c65384dc567df93243fc48757b0189c8eeca040c25b60e11ce61eab193c2`)
+ *      and `gestureRevision === 5` contract.
+ *   2. If missing or incorrect, STOPS the v5 install, reports the exact `v5Url` path, and
+ *      automatically falls back to the verified `Odysseus-Explorer-v4.glb` (`14,375,112` bytes,
+ *      SHA-256 `37e2b8fedf60f8a62934fc1767a3ca52f871b4369201d63caf1c322fb216ed6c`).
+ */
+export async function loadBundledOdysseusWithFallback<TTemplate>(params: {
+  v5Url: string;
+  v4FallbackUrl: string;
+  forceReload: boolean;
+  fetcher: (url: string, fileLabel: string, bypassCache: boolean) => Promise<FetchedGlbHttpPayload>;
+  parser: (
+    fileName: string,
+    buffer: ArrayBuffer,
+    expectedRevision: 4 | 5
+  ) => Promise<TTemplate>;
+  onReportPathStopped?: (stoppedPath: string, reason: string) => void;
+}): Promise<{ template: TTemplate; report: BundledOdysseusReleaseReport }> {
+  const { v5Url, v4FallbackUrl, forceReload, fetcher, parser, onReportPathStopped } = params;
+
+  const isDirectV4Request =
+    v5Url.includes(APPROVED_ODYSSEUS_V4_FILE_NAME) &&
+    !v5Url.includes(APPROVED_ODYSSEUS_V5_FILE_NAME);
+
+  let v5StoppedPath: string | null = null;
+  let v5StopReason: string | null = null;
+
+  if (!isDirectV4Request) {
+    try {
+      const fetchedV5 = forceReload
+        ? await fetcher(v5Url, APPROVED_ODYSSEUS_V5_FILE_NAME, true)
+        : await runWithSingleSilentRetry(({ isRetry }) =>
+            fetcher(v5Url, APPROVED_ODYSSEUS_V5_FILE_NAME, isRetry)
+          );
+
+      const verifiedV5 = await verifyServedOdysseusReleasePayload(
+        fetchedV5.buffer,
+        {
+          status: fetchedV5.status,
+          ok: fetchedV5.ok,
+          contentType: fetchedV5.contentType,
+          url: v5Url,
+          fileName: APPROVED_ODYSSEUS_V5_FILE_NAME,
+        },
+        {
+          fileName: APPROVED_ODYSSEUS_V5_FILE_NAME,
+          byteLength: APPROVED_ODYSSEUS_V5_BYTE_LENGTH,
+          sha256: APPROVED_ODYSSEUS_V5_SHA256,
+        }
+      );
+
+      if (!verifiedV5.ok) {
+        const err = new Error(verifiedV5.message) as Error & { details?: string[] };
+        err.details = verifiedV5.details;
+        throw err;
+      }
+
+      const template = await parser(APPROVED_ODYSSEUS_V5_FILE_NAME, fetchedV5.buffer, 5);
+      return {
+        template,
+        report: {
+          activeRelease: 'v5-rev2',
+          requestedV5Path: v5Url,
+          activeUrl: v5Url,
+          activeFileName: APPROVED_ODYSSEUS_V5_FILE_NAME,
+          servedByteLength: verifiedV5.byteLength,
+          servedSha256: verifiedV5.sha256,
+          v5StoppedPath: null,
+          v5StopReason: null,
+        },
+      };
+    } catch (v5Err) {
+      v5StoppedPath = v5Url;
+      v5StopReason = v5Err instanceof Error ? v5Err.message : String(v5Err);
+      onReportPathStopped?.(v5StoppedPath, v5StopReason);
+    }
+  }
+
+  // Fallback (or explicit v4 request): load & strictly verify Odysseus-Explorer-v4.glb
+  const targetV4Url = isDirectV4Request ? v5Url : v4FallbackUrl;
+  const fetchedV4 = forceReload
+    ? await fetcher(targetV4Url, APPROVED_ODYSSEUS_V4_FILE_NAME, true)
+    : await runWithSingleSilentRetry(({ isRetry }) =>
+        fetcher(targetV4Url, APPROVED_ODYSSEUS_V4_FILE_NAME, isRetry)
+      );
+
+  const verifiedV4 = await verifyServedOdysseusReleasePayload(
+    fetchedV4.buffer,
+    {
+      status: fetchedV4.status,
+      ok: fetchedV4.ok,
+      contentType: fetchedV4.contentType,
+      url: targetV4Url,
+      fileName: APPROVED_ODYSSEUS_V4_FILE_NAME,
+    },
+    {
+      fileName: APPROVED_ODYSSEUS_V4_FILE_NAME,
+      byteLength: APPROVED_ODYSSEUS_V4_BYTE_LENGTH,
+      sha256: APPROVED_ODYSSEUS_V4_SHA256,
+    }
+  );
+
+  if (!verifiedV4.ok) {
+    const baseMsg = v5StopReason
+      ? `Stopped v5 install at ${v5StoppedPath} (${v5StopReason}), and v4 fallback failed: ${verifiedV4.message}`
+      : verifiedV4.message;
+    const err = new Error(baseMsg) as Error & { details?: string[] };
+    err.details = verifiedV4.details;
+    throw err;
+  }
+
+  const template = await parser(APPROVED_ODYSSEUS_V4_FILE_NAME, fetchedV4.buffer, 4);
+  return {
+    template,
+    report: {
+      activeRelease: 'v4-fallback',
+      requestedV5Path: isDirectV4Request ? null : v5Url,
+      activeUrl: targetV4Url,
+      activeFileName: APPROVED_ODYSSEUS_V4_FILE_NAME,
+      servedByteLength: verifiedV4.byteLength,
+      servedSha256: verifiedV4.sha256,
+      v5StoppedPath,
+      v5StopReason,
+    },
+  };
+}
+
 const bundledOdysseusV4Controller = createSingleFlightAssetController<ParsedLocalGlbTemplate>(
   async (url, { forceReload }) => {
-    const fetched = forceReload
-      ? await fetchBundledV4ArrayBufferWithTimeout(url, true)
-      : await runWithSingleSilentRetry(({ isRetry }) =>
-          fetchBundledV4ArrayBufferWithTimeout(url, isRetry)
+    const primaryV5Url = url || `./${ODYSSEUS_V5_ASSET_REL_PATH}`;
+    const fallbackV4Url = deriveV4FallbackUrl(primaryV5Url);
+    const { template, report } = await loadBundledOdysseusWithFallback({
+      v5Url: primaryV5Url,
+      v4FallbackUrl: fallbackV4Url,
+      forceReload,
+      fetcher: fetchBundledGlbArrayBufferWithTimeout,
+      parser: parseBundledExplorerTemplateFromBuffer,
+      onReportPathStopped: (stoppedPath, reason) => {
+        console.error(
+          `[Odysseus v5] Stopped v5 install for path "${stoppedPath}": ${reason}. Falling back to verified ${APPROVED_ODYSSEUS_V4_FILE_NAME} at "${fallbackV4Url}".`
         );
-
-    const validation = validateBundledGlbFetchPayload(fetched.buffer, {
-      status: fetched.status,
-      ok: fetched.ok,
-      contentType: fetched.contentType,
-      url,
+      },
     });
-
-    if (!validation.ok) {
-      const err = new Error(validation.message) as Error & { details?: string[] };
-      err.details = validation.details;
-      throw err;
-    }
-
-    const byteLength = fetched.buffer.byteLength;
-    const template = await parseBundledV4TemplateFromBuffer(
-      APPROVED_ODYSSEUS_V4_FILE_NAME,
-      fetched.buffer
-    );
-    cachedBundledByteLength = byteLength;
+    cachedBundledByteLength = report.servedByteLength;
+    cachedBundledReleaseReport = report;
     return template;
   },
   (tpl) => {
@@ -2653,6 +3051,14 @@ const bundledOdysseusV4Controller = createSingleFlightAssetController<ParsedLoca
     }
   }
 );
+
+export function getBundledOdysseusReleaseReport(): Readonly<BundledOdysseusReleaseReport> {
+  return cachedBundledReleaseReport;
+}
+
+export function getBundledOdysseusActiveFileName(): string {
+  return cachedBundledReleaseReport.activeFileName ?? APPROVED_ODYSSEUS_V5_FILE_NAME;
+}
 
 export function getBundledOdysseusV4State(): Readonly<BundledAssetLoadState> {
   return bundledOdysseusV4Controller.getState();

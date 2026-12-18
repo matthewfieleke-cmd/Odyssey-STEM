@@ -103,8 +103,7 @@ export function applyEmissiveDissolveShader(
   sharedBag: DissolveUniformBag,
   keySuffix = 'actor'
 ): THREE.MeshStandardMaterial {
-  const isWizardPbr =
-    Boolean(material.userData?.isOdysseusWizardPbr) || material.name === 'Wizard PBR';
+  const isWizardPbr = Boolean(material.userData?.isOdysseusWizardPbr);
   const emblemGlowUniform = sharedBag.uEmblemGlow01 ?? { value: 0 };
   material.customProgramCacheKey = () =>
     `odyssey-pbr-dissolve-v3-${keySuffix}-${isWizardPbr ? 'wizpbr' : 'std'}`;

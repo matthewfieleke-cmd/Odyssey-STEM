@@ -39,6 +39,7 @@ import {
 import {
   GreatHallGlbCharacterRuntime,
   ensureBundledOdysseusV4Loaded,
+  getBundledOdysseusReleaseReport,
   subscribeBundledOdysseusV4,
   type HallGlbRuntimeSnapshot,
 } from './greatHallGlbCharacterRuntime';
@@ -53,11 +54,13 @@ import {
   computeExplorerV4ReturnOdie01,
   createTravel,
   createV4TouchRoute,
+  type ReviewAction,
 } from './odysseusExplorerV4';
-import { ODYSSEUS_V4_ASSET_REL_PATH } from './odysseusV4Release';
+import { ODYSSEUS_V5_ASSET_REL_PATH } from './odysseusV4Release';
 import {
   createPortalNeonIconTexture,
   type GreatHallMaterialUrls,
+  type OdysseyReviewWindowHook,
 } from './greatHallWebglStage';
 import {
   buildSubjectObservatoryVaultAndParapet3D,
@@ -222,6 +225,10 @@ export interface SubjectChamberWebglStageHandle {
   applyV4Wheel: (signedModelMeters: number, nowSec: number) => void;
   setV4Drive: (right: number, forward: number, active: boolean, sprintHeld?: boolean) => void;
   resetV4Travel: () => void;
+  /** Individually callable stationary Explorer v5 review actions (outside automatic idle schedule). */
+  triggerReviewAction: (action: ReviewAction, onComplete?: () => void) => boolean;
+  cancelReviewAction: () => void;
+  getCharacterSnapshot: () => HallGlbRuntimeSnapshot | null;
   /** Dev-only opt-in Subject Chamber GLB character swapper hooks (no-ops outside DEV). */
   loadDevGlbFile?: (file: File) => Promise<HallGlbRuntimeSnapshot | null>;
   setDevGlbEnabled?: (enabled: boolean) => void;
@@ -1179,7 +1186,7 @@ export function mountSubjectChamberWebglStage(
     timeSec: 0,
   });
 
-  const bundledV4Url = options.bundledV4ModelUrl ?? `./${ODYSSEUS_V4_ASSET_REL_PATH}`;
+  const bundledV4Url = options.bundledV4ModelUrl ?? `./${ODYSSEUS_V5_ASSET_REL_PATH}`;
   const isDevSessionOverride = () => import.meta.env.DEV && isDevGlbSessionActive();
 
   let wizardVisible = options.wizardVisible !== false;
@@ -1346,7 +1353,7 @@ export function mountSubjectChamberWebglStage(
   let hadFiniteDestination = false;
   let deliberateFocusCardIdx: number | null = null;
 
-  // v4 travel controller
+  // v4/v5 travel controller
   const v4Travel = createTravel();
   let v4Mode: 'drive' | 'goal' | 'wheel' | 'stop' = 'stop';
   let v4DriveRight = 0;
@@ -1354,6 +1361,8 @@ export function mountSubjectChamberWebglStage(
   let v4DriveSprint = false;
   let v4GoalTarget: { x: number; z: number } | null = null;
   let v4ArrivedThisTick = false;
+  let pendingGroundedWheelMeters = 0;
+  let pendingGroundedWheelAtSec = 0;
 
   const clearV4ManualInput = () => {
     v4Travel.reset();
@@ -1362,6 +1371,7 @@ export function mountSubjectChamberWebglStage(
     v4DriveForward = 0;
     v4DriveSprint = false;
     v4GoalTarget = null;
+    pendingGroundedWheelMeters = 0;
   };
   const v4TouchRoute = createV4TouchRoute(navState, clearV4ManualInput, (u, opts) => {
     const suppressScrollSprint = Boolean(devGlbRuntime?.shouldSuppressScrollSprintBoost());
@@ -1693,9 +1703,27 @@ export function mountSubjectChamberWebglStage(
         }
       }
 
+      const staffGroundedLocked = Boolean(devGlbRuntime?.isStaffGroundedLocked());
+      if (!staffGroundedLocked && Math.abs(pendingGroundedWheelMeters) > 1e-6) {
+        if (v4Mode !== 'drive') {
+          v4Mode = 'wheel';
+        }
+        v4Travel.wheel(pendingGroundedWheelMeters, Math.max(pendingGroundedWheelAtSec, nowSec));
+        pendingGroundedWheelMeters = 0;
+      }
+
       let frameMovedDist = 0;
 
-      if (isExplorerV4 && !useV4TouchMove) {
+      if (staffGroundedLocked) {
+        // Never translate the actor while the staff is lying on the ground during JumpingJacks
+        // (including the brief 0.065s rapid floor-staff dissolve-out after player input interrupts).
+        step = stepSubjectChamberState(navState, 0, {
+          isPortraitMobile,
+          reducedMotion: options.reducedMotion,
+          cardNodes: cardWorldNodes,
+          subjectId,
+        });
+      } else if (isExplorerV4 && !useV4TouchMove) {
         if (isSoftwareGl && simDtSec > 0.08) {
           let remDt = simDtSec;
           const firstDt = Math.min(0.08, remDt);
@@ -2615,6 +2643,38 @@ export function mountSubjectChamberWebglStage(
   stageLoopReady = true;
   requestRender();
 
+  const triggerReviewAction = (action: ReviewAction, onComplete?: () => void): boolean => {
+    if (disposed || transfigMode !== 'idle' || !wizardVisible) return false;
+    if (!devGlbRuntime?.isExplorerV5Active()) return false;
+    if (navState.conjureState === 'conjuring' || cardGrabbedIndex !== -1) return false;
+    const ok = devGlbRuntime.triggerReviewAction(action, onComplete);
+    if (ok) {
+      requestRender();
+    }
+    return ok;
+  };
+
+  const cancelReviewAction = (): void => {
+    if (devGlbRuntime?.isReviewActionActive()) {
+      devGlbRuntime.cancelReviewAction();
+      requestRender();
+    }
+  };
+
+  const reviewWindowHook: OdysseyReviewWindowHook = {
+    stage: 'subject-chamber',
+    trigger: triggerReviewAction,
+    jumpingJacks: (onComplete) => triggerReviewAction('JumpingJacks', onComplete),
+    staffMartialArts: (onComplete) => triggerReviewAction('StaffMartialArts', onComplete),
+    cancel: cancelReviewAction,
+    getSnapshot: () => devGlbRuntime?.getSnapshot() ?? null,
+    getReleaseReport: () => getBundledOdysseusReleaseReport(),
+  };
+  if (typeof window !== 'undefined') {
+    (window as Window & { __odysseyReview?: OdysseyReviewWindowHook }).__odysseyReview =
+      reviewWindowHook;
+  }
+
   return {
     applyScrollThrust: (
       thrustUnits: number,
@@ -2626,6 +2686,9 @@ export function mountSubjectChamberWebglStage(
       }
     ) => {
       if (transfigMode !== 'idle') return;
+      if (Math.abs(thrustUnits) > 1e-4) {
+        devGlbRuntime?.cancelReviewAction();
+      }
       if (thrustUnits < 0) {
         deliberateFocusCardIdx = null;
       }
@@ -2656,6 +2719,9 @@ export function mountSubjectChamberWebglStage(
       sprintHeld = false
     ) => {
       if (transfigMode !== 'idle') return;
+      if (Math.hypot(moveRight, moveForward) > 0.02) {
+        devGlbRuntime?.cancelReviewAction();
+      }
       deliberateFocusCardIdx = null;
       const measuredMaxMps = devGlbRuntime
         ? devGlbRuntime.getActiveMeasuredPaceMaxSpeedWorldMps()
@@ -2665,6 +2731,9 @@ export function mountSubjectChamberWebglStage(
     },
     applyLookDelta: (dYawRad: number, dPitchRad: number) => {
       if (transfigMode !== 'idle') return;
+      if (Math.hypot(dYawRad, dPitchRad) > 0.015) {
+        devGlbRuntime?.cancelReviewAction();
+      }
       if (Math.abs(dYawRad) > 0.01) {
         deliberateFocusCardIdx = null;
       }
@@ -2692,12 +2761,17 @@ export function mountSubjectChamberWebglStage(
     },
     setWizardVisible: (visible: boolean) => {
       if (wizardVisible === visible) return;
+      if (!visible) {
+        devGlbRuntime?.cancelReviewAction();
+      }
       wizardVisible = visible;
       requestRender();
     },
     walkTowardCard: (cardIndex: number) => {
       if (transfigMode !== 'idle') return;
+      devGlbRuntime?.cancelReviewAction();
       v4TouchRoute.end(false);
+      pendingGroundedWheelMeters = 0;
       navState.desktopWheelSteerSign = 0;
       const clampedIdx = clampHall(cardIndex, 0, cardWorldNodes.length - 1);
       const node = cardWorldNodes[clampedIdx];
@@ -2724,7 +2798,9 @@ export function mountSubjectChamberWebglStage(
     triggerConjureNow: () => {
       if (transfigMode !== 'idle') return;
       if (navState.conjureState === 'glimmer') {
+        devGlbRuntime?.cancelReviewAction();
         v4TouchRoute.end(false);
+        pendingGroundedWheelMeters = 0;
         navState.desktopWheelSteerSign = 0;
         navState.conjureState = 'conjuring';
         navState.conjureProgress01 = 0;
@@ -2752,7 +2828,9 @@ export function mountSubjectChamberWebglStage(
     },
     startSubtopicDive: (cardIndex: number, onComplete: () => void) => {
       if (transfigMode === 'dive') return;
+      devGlbRuntime?.cancelReviewAction();
       v4TouchRoute.end(true);
+      pendingGroundedWheelMeters = 0;
       const clampedIdx = clampHall(cardIndex, 0, Math.max(0, cardWorldNodes.length - 1));
       const targetNode = cardWorldNodes[clampedIdx];
       const faceYaw = targetNode
@@ -2808,9 +2886,17 @@ export function mountSubjectChamberWebglStage(
     },
     applyV4Wheel(signedModelMeters: number, nowSec: number) {
       if (!devGlbRuntime?.isExplorerV4Active() || transfigMode !== 'idle') return;
+      if (Math.abs(signedModelMeters) > 1e-4) {
+        devGlbRuntime.cancelReviewAction();
+      }
       v4TouchRoute.end(true);
       v4GoalTarget = null;
-      v4Travel.wheel(signedModelMeters, nowSec);
+      if (devGlbRuntime.isStaffGroundedLocked()) {
+        pendingGroundedWheelMeters += signedModelMeters;
+        pendingGroundedWheelAtSec = nowSec;
+      } else {
+        v4Travel.wheel(signedModelMeters, nowSec);
+      }
       if (v4Mode !== 'drive') {
         v4Mode = 'wheel';
       }
@@ -2819,7 +2905,9 @@ export function mountSubjectChamberWebglStage(
     setV4Drive(right: number, forward: number, active: boolean, sprintHeld = false) {
       if (!devGlbRuntime?.isExplorerV4Active() || transfigMode !== 'idle') return;
       if (active && Math.hypot(right, forward) > 1e-3) {
+        devGlbRuntime.cancelReviewAction();
         v4TouchRoute.end(true);
+        pendingGroundedWheelMeters = 0;
         v4DriveRight = right;
         v4DriveForward = forward;
         v4DriveSprint = Boolean(sprintHeld);
@@ -2844,7 +2932,13 @@ export function mountSubjectChamberWebglStage(
       v4DriveForward = 0;
       v4DriveSprint = false;
       v4GoalTarget = null;
+      pendingGroundedWheelMeters = 0;
       v4Mode = 'stop';
+    },
+    triggerReviewAction,
+    cancelReviewAction,
+    getCharacterSnapshot() {
+      return devGlbRuntime?.getSnapshot() ?? null;
     },
     ...(import.meta.env.DEV
       ? {
@@ -2894,6 +2988,12 @@ export function mountSubjectChamberWebglStage(
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      if (typeof window !== 'undefined') {
+        const win = window as Window & { __odysseyReview?: OdysseyReviewWindowHook };
+        if (win.__odysseyReview === reviewWindowHook) {
+          delete win.__odysseyReview;
+        }
+      }
       const wasLost = contextRecovery.isLost();
       contextRecovery.detach();
       unsubscribeBundledV4();

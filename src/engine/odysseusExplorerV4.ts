@@ -1,16 +1,21 @@
 /**
- * Odysseus Explorer v4 (`gestureRevision === 4`) reference animation, travel,
+ * Odysseus Explorer v4 (`gestureRevision === 4`) and v5-rev2 (`gestureRevision === 5`)
+ * reference animation, multi-layer tailoring (`Mantle_*` + `OdysseusOuterTunic`),
+ * stationary review actions (`JumpingJacks` & `StaffMartialArts`), travel,
  * archway selection, and single-avatar dissolve view binding module.
  *
- * Asset contract for `Odysseus-Explorer-v4.glb`:
- *   - `Odysseus` node `userData.gestureRevision === 4`
- *   - 61 skin joints, `OdysseusSkin` skinned mesh with 7 facial shapes
- *     (`Curious`, `Smile`, `Blink`, `LookRight`, `LookLeft`, `Scrunch`, `LookUp`)
- *   - `SunStaff`, `SunCore`, `RightHandSocket`, `Head`
- *   - 9 in-place animation clips:
- *       `Idle` (4.35 s), `Walk` (1.40 m / 1.40 s), `Explore` (1.62 m / 0.90 s),
- *       `IdleStaff` (3.4 s), `IdleBeard` (5.45 s), `IdleHat` (9 s), `IdleBack` (5.85 s),
- *       `StaffConjure` (2 s, peak at 1 s), `TransfigureSpread` (2 s, peak at 1 s)
+ * Asset contracts:
+ *   - `Odysseus-Explorer-v4.glb` (`gestureRevision === 4`):
+ *       61 skin joints, `OdysseusSkin` with 7 facial shapes, `SunStaff`, `SunCore`,
+ *       `RightHandSocket`, `Head`, and 9 in-place animation clips.
+ *   - `Odysseus-Explorer-v5-rev2.glb` (`gestureRevision === 5`):
+ *       61 original body joints (`OdysseusRig` on `OdysseusSkin` with 7 facial shapes),
+ *       `OdysseusOuterTunic` (`OdysseusTailoring` `Mantle_*` joints + 4 fabric-correction
+ *       morphs: `LowGuard`, `KneeRight`, `KneeLeft`, `SideKick`), `TunicFoldPivot`,
+ *       `TunicGroundProp`, `SunStaff`, `SunCore`, `RightHandSocket`, `Head`, and 11 clips:
+ *         `Idle`, `Walk`, `Explore`, `IdleBeard`, `IdleHat`, `IdleStaff`, `IdleBack`,
+ *         `StaffConjure`, `TransfigureSpread`, `JumpingJacks` (3.10 s, 3 jumps, staff on floor),
+ *         `StaffMartialArts` (11.90 s, full body, authored grip slide & two-hand landing).
  */
 
 import * as THREE from 'three';
@@ -20,6 +25,22 @@ export const ODYSSEUS_EXPLORER_V4_REVISION = 4;
 export const ODYSSEUS_EXPLORER_V4_EXPECTED_JOINT_COUNT = 61;
 export const ODYSSEUS_EXPLORER_V4_EXPECTED_SKINNED_MESH_COUNT = 1;
 export const ODYSSEUS_EXPLORER_V4_SKIN_NAME = 'OdysseusSkin';
+
+export const ODYSSEUS_EXPLORER_V5_FILENAME = 'Odysseus-Explorer-v5-rev2.glb';
+export const ODYSSEUS_EXPLORER_V5_REVISION = 5;
+export const ODYSSEUS_EXPLORER_V5_EXPECTED_BODY_JOINT_COUNT = 61;
+export const ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME = 'OdysseusOuterTunic';
+export const ODYSSEUS_EXPLORER_V5_ROBE_MORPH_NAMES = [
+  'LowGuard',
+  'KneeRight',
+  'KneeLeft',
+  'SideKick',
+] as const;
+export const ODYSSEUS_EXPLORER_V5_REVIEW_ACTIONS: readonly ReviewAction[] = [
+  'JumpingJacks',
+  'StaffMartialArts',
+] as const;
+
 export const ODYSSEUS_EXPLORER_V4_GESTURES: readonly Gesture[] = [
   'IdleBeard',
   'IdleStaff',
@@ -41,6 +62,19 @@ export const ODYSSEUS_EXPLORER_V4_ALL_CLIPS = [
   'StaffConjure',
   'TransfigureSpread',
 ] as const;
+export const ODYSSEUS_EXPLORER_V5_ALL_CLIPS = [
+  'Idle',
+  'Walk',
+  'Explore',
+  'IdleBeard',
+  'IdleHat',
+  'IdleStaff',
+  'IdleBack',
+  'StaffConjure',
+  'TransfigureSpread',
+  'JumpingJacks',
+  'StaffMartialArts',
+] as const;
 export const ODYSSEUS_EXPLORER_V4_MORPH_NAMES = [
   'Curious',
   'Smile',
@@ -52,6 +86,7 @@ export const ODYSSEUS_EXPLORER_V4_MORPH_NAMES = [
 ] as const;
 
 export type Gesture = 'IdleBeard' | 'IdleStaff' | 'IdleHat' | 'IdleBack';
+export type ReviewAction = 'JumpingJacks' | 'StaffMartialArts';
 export type Focus = { id: string; right: number; up: number }; // radians from body forward
 export type Frame = {
   dt: number;
@@ -66,6 +101,8 @@ export type Frame = {
   staffRaise01?: number;
   transfigureSpread01?: number;
   testOnce?: Gesture; // optional developer event, one tick
+  reviewActionOnce?: ReviewAction; // optional one-shot stationary review action trigger
+  cancelReviewAction?: boolean; // immediate cancel signal from player input or game event
 };
 
 export type ExplorerV4Sample = {
@@ -77,6 +114,11 @@ export type ExplorerV4Sample = {
   g: number;
   weight: number;
   idleWeight: number;
+  reviewAction: ReviewAction | undefined;
+  reviewActionTime: number;
+  reviewActionWeight: number;
+  staffDissolve01: number;
+  staffOnFloor: boolean;
   cast: number;
   wing: number;
   raise: number;
@@ -91,11 +133,23 @@ export type ExplorerV4Sample = {
     LookRight: number;
     LookLeft: number;
   };
+  faceDelta: {
+    Curious: number;
+    Smile: number;
+    LookRight: number;
+    LookLeft: number;
+  };
 };
 
 export type ExplorerV4Player = {
   update: (f: Frame) => ExplorerV4Sample | undefined;
   dispose: () => void;
+  readonly gestureRevision: number;
+  readonly availableReviewActions: readonly ReviewAction[];
+  triggerReviewAction: (action: ReviewAction, onComplete?: () => void) => boolean;
+  cancelReviewAction: () => void;
+  isReviewActionActive: () => boolean;
+  isStaffGroundedLocked: () => boolean;
 };
 
 export type TravelController = ReturnType<typeof createTravel>;
@@ -109,6 +163,24 @@ const ease = (x: number) => {
 const damp = (a: number, b: number, dt: number, tau: number) =>
   a + (b - a) * -Math.expm1(-dt / tau);
 const limit = (x: number, m: number) => Math.max(-m, Math.min(m, x));
+
+/**
+ * Strips the `Mantle_` tailoring bone prefix ONLY when comparing track names so
+ * `OdysseusOuterTunic` (`OdysseusTailoring`) mirrors body upper/lower track filtering
+ * identically without altering the bound `KeyframeTrack.name`.
+ */
+export function stripMantleTrackPrefix(trackOrNodeName: string): string {
+  return trackOrNodeName.startsWith('Mantle_') ? trackOrNodeName.slice(7) : trackOrNodeName;
+}
+
+export function isExplorerLegTrackName(trackName: string): boolean {
+  const comparable = stripMantleTrackPrefix(trackName);
+  return /^(Pelvis|(?:Left|Right)(?:Robe|Hem|Thigh|Shin|Foot))/.test(comparable);
+}
+
+export function isSunStaffTrackName(trackName: string): boolean {
+  return /^SunStaff\./.test(trackName);
+}
 
 // One intent per simulation step. x,z are a desired world heading, never the rendered yaw.
 // In wheel mode x,z point FORWARD. For a path, remaining is to its stopping point in meters.
@@ -266,7 +338,48 @@ const fade = (x: number) => {
 };
 const towards = (a: number, b: number, d: number) => a + limit(b - a, d);
 
-export function explorerState(seconds: Record<Gesture, number>, random = Math.random) {
+/** Body blend duration (0.15 s, right inside the required 0.12–0.18 s window). */
+export const REVIEW_ACTION_BODY_BLEND_SEC = 0.15;
+/** Brief staff-only magical dissolve duration when switching held <-> floor poses in JumpingJacks. */
+export const REVIEW_STAFF_DISSOLVE_SEC = 0.13;
+/** Rapid staff dissolve-out duration when player input interrupts JumpingJacks while staff is on the floor. */
+export const REVIEW_STAFF_CANCEL_DISSOLVE_SEC = 0.065;
+
+type ReviewActionLifecycle =
+  | {
+      action: 'JumpingJacks';
+      phase: 'enter-dissolve-out' | 'playing' | 'exit-dissolve-out' | 'exit-reveal-held';
+      clipTime: number;
+      clipDuration: number;
+      bodyBlendProgress01: number;
+      staffDissolveProgress01: number;
+      staffOnFloor: boolean;
+      cancelled: boolean;
+      onComplete?: () => void;
+    }
+  | {
+      action: 'StaffMartialArts';
+      phase: 'playing' | 'cancelling';
+      clipTime: number;
+      clipDuration: number;
+      bodyBlendProgress01: number;
+      cancelled: boolean;
+      onComplete?: () => void;
+    };
+
+export interface ExplorerStateOptions {
+  gestureRevision?: number;
+  reviewActionSeconds?: Partial<Record<ReviewAction, number>>;
+}
+
+export function explorerState(
+  seconds: Record<Gesture, number>,
+  random = Math.random,
+  options?: ExplorerStateOptions
+) {
+  const revision = options?.gestureRevision ?? ODYSSEUS_EXPLORER_V4_REVISION;
+  const actionSeconds = options?.reviewActionSeconds ?? {};
+
   let raise = 0,
     spread = 0,
     clock = 0,
@@ -279,6 +392,10 @@ export function explorerState(seconds: Record<Gesture, number>, random = Math.ra
     g = 0,
     rate = 1,
     returning = 0;
+  let review: ReviewActionLifecycle | undefined;
+  let queuedReview: { action: ReviewAction; onComplete?: () => void } | undefined;
+
+  // Automatic idle schedule strictly uses the 4 approved v4 idle gestures on the 30–35 s schedule.
   const gestures: Gesture[] = ['IdleBeard', 'IdleStaff', 'IdleHat', 'IdleBack'];
   const interval = () => 30 + 5 * random();
   let next = interval();
@@ -295,12 +412,57 @@ export function explorerState(seconds: Record<Gesture, number>, random = Math.ra
     warmth = 0.178;
   let blinkIn = 1.6 + random() * 3.1,
     blinkTime = 1;
+  let lastCanStartReview = false;
+
+  function clearReviewCallback() {
+    if (review) {
+      review.onComplete = undefined;
+    }
+  }
+
+  function interruptReviewNow() {
+    queuedReview = undefined;
+    if (!review) return;
+    clearReviewCallback();
+    review.cancelled = true;
+    if (review.action === 'StaffMartialArts') {
+      review.phase = 'cancelling';
+    } else {
+      // JumpingJacks: never interpolate visible staff through body and never leave staff on ground.
+      if (review.staffOnFloor) {
+        review.phase = 'exit-dissolve-out';
+      } else {
+        review.phase = 'exit-reveal-held';
+      }
+    }
+  }
+
+  function requestReviewAction(action: ReviewAction, onComplete?: () => void): boolean {
+    const dur = actionSeconds[action];
+    if (typeof dur !== 'number' || !(dur > 0)) return false;
+    if (!lastCanStartReview || review || gesture) return false;
+    queuedReview = { action, onComplete };
+    return true;
+  }
+
+  function isReviewActionActive(): boolean {
+    return review !== undefined || queuedReview !== undefined;
+  }
+
+  function isStaffGroundedLocked(): boolean {
+    return review !== undefined && review.action === 'JumpingJacks' && review.staffOnFloor;
+  }
+
   function sample(f: Frame): ExplorerV4Sample | undefined {
     const dt = f.dt;
     if (!(dt > 0) || !Number.isFinite(dt)) return;
-    const m = Number.isFinite(f.distance) ? Math.max(0, f.distance) : 0,
-      speed = m / dt;
+
+    // Never translate the actor while the staff is on the ground.
+    const rawDist = Number.isFinite(f.distance) ? Math.max(0, f.distance) : 0;
+    const m = isStaffGroundedLocked() ? 0 : rawDist;
+    const speed = m / dt;
     clock += dt;
+
     const wishRaise = sat(f.staffRaise01 || 0),
       wishSpread = sat(f.transfigureSpread01 || 0);
     // Follow the native curves. Ease discrete state changes without delaying player input.
@@ -314,9 +476,212 @@ export function explorerState(seconds: Record<Gesture, number>, random = Math.ra
     moving = towards(moving, speed > 0.012 ? 1 : 0, dt / (speed > 0.012 ? 0.125 : 0.175));
     const stride = ease(moving);
     const quiet = !busy && !f.steering && speed < 0.012 && !f.reducedMotion;
-    if (!quiet && idle > 0) next = interval();
-    idle = quiet ? idle + dt : 0;
-    if (!gesture && quiet && moving === 0 && (f.testOnce || idle + 1e-9 >= next)) {
+
+    // Check interruption of active/queued review action on player input, game event, or lost clearance
+    const shouldCancelReview =
+      Boolean(f.cancelReviewAction) ||
+      !quiet ||
+      !f.wideClear ||
+      rawDist / dt >= 0.012;
+    if (shouldCancelReview && ((review && !review.cancelled) || queuedReview)) {
+      interruptReviewNow();
+    }
+
+    // Inline frame-triggered reviewActionOnce (starts only from safe stationary idle with wideClear)
+    const canStartSafeIdle =
+      quiet && moving === 0 && !gesture && !review && Boolean(f.wideClear);
+    lastCanStartReview = canStartSafeIdle;
+
+    const requestedFromFrame =
+      f.reviewActionOnce && actionSeconds[f.reviewActionOnce]
+        ? { action: f.reviewActionOnce, onComplete: undefined }
+        : undefined;
+    const toStart = queuedReview ?? requestedFromFrame;
+    queuedReview = undefined;
+
+    if (toStart && canStartSafeIdle) {
+      const clipDuration = actionSeconds[toStart.action]!;
+      idle = 0;
+      next = interval();
+      if (toStart.action === 'JumpingJacks') {
+        review = {
+          action: 'JumpingJacks',
+          phase: 'enter-dissolve-out',
+          clipTime: 0,
+          clipDuration,
+          bodyBlendProgress01: 0,
+          staffDissolveProgress01: 0,
+          staffOnFloor: false,
+          cancelled: false,
+          onComplete: toStart.onComplete,
+        };
+      } else {
+        review = {
+          action: 'StaffMartialArts',
+          phase: 'playing',
+          clipTime: 0,
+          clipDuration,
+          bodyBlendProgress01: 0,
+          cancelled: false,
+          onComplete: toStart.onComplete,
+        };
+      }
+    }
+
+    let reviewAction: ReviewAction | undefined;
+    let reviewActionTime = 0;
+    let reviewActionWeight = 0;
+    let staffDissolve01 = 0;
+    let staffOnFloor = false;
+
+    if (review) {
+      if (review.action === 'StaffMartialArts') {
+        if (review.phase === 'playing') {
+          review.clipTime = Math.min(review.clipDuration, review.clipTime + dt);
+          const remainingTime = review.clipDuration - review.clipTime;
+          if (remainingTime <= REVIEW_ACTION_BODY_BLEND_SEC) {
+            review.bodyBlendProgress01 = sat(remainingTime / REVIEW_ACTION_BODY_BLEND_SEC);
+          } else {
+            review.bodyBlendProgress01 = towards(
+              review.bodyBlendProgress01,
+              1,
+              dt / REVIEW_ACTION_BODY_BLEND_SEC
+            );
+          }
+          reviewAction = 'StaffMartialArts';
+          reviewActionTime = review.clipTime;
+          reviewActionWeight = ease(review.bodyBlendProgress01) * Math.max(0, 1 - wing - cast);
+          if (review.clipTime >= review.clipDuration - 1e-6 && review.bodyBlendProgress01 <= 1e-5) {
+            const cb = !review.cancelled ? review.onComplete : undefined;
+            review = undefined;
+            reviewAction = undefined;
+            reviewActionTime = 0;
+            reviewActionWeight = 0;
+            idle = 0;
+            next = interval();
+            cb?.();
+          }
+        } else {
+          // Cancelling on player input or game event: blend smoothly over 0.15 s with zero hard reset
+          review.bodyBlendProgress01 = towards(
+            review.bodyBlendProgress01,
+            0,
+            dt / REVIEW_ACTION_BODY_BLEND_SEC
+          );
+          reviewAction = 'StaffMartialArts';
+          reviewActionTime = review.clipTime;
+          reviewActionWeight = ease(review.bodyBlendProgress01) * Math.max(0, 1 - wing - cast);
+          if (review.bodyBlendProgress01 <= 1e-5 || wing + cast >= 0.999999) {
+            review = undefined;
+            reviewAction = undefined;
+            reviewActionTime = 0;
+            reviewActionWeight = 0;
+          }
+        }
+      } else {
+        // JumpingJacks (3.10 s, 3 jumps, staff on floor with brief staff-only magical dissolve)
+        const dissolveOutSec = review.cancelled
+          ? REVIEW_STAFF_CANCEL_DISSOLVE_SEC
+          : REVIEW_STAFF_DISSOLVE_SEC;
+
+        if (review.phase === 'enter-dissolve-out') {
+          // Dissolve held staff out to 1.0 BEFORE switching staff transform to floor; blend body independently
+          review.staffDissolveProgress01 = towards(
+            review.staffDissolveProgress01,
+            1,
+            dt / REVIEW_STAFF_DISSOLVE_SEC
+          );
+          review.bodyBlendProgress01 = towards(
+            review.bodyBlendProgress01,
+            1,
+            dt / REVIEW_ACTION_BODY_BLEND_SEC
+          );
+          if (review.staffDissolveProgress01 >= 1 - 1e-6) {
+            review.staffDissolveProgress01 = 1;
+            // Transform switch happens STRICTLY while invisible (staffDissolve01 === 1)!
+            review.staffOnFloor = true;
+            review.phase = 'playing';
+          }
+        } else if (review.phase === 'playing') {
+          // Reveal floor staff while playing the 3.10 s clip once
+          review.staffDissolveProgress01 = towards(
+            review.staffDissolveProgress01,
+            0,
+            dt / REVIEW_STAFF_DISSOLVE_SEC
+          );
+          review.bodyBlendProgress01 = towards(
+            review.bodyBlendProgress01,
+            1,
+            dt / REVIEW_ACTION_BODY_BLEND_SEC
+          );
+          review.clipTime = Math.min(review.clipDuration, review.clipTime + dt);
+          if (review.clipTime >= review.clipDuration - 1e-6) {
+            review.phase = 'exit-dissolve-out';
+          }
+        } else if (review.phase === 'exit-dissolve-out') {
+          // Dissolve floor staff out to 1.0 while blending body back toward Idle
+          review.staffDissolveProgress01 = towards(
+            review.staffDissolveProgress01,
+            1,
+            dt / dissolveOutSec
+          );
+          review.bodyBlendProgress01 = towards(
+            review.bodyBlendProgress01,
+            0,
+            dt / REVIEW_ACTION_BODY_BLEND_SEC
+          );
+          if (review.staffDissolveProgress01 >= 1 - 1e-6) {
+            review.staffDissolveProgress01 = 1;
+            // Switch transform back to held pose STRICTLY while invisible (staffDissolve01 === 1)!
+            review.staffOnFloor = false;
+            review.phase = 'exit-reveal-held';
+          }
+        } else if (review.phase === 'exit-reveal-held') {
+          // Reveal equipped staff back in hand while finishing body blend
+          review.staffDissolveProgress01 = towards(
+            review.staffDissolveProgress01,
+            0,
+            dt / REVIEW_STAFF_DISSOLVE_SEC
+          );
+          review.bodyBlendProgress01 = towards(
+            review.bodyBlendProgress01,
+            0,
+            dt / REVIEW_ACTION_BODY_BLEND_SEC
+          );
+        }
+
+        if (review) {
+          staffOnFloor = review.staffOnFloor;
+          staffDissolve01 = ease(review.staffDissolveProgress01);
+          reviewAction = 'JumpingJacks';
+          reviewActionTime = review.clipTime;
+          reviewActionWeight = ease(review.bodyBlendProgress01) * Math.max(0, 1 - wing - cast);
+
+          if (
+            review.phase === 'exit-reveal-held' &&
+            review.staffDissolveProgress01 <= 1e-5 &&
+            review.bodyBlendProgress01 <= 1e-5
+          ) {
+            const cb = !review.cancelled ? review.onComplete : undefined;
+            review = undefined;
+            reviewAction = undefined;
+            reviewActionTime = 0;
+            reviewActionWeight = 0;
+            staffDissolve01 = 0;
+            staffOnFloor = false;
+            idle = 0;
+            next = interval();
+            cb?.();
+          }
+        }
+      }
+    }
+
+    const quietWithoutReview = quiet && !review;
+    if (!quietWithoutReview && idle > 0) next = interval();
+    idle = quietWithoutReview ? idle + dt : 0;
+
+    if (!review && !gesture && quietWithoutReview && moving === 0 && (f.testOnce || idle + 1e-9 >= next)) {
       const safe = (k: Gesture) =>
         (k !== 'IdleHat' || (f.hatClear ?? f.wideClear)) &&
         (k !== 'IdleBack' || f.wideClear);
@@ -345,7 +710,7 @@ export function explorerState(seconds: Record<Gesture, number>, random = Math.ra
       const len = seconds[gesture];
       if (
         !returning &&
-        (!quiet ||
+        (!quietWithoutReview ||
           (gesture === 'IdleBack' && !f.wideClear) ||
           (gesture === 'IdleHat' && !(f.hatClear ?? f.wideClear)))
       ) {
@@ -361,18 +726,18 @@ export function explorerState(seconds: Record<Gesture, number>, random = Math.ra
     }
     const span = gesture === 'IdleStaff' ? 0.59 : 0.46;
     const gw = gesture ? fade(g / span) * fade((seconds[gesture] - g) / span) : 0;
-    const idleWeight = gw * Math.max(0, 1 - wing - cast);
-    const weight = sat(idleWeight + cast + wing);
-    const focus = f.focus && !busy && Math.abs(f.focus.right) < 1.18 ? f.focus : undefined;
+    const idleWeight = gw * Math.max(0, 1 - wing - cast - reviewActionWeight);
+    const weight = sat(idleWeight + reviewActionWeight + cast + wing);
+    const focus = f.focus && !busy && !review && Math.abs(f.focus.right) < 1.18 ? f.focus : undefined;
     if ((focus?.id || '') !== focusId) {
       focusId = focus?.id || '';
       dwell = 0;
     }
     const prev = dwell;
     dwell = focus ? dwell + dt : 0;
-    if (prev < 0.28 && dwell >= 0.28 && attention <= 0 && !gesture && !f.reducedMotion)
+    if (prev < 0.28 && dwell >= 0.28 && attention <= 0 && !gesture && !review && !f.reducedMotion)
       attention = 1.85;
-    if (f.arrived && !busy && !f.reducedMotion && !gesture) smile = 1.9;
+    if (f.arrived && !busy && !f.reducedMotion && !gesture && !review) smile = 1.9;
     const pulse = (left: number, total: number) =>
       ease((total - left) / 0.24) * ease(left / 0.79);
     const notice = pulse(attention, 1.85),
@@ -384,7 +749,7 @@ export function explorerState(seconds: Record<Gesture, number>, random = Math.ra
       direct * (1 - weight) * (1 - 0.45 * stride) * (0.46 + 0.54 * ease((3.8 - dwell) / 1.4));
     const side = limit(focus?.right || 0, 0.75),
       up = limit(focus?.up || 0, 0.45);
-    const still = f.reducedMotion || busy;
+    const still = f.reducedMotion || busy || Boolean(review);
     yaw = damp(yaw, -limit(side * 0.69, 0.32) * strength, dt, 0.17);
     pitch = damp(pitch, limit(up * 0.8, 0.16) * strength, dt, 0.18);
     roll = damp(roll, limit(-side * 0.12, 0.055) * strength * notice, dt, 0.27);
@@ -403,13 +768,22 @@ export function explorerState(seconds: Record<Gesture, number>, random = Math.ra
       dt,
       0.2
     );
-    blinkIn -= dt;
-    if (blinkIn <= 0) {
-      blinkTime = 0;
-      blinkIn = 2.8 + random() * 4.9;
+
+    // On v5 (`gestureRevision >= 5`), clips already contain baked expressions & natural blinks on OdysseusSkin.
+    // Never layer procedural blinks on top of v5's baked expressions.
+    let blink = 0;
+    if (revision < ODYSSEUS_EXPLORER_V5_REVISION) {
+      blinkIn -= dt;
+      if (blinkIn <= 0) {
+        blinkTime = 0;
+        blinkIn = 2.8 + random() * 4.9;
+      }
+      blink = ease(blinkTime / 0.073) * ease((0.19 - blinkTime) / 0.108);
+      blinkTime += dt;
     }
-    const blink = ease(blinkTime / 0.073) * ease((0.19 - blinkTime) / 0.108);
-    blinkTime += dt;
+
+    lastCanStartReview = quiet && moving === 0 && !gesture && !review && Boolean(f.wideClear);
+
     return {
       phase,
       fast,
@@ -419,6 +793,11 @@ export function explorerState(seconds: Record<Gesture, number>, random = Math.ra
       g,
       weight,
       idleWeight,
+      reviewAction,
+      reviewActionTime,
+      reviewActionWeight,
+      staffDissolve01,
+      staffOnFloor,
       cast,
       wing,
       raise,
@@ -433,9 +812,38 @@ export function explorerState(seconds: Record<Gesture, number>, random = Math.ra
         LookRight: Math.max(0, glance) * (1 - blink),
         LookLeft: Math.max(0, -glance) * (1 - blink),
       },
+      faceDelta: {
+        Curious: still ? 0 : 0.34 * notice * (1 - weight),
+        Smile: still ? 0 : 0.28 * pleased * (1 - weight),
+        LookRight: Math.max(0, glance),
+        LookLeft: Math.max(0, -glance),
+      },
     };
   }
-  return { sample };
+  return {
+    sample,
+    requestReviewAction,
+    cancelReviewAction: interruptReviewNow,
+    isReviewActionActive,
+    isStaffGroundedLocked,
+  };
+}
+
+function extractInitialSunStaffTransform(
+  c: THREE.AnimationClip,
+  fallbackPos: THREE.Vector3,
+  fallbackQuat: THREE.Quaternion
+): { pos: THREE.Vector3; quat: THREE.Quaternion } {
+  const pos = fallbackPos.clone();
+  const quat = fallbackQuat.clone();
+  for (const track of c.tracks) {
+    if (track.name === 'SunStaff.position' && track.values.length >= 3) {
+      pos.set(track.values[0]!, track.values[1]!, track.values[2]!);
+    } else if (track.name === 'SunStaff.quaternion' && track.values.length >= 4) {
+      quat.set(track.values[0]!, track.values[1]!, track.values[2]!, track.values[3]!).normalize();
+    }
+  }
+  return { pos, quat };
 }
 
 // Pass the loaded GLTF scene, never the controller or the camera.
@@ -448,17 +856,33 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
   const gestures: Gesture[] = ['IdleBeard', 'IdleStaff', 'IdleHat', 'IdleBack'];
   const lengths = {} as Record<Gesture, number>;
   for (const k of gestures) lengths[k] = clip(k).duration;
+
   const avatar = root.getObjectByName('Odysseus');
-  let face: THREE.SkinnedMesh | undefined;
-  root.traverse((obj) => {
-    const skin = obj as THREE.SkinnedMesh;
-    if (skin.isSkinnedMesh && skin.morphTargetDictionary?.Curious !== undefined) face = skin;
-  });
+  const revision = avatar?.userData?.gestureRevision;
+  const isV4OrV5 =
+    revision === ODYSSEUS_EXPLORER_V4_REVISION || revision === ODYSSEUS_EXPLORER_V5_REVISION;
+
+  // Drive facial expressions ONLY on OdysseusSkin (leaving OdysseusOuterTunic's 4 robe morphs as fabric corrections).
+  const explicitBodySkin = root.getObjectByName(ODYSSEUS_EXPLORER_V4_SKIN_NAME) as
+    | THREE.SkinnedMesh
+    | undefined;
+  let face: THREE.SkinnedMesh | undefined =
+    explicitBodySkin && explicitBodySkin.isSkinnedMesh ? explicitBodySkin : undefined;
+  if (!face) {
+    root.traverse((obj) => {
+      const skin = obj as THREE.SkinnedMesh;
+      if (skin.isSkinnedMesh && skin.morphTargetDictionary?.Curious !== undefined) face = skin;
+    });
+  }
+  const outerTunic = root.getObjectByName(ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME) as
+    | THREE.SkinnedMesh
+    | undefined;
+
   const head = root.getObjectByName('Head');
   const staff = root.getObjectByName('SunStaff');
   const socket = root.getObjectByName('RightHandSocket');
   if (
-    avatar?.userData.gestureRevision !== 4 ||
+    !isV4OrV5 ||
     !face?.morphTargetInfluences ||
     !face.morphTargetDictionary ||
     !head ||
@@ -467,31 +891,57 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     !staff.parent
   )
     throw new Error('Incomplete Odysseus rig');
+
   const weights = face.morphTargetInfluences,
     dict = face.morphTargetDictionary;
   // Keep the clip's numbers separate from gaze and blinking during navigation.
   const names = ['Curious', 'Smile', 'Blink', 'LookRight', 'LookLeft', 'Scrunch', 'LookUp'];
   if (weights.length !== 7 || names.some((k) => dict[k] === undefined))
-    throw new Error('Missing v4 facial controls');
+    throw new Error('Missing facial controls on OdysseusSkin');
+
   const neutral = weights.slice(),
     animated = weights.slice();
+  const tunicWeights =
+    outerTunic && outerTunic.isSkinnedMesh && Array.isArray(outerTunic.morphTargetInfluences)
+      ? outerTunic.morphTargetInfluences
+      : null;
+  const tunicNeutral = tunicWeights ? tunicWeights.slice() : null;
+
   function restoreExpression() {
     for (let i = 0; i < weights.length; i++) weights[i] = animated[i]!;
+    if (tunicWeights && tunicNeutral) {
+      for (let i = 0; i < tunicWeights.length; i++) tunicWeights[i] = tunicNeutral[i]!;
+    }
   }
-  const isLeg = (k: THREE.KeyframeTrack) =>
-    /^(Pelvis|(?:Left|Right)(?:Robe|Hem|Thigh|Shin|Foot))/.test(k.name);
+
   for (const name of [...gestures, 'StaffConjure', 'TransfigureSpread']) {
     if (!clip(name).tracks.some((t) => t.name.includes('morphTargetInfluences')))
       throw new Error('Missing facial track in ' + name);
   }
   for (const name of ['Idle', 'Walk', 'Explore']) clip(name);
+
+  // Capabilities are derived strictly from the actual animation list (ignoring legacy root timing fields).
+  const availableReviewActions: ReviewAction[] = ODYSSEUS_EXPLORER_V5_REVIEW_ACTIONS.filter(
+    (name) => clips.some((item) => item.name === name)
+  );
+  const reviewActionSeconds: Partial<Record<ReviewAction, number>> = {};
+  for (const act of availableReviewActions) {
+    reviewActionSeconds[act] = clip(act).duration;
+  }
+
   const mixer = new THREE.AnimationMixer(root);
-  const state = explorerState(lengths);
-  function action(c: THREE.AnimationClip, legs: boolean) {
+  const state = explorerState(lengths, Math.random, {
+    gestureRevision: revision as number,
+    reviewActionSeconds,
+  });
+
+  function action(c: THREE.AnimationClip, legs: boolean, excludeSunStaff = false) {
     const part = new THREE.AnimationClip(
       c.name + (legs ? 'Lower' : 'Upper'),
       c.duration,
-      c.tracks.filter((k) => isLeg(k) === legs)
+      c.tracks.filter(
+        (k) => (!excludeSunStaff || !isSunStaffTrackName(k.name)) && isExplorerLegTrackName(k.name) === legs
+      )
     );
     const a = mixer.clipAction(part);
     a.play();
@@ -499,6 +949,7 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     a.setEffectiveWeight(0);
     return a;
   }
+
   const base = ['Idle', 'Walk', 'Explore'].map((k) => ({
     name: k,
     legs: action(clip(k), true),
@@ -511,6 +962,29 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     upper: action(clip(k), false),
     legs: action(clip(k), true),
   }));
+
+  const jumpingJacksClip = clips.find((item) => item.name === 'JumpingJacks');
+  const floorStaffPose = jumpingJacksClip
+    ? extractInitialSunStaffTransform(
+        jumpingJacksClip,
+        new THREE.Vector3(0.62, 0.0423, -0.394),
+        new THREE.Quaternion(-0.699301, 0, 0, 0.714827)
+      )
+    : null;
+
+  const reviewClips = availableReviewActions.map((k) => {
+    const src = clip(k);
+    // Strip SunStaff tracks from JumpingJacks so AnimationMixer never interpolates the staff through the body!
+    // Preserve SunStaff tracks in StaffMartialArts so the authored grip slide & two-hand landing play untouched!
+    const excludeStaff = k === 'JumpingJacks';
+    return {
+      name: k,
+      len: src.duration,
+      upper: action(src, false, excludeStaff),
+      legs: action(src, true, excludeStaff),
+    };
+  });
+
   // Restore the last mixer pose before the next evaluation. Three may skip
   // writing a property if the underlying sample has stayed the same.
   const nativeHead = head.quaternion.clone();
@@ -529,6 +1003,7 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
   const staffParent = staff.parent;
   const localGrip = new THREE.Quaternion(),
     parentFrame = new THREE.Quaternion();
+
   function update(f: Frame) {
     const s = state.sample(f);
     if (!s) return;
@@ -558,6 +1033,19 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
       legs.setEffectiveWeight((1 - s.stride) * weight);
       upper.setEffectiveWeight(weight);
     }
+    let martialStaffWeight = 0;
+    for (const { name, upper, legs, len } of reviewClips) {
+      const isPlaying = s.reviewAction === name;
+      const time = isPlaying ? Math.min(len, Math.max(0, s.reviewActionTime)) : 0;
+      const weight = isPlaying ? s.reviewActionWeight : 0;
+      if (name === 'StaffMartialArts') {
+        martialStaffWeight = weight;
+      }
+      legs.time = upper.time = time;
+      legs.setEffectiveWeight((1 - s.stride) * weight);
+      upper.setEffectiveWeight(weight);
+    }
+
     // The actions are paused. Their times come from the phase and one-shot clocks.
     mixer.update(0);
     nativePos.copy(staff!.position);
@@ -565,34 +1053,80 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     for (let i = 0; i < weights.length; i++) animated[i] = weights[i]!;
     nativeHead.copy(head!.quaternion);
     head!.quaternion.multiply(offset.setFromEuler(euler.set(s.pitch, s.yaw, s.roll, 'YXZ')));
-    for (const [key, value] of Object.entries(s.face)) {
-      const i = dict[key];
-      if (i !== undefined) {
-        // Mixer has already blended the gesture with the mesh's neutral weights.
-        weights[i] = sat(animated[i]! + (1 - s.weight) * (value - neutral[i]!));
+
+    if ((revision as number) >= ODYSSEUS_EXPLORER_V5_REVISION) {
+      // v5 already bakes Idle/Walk/Explore/gesture/action expressions & blinks on OdysseusSkin.
+      // Layer only subtle focus/arrival deltas without doubling baked baselines or procedural blinks.
+      const blinkIdx = dict.Blink;
+      const bakedBlink = blinkIdx !== undefined ? sat(animated[blinkIdx]!) : 0;
+      const openEye = 1 - bakedBlink;
+      for (let i = 0; i < weights.length; i++) {
+        weights[i] = sat(animated[i]!);
+      }
+      for (const [key, delta] of Object.entries(s.faceDelta)) {
+        const i = dict[key];
+        if (i !== undefined && delta > 0) {
+          weights[i] = sat(animated[i]! + (1 - s.weight) * openEye * delta);
+        }
+      }
+    } else {
+      for (const [key, value] of Object.entries(s.face)) {
+        const i = dict[key];
+        if (i !== undefined) {
+          // Mixer has already blended the gesture with the mesh's neutral weights.
+          weights[i] = sat(animated[i]! + (1 - s.weight) * (value - neutral[i]!));
+        }
       }
     }
-    // Correct only minor blend offsets. The clip controls staff orientation.
-    socket!.getWorldPosition(hold);
-    staffParent.worldToLocal(hold);
-    if (s.gesture === 'IdleHat') {
-      socket!.getWorldQuaternion(localGrip);
-      staffParent.getWorldQuaternion(parentFrame);
-      localGrip.premultiply(parentFrame.invert());
-      staff!.quaternion.slerp(localGrip, s.idleWeight * s.stride);
+
+    if (s.staffOnFloor && floorStaffPose) {
+      // JumpingJacks floor phase: SunStaff lies flat on the floor (switched strictly while invisible).
+      staff!.position.copy(floorStaffPose.pos);
+      staff!.quaternion.copy(floorStaffPose.quat);
+    } else if (martialStaffWeight > 0) {
+      // StaffMartialArts: preserve the authored grip slide along the shaft and two-hand landing!
+      // Never parent SunStaff to RightHandSocket or overwrite its authored tracks.
+      if (martialStaffWeight < 0.999) {
+        socket!.getWorldPosition(hold);
+        staffParent.worldToLocal(hold);
+        tip.set(0, -1.2, 0).applyQuaternion(staff!.quaternion).add(hold);
+        if (tip.y < 0) hold.y -= tip.y;
+        staff!.position.lerpVectors(hold, nativePos, martialStaffWeight);
+      }
+    } else {
+      // Normal locomotion & idle gestures: correct minor blend offsets while clip controls staff orientation.
+      socket!.getWorldPosition(hold);
+      staffParent.worldToLocal(hold);
+      if (s.gesture === 'IdleHat') {
+        socket!.getWorldQuaternion(localGrip);
+        staffParent.getWorldQuaternion(parentFrame);
+        localGrip.premultiply(parentFrame.invert());
+        staff!.quaternion.slerp(localGrip, s.idleWeight * s.stride);
+      }
+      staff!.position.copy(hold);
+      tip.set(0, -1.2, 0).applyQuaternion(staff!.quaternion).add(hold);
+      if (tip.y < 0) staff!.position.y -= tip.y;
     }
-    staff!.position.copy(hold);
-    tip.set(0, -1.2, 0).applyQuaternion(staff!.quaternion).add(hold);
-    if (tip.y < 0) staff!.position.y -= tip.y;
+
     return s;
   }
   update({ dt: 1e-5, distance: 0, steering: false, busy: false, wideClear: false });
   function dispose() {
+    state.cancelReviewAction();
     restorePose();
     mixer.stopAllAction();
     mixer.uncacheRoot(root);
   }
-  return { update, dispose };
+  return {
+    update,
+    dispose,
+    gestureRevision: revision as number,
+    availableReviewActions,
+    triggerReviewAction: (act, onComplete) => state.requestReviewAction(act, onComplete),
+    cancelReviewAction: () => state.cancelReviewAction(),
+    isReviewActionActive: () => state.isReviewActionActive(),
+    isStaffGroundedLocked: () => state.isStaffGroundedLocked(),
+  };
 }
 
 // Install once on the displayed clone before first render. Pass dedicated visual roots.
@@ -603,11 +1137,16 @@ export function hideLegacy(roots: readonly THREE.Object3D[]) {
 
 export type ViewConfig = {
   avatar: THREE.Object3D;
-  bird: THREE.Object3D;
+  bird?: THREE.Object3D;
   legacy: readonly THREE.Object3D[];
-  patch?: (material: THREE.MeshStandardMaterial) => void;
+  patch?: (
+    material: THREE.MeshStandardMaterial,
+    mesh: THREE.Mesh,
+    target: 'body' | 'staff'
+  ) => void;
   setWizardCut?: (amountGone: number, clock: number) => void;
-  setBirdCut: (amountGone: number, clock: number) => void;
+  setStaffOnlyCut?: (amountGone: number, clock: number) => void;
+  setBirdCut?: (amountGone: number, clock: number) => void;
   setSunStrength?: (amountVisible: number) => void;
 };
 
@@ -616,15 +1155,29 @@ export function bindExplorerView(c: ViewConfig) {
   hideLegacy(legacy);
   const native = !!c.patch && !!c.setWizardCut;
   const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
-  const copies = new Map<THREE.Material, THREE.Material>();
+  const copies = new Map<string, THREE.Material>();
   const shadows = new Map<THREE.Mesh, boolean>();
-  function clone(src: THREE.Material) {
-    let mat = copies.get(src);
+  const sunStaffNode = avatar.getObjectByName('SunStaff') ?? null;
+
+  function isUnderStaff(obj: THREE.Object3D): boolean {
+    if (!sunStaffNode) return false;
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (cur === sunStaffNode) return true;
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  function clone(src: THREE.Material, mesh: THREE.Mesh) {
+    const staffBucket: 'body' | 'staff' = isUnderStaff(mesh) ? 'staff' : 'body';
+    const key = `${src.uuid}:${staffBucket}`;
+    let mat = copies.get(key);
     if (!mat) {
       mat = src.clone();
-      copies.set(src, mat);
+      copies.set(key, mat);
       const pbr = mat as THREE.MeshStandardMaterial;
-      if (native && pbr.isMeshStandardMaterial) c.patch!(pbr);
+      if (native && pbr.isMeshStandardMaterial) c.patch!(pbr, mesh, staffBucket);
       else {
         // Fallback for a material without the shader. Keep this same geometry.
         mat.transparent = true;
@@ -651,29 +1204,42 @@ export function bindExplorerView(c: ViewConfig) {
       originals.set(mesh, mesh.material);
       shadows.set(mesh, mesh.castShadow);
       mesh.material = Array.isArray(mesh.material)
-        ? mesh.material.map(clone)
-        : clone(mesh.material);
+        ? mesh.material.map((m) => clone(m, mesh))
+        : clone(mesh.material, mesh);
     });
   } catch (err) {
     dispose();
     throw err;
   }
-  function present(odie01: number, clock: number, onStage = true) {
+  function present(odie01: number, clock: number, onStage = true, staffOnlyDissolve01 = 0) {
     // 0 = Odysseus, 1 = Odie. One cut value controls both sides in both directions.
     const p = sat(odie01 || 0);
+    const sCut = sat(staffOnlyDissolve01 || 0);
     hideLegacy(legacy);
     if (native) c.setWizardCut!(p, clock);
-    c.setBirdCut(1 - p, clock);
-    copies.forEach((mat, src) => {
-      if (!native || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial)
-        mat.opacity = src.opacity * (1 - p);
+    c.setStaffOnlyCut?.(Math.max(p, sCut), clock);
+    c.setBirdCut?.(1 - p, clock);
+    originals.forEach((origMat, mesh) => {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const origs = Array.isArray(origMat) ? origMat : [origMat];
+      const meshCut = isUnderStaff(mesh) ? Math.max(p, sCut) : p;
+      for (let i = 0; i < mats.length; i++) {
+        const mat = mats[i]!;
+        const src = origs[i] ?? origs[0]!;
+        if (!native || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+          mat.opacity = src.opacity * (1 - meshCut);
+        }
+      }
     });
     shadows.forEach((cast, mesh) => {
-      mesh.castShadow = cast && p === 0 && onStage;
+      const meshCut = isUnderStaff(mesh) ? Math.max(p, sCut) : p;
+      mesh.castShadow = cast && meshCut === 0 && onStage;
     });
-    c.setSunStrength?.(onStage ? 1 - p : 0);
+    c.setSunStrength?.(onStage ? (1 - p) * (1 - sCut) : 0);
     avatar.visible = onStage && p < 1;
-    bird.visible = onStage && p > 0;
+    if (bird) {
+      bird.visible = onStage && p > 0;
+    }
   }
   return { present, dispose };
 }
@@ -720,7 +1286,7 @@ export interface V4TouchRoute {
 /**
  * Separates mobile virtual thumb-wheel & desktop scroll-wheel target glide ownership
  * from custom v4 travel so wheel input runs through the smooth damped target navigation
- * while keeping Odysseus v4 as the sole visible animated player.
+ * while keeping Odysseus v4/v5 as the sole visible animated player.
  */
 export function createV4TouchRoute(
   nav: GroundState,
@@ -766,4 +1332,3 @@ export function createV4TouchRoute(
     },
   };
 }
-

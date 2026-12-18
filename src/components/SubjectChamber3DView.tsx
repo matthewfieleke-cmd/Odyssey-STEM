@@ -60,8 +60,9 @@ import { MobileWalkThumbstick } from './MobileWalkThumbstick';
 import { OdysseusAvatarCover } from './OdysseusAvatarCover';
 import { FlightSoundToggle } from './OdysseyBrand';
 import type { SpatialRoomItem } from './SpatialRoomStage';
+import type { ReviewAction } from '../engine/odysseusExplorerV4';
 import {
-  BUILT_IN_ODYSSEUS_V4_MODEL_URL,
+  BUILT_IN_ODYSSEUS_V5_MODEL_URL,
   GREAT_HALL_TEXTURE_URLS,
   SUBJECT_WORLD_IMAGE_URLS,
   loadSubjectWorldImage,
@@ -217,7 +218,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   avatarCoverVisibleRef.current = avatarCoverVisible;
 
   const handleRetryBundledAvatar = useCallback(() => {
-    void retryBundledOdysseusV4Load(BUILT_IN_ODYSSEUS_V4_MODEL_URL).catch(() => {
+    void retryBundledOdysseusV4Load(BUILT_IN_ODYSSEUS_V5_MODEL_URL).catch(() => {
       // Error message surfaced via bundledV4State subscription
     });
   }, []);
@@ -607,7 +608,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       worldVistaUrl: SUBJECT_WORLD_IMAGE_URLS[subjectId],
       preloadedVistaImage: preloadedVista,
       hallTextureUrls: GREAT_HALL_TEXTURE_URLS,
-      bundledV4ModelUrl: BUILT_IN_ODYSSEUS_V4_MODEL_URL,
+      bundledV4ModelUrl: BUILT_IN_ODYSSEUS_V5_MODEL_URL,
       initiallyConjured: initiallyConjuredRef.current,
       returningFromCardIndex: initialReturnCardIdx >= 0 ? initialReturnCardIdx : null,
       onReturnTransfigurationStart: () => {
@@ -1478,6 +1479,16 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     stageHandleRef.current?.triggerDevGlbGesture?.(gesture);
   }, []);
 
+  const handleTriggerDevReviewAction = useCallback((action: ReviewAction) => {
+    if (!import.meta.env.DEV) return;
+    stageHandleRef.current?.triggerReviewAction(action);
+  }, []);
+
+  const handleCancelDevReviewAction = useCallback(() => {
+    if (!import.meta.env.DEV) return;
+    stageHandleRef.current?.cancelReviewAction();
+  }, []);
+
   const handleRestoreDevOriginal = useCallback(() => {
     if (!import.meta.env.DEV) return;
     const handle = stageHandleRef.current;
@@ -1715,6 +1726,8 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
             onToggleMeasuredPace={handleToggleDevGlbMeasuredPace}
             onSetUniformScale={handleSetDevGlbScale}
             onTriggerGesture={handleTriggerDevGlbGesture}
+            onTriggerReviewAction={handleTriggerDevReviewAction}
+            onCancelReviewAction={handleCancelDevReviewAction}
             onRestoreOriginal={handleRestoreDevOriginal}
             onExitTest={handleExitDevGlbTest}
           />

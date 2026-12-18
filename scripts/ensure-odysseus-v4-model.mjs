@@ -1,14 +1,23 @@
 /**
- * Idempotent dev & production build safeguard for the approved Odysseus v4 binary model.
+ * Idempotent dev & production build safeguard for the approved Odysseus v5-rev2 primary binary model
+ * (`public/assets/models/Odysseus-Explorer-v5-rev2.glb`) and verified Odysseus v4 fallback binary
+ * (`public/assets/models/Odysseus-Explorer-v4.glb`).
  *
- * 1. If `public/assets/models/Odysseus-Explorer-v4.glb` is already present on disk with the exact
- *    approved byte length (14,375,112 bytes), SHA-256 checksum, gestureRevision === 4, 61 joints,
- *    and all 9 animation clips, exits immediately with zero network traffic.
- * 2. If the binary is missing or incomplete (e.g. in a fresh container or CI checkout where large
- *    binaries were not retained), automatically downloads the pinned `.glb.gz` archive using
- *    `fetch` + `arrayBuffer()` (or reads a local `.glb.gz` copy if present), decompresses via
- *    `zlib.gunzipSync`, verifies size + SHA-256 + all 9 animation clips, and writes atomically to
- *    `public/assets/models/Odysseus-Explorer-v4.glb`.
+ * 1. `Odysseus-Explorer-v5-rev2.glb`:
+ *    - Exact byte size: 16,921,604 bytes
+ *    - Exact SHA-256: baa5c65384dc567df93243fc48757b0189c8eeca040c25b60e11ce61eab193c2
+ *    - Contract: gestureRevision === 5, 61 original body joints (`OdysseusRig`),
+ *      7 original face control names on `OdysseusSkin`, and exact 11 animation clips:
+ *      Idle, Walk, Explore, IdleBeard, IdleHat, IdleStaff, IdleBack, StaffConjure,
+ *      TransfigureSpread, JumpingJacks, StaffMartialArts.
+ *    - If missing or invalid on disk, attempts atomic download from the pinned GitHub commit;
+ *      if unavailable or mismatched, stops the v5 install, reports the exact path, and keeps
+ *      verified v4 ready as fallback.
+ *
+ * 2. `Odysseus-Explorer-v4.glb` (preserved fallback):
+ *    - Exact byte size: 14,375,112 bytes
+ *    - Exact SHA-256: 37e2b8fedf60f8a62934fc1767a3ca52f871b4369201d63caf1c322fb216ed6c
+ *    - Contract: gestureRevision === 4, 61 joints, and all 9 animation clips.
  */
 
 import crypto from 'node:crypto';
@@ -16,6 +25,38 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+
+export const ODYSSEUS_V5_RAW_URL =
+  'https://raw.githubusercontent.com/matthewfieleke-cmd/Odyssey-STEM/45b7f6d9ea9ba1c95930f69b56a6b0f935a13b91/Odysseus-Explorer-v5-rev2.glb';
+
+export const ODYSSEUS_V5_REL_OUTPUT_PATH = 'public/assets/models/Odysseus-Explorer-v5-rev2.glb';
+export const EXPECTED_ODYSSEUS_V5_BYTES = 16_921_604;
+export const EXPECTED_ODYSSEUS_V5_SHA256 =
+  'baa5c65384dc567df93243fc48757b0189c8eeca040c25b60e11ce61eab193c2';
+
+export const EXPECTED_ODYSSEUS_V5_FACE_MORPHS = Object.freeze([
+  'Curious',
+  'Smile',
+  'Blink',
+  'LookRight',
+  'LookLeft',
+  'Scrunch',
+  'LookUp',
+]);
+
+export const EXPECTED_ODYSSEUS_V5_CLIPS = Object.freeze([
+  'Idle',
+  'Walk',
+  'Explore',
+  'IdleBeard',
+  'IdleHat',
+  'IdleStaff',
+  'IdleBack',
+  'StaffConjure',
+  'TransfigureSpread',
+  'JumpingJacks',
+  'StaffMartialArts',
+]);
 
 export const ODYSSEUS_V4_GZ_URL =
   'https://raw.githubusercontent.com/matthewfieleke-cmd/Odyssey-STEM/98b4df0c35ea9d3b6fa878ca781fb2d22eb247f9/public/assets/models/Odysseus-Explorer-v4.glb.gz';
@@ -40,6 +81,121 @@ export const EXPECTED_ODYSSEUS_V4_CLIPS = Object.freeze([
 
 const GLB_MAGIC_ASCII = 'glTF';
 const GLB_JSON_CHUNK_TYPE = 0x4e4f534a; // 'JSON'
+
+/**
+ * Validates a raw Buffer containing `Odysseus-Explorer-v5-rev2.glb` against the exact v5-rev2 release contract:
+ * 16,921,604 bytes, SHA-256 match, glTF 2.0 binary header, gestureRevision === 5, 61 original body joints,
+ * 7 original face control names on `OdysseusSkin`, and exact 11 animation clips.
+ */
+export function verifyOdysseusV5GlbBuffer(glbBuf) {
+  if (!Buffer.isBuffer(glbBuf)) {
+    return { ok: false, reason: 'Input is not a Buffer.' };
+  }
+  if (glbBuf.byteLength !== EXPECTED_ODYSSEUS_V5_BYTES) {
+    return {
+      ok: false,
+      reason: `Expected ${EXPECTED_ODYSSEUS_V5_BYTES} bytes, got ${glbBuf.byteLength} bytes.`,
+    };
+  }
+  if (glbBuf.toString('ascii', 0, 4) !== GLB_MAGIC_ASCII) {
+    return { ok: false, reason: 'Missing binary glTF magic header.' };
+  }
+  const version = glbBuf.readUInt32LE(4);
+  const declaredLen = glbBuf.readUInt32LE(8);
+  if (version !== 2 || declaredLen !== EXPECTED_ODYSSEUS_V5_BYTES) {
+    return {
+      ok: false,
+      reason: `Unexpected GLB header (version=${version}, length=${declaredLen}).`,
+    };
+  }
+
+  const sha256 = crypto.createHash('sha256').update(glbBuf).digest('hex');
+  if (sha256 !== EXPECTED_ODYSSEUS_V5_SHA256) {
+    return {
+      ok: false,
+      reason: `SHA-256 mismatch (expected ${EXPECTED_ODYSSEUS_V5_SHA256}, got ${sha256}).`,
+    };
+  }
+
+  const jsonChunkLen = glbBuf.readUInt32LE(12);
+  const jsonChunkType = glbBuf.readUInt32LE(16);
+  if (jsonChunkType !== GLB_JSON_CHUNK_TYPE || 20 + jsonChunkLen > glbBuf.byteLength) {
+    return { ok: false, reason: 'Malformed GLB JSON chunk header.' };
+  }
+
+  let gltf;
+  try {
+    gltf = JSON.parse(glbBuf.toString('utf8', 20, 20 + jsonChunkLen));
+  } catch (err) {
+    return { ok: false, reason: `Failed to parse GLB JSON chunk: ${String(err)}` };
+  }
+
+  const clips = Array.isArray(gltf.animations) ? gltf.animations.map((a) => a?.name) : [];
+  for (const requiredClip of EXPECTED_ODYSSEUS_V5_CLIPS) {
+    if (!clips.includes(requiredClip)) {
+      return {
+        ok: false,
+        reason: `Missing required v5 animation clip "${requiredClip}" (found: ${clips.join(', ')}).`,
+      };
+    }
+  }
+  if (clips.length !== EXPECTED_ODYSSEUS_V5_CLIPS.length) {
+    return {
+      ok: false,
+      reason: `Expected ${EXPECTED_ODYSSEUS_V5_CLIPS.length} animation clips, found ${clips.length}.`,
+    };
+  }
+
+  const odysseusNode = Array.isArray(gltf.nodes)
+    ? gltf.nodes.find((n) => n?.name === 'Odysseus')
+    : null;
+  const gestureRevision = odysseusNode?.extras?.gestureRevision ?? null;
+  if (gestureRevision !== 5) {
+    return {
+      ok: false,
+      reason: `Expected Odysseus extras.gestureRevision === 5, got ${String(gestureRevision)}.`,
+    };
+  }
+
+  const bodySkinNode = Array.isArray(gltf.nodes)
+    ? gltf.nodes.find((n) => n?.name === 'OdysseusSkin')
+    : null;
+  const bodySkinIdx = typeof bodySkinNode?.skin === 'number' ? bodySkinNode.skin : 0;
+  const bodyJointsCount = Array.isArray(gltf.skins?.[bodySkinIdx]?.joints)
+    ? gltf.skins[bodySkinIdx].joints.length
+    : 0;
+  if (bodyJointsCount !== 61) {
+    return {
+      ok: false,
+      reason: `Expected 61 original body skin joints on OdysseusSkin, found ${bodyJointsCount}.`,
+    };
+  }
+
+  const bodyMeshIdx = typeof bodySkinNode?.mesh === 'number' ? bodySkinNode.mesh : 0;
+  const bodyMesh = gltf.meshes?.[bodyMeshIdx];
+  const faceTargetNames = Array.isArray(bodyMesh?.extras?.targetNames)
+    ? bodyMesh.extras.targetNames
+    : [];
+  if (
+    faceTargetNames.length !== EXPECTED_ODYSSEUS_V5_FACE_MORPHS.length ||
+    EXPECTED_ODYSSEUS_V5_FACE_MORPHS.some((m, idx) => faceTargetNames[idx] !== m)
+  ) {
+    return {
+      ok: false,
+      reason: `Expected 7 original face controls (${EXPECTED_ODYSSEUS_V5_FACE_MORPHS.join(', ')}), found (${faceTargetNames.join(', ')}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    byteLength: glbBuf.byteLength,
+    sha256,
+    gestureRevision,
+    jointsCount: bodyJointsCount,
+    faceMorphs: faceTargetNames,
+    animations: clips,
+  };
+}
 
 /**
  * Validates a raw Buffer containing `Odysseus-Explorer-v4.glb` against the exact release contract:
@@ -134,7 +290,120 @@ export function verifyOdysseusV4GlbBuffer(glbBuf) {
   };
 }
 
-let inFlightEnsurePromise = null;
+let inFlightEnsureV5Promise = null;
+let inFlightEnsureV4Promise = null;
+
+/**
+ * Ensures `public/assets/models/Odysseus-Explorer-v5-rev2.glb` exists and passes full binary verification.
+ * If missing or incorrect and unable to recover, stops the v5 install without writing invalid bytes
+ * and reports the exact local path (`outPath`).
+ */
+export async function ensureOdysseusV5Model(options = {}) {
+  const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+  const rootDir = options.rootDir ? path.resolve(options.rootDir) : path.resolve(scriptDir, '..');
+  const quiet = Boolean(options.quiet);
+  const allowDownload = options.allowDownload !== false;
+  const outPath = path.resolve(rootDir, ODYSSEUS_V5_REL_OUTPUT_PATH);
+
+  if (fs.existsSync(outPath)) {
+    try {
+      const existingBuf = fs.readFileSync(outPath);
+      const check = verifyOdysseusV5GlbBuffer(existingBuf);
+      if (check.ok) {
+        return {
+          status: 'cached',
+          filePath: outPath,
+          ...check,
+        };
+      }
+      if (!allowDownload) {
+        const msg = `[odysseus-v5] Stopped v5 install — invalid file at ${outPath}: ${check.reason}`;
+        if (!quiet) console.error(msg);
+        return {
+          status: 'stopped',
+          ok: false,
+          filePath: outPath,
+          reason: check.reason,
+        };
+      }
+    } catch (readErr) {
+      if (!allowDownload) {
+        return {
+          status: 'stopped',
+          ok: false,
+          filePath: outPath,
+          reason: String(readErr),
+        };
+      }
+    }
+  } else if (!allowDownload) {
+    const msg = `[odysseus-v5] Stopped v5 install — missing file at ${outPath}`;
+    if (!quiet) console.error(msg);
+    return {
+      status: 'stopped',
+      ok: false,
+      filePath: outPath,
+      reason: `Missing file at ${outPath}`,
+    };
+  }
+
+  if (inFlightEnsureV5Promise) {
+    return inFlightEnsureV5Promise;
+  }
+
+  inFlightEnsureV5Promise = (async () => {
+    try {
+      if (!quiet) {
+        console.log(`[odysseus-v5] Downloading ${ODYSSEUS_V5_RAW_URL} ...`);
+      }
+      const response = await fetch(ODYSSEUS_V5_RAW_URL);
+      if (!response.ok) {
+        throw new Error(
+          `Failed to download Odysseus-Explorer-v5-rev2.glb (HTTP ${response.status} ${response.statusText})`
+        );
+      }
+      const downloadedBuf = Buffer.from(await response.arrayBuffer());
+      const check = verifyOdysseusV5GlbBuffer(downloadedBuf);
+      if (!check.ok) {
+        throw new Error(
+          `Downloaded Odysseus-Explorer-v5-rev2.glb failed verification: ${check.reason}`
+        );
+      }
+
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      const tmpPath = `${outPath}.tmp.${process.pid}.${Date.now()}`;
+      fs.writeFileSync(tmpPath, downloadedBuf);
+      fs.renameSync(tmpPath, outPath);
+
+      if (!quiet) {
+        console.log(
+          `[odysseus-v5] Verified ${check.byteLength} bytes (${check.animations.length} clips) -> ${ODYSSEUS_V5_REL_OUTPUT_PATH}`
+        );
+      }
+
+      return {
+        status: 'downloaded',
+        filePath: outPath,
+        ...check,
+      };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[odysseus-v5] Stopped v5 install at path "${outPath}" (${ODYSSEUS_V5_REL_OUTPUT_PATH}): ${reason}. Falling back to verified Odysseus-Explorer-v4.glb.`
+      );
+      return {
+        status: 'stopped',
+        ok: false,
+        filePath: outPath,
+        reason,
+      };
+    } finally {
+      inFlightEnsureV5Promise = null;
+    }
+  })();
+
+  return inFlightEnsureV5Promise;
+}
 
 /**
  * Ensures `public/assets/models/Odysseus-Explorer-v4.glb` exists and passes full binary verification.
@@ -166,11 +435,11 @@ export async function ensureOdysseusV4Model(options = {}) {
     }
   }
 
-  if (inFlightEnsurePromise) {
-    return inFlightEnsurePromise;
+  if (inFlightEnsureV4Promise) {
+    return inFlightEnsureV4Promise;
   }
 
-  inFlightEnsurePromise = (async () => {
+  inFlightEnsureV4Promise = (async () => {
     try {
       let gzBuf = null;
       let sourceLabel = ODYSSEUS_V4_GZ_URL;
@@ -224,11 +493,22 @@ export async function ensureOdysseusV4Model(options = {}) {
         ...check,
       };
     } finally {
-      inFlightEnsurePromise = null;
+      inFlightEnsureV4Promise = null;
     }
   })();
 
-  return inFlightEnsurePromise;
+  return inFlightEnsureV4Promise;
+}
+
+/**
+ * Verifies/prepares BOTH primary `Odysseus-Explorer-v5-rev2.glb` and fallback `Odysseus-Explorer-v4.glb`.
+ */
+export async function ensureOdysseusModels(options = {}) {
+  const [v5, v4] = await Promise.all([
+    ensureOdysseusV5Model(options),
+    ensureOdysseusV4Model(options),
+  ]);
+  return { v5, v4 };
 }
 
 const invokedDirectly =
@@ -236,16 +516,25 @@ const invokedDirectly =
   path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (invokedDirectly) {
-  ensureOdysseusV4Model()
-    .then((res) => {
-      if (res.status === 'cached') {
+  ensureOdysseusModels()
+    .then(({ v5, v4 }) => {
+      if (v5.ok) {
         console.log(
-          `[odysseus-v4] Ready (${res.byteLength} bytes, ${res.animations.length} clips, sha256=${res.sha256.slice(0, 12)}…)`
+          `[odysseus-v5] Ready (${v5.byteLength} bytes, ${v5.animations.length} clips, sha256=${v5.sha256.slice(0, 12)}…)`
+        );
+      } else {
+        console.error(
+          `[odysseus-v5] Stopped at ${v5.filePath}: ${v5.reason} (using verified v4 fallback)`
+        );
+      }
+      if (v4.status === 'cached') {
+        console.log(
+          `[odysseus-v4] Fallback ready (${v4.byteLength} bytes, ${v4.animations.length} clips, sha256=${v4.sha256.slice(0, 12)}…)`
         );
       }
     })
     .catch((err) => {
-      console.error('[odysseus-v4] Fatal model preparation error:', err);
+      console.error('[odysseus-models] Fatal model preparation error:', err);
       process.exit(1);
     });
 }

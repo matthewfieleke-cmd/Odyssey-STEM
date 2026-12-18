@@ -37,8 +37,16 @@ import {
   ODYSSEUS_EXPLORER_V4_MORPH_NAMES,
   ODYSSEUS_EXPLORER_V4_REVISION,
   ODYSSEUS_EXPLORER_V4_SKIN_NAME,
+  ODYSSEUS_EXPLORER_V5_ALL_CLIPS,
+  ODYSSEUS_EXPLORER_V5_EXPECTED_BODY_JOINT_COUNT,
+  ODYSSEUS_EXPLORER_V5_FILENAME,
+  ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME,
+  ODYSSEUS_EXPLORER_V5_REVIEW_ACTIONS,
+  ODYSSEUS_EXPLORER_V5_REVISION,
+  type ReviewAction,
 } from './odysseusExplorerV4';
 
+export const HALL_EXPLORER_V5_FILENAME = ODYSSEUS_EXPLORER_V5_FILENAME;
 export const HALL_EXPLORER_V4_FILENAME = ODYSSEUS_EXPLORER_V4_FILENAME;
 export const HALL_EXPLORER_V3_FILENAME = ODYSSEUS_EXPLORER_V3_FILENAME;
 export const HALL_LONG_STRIDE_FILENAME = 'Odysseus-Long-Stride.glb';
@@ -58,6 +66,12 @@ export interface KnownWalkModelProfile {
 }
 
 export const KNOWN_HALL_WALK_PROFILES: Readonly<Record<string, KnownWalkModelProfile>> = {
+  'odysseus-explorer-v5-rev2.glb': {
+    fileName: HALL_EXPLORER_V5_FILENAME,
+    walkCycleMeters: 1.4,
+    expectedWalkDurationSec: 1.4,
+    defaultMeasuredPace: false,
+  },
   'odysseus-explorer-v4.glb': {
     fileName: HALL_EXPLORER_V4_FILENAME,
     walkCycleMeters: 1.4,
@@ -123,6 +137,8 @@ export interface ExplorerV3RigInspection {
   gestureRevisionNodeName: string | null;
   odysseusNodePresent: boolean;
   odysseusSkinPresent?: boolean;
+  odysseusOuterTunicPresent?: boolean;
+  bodySkinJointCount?: number;
   headNodePresent: boolean;
   sunStaffPresent: boolean;
   sunStaffParentName: string | null;
@@ -157,14 +173,18 @@ export type HallGlbFallbackReason =
   | 'unsupported-gesture';
 
 export interface HallWalkGlbContractReport {
-  /** True when the GLB passes validation for Explorer v4, Explorer v3, or legacy Walk test. */
+  /** True when the GLB passes validation for Explorer v5, Explorer v4, Explorer v3, or legacy Walk test. */
   compatible: boolean;
+  /** True when the asset is recognized and validated as `Odysseus-Explorer-v5-rev2.glb` (`gestureRevision === 5`). */
+  isExplorerV5: boolean;
   /** True when the asset is recognized and validated as `Odysseus-Explorer-v4.glb` (`gestureRevision === 4`). */
   isExplorerV4: boolean;
   /** True when the asset is recognized and validated as `Odysseus-Explorer-v3.glb` (`gestureRevision === 3`). */
   isExplorerV3: boolean;
   /** Detected `userData.gestureRevision` on the `Odysseus` node, if present. */
   gestureRevision: number | null;
+  /** Stationary review actions discovered directly from the actual animation list. */
+  availableReviewActions: ReviewAction[];
   /** Non-null when `compatible` is false, explaining why the stage rejected the file. */
   blockingError: string | null;
   expectedJointCount: number;
@@ -183,6 +203,7 @@ export interface HallWalkGlbContractReport {
   rightHandSocketParentName: string | null;
   rightHandSocketUnderRightHand: boolean;
   odysseusSkinPresent: boolean;
+  odysseusOuterTunicPresent: boolean;
   sunStaffPresent: boolean;
   sunStaffParentName: string | null;
   sunCorePresent: boolean;
@@ -381,7 +402,7 @@ export function extractGestureRevisionFromUserDataCandidates(
 /**
  * Resolves `walkCycleMeters` (1 complete cycle = 2 steps) from:
  *   1. Imported node `userData.walkCycleMeters` (captured before wrapping or cloning)
- *   2. Exact filename fallbacks (`Odysseus-Explorer-v3.glb` -> 1.40 m; `Odysseus-Long-Stride.glb` -> 1.40 m; `Odysseus-Walk-Preview.glb` -> 0.96 m)
+ *   2. Exact filename fallbacks (`Odysseus-Explorer-v5-rev2.glb` / `v4` / `v3` -> 1.40 m; `Odysseus-Long-Stride.glb` -> 1.40 m; `Odysseus-Walk-Preview.glb` -> 0.96 m)
  *   3. Legacy fallback for unknown models lacking metadata (`0.80 * walkClip.duration`, preserving existing behavior)
  */
 export function resolveWalkCycleMetadata(params: {
@@ -391,8 +412,9 @@ export function resolveWalkCycleMetadata(params: {
   walkClipDurationSec: number;
   isExplorerV3?: boolean;
   isExplorerV4?: boolean;
+  isExplorerV5?: boolean;
 }): ResolvedWalkCycleMetadata {
-  const isExplorer = Boolean(params.isExplorerV3 || params.isExplorerV4);
+  const isExplorer = Boolean(params.isExplorerV3 || params.isExplorerV4 || params.isExplorerV5);
   const normalizedName = (params.fileName ?? '').trim().toLowerCase();
   const knownProfile = KNOWN_HALL_WALK_PROFILES[normalizedName] ?? null;
   const safeWalkDuration =
@@ -520,13 +542,16 @@ export function computeDistanceMatchedWalkTimeScale(
 }
 
 /**
- * Evaluates whether a parsed local GLB satisfies either:
- *   - `Odysseus-Explorer-v3.glb` (`Odysseus.userData.gestureRevision === 3`): 61 joints,
- *     1 skinned body with 7 facial morph targets, `SunStaff`, `RightHandSocket`, `Head`,
- *     emissive `SunCore`, and 7 in-place clips (`Idle`, `Walk`, `Explore`, `IdleBeard`,
- *     `IdleStaff`, `IdleHat`, `IdleBack` with facial morph tracks).
- *   - Legacy walk-test GLBs (`Odysseus-Long-Stride.glb`, `Odysseus-Walk-Preview.glb`, etc.):
- *     `Idle` + `Walk` clips, 37 skin joints, 1 skinned mesh, `RightHandSocket`.
+ * Evaluates whether a parsed GLB satisfies:
+ *   - `Odysseus-Explorer-v5-rev2.glb` (`Odysseus.userData.gestureRevision === 5`):
+ *     61 original body joints on `OdysseusSkin` (7 original facial morphs), `OdysseusOuterTunic`
+ *     (`Mantle_*` tailoring skin + 4 fabric morphs), `SunStaff`, `SunCore`, `RightHandSocket`,
+ *     `Head`, and exact 11 clips (`Idle`, `Walk`, `Explore`, `IdleBeard`, `IdleHat`,
+ *     `IdleStaff`, `IdleBack`, `StaffConjure`, `TransfigureSpread`, `JumpingJacks`,
+ *     `StaffMartialArts`). Capabilities come strictly from the actual animation list.
+ *   - `Odysseus-Explorer-v4.glb` (`gestureRevision === 4`): 61 joints, 1 skinned body, 9 clips.
+ *   - `Odysseus-Explorer-v3.glb` (`gestureRevision === 3`): 61 joints, 7 clips.
+ *   - Legacy walk-test GLBs: `Idle` + `Walk` clips, 37 skin joints, 1 skinned mesh, `RightHandSocket`.
  */
 export function evaluateHallWalkGlbContract(
   bounds: RawBoundsSummary,
@@ -543,25 +568,36 @@ export function evaluateHallWalkGlbContract(
 ): HallWalkGlbContractReport {
   const rigInfo = options?.explorerV3 ?? null;
   const gestureRevision = rigInfo?.gestureRevision ?? null;
-  const isExplorerV4 = gestureRevision === ODYSSEUS_EXPLORER_V4_REVISION;
+  const isExplorerV5 = gestureRevision === ODYSSEUS_EXPLORER_V5_REVISION;
+  const isExplorerV4 = isExplorerV5 || gestureRevision === ODYSSEUS_EXPLORER_V4_REVISION;
   const isExplorerV3 = gestureRevision === ODYSSEUS_EXPLORER_V3_REVISION;
-  const isExplorerAny = isExplorerV4 || isExplorerV3;
+  const isExplorerAny = isExplorerV5 || isExplorerV4 || isExplorerV3;
 
-  const expectedJointCount = isExplorerV4
-    ? ODYSSEUS_EXPLORER_V4_EXPECTED_JOINT_COUNT
-    : isExplorerV3
-      ? ODYSSEUS_EXPLORER_V3_EXPECTED_JOINT_COUNT
-      : HALL_WALK_EXPECTED_JOINT_COUNT;
-  const expectedSkinnedMeshCount = isExplorerV4
-    ? ODYSSEUS_EXPLORER_V4_EXPECTED_SKINNED_MESH_COUNT
-    : isExplorerV3
-      ? ODYSSEUS_EXPLORER_V3_EXPECTED_SKINNED_MESH_COUNT
-      : HALL_WALK_EXPECTED_SKINNED_MESH_COUNT;
+  const expectedJointCount = isExplorerV5
+    ? ODYSSEUS_EXPLORER_V5_EXPECTED_BODY_JOINT_COUNT
+    : isExplorerV4
+      ? ODYSSEUS_EXPLORER_V4_EXPECTED_JOINT_COUNT
+      : isExplorerV3
+        ? ODYSSEUS_EXPLORER_V3_EXPECTED_JOINT_COUNT
+        : HALL_WALK_EXPECTED_JOINT_COUNT;
+  const expectedSkinnedMeshCount = isExplorerV5
+    ? 2
+    : isExplorerV4
+      ? ODYSSEUS_EXPLORER_V4_EXPECTED_SKINNED_MESH_COUNT
+      : isExplorerV3
+        ? ODYSSEUS_EXPLORER_V3_EXPECTED_SKINNED_MESH_COUNT
+        : HALL_WALK_EXPECTED_SKINNED_MESH_COUNT;
 
   const actualJointCounts = skins.map((s) => s.jointCount);
-  const jointsMatchExpected =
-    actualJointCounts.length > 0 &&
-    actualJointCounts.every((c) => c === expectedJointCount);
+  const bodySkinJointCount =
+    rigInfo?.bodySkinJointCount ??
+    skins.find((s) => s.meshNames.includes(ODYSSEUS_EXPLORER_V4_SKIN_NAME))?.jointCount ??
+    skinnedMeshes.find((sm) => sm.name === ODYSSEUS_EXPLORER_V4_SKIN_NAME)?.jointCount ??
+    actualJointCounts[0] ??
+    0;
+  const jointsMatchExpected = isExplorerV5
+    ? bodySkinJointCount === expectedJointCount
+    : actualJointCounts.length > 0 && actualJointCounts.every((c) => c === expectedJointCount);
 
   const actualSkinnedMeshCount = skinnedMeshes.length;
   const skinnedMeshCountMatchesExpected = actualSkinnedMeshCount === expectedSkinnedMeshCount;
@@ -570,6 +606,11 @@ export function evaluateHallWalkGlbContract(
   const walkClip = animations.find((a) => a.name === 'Walk') ?? null;
   const exploreClip = animations.find((a) => a.name === 'Explore') ?? null;
 
+  const clipNameSet = new Set(animations.map((a) => a.name));
+  const availableReviewActions: ReviewAction[] = isExplorerV5
+    ? ODYSSEUS_EXPLORER_V5_REVIEW_ACTIONS.filter((act) => clipNameSet.has(act))
+    : [];
+
   const walkCycle = resolveWalkCycleMetadata({
     fileName: options?.fileName,
     userDataWalkCycleMeters: options?.userDataWalkCycleMeters,
@@ -577,12 +618,13 @@ export function evaluateHallWalkGlbContract(
     walkClipDurationSec: walkClip?.durationSec ?? 0,
     isExplorerV3,
     isExplorerV4,
+    isExplorerV5,
   });
 
   const idleDurationMatchesExpected =
     idleClip !== null &&
-    (isExplorerV4
-      ? Math.abs(idleClip.durationSec - 4.35) <= 0.35
+    (isExplorerV5 || isExplorerV4
+      ? Math.abs(idleClip.durationSec - 4.35) <= 0.45
       : isExplorerV3
         ? idleClip.durationSec > 0.2
         : Math.abs(idleClip.durationSec - HALL_IDLE_EXPECTED_DURATION_SEC) <= 0.25);
@@ -599,6 +641,9 @@ export function evaluateHallWalkGlbContract(
   const odysseusSkinPresent =
     rigInfo?.odysseusSkinPresent ??
     skinnedMeshes.some((sm) => sm.name === ODYSSEUS_EXPLORER_V4_SKIN_NAME);
+  const odysseusOuterTunicPresent =
+    rigInfo?.odysseusOuterTunicPresent ??
+    skinnedMeshes.some((sm) => sm.name === ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME);
   const sunStaffPresent = Boolean(rigInfo?.sunStaffPresent);
   const sunStaffParentName = rigInfo?.sunStaffParentName ?? null;
   const sunCorePresent = Boolean(rigInfo?.sunCorePresent);
@@ -612,11 +657,72 @@ export function evaluateHallWalkGlbContract(
   let blockingError: string | null = null;
 
   if (bounds.isEmpty || measuredHeightM <= 1e-4) {
-    blockingError =
-      'Loaded GLB has no renderable mesh bounds.';
+    blockingError = 'Loaded GLB has no renderable mesh bounds.';
+  } else if (isExplorerV5) {
+    const missingClips = ODYSSEUS_EXPLORER_V5_ALL_CLIPS.filter((name) => !clipNameSet.has(name));
+    const unexpectedClips = animations
+      .map((a) => a.name)
+      .filter((name) => !(ODYSSEUS_EXPLORER_V5_ALL_CLIPS as readonly string[]).includes(name));
+    const missingFacialTracks = [
+      ...(rigInfo?.gestureClipsMissingFacialTracks ?? []),
+      ...(rigInfo?.interactionClipsMissingFacialTracks ?? []),
+    ];
+    if (missingClips.length > 0) {
+      blockingError = `Explorer v5-rev2 missing required clip(s): ${missingClips.join(', ')}.`;
+    } else if (
+      animations.length !== ODYSSEUS_EXPLORER_V5_ALL_CLIPS.length ||
+      unexpectedClips.length > 0
+    ) {
+      blockingError = `Explorer v5-rev2 expected exact ${ODYSSEUS_EXPLORER_V5_ALL_CLIPS.length} clips (found ${animations.length}${
+        unexpectedClips.length > 0 ? `; unexpected: ${unexpectedClips.join(', ')}` : ''
+      }).`;
+    } else if (missingFacialTracks.length > 0) {
+      blockingError = `Explorer v5-rev2 missing facial morph tracks in: ${missingFacialTracks.join(', ')}.`;
+    } else if (!jointsMatchExpected) {
+      blockingError = `Explorer v5-rev2 expected ${ODYSSEUS_EXPLORER_V5_EXPECTED_BODY_JOINT_COUNT} original body joints on ${ODYSSEUS_EXPLORER_V4_SKIN_NAME} (found: ${bodySkinJointCount}).`;
+    } else if (
+      !rigInfo?.odysseusNodePresent ||
+      !odysseusSkinPresent ||
+      !odysseusOuterTunicPresent ||
+      !rigInfo?.headNodePresent ||
+      !rigInfo?.sunStaffPresent ||
+      !rigInfo?.sunStaffParentName ||
+      !rigInfo?.sunCorePresent ||
+      !rightHandSocket.present
+    ) {
+      const missingParts: string[] = [];
+      if (!rigInfo?.odysseusNodePresent) missingParts.push('Odysseus');
+      if (!odysseusSkinPresent) missingParts.push(ODYSSEUS_EXPLORER_V4_SKIN_NAME);
+      if (!odysseusOuterTunicPresent) missingParts.push(ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME);
+      if (!rigInfo?.headNodePresent) missingParts.push('Head');
+      if (!rigInfo?.sunStaffPresent || !rigInfo?.sunStaffParentName) missingParts.push('SunStaff');
+      if (!rigInfo?.sunCorePresent) missingParts.push('SunCore');
+      if (!rightHandSocket.present) missingParts.push('RightHandSocket');
+      blockingError = `Incomplete Explorer v5-rev2 rig (missing: ${missingParts.join(', ')}).`;
+    } else if (
+      rigInfo.morphTargetNames.length !== ODYSSEUS_EXPLORER_V4_MORPH_NAMES.length ||
+      rigInfo.missingMorphTargetNames.length > 0
+    ) {
+      blockingError = `Explorer v5-rev2 facial morph mismatch on ${ODYSSEUS_EXPLORER_V4_SKIN_NAME} (found ${rigInfo.morphTargetNames.length}/${ODYSSEUS_EXPLORER_V4_MORPH_NAMES.length}${
+        rigInfo.missingMorphTargetNames.length > 0
+          ? `; missing: ${rigInfo.missingMorphTargetNames.join(', ')}`
+          : ''
+      }).`;
+    }
+
+    if (rigInfo?.sunCorePresent && !rigInfo.sunCoreEmissive) {
+      notes.push('SunCore mesh has no emissive material.');
+    }
+    const jjClip = animations.find((a) => a.name === 'JumpingJacks');
+    if (jjClip && Math.abs(jjClip.durationSec - 3.1) > 0.15) {
+      notes.push(`JumpingJacks duration is ${jjClip.durationSec.toFixed(2)}s (expected ~3.10s).`);
+    }
+    const smaClip = animations.find((a) => a.name === 'StaffMartialArts');
+    if (smaClip && Math.abs(smaClip.durationSec - 11.9) > 0.25) {
+      notes.push(`StaffMartialArts duration is ${smaClip.durationSec.toFixed(2)}s (expected ~11.90s).`);
+    }
   } else if (isExplorerV4) {
-    const clipNames = new Set(animations.map((a) => a.name));
-    const missingClips = ODYSSEUS_EXPLORER_V4_ALL_CLIPS.filter((name) => !clipNames.has(name));
+    const missingClips = ODYSSEUS_EXPLORER_V4_ALL_CLIPS.filter((name) => !clipNameSet.has(name));
     const missingFacialTracks = [
       ...(rigInfo?.gestureClipsMissingFacialTracks ?? []),
       ...(rigInfo?.interactionClipsMissingFacialTracks ?? []),
@@ -668,8 +774,7 @@ export function evaluateHallWalkGlbContract(
       }
     }
   } else if (isExplorerV3) {
-    const clipNames = new Set(animations.map((a) => a.name));
-    const missingClips = ODYSSEUS_EXPLORER_V3_ALL_CLIPS.filter((name) => !clipNames.has(name));
+    const missingClips = ODYSSEUS_EXPLORER_V3_ALL_CLIPS.filter((name) => !clipNameSet.has(name));
     if (missingClips.length > 0) {
       blockingError = `Explorer v3 missing required clip(s): ${missingClips.join(', ')}. Reverted to original wizard.`;
     } else if (rigInfo && rigInfo.gestureClipsMissingFacialTracks.length > 0) {
@@ -760,9 +865,11 @@ export function evaluateHallWalkGlbContract(
 
   return {
     compatible: blockingError === null,
+    isExplorerV5,
     isExplorerV4,
     isExplorerV3,
     gestureRevision,
+    availableReviewActions,
     blockingError,
     expectedJointCount,
     actualJointCounts,
@@ -780,6 +887,7 @@ export function evaluateHallWalkGlbContract(
     rightHandSocketParentName,
     rightHandSocketUnderRightHand,
     odysseusSkinPresent,
+    odysseusOuterTunicPresent,
     sunStaffPresent,
     sunStaffParentName,
     sunCorePresent,

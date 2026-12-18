@@ -95,10 +95,11 @@ export function isDevGlbSessionActive(): boolean {
  * to guarantee `hideLegacy` runs immediately with zero legacy wizard flash.
  */
 export function isDevGlbV4SessionActive(): boolean {
+  const contract = state.cachedAsset?.parsedTemplate?.contract;
   return Boolean(
     state.sessionActive &&
       state.userEnabled &&
-      state.cachedAsset?.parsedTemplate?.contract.isExplorerV4
+      (contract?.isExplorerV4 || contract?.isExplorerV5)
   );
 }
 

@@ -51,7 +51,11 @@ export function resolveBuiltInAssetUrl(relativeAssetPath: string): string {
   return `${normalizedBase}${cleanRel}`;
 }
 
-/** Built-in permanent default Odysseus v4 player model bundled in `public/assets/models/Odysseus-Explorer-v4.glb`. */
+/** Primary Odysseus v5-rev2 player model bundled in `public/assets/models/Odysseus-Explorer-v5-rev2.glb`. */
+export const ODYSSEUS_V5_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v5-rev2.glb';
+export const BUILT_IN_ODYSSEUS_V5_MODEL_URL = resolveBuiltInAssetUrl(ODYSSEUS_V5_ASSET_REL_PATH);
+
+/** Verified fallback Odysseus v4 player model bundled in `public/assets/models/Odysseus-Explorer-v4.glb`. */
 export const ODYSSEUS_V4_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v4.glb';
 export const BUILT_IN_ODYSSEUS_V4_MODEL_URL = resolveBuiltInAssetUrl(ODYSSEUS_V4_ASSET_REL_PATH);
 

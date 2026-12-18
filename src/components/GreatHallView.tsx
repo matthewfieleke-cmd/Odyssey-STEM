@@ -39,6 +39,7 @@ import {
   isDevGlbSessionActive,
 } from '../engine/devGlbTestSession';
 import type { Gesture } from '../engine/odysseusExplorerV3';
+import type { ReviewAction } from '../engine/odysseusExplorerV4';
 import {
   createOdysseyGamepadTracker,
   sampleOdysseyGamepad,
@@ -53,7 +54,7 @@ import { FlightSoundToggle } from './OdysseyBrand';
 import {
   BUILT_IN_INTRO_POSTER_URL,
   BUILT_IN_INTRO_VIDEO_URL,
-  BUILT_IN_ODYSSEUS_V4_MODEL_URL,
+  BUILT_IN_ODYSSEUS_V5_MODEL_URL,
   CLOUD_FALLBACK_INTRO_VIDEO_URL,
   GREAT_HALL_TEXTURE_URLS,
   SUBJECT_WORLD_IMAGE_URLS,
@@ -237,7 +238,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   avatarCoverVisibleRef.current = avatarCoverVisible;
 
   const handleRetryBundledAvatar = useCallback(() => {
-    void retryBundledOdysseusV4Load(BUILT_IN_ODYSSEUS_V4_MODEL_URL).catch(() => {
+    void retryBundledOdysseusV4Load(BUILT_IN_ODYSSEUS_V5_MODEL_URL).catch(() => {
       // Error message is surfaced via bundledV4State subscription
     });
   }, []);
@@ -250,7 +251,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       (introState === 'dissolving' || introState === 'done') &&
       bundledV4State.status === 'idle'
     ) {
-      void ensureBundledOdysseusV4Loaded(BUILT_IN_ODYSSEUS_V4_MODEL_URL).catch(() => {
+      void ensureBundledOdysseusV4Loaded(BUILT_IN_ODYSSEUS_V5_MODEL_URL).catch(() => {
         // Error surfaced via bundledV4State subscription
       });
     }
@@ -696,7 +697,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       hallTextureUrls: GREAT_HALL_TEXTURE_URLS,
       chamberImageUrls: SUBJECT_WORLD_IMAGE_URLS,
       chamberMirrorX: mirrorMap,
-      bundledV4ModelUrl: BUILT_IN_ODYSSEUS_V4_MODEL_URL,
+      bundledV4ModelUrl: BUILT_IN_ODYSSEUS_V5_MODEL_URL,
       returningFromSubjectId,
       reducedMotion,
       onFrame: handleFrame,
@@ -1314,6 +1315,16 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     stageHandleRef.current?.triggerDevHallGlbGesture?.(gesture);
   }, []);
 
+  const handleTriggerDevHallReviewAction = useCallback((action: ReviewAction) => {
+    if (!import.meta.env.DEV) return;
+    stageHandleRef.current?.triggerReviewAction(action);
+  }, []);
+
+  const handleCancelDevHallReviewAction = useCallback(() => {
+    if (!import.meta.env.DEV) return;
+    stageHandleRef.current?.cancelReviewAction();
+  }, []);
+
   const handleRestoreDevHallOriginal = useCallback(() => {
     if (!import.meta.env.DEV) return;
     const handle = stageHandleRef.current;
@@ -1500,6 +1511,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
               onToggleMeasuredPace={handleToggleDevHallGlbMeasuredPace}
               onSetUniformScale={handleSetDevHallGlbScale}
               onTriggerGesture={handleTriggerDevHallGlbGesture}
+              onTriggerReviewAction={handleTriggerDevHallReviewAction}
+              onCancelReviewAction={handleCancelDevHallReviewAction}
               onRestoreOriginal={handleRestoreDevHallOriginal}
               onExitTest={handleExitDevHallGlbTest}
             />

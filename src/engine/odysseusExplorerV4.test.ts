@@ -11,8 +11,12 @@ import {
   createV4TouchRoute,
   explorerState,
   hideLegacy,
+  isExplorerLegTrackName,
   ODYSSEUS_EXPLORER_V4_ALL_CLIPS,
   ODYSSEUS_EXPLORER_V4_MORPH_NAMES,
+  ODYSSEUS_EXPLORER_V5_ALL_CLIPS,
+  ODYSSEUS_EXPLORER_V5_ROBE_MORPH_NAMES,
+  stripMantleTrackPrefix,
   type Gesture,
 } from './odysseusExplorerV4';
 import {
@@ -1779,7 +1783,519 @@ test('Desktop v4 movement supports brisk 4.3 m/s walk, 6.8 m/s Shift sprint via 
   );
 });
 
+function buildSyntheticV5Rig() {
+  const v4 = buildSyntheticV4Rig();
+  v4.root.userData = { gestureRevision: 5, walkCycleMeters: 1.4 };
 
+  // Add Mantle_* tailoring skeleton + OdysseusOuterTunic with 4 fabric-correction morphs
+  const mantlePelvis = new THREE.Bone();
+  mantlePelvis.name = 'Mantle_Pelvis';
+  v4.root.add(mantlePelvis);
 
+  const mantleLeftThigh = new THREE.Bone();
+  mantleLeftThigh.name = 'Mantle_LeftThigh';
+  mantlePelvis.add(mantleLeftThigh);
 
+  const mantleLeftArm = new THREE.Bone();
+  mantleLeftArm.name = 'Mantle_LeftUpperArm';
+  mantlePelvis.add(mantleLeftArm);
+
+  const tunicGeo = v4.skinMesh.geometry.clone();
+  const tunicMat = new THREE.MeshStandardMaterial({ color: 0x18344a, vertexColors: true });
+  const outerTunic = new THREE.SkinnedMesh(tunicGeo, tunicMat);
+  outerTunic.name = 'OdysseusOuterTunic';
+  outerTunic.morphTargetDictionary = {};
+  outerTunic.morphTargetInfluences = [];
+  ODYSSEUS_EXPLORER_V5_ROBE_MORPH_NAMES.forEach((m, idx) => {
+    outerTunic.morphTargetDictionary![m] = idx;
+    outerTunic.morphTargetInfluences!.push(0);
+  });
+  outerTunic.bind(new THREE.Skeleton([mantlePelvis, mantleLeftThigh, mantleLeftArm]));
+  v4.root.add(outerTunic);
+
+  const tunicFoldPivot = new THREE.Group();
+  tunicFoldPivot.name = 'TunicFoldPivot';
+  const tunicGroundProp = new THREE.Mesh(
+    new THREE.BoxGeometry(0.3, 0.05, 0.3),
+    new THREE.MeshStandardMaterial({ color: 0x18344a })
+  );
+  tunicGroundProp.name = 'TunicGroundProp';
+  tunicGroundProp.visible = false;
+  tunicFoldPivot.add(tunicGroundProp);
+  v4.root.add(tunicFoldPivot);
+
+  const q0 = new THREE.Quaternion();
+  const qLeg = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.42, 0, 0));
+  const qArm = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.1, 0, 0.35));
+  const qFloorStaff = new THREE.Quaternion(-0.6993, 0, 0, 0.7148).normalize();
+  const qMartialGripA = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.65, 0.85, -0.4));
+  const qMartialTwoHand = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.22, -0.55, 0.3));
+
+  const durations: Record<string, number> = {
+    Idle: 4.35,
+    Walk: 1.4,
+    Explore: 0.9,
+    IdleBeard: 5.45,
+    IdleHat: 9.0,
+    IdleStaff: 3.4,
+    IdleBack: 5.85,
+    StaffConjure: 2.0,
+    TransfigureSpread: 2.0,
+    JumpingJacks: 3.1,
+    StaffMartialArts: 11.9,
+  };
+
+  const clips: THREE.AnimationClip[] = ODYSSEUS_EXPLORER_V5_ALL_CLIPS.map((name) => {
+    const dur = durations[name];
+    const tracks: THREE.KeyframeTrack[] = [];
+
+    const isWalk = name === 'Walk' || name === 'Explore';
+    const isAction = name === 'JumpingJacks' || name === 'StaffMartialArts';
+    const legMid = isWalk || isAction ? qLeg : q0;
+    const armMid = name !== 'Idle' ? qArm : q0;
+
+    for (const prefix of ['', 'Mantle_']) {
+      tracks.push(
+        new THREE.QuaternionKeyframeTrack(
+          `${prefix}LeftThigh.quaternion`,
+          [0, dur * 0.5, dur],
+          [q0.x, q0.y, q0.z, q0.w, legMid.x, legMid.y, legMid.z, legMid.w, q0.x, q0.y, q0.z, q0.w]
+        )
+      );
+      tracks.push(
+        new THREE.QuaternionKeyframeTrack(
+          `${prefix}LeftUpperArm.quaternion`,
+          [0, dur * 0.5, dur],
+          [q0.x, q0.y, q0.z, q0.w, armMid.x, armMid.y, armMid.z, armMid.w, q0.x, q0.y, q0.z, q0.w]
+        )
+      );
+    }
+
+    if (name === 'JumpingJacks') {
+      // Floor staff pose throughout JumpingJacks clip
+      tracks.push(
+        new THREE.VectorKeyframeTrack(
+          'SunStaff.position',
+          [0, dur * 0.5, dur],
+          [0.62, 0.0423, -0.394, 0.62, 0.0423, -0.394, 0.62, 0.0423, -0.394]
+        ),
+        new THREE.QuaternionKeyframeTrack(
+          'SunStaff.quaternion',
+          [0, dur * 0.5, dur],
+          [
+            qFloorStaff.x,
+            qFloorStaff.y,
+            qFloorStaff.z,
+            qFloorStaff.w,
+            qFloorStaff.x,
+            qFloorStaff.y,
+            qFloorStaff.z,
+            qFloorStaff.w,
+            qFloorStaff.x,
+            qFloorStaff.y,
+            qFloorStaff.z,
+            qFloorStaff.w,
+          ]
+        )
+      );
+    } else if (name === 'StaffMartialArts') {
+      // Authored grip slide along shaft + two-hand landing
+      tracks.push(
+        new THREE.VectorKeyframeTrack(
+          'SunStaff.position',
+          [0, 4.2, 8.6, dur],
+          [0.42, 0.88, -0.16, 0.14, 1.34, -0.58, -0.18, 1.05, -0.44, 0.42, 0.88, -0.16]
+        ),
+        new THREE.QuaternionKeyframeTrack(
+          'SunStaff.quaternion',
+          [0, 4.2, 8.6, dur],
+          [
+            q0.x,
+            q0.y,
+            q0.z,
+            q0.w,
+            qMartialGripA.x,
+            qMartialGripA.y,
+            qMartialGripA.z,
+            qMartialGripA.w,
+            qMartialTwoHand.x,
+            qMartialTwoHand.y,
+            qMartialTwoHand.z,
+            qMartialTwoHand.w,
+            q0.x,
+            q0.y,
+            q0.z,
+            q0.w,
+          ]
+        ),
+        new THREE.NumberKeyframeTrack(
+          'OdysseusOuterTunic.morphTargetInfluences',
+          [0, 4.2, 8.6, dur],
+          [0, 0, 0, 0, 0.9, 0.6, 0, 0, 0.3, 0, 0.4, 0.85, 0, 0, 0, 0]
+        )
+      );
+    } else {
+      tracks.push(
+        new THREE.VectorKeyframeTrack(
+          'SunStaff.position',
+          [0, dur],
+          [0.42, 0.88, -0.16, 0.42, 0.88, -0.16]
+        ),
+        new THREE.QuaternionKeyframeTrack(
+          'SunStaff.quaternion',
+          [0, dur],
+          [q0.x, q0.y, q0.z, q0.w, q0.x, q0.y, q0.z, q0.w]
+        )
+      );
+    }
+
+    const zeroFace = new Array(ODYSSEUS_EXPLORER_V4_MORPH_NAMES.length).fill(0);
+    const midFace = [...zeroFace];
+    midFace[1] = name === 'JumpingJacks' || name === 'StaffMartialArts' ? 0.72 : 0.25; // Smile
+    tracks.push(
+      new THREE.NumberKeyframeTrack(
+        'OdysseusSkin.morphTargetInfluences',
+        [0, dur * 0.5, dur],
+        [...zeroFace, ...midFace, ...zeroFace]
+      )
+    );
+
+    return new THREE.AnimationClip(name, dur, tracks);
+  });
+
+  return {
+    ...v4,
+    clips,
+    outerTunic,
+    mantleLeftThigh,
+    mantleLeftArm,
+    tunicFoldPivot,
+    tunicGroundProp,
+  };
+}
+
+test('Explorer v5 Mantle_* track filtering, OdysseusSkin-only facial expressions (no doubled procedural blinks), and automatic 30-35s idle schedule excluding review actions', () => {
+  assert.equal(stripMantleTrackPrefix('Mantle_LeftThigh.quaternion'), 'LeftThigh.quaternion');
+  assert.equal(stripMantleTrackPrefix('LeftThigh.quaternion'), 'LeftThigh.quaternion');
+  assert.equal(isExplorerLegTrackName('Mantle_LeftThigh.quaternion'), true);
+  assert.equal(isExplorerLegTrackName('Mantle_Pelvis.position'), true);
+  assert.equal(isExplorerLegTrackName('Mantle_RightHemFront.quaternion'), true);
+  assert.equal(isExplorerLegTrackName('Mantle_LeftUpperArm.quaternion'), false);
+  assert.equal(isExplorerLegTrackName('Mantle_Spine.quaternion'), false);
+
+  const rig = buildSyntheticV5Rig();
+  const player = createExplorer(rig.root, rig.clips);
+  assert.equal(player.gestureRevision, 5);
+  assert.deepEqual(player.availableReviewActions, ['JumpingJacks', 'StaffMartialArts']);
+
+  // Advance across 200 seconds of quiet idle:
+  // 1) Automatic idle gestures must come ONLY from the 4 approved v4 gestures (never JumpingJacks or StaffMartialArts)
+  // 2) Procedural blinks must be 0 on revision 5 (no doubling baked expressions)
+  // 3) OdysseusOuterTunic fabric-correction morphs must remain untouched by procedural face offsets (all 0 in idle)
+  const dt = 0.05;
+  const seenAutoGestures = new Set<string>();
+  for (let i = 0; i < Math.round(200 / dt); i++) {
+    const s = player.update({
+      dt,
+      distance: 0,
+      steering: false,
+      busy: false,
+      hatClear: true,
+      wideClear: true,
+      focus: { id: 'archway:physics', right: 0.35, up: 0.1 },
+    });
+    assert.ok(s);
+    assert.equal(s.reviewAction, undefined, 'Review actions must NEVER fire automatically');
+    assert.equal(s.face.Blink, 0, 'Revision 5 must not add procedural blinks on top of baked clips');
+    if (s.gesture) seenAutoGestures.add(s.gesture);
+    for (const inf of rig.outerTunic.morphTargetInfluences!) {
+      assert.equal(inf, 0, 'Facial expressions must never write into OdysseusOuterTunic fabric morphs');
+    }
+  }
+  assert.ok(seenAutoGestures.size >= 3, 'Expected automatic v4 idle gestures to keep running on 30-35s schedule');
+  for (const g of seenAutoGestures) {
+    assert.ok(
+      g === 'IdleBeard' || g === 'IdleStaff' || g === 'IdleHat' || g === 'IdleBack',
+      `Unexpected automatic gesture ${g}`
+    );
+  }
+
+  player.dispose();
+});
+
+test('Explorer v5 JumpingJacks (3.10s) performs staff-only magical dissolve while invisible, never interpolates visible staff between held and floor poses, locks grounded translation, and cancels cleanly mid-motion', () => {
+  const rig = buildSyntheticV5Rig();
+  const player = createExplorer(rig.root, rig.clips);
+
+  const wizardBag = makeDissolveBag();
+  const staffBag = makeDissolveBag();
+  const patchedTargets: Array<{ name: string; target: 'body' | 'staff' }> = [];
+  let lastSunStrength = -1;
+
+  const view = bindExplorerView({
+    avatar: rig.root,
+    legacy: [],
+    patch: (mat, mesh, target) => {
+      patchedTargets.push({ name: mesh.name, target });
+      applyEmissiveDissolveShader(
+        mat,
+        target === 'staff' ? staffBag : wizardBag,
+        target === 'staff' ? 'v5-staff' : 'v5-body'
+      );
+    },
+    setWizardCut: (gone, clock) => {
+      wizardBag.uDissolve01.value = gone;
+      wizardBag.uDissolveTime.value = clock;
+    },
+    setStaffOnlyCut: (gone, clock) => {
+      staffBag.uDissolve01.value = gone;
+      staffBag.uDissolveTime.value = clock;
+    },
+    setSunStrength: (v) => {
+      lastSunStrength = v;
+    },
+  });
+
+  // Both OdysseusSkin and OdysseusOuterTunic receive body dissolve; SunStaff & SunCore receive staff dissolve
+  assert.equal(
+    patchedTargets.some((p) => p.name === 'OdysseusSkin' && p.target === 'body'),
+    true
+  );
+  assert.equal(
+    patchedTargets.some((p) => p.name === 'OdysseusOuterTunic' && p.target === 'body'),
+    true
+  );
+  assert.equal(
+    patchedTargets.some((p) => p.target === 'staff'),
+    true
+  );
+
+  // Settle idle for 0.5s
+  const dt = 0.01;
+  for (let i = 0; i < 50; i++) {
+    player.update({ dt, distance: 0, steering: false, busy: false, hatClear: true, wideClear: true });
+  }
+  const heldStaffPos = rig.sunStaff.position.clone();
+
+  // Rejects trigger when wideClear is false (not enough room for action)
+  const blockedSample = player.update({
+    dt,
+    distance: 0,
+    steering: false,
+    busy: false,
+    hatClear: true,
+    wideClear: false,
+  });
+  assert.equal(blockedSample?.reviewAction, undefined);
+  assert.equal(player.triggerReviewAction('JumpingJacks'), false);
+
+  // Return to safe idle (`wideClear: true`) and trigger JumpingJacks through completion
+  player.update({ dt, distance: 0, steering: false, busy: false, hatClear: true, wideClear: true });
+  let completedCount = 0;
+  assert.equal(
+    player.triggerReviewAction('JumpingJacks', () => {
+      completedCount += 1;
+    }),
+    true
+  );
+
+  let prevStaffOnFloor = false;
+  let sawEntryInvisibleSwitch = false;
+  let sawFloorVisibleClip = false;
+  let sawExitInvisibleSwitch = false;
+  let maxClipTimeSeen = 0;
+
+  for (let i = 0; i < 420; i++) {
+    const s = player.update({
+      dt,
+      distance: 0,
+      steering: false,
+      busy: false,
+      hatClear: true,
+      wideClear: true,
+    })!;
+    view.present(0, i * dt, true, s.staffDissolve01);
+
+    // Body never dissolves during staff-only dissolve!
+    assert.equal(wizardBag.uDissolve01.value, 0);
+    assert.ok(Math.abs(staffBag.uDissolve01.value - s.staffDissolve01) < 1e-9);
+    assert.ok(Math.abs(lastSunStrength - (1 - s.staffDissolve01)) < 1e-9);
+
+    // CRITICAL INVARIANT: Any switch of `staffOnFloor` MUST occur ONLY when staff is 100% dissolved (`staffDissolve01 === 1`)!
+    if (s.staffOnFloor !== prevStaffOnFloor) {
+      assert.equal(
+        s.staffDissolve01,
+        1,
+        `Staff switched held<->floor while visible! dissolve=${s.staffDissolve01}`
+      );
+      if (s.staffOnFloor) sawEntryInvisibleSwitch = true;
+      else sawExitInvisibleSwitch = true;
+      prevStaffOnFloor = s.staffOnFloor;
+    }
+
+    // Whenever visible (`staffDissolve01 < 0.99`), SunStaff must be strictly AT held pose OR AT floor pose (never interpolated mid-body!)
+    if (s.staffDissolve01 < 0.99) {
+      const y = rig.sunStaff.position.y;
+      if (s.staffOnFloor) {
+        assert.ok(Math.abs(rig.sunStaff.position.x - 0.62) < 1e-3);
+        assert.ok(Math.abs(y - 0.0423) < 1e-3);
+        assert.ok(Math.abs(rig.sunStaff.position.z - -0.394) < 1e-3);
+        assert.equal(player.isStaffGroundedLocked(), true);
+        if (s.staffDissolve01 === 0) sawFloorVisibleClip = true;
+      } else {
+        assert.ok(
+          rig.sunStaff.position.distanceTo(heldStaffPos) < 1e-3,
+          `Expected held staff pos (${heldStaffPos.toArray().join(',')}), got (${rig.sunStaff.position.toArray().join(',')})`
+        );
+      }
+    }
+
+    maxClipTimeSeen = Math.max(maxClipTimeSeen, s.reviewActionTime);
+    if (!player.isReviewActionActive() && sawExitInvisibleSwitch) break;
+  }
+
+  assert.equal(sawEntryInvisibleSwitch, true);
+  assert.equal(sawFloorVisibleClip, true);
+  assert.equal(sawExitInvisibleSwitch, true);
+  assert.ok(Math.abs(maxClipTimeSeen - 3.1) < 0.02, `Expected 3.10s JumpingJacks, got ${maxClipTimeSeen}`);
+  assert.equal(completedCount, 1);
+  assert.equal(player.isStaffGroundedLocked(), false);
+
+  // Mid-motion interruption test: stale callback must NOT fire, floor staff dissolves out while invisible, and equipped staff restores smoothly
+  let staleCallbackFired = false;
+  assert.equal(
+    player.triggerReviewAction('JumpingJacks', () => {
+      staleCallbackFired = true;
+    }),
+    true
+  );
+  // Advance 1.2s into middle of jumps (staff lying visible on floor)
+  for (let i = 0; i < 120; i++) {
+    player.update({ dt, distance: 0, steering: false, busy: false, hatClear: true, wideClear: true });
+  }
+  assert.equal(player.isStaffGroundedLocked(), true);
+
+  // Player provides input -> cancelReviewAction()
+  player.cancelReviewAction();
+  let prevFloorCancel = true;
+  let cancelSwitchedInvisible = false;
+  for (let i = 0; i < 50; i++) {
+    const s = player.update({
+      dt,
+      distance: player.isStaffGroundedLocked() ? 0 : 0.015,
+      steering: true,
+      busy: false,
+      hatClear: true,
+      wideClear: true,
+    })!;
+    if (s.staffOnFloor !== prevFloorCancel) {
+      assert.equal(s.staffDissolve01, 1, 'Cancel recovery must switch floor->held strictly while invisible');
+      cancelSwitchedInvisible = true;
+      prevFloorCancel = s.staffOnFloor;
+    }
+  }
+  assert.equal(cancelSwitchedInvisible, true);
+  assert.equal(player.isStaffGroundedLocked(), false);
+  assert.equal(player.isReviewActionActive(), false);
+  assert.equal(staleCallbackFired, false, 'Interrupted review action must clear stale completion callback');
+  assert.ok(
+    rig.sunStaff.position.distanceTo(heldStaffPos) < 1e-3,
+    'Equipped held staff must be restored'
+  );
+
+  view.dispose();
+  player.dispose();
+});
+
+test('Explorer v5 StaffMartialArts (11.90s) plays full body at 1.0x speed, preserves authored SunStaff grip slide and two-hand landing without RightHandSocket parenting, and cancels immediately on player input', () => {
+  const rig = buildSyntheticV5Rig();
+  const player = createExplorer(rig.root, rig.clips);
+
+  const dt = 0.05;
+  for (let i = 0; i < 15; i++) {
+    player.update({ dt, distance: 0, steering: false, busy: false, hatClear: true, wideClear: true });
+  }
+
+  let finishedCount = 0;
+  assert.equal(
+    player.triggerReviewAction('StaffMartialArts', () => {
+      finishedCount += 1;
+    }),
+    true
+  );
+
+  let sawGripSlidePose = false;
+  let sawTwoHandLandingPose = false;
+  let sawOuterTunicFabricMorph = false;
+
+  for (let i = 0; i < Math.round(12.8 / dt); i++) {
+    const s = player.update({
+      dt,
+      distance: 0,
+      steering: false,
+      busy: false,
+      hatClear: true,
+      wideClear: true,
+    })!;
+    // SunStaff must remain direct child of Odysseus root (NEVER parented to RightHandSocket!)
+    assert.equal(rig.sunStaff.parent, rig.root);
+    assert.equal(s.staffOnFloor, false);
+    assert.equal(s.staffDissolve01, 0);
+
+    if (s.reviewAction === 'StaffMartialArts' && s.reviewActionTime > 3.9 && s.reviewActionTime < 4.5) {
+      if (rig.sunStaff.position.y > 1.25 && rig.sunStaff.position.z < -0.45) {
+        sawGripSlidePose = true;
+      }
+      if (rig.outerTunic.morphTargetInfluences![0] > 0.7) {
+        sawOuterTunicFabricMorph = true;
+      }
+    }
+    if (s.reviewAction === 'StaffMartialArts' && s.reviewActionTime > 8.3 && s.reviewActionTime < 8.9) {
+      if (rig.sunStaff.position.x < -0.1) {
+        sawTwoHandLandingPose = true;
+      }
+    }
+    if (!player.isReviewActionActive() && i > 20) break;
+  }
+
+  assert.equal(sawGripSlidePose, true, 'Authored SunStaff grip-slide track must drive SunStaff');
+  assert.equal(sawTwoHandLandingPose, true, 'Authored two-hand landing track must drive SunStaff');
+  assert.equal(
+    sawOuterTunicFabricMorph,
+    true,
+    'OdysseusOuterTunic fabric-correction morphs must animate during StaffMartialArts'
+  );
+  assert.equal(finishedCount, 1);
+
+  // Mid-maneuver interruption on player input returns control immediately and clears stale callback
+  let staleFired = false;
+  assert.equal(
+    player.triggerReviewAction('StaffMartialArts', () => {
+      staleFired = true;
+    }),
+    true
+  );
+  for (let i = 0; i < 60; i++) {
+    player.update({ dt, distance: 0, steering: false, busy: false, hatClear: true, wideClear: true });
+  }
+  assert.equal(player.isReviewActionActive(), true);
+
+  // Player starts walking -> steering: true & distance > 0 cancels immediately and blends over ~0.15s
+  const interruptTick = player.update({
+    dt: 0.05,
+    distance: 0.06,
+    steering: true,
+    busy: false,
+    hatClear: true,
+    wideClear: true,
+  })!;
+  assert.ok(interruptTick.stride > 0, 'Locomotion stride must respond immediately on StaffMartialArts interruption');
+  for (let i = 0; i < 10; i++) {
+    player.update({ dt: 0.05, distance: 0.06, steering: true, busy: false, hatClear: true, wideClear: true });
+  }
+  assert.equal(player.isReviewActionActive(), false);
+  assert.equal(staleFired, false);
+
+  player.dispose();
+});
 

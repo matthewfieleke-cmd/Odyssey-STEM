@@ -1,0 +1,25 @@
+Use this revision for Odyssey. It supersedes my earlier v5 instructions. This build includes two new actions for review. Keep my existing v4 game behavior.
+
+1. Install and verify the asset
+
+Use the actual binary in public/assets/models/Odysseus-Explorer-v5-rev2.glb. Resolve it with resolveBuiltInAssetUrl and refresh the service worker cache key. Check the served response as well as the local file. Expected size is 16,921,604 bytes. SHA-256 is baa5c65384dc567df93243fc48757b0189c8eeca040c25b60e11ce61eab193c2. If missing or incorrect, stop the v5 install and report the path. Keep the existing verified v4 as the fallback.
+
+Update version-aware checks in the build scripts and the character runtime. Inspect scripts/ensure-odysseus-v4-model.mjs, greatHallGlbWalkTest.ts, greatHallGlbCharacterRuntime.ts, odysseusExplorerV4.ts and related tests. Preserve v4 validation. This exact build has gestureRevision 5, 61 original body joints, seven original face control names, and exactly 11 clips. The clip names are Idle, Walk, Explore, IdleBeard, IdleHat, IdleStaff, IdleBack, StaffConjure, TransfigureSpread, JumpingJacks, StaffMartialArts. The old v5 sprint and equipment timing fields remain in the root data for compatibility. Ignore them. Use the actual animation list for capabilities. Remove any prerequisites for sprinting, undressing, staff placement or retrieval.
+
+2. Preserve the working game
+
+Use GLTFLoader and SkeletonUtils.clone on the complete hierarchy. Give each clone its own AnimationMixer. Preserve +Y up, −Z forward and the sole pivot. Keep the v4 motion controller, Walk and Explore speeds, input response, collisions, archway triggers and camera. Keep all four approved v4 idle gestures and the balanced 30–35 second schedule. The two new actions should be individually callable for review, outside the automatic idle selection until I approve their use there. Leave the curriculum, UI, lesson flow and saved progress alone.
+
+Keep the body, OdysseusOuterTunic, Mantle_ tracks, TunicFoldPivot, SunStaff and SunCore together. Mirror any body track filtering on Mantle_ tracks by stripping the prefix only when comparing names. The four robe morphs are fabric corrections. Drive facial expressions only on OdysseusSkin. Keep embedded materials, tangents and vertex colors. Apply our dissolve to both layers and staff. Avoid doubling baked expressions with procedural blinks or adding the old v4 texture adjustments.
+
+3. Play the actions
+
+JumpingJacks lasts 3.10 seconds and contains three complete jumps. Play it once. The staff is already lying on the floor for the entire clip. For transitions, use a brief staff-only magical dissolve while switching between the held pose and the floor pose. Hide the SunCore glow in sync. Switch the staff transform while invisible, blend the body independently, then reveal the staff. Reverse on exit. Never interpolate the visible staff through the body, create a duplicate staff, or translate the actor while the staff is on the ground.
+
+StaffMartialArts lasts 11.90 seconds, including the entry from and return to idle. Play once, full body, at original speed with enough room for the staff arc. Preserve the authored grip slide along the shaft and the two-hand landing. Do not parent SunStaff to RightHandSocket or overwrite its tracks. The staff stays part of the character. Do not add root motion or camera zoom.
+
+Both actions are stationary. Start only from a safe idle state. Blend poses over roughly 0.12–0.18 seconds without hard resets. On player input or a game event, give control back immediately, restore the equipped staff smoothly, and clear the action and any stale callbacks. Keep Odie transformations and Subtopics card conjuring on the active character without a flash of the old wizard.
+
+4. Verify on mobile
+
+Test the production build and a fresh mobile session. Confirm the loaded file hash, both actions and interruption mid-motion, wheel response and stopping, all eight walk-through archways and Enter buttons, Subject rooms, card conjuring and the Odie dissolve in both directions. Report which checks actually ran. Keep the review video's extra portrait view out of the game.
