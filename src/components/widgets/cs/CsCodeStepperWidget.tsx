@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   HelpCircle,
+  Pause,
   Play,
   RotateCcw,
   StepForward,
@@ -15,6 +16,10 @@ import {
   runPython,
   type PyValue,
 } from '../../../engine/pythonRunner';
+import {
+  scrollActiveChildInContainer,
+  useSequentialStepper,
+} from '../../../hooks/useSequentialStepper';
 
 interface Props {
   config: CsCodeStepperConfig;
@@ -28,6 +33,30 @@ export const CsCodeStepperWidget: React.FC<Props> = ({ config, accentColor }) =>
   const [selectedPredId, setSelectedPredId] = useState<string | null>(null);
   const [submittedPredId, setSubmittedPredId] = useState<string | null>(null);
   const [predictionSolved, setPredictionSolved] = useState<boolean>(false);
+  const codeContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const totalSteps = traceRun.trace.length;
+  const pauseTarget = config.pauseBeforeStep;
+  const hasUnsolvedPauseAhead =
+    pauseTarget !== undefined &&
+    Boolean(config.predictOptions) &&
+    !predictionSolved &&
+    stepIndex < pauseTarget;
+  const isPausedForPrediction =
+    pauseTarget !== undefined &&
+    Boolean(config.predictOptions) &&
+    !predictionSolved &&
+    stepIndex === pauseTarget;
+  const runTargetStep = hasUnsolvedPauseAhead ? pauseTarget! : totalSteps;
+
+  const traceStepper = useSequentialStepper({
+    step: stepIndex,
+    setStep: setStepIndex,
+    minStep: 0,
+    targetStep: runTargetStep,
+    intervalMs: 380,
+    shouldPause: isPausedForPrediction,
+  });
 
   // Editable Python runner state
   const [editorCode, setEditorCode] = useState<string>(config.code);
@@ -40,6 +69,18 @@ export const CsCodeStepperWidget: React.FC<Props> = ({ config, accentColor }) =>
   const [showHint, setShowHint] = useState<boolean>(false);
 
   const codeLines = config.code.split('\n');
+  const activeFocusLine =
+    stepIndex > 0
+      ? traceRun.trace[Math.min(stepIndex - 1, Math.max(0, totalSteps - 1))]?.lineNumber ?? null
+      : traceRun.trace[0]?.lineNumber ?? null;
+
+  useEffect(() => {
+    if (config.mode === 'python-editor') return;
+    const box = codeContainerRef.current;
+    if (!box || activeFocusLine === null) return;
+    const lineEl = box.querySelector<HTMLElement>(`[data-code-line="${activeFocusLine}"]`);
+    scrollActiveChildInContainer(box, lineEl, 8);
+  }, [activeFocusLine, config.mode, stepIndex]);
 
   if (config.mode === 'python-editor') {
     const handleRunEditor = () => {
@@ -230,15 +271,8 @@ export const CsCodeStepperWidget: React.FC<Props> = ({ config, accentColor }) =>
   }
 
   // ---------- Mode: trace-predict (Pause & Predict Stepper) ----------
-  const totalSteps = traceRun.trace.length;
   const currentStep = stepIndex > 0 ? traceRun.trace[Math.min(stepIndex - 1, totalSteps - 1)] : null;
   const nextStep = stepIndex < totalSteps ? traceRun.trace[stepIndex] : null;
-  const pauseTarget = config.pauseBeforeStep;
-  const isPausedForPrediction =
-    pauseTarget !== undefined &&
-    config.predictOptions &&
-    !predictionSolved &&
-    stepIndex === pauseTarget;
 
   const submittedPred = config.predictOptions?.find((o) => o.id === submittedPredId) ?? null;
 
@@ -268,6 +302,7 @@ export const CsCodeStepperWidget: React.FC<Props> = ({ config, accentColor }) =>
         <button
           type="button"
           onClick={() => {
+            traceStepper.stop();
             setStepIndex(0);
             setSelectedPredId(null);
             setSubmittedPredId(null);
@@ -286,7 +321,10 @@ export const CsCodeStepperWidget: React.FC<Props> = ({ config, accentColor }) =>
 
       <div className="mt-4 grid gap-4 md:grid-cols-[1.25fr_0.95fr]">
         {/* Code listing with live active & next line pointers */}
-        <div className="overflow-x-auto rounded-xl border border-[#242B37] bg-[#0F172A] p-3 font-mono text-xs text-slate-200">
+        <div
+          ref={codeContainerRef}
+          className="max-h-64 overflow-x-auto overflow-y-auto rounded-xl border border-[#242B37] bg-[#0F172A] p-3 font-mono text-xs text-slate-200"
+        >
           {codeLines.map((line, i) => {
             const lineNum = i + 1;
             const isExecuted = currentStep?.lineNumber === lineNum;
@@ -294,6 +332,7 @@ export const CsCodeStepperWidget: React.FC<Props> = ({ config, accentColor }) =>
             return (
               <div
                 key={lineNum}
+                data-code-line={lineNum}
                 className={`flex items-start gap-2.5 rounded px-2 py-0.5 ${
                   isExecuted
                     ? 'bg-teal-500/25 text-teal-100'
@@ -374,7 +413,10 @@ export const CsCodeStepperWidget: React.FC<Props> = ({ config, accentColor }) =>
               type="button"
               data-testid="stepper-next-btn"
               disabled={stepIndex >= totalSteps || isPausedForPrediction}
-              onClick={() => setStepIndex((s) => Math.min(s + 1, totalSteps))}
+              onClick={() => {
+                traceStepper.stop();
+                setStepIndex((s) => Math.min(s + 1, totalSteps));
+              }}
               style={
                 stepIndex < totalSteps && !isPausedForPrediction
                   ? { backgroundColor: accentColor }
@@ -387,25 +429,21 @@ export const CsCodeStepperWidget: React.FC<Props> = ({ config, accentColor }) =>
             </button>
             <button
               type="button"
-              disabled={stepIndex >= totalSteps || isPausedForPrediction}
-              onClick={() => {
-                if (
-                  pauseTarget !== undefined &&
-                  config.predictOptions &&
-                  !predictionSolved &&
-                  stepIndex < pauseTarget
-                ) {
-                  setStepIndex(pauseTarget);
-                } else {
-                  setStepIndex(totalSteps);
-                }
-              }}
+              data-testid="stepper-run-btn"
+              disabled={(isPausedForPrediction && !traceStepper.isPlaying) || totalSteps === 0}
+              onClick={() => traceStepper.toggleRun()}
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8D6CE] bg-white px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-45 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-300"
             >
-              <Play className="h-3.5 w-3.5" />
-              {pauseTarget !== undefined && !predictionSolved && stepIndex < pauseTarget
-                ? 'Run to Pause'
-                : 'Run to End'}
+              {traceStepper.isPlaying ? (
+                <Pause className="h-3.5 w-3.5" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              {traceStepper.isPlaying
+                ? 'Pause'
+                : hasUnsolvedPauseAhead
+                  ? 'Run to Pause'
+                  : 'Run to End'}
             </button>
           </div>
         </div>

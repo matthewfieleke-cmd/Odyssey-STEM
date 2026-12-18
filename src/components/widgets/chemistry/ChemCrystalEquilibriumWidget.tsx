@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { Pause, Play, RotateCcw } from 'lucide-react';
 import type { ChemCrystalEquilibriumConfig } from '../../../types/curriculum';
 import {
   CRYSTAL_DILUTION_STAGES,
@@ -8,6 +8,7 @@ import {
   evaluateDynamicCrystalIntervals,
   type DilutionPredictionSet,
 } from '../../../engine/chemistryCourseSimulations';
+import { useSequentialStepper } from '../../../hooks/useSequentialStepper';
 
 interface Props {
   config: ChemCrystalEquilibriumConfig;
@@ -32,6 +33,22 @@ export const ChemCrystalEquilibriumWidget: React.FC<Props> = ({ config }) => {
   const [predFinal, setPredFinal] = useState<DilutionPredictionSet['finalConc'] | null>(null);
   const [dilutionLocked, setDilutionLocked] = useState(false);
   const [dilutionStageIdx, setDilutionStageIdx] = useState(0);
+
+  const exchangeStepper = useSequentialStepper({
+    step: intervalCount,
+    setStep: setIntervalCount,
+    minStep: 1,
+    targetStep: 12,
+    intervalMs: 320,
+  });
+
+  const dilutionStepper = useSequentialStepper({
+    step: dilutionStageIdx,
+    setStep: setDilutionStageIdx,
+    minStep: 1,
+    targetStep: CRYSTAL_DILUTION_STAGES.length - 1,
+    intervalMs: 650,
+  });
 
   const exchangeData = useMemo(
     () => evaluateDynamicCrystalIntervals(intervalCount),
@@ -73,7 +90,11 @@ export const ChemCrystalEquilibriumWidget: React.FC<Props> = ({ config }) => {
             role="tab"
             aria-selected={activeTab === 'dynamic-exchange'}
             data-testid="tab-crystal-exchange"
-            onClick={() => setActiveTab('dynamic-exchange')}
+            onClick={() => {
+              exchangeStepper.stop();
+              dilutionStepper.stop();
+              setActiveTab('dynamic-exchange');
+            }}
             className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
               activeTab === 'dynamic-exchange'
                 ? 'border-emerald-600 bg-emerald-600 text-white'
@@ -87,7 +108,11 @@ export const ChemCrystalEquilibriumWidget: React.FC<Props> = ({ config }) => {
             role="tab"
             aria-selected={activeTab === 'add-water'}
             data-testid="tab-crystal-dilute"
-            onClick={() => setActiveTab('add-water')}
+            onClick={() => {
+              exchangeStepper.stop();
+              dilutionStepper.stop();
+              setActiveTab('add-water');
+            }}
             className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
               activeTab === 'add-water'
                 ? 'border-emerald-600 bg-emerald-600 text-white'
@@ -148,7 +173,10 @@ export const ChemCrystalEquilibriumWidget: React.FC<Props> = ({ config }) => {
               <button
                 type="button"
                 data-testid="btn-step-interval"
-                onClick={() => setIntervalCount((c) => Math.min(12, c + 1))}
+                onClick={() => {
+                  exchangeStepper.stop();
+                  setIntervalCount((c) => Math.min(12, c + 1));
+                }}
                 disabled={intervalCount >= 12}
                 className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
@@ -156,14 +184,19 @@ export const ChemCrystalEquilibriumWidget: React.FC<Props> = ({ config }) => {
               </button>
               <button
                 type="button"
-                onClick={() => setIntervalCount(8)}
-                className="rounded-lg border border-[#D8D6CE] bg-[#FAF9F6] px-2 py-1 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-[#323B4B] dark:bg-[#0E1117] dark:text-zinc-200"
+                data-testid="btn-run-8s"
+                onClick={() => exchangeStepper.toggleRun(8)}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#D8D6CE] bg-[#FAF9F6] px-2 py-1 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-[#323B4B] dark:bg-[#0E1117] dark:text-zinc-200"
               >
-                Run 8 s
+                {exchangeStepper.isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                {exchangeStepper.isPlaying ? 'Pause' : 'Run 8 s'}
               </button>
               <button
                 type="button"
-                onClick={() => setIntervalCount(1)}
+                onClick={() => {
+                  exchangeStepper.stop();
+                  setIntervalCount(1);
+                }}
                 className="inline-flex items-center gap-1 rounded-lg border border-[#D8D6CE] bg-white px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-50 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-300"
               >
                 <RotateCcw className="h-3 w-3" />
@@ -444,16 +477,27 @@ export const ChemCrystalEquilibriumWidget: React.FC<Props> = ({ config }) => {
                     type="button"
                     data-testid="dilution-stage-next"
                     disabled={dilutionStageIdx >= CRYSTAL_DILUTION_STAGES.length - 1}
-                    onClick={() =>
-                      setDilutionStageIdx((i) => Math.min(CRYSTAL_DILUTION_STAGES.length - 1, i + 1))
-                    }
+                    onClick={() => {
+                      dilutionStepper.stop();
+                      setDilutionStageIdx((i) => Math.min(CRYSTAL_DILUTION_STAGES.length - 1, i + 1));
+                    }}
                     className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                   >
                     Next Stage ({dilutionStageIdx + 1}/{CRYSTAL_DILUTION_STAGES.length})
                   </button>
                   <button
                     type="button"
+                    data-testid="dilution-stage-run"
+                    onClick={() => dilutionStepper.toggleRun()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#D8D6CE] bg-[#FAF9F6] px-2.5 py-1 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-[#323B4B] dark:bg-[#0E1117] dark:text-zinc-200"
+                  >
+                    {dilutionStepper.isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                    {dilutionStepper.isPlaying ? 'Pause' : 'Run Stages'}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
+                      dilutionStepper.stop();
                       setDilutionLocked(false);
                       setDilutionStageIdx(0);
                     }}
@@ -475,7 +519,10 @@ export const ChemCrystalEquilibriumWidget: React.FC<Props> = ({ config }) => {
                   <button
                     key={st.id}
                     type="button"
-                    onClick={() => setDilutionStageIdx(st.stepIndex)}
+                    onClick={() => {
+                      dilutionStepper.stop();
+                      setDilutionStageIdx(st.stepIndex);
+                    }}
                     className={`rounded-md border px-2 py-0.5 text-[10.5px] font-semibold ${
                       dilutionStageIdx === st.stepIndex
                         ? 'border-emerald-600 bg-emerald-600 text-white'

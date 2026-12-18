@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Code2,
+  Pause,
+  Play,
   RotateCcw,
   Shuffle,
   Sparkles,
@@ -15,6 +17,7 @@ import {
   getDeterministicShuffledCards,
   traceBinarySearchOnCards,
 } from '../../../engine/csSimulations';
+import { useSequentialStepper } from '../../../hooks/useSequentialStepper';
 
 interface Props {
   config: CsBigHistorySearchConfig;
@@ -67,7 +70,24 @@ export const CsBigHistorySearchWidget: React.FC<Props> = ({ config, accentColor 
     [shuffledCards]
   );
 
+  const syncStepper = useSequentialStepper({
+    step: syncStep,
+    setStep: setSyncStep,
+    minStep: 1,
+    targetStep: sortedTrace.steps.length,
+    intervalMs: 480,
+  });
+
+  const shuffleStepper = useSequentialStepper({
+    step: shuffleStep,
+    setStep: setShuffleStep,
+    minStep: 1,
+    targetStep: shuffledTrace.steps.length,
+    intervalMs: 520,
+  });
+
   const resetDiscover = (nextYear = targetYear) => {
+    syncStepper.stop();
     setTargetYear(nextYear);
     setLowBound(0);
     setHighBound(BIG_HISTORY_31_CARDS.length - 1);
@@ -171,7 +191,11 @@ export const CsBigHistorySearchWidget: React.FC<Props> = ({ config, accentColor 
             type="button"
             data-testid="bh-tab-discover"
             aria-pressed={phase === 'discover'}
-            onClick={() => setPhase('discover')}
+            onClick={() => {
+              syncStepper.stop();
+              shuffleStepper.stop();
+              setPhase('discover');
+            }}
             className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition-colors ${
               phase === 'discover'
                 ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
@@ -185,7 +209,11 @@ export const CsBigHistorySearchWidget: React.FC<Props> = ({ config, accentColor 
             type="button"
             data-testid="bh-tab-code-sync"
             aria-pressed={phase === 'code-sync'}
-            onClick={() => setPhase('code-sync')}
+            onClick={() => {
+              syncStepper.stop();
+              shuffleStepper.stop();
+              setPhase('code-sync');
+            }}
             className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition-colors ${
               phase === 'code-sync'
                 ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
@@ -199,7 +227,11 @@ export const CsBigHistorySearchWidget: React.FC<Props> = ({ config, accentColor 
             type="button"
             data-testid="bh-tab-shuffle"
             aria-pressed={phase === 'shuffle-break'}
-            onClick={() => setPhase('shuffle-break')}
+            onClick={() => {
+              syncStepper.stop();
+              shuffleStepper.stop();
+              setPhase('shuffle-break');
+            }}
             className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition-colors ${
               phase === 'shuffle-break'
                 ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
@@ -430,25 +462,46 @@ export const CsBigHistorySearchWidget: React.FC<Props> = ({ config, accentColor 
                 })}
               </div>
 
-              <div className="mt-3 flex items-center justify-between border-t border-slate-700 pt-2.5">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-700 pt-2.5">
                 <button
                   type="button"
-                  onClick={() => setSyncStep(1)}
+                  onClick={() => {
+                    syncStepper.stop();
+                    setSyncStep(1);
+                  }}
                   className="rounded-lg border border-slate-600 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
                 >
                   Restart
                 </button>
-                <button
-                  type="button"
-                  data-testid="bh-sync-step-btn"
-                  disabled={syncStep >= sortedTrace.steps.length}
-                  onClick={() => setSyncStep((s) => Math.min(s + 1, sortedTrace.steps.length))}
-                  style={syncStep < sortedTrace.steps.length ? { backgroundColor: accentColor } : undefined}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-700 px-3 py-1 text-xs font-semibold text-white disabled:opacity-45"
-                >
-                  <StepForward className="h-3.5 w-3.5" />
-                  Step ({syncStep}/{sortedTrace.steps.length})
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="bh-sync-step-btn"
+                    disabled={syncStep >= sortedTrace.steps.length}
+                    onClick={() => {
+                      syncStepper.stop();
+                      setSyncStep((s) => Math.min(s + 1, sortedTrace.steps.length));
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-45"
+                  >
+                    <StepForward className="h-3.5 w-3.5" />
+                    Step ({syncStep}/{sortedTrace.steps.length})
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="bh-sync-run-btn"
+                    onClick={() => syncStepper.toggleRun()}
+                    style={{ backgroundColor: accentColor }}
+                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-white hover:opacity-92"
+                  >
+                    {syncStepper.isPlaying ? (
+                      <Pause className="h-3.5 w-3.5" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5" />
+                    )}
+                    {syncStepper.isPlaying ? 'Pause' : 'Run'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -503,18 +556,28 @@ export const CsBigHistorySearchWidget: React.FC<Props> = ({ config, accentColor 
                 type="button"
                 data-testid="bh-shuffle-step-btn"
                 disabled={shuffleStep >= shuffledTrace.steps.length}
-                onClick={() =>
-                  setShuffleStep((s) => Math.min(s + 1, shuffledTrace.steps.length))
-                }
-                style={
-                  shuffleStep < shuffledTrace.steps.length
-                    ? { backgroundColor: accentColor }
-                    : undefined
-                }
-                className="inline-flex items-center gap-1 rounded-xl bg-zinc-300 px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-45 dark:bg-zinc-700"
+                onClick={() => {
+                  shuffleStepper.stop();
+                  setShuffleStep((s) => Math.min(s + 1, shuffledTrace.steps.length));
+                }}
+                className="inline-flex items-center gap-1 rounded-xl border border-[#D8D6CE] bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-45 dark:border-[#323B4B] dark:bg-[#0E1117] dark:text-zinc-200"
               >
                 <StepForward className="h-3.5 w-3.5" />
                 Step Shuffled Search ({shuffleStep}/{shuffledTrace.steps.length})
+              </button>
+              <button
+                type="button"
+                data-testid="bh-shuffle-run-btn"
+                onClick={() => shuffleStepper.toggleRun()}
+                style={{ backgroundColor: accentColor }}
+                className="inline-flex items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-semibold text-white hover:opacity-92"
+              >
+                {shuffleStepper.isPlaying ? (
+                  <Pause className="h-3.5 w-3.5" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+                {shuffleStepper.isPlaying ? 'Pause' : 'Run Search'}
               </button>
               <button
                 type="button"
@@ -528,6 +591,7 @@ export const CsBigHistorySearchWidget: React.FC<Props> = ({ config, accentColor 
             <button
               type="button"
               onClick={() => {
+                shuffleStepper.stop();
                 setShuffleStep(1);
                 setRevealedHiddenTarget(false);
               }}

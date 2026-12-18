@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { ChemLakeCalibrationConfig } from '../../../types/curriculum';
 import {
   CACL2_MOLAR_CONDUCTIVITY,
@@ -45,6 +45,8 @@ export const ChemLakeCalibrationWidget: React.FC<Props> = ({ config }) => {
   );
   const diffSaltData = useMemo(() => evaluateDifferentSaltComparison(), []);
 
+  const [measuringIdx, setMeasuringIdx] = useState<number | null>(null);
+
   const recordStandard = (m: number) => {
     const cond = measureSaltConductivity('NaCl', m);
     setRecordedPoints((prev) => {
@@ -55,13 +57,51 @@ export const ChemLakeCalibrationWidget: React.FC<Props> = ({ config }) => {
     });
   };
 
+  useEffect(() => {
+    if (measuringIdx === null) return;
+    if (measuringIdx >= STANDARD_CONCENTRATIONS.length) {
+      setMeasuringIdx(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const m = STANDARD_CONCENTRATIONS[measuringIdx];
+      setSelectedStdM(m);
+      recordStandard(m);
+      setMeasuringIdx((idx) =>
+        idx !== null && idx + 1 < STANDARD_CONCENTRATIONS.length ? idx + 1 : null
+      );
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [measuringIdx]);
+
   const recordAllStandards = () => {
-    setRecordedPoints(
-      STANDARD_CONCENTRATIONS.map((m) => ({
-        molarityMolL: m,
-        conductivityMsCm: measureSaltConductivity('NaCl', m),
-      }))
+    if (measuringIdx !== null) {
+      setMeasuringIdx(null);
+      return;
+    }
+    const allRecorded = recordedPoints.length >= STANDARD_CONCENTRATIONS.length;
+    if (allRecorded) {
+      const firstM = STANDARD_CONCENTRATIONS[0];
+      setSelectedStdM(firstM);
+      setRecordedPoints([
+        {
+          molarityMolL: firstM,
+          conductivityMsCm: measureSaltConductivity('NaCl', firstM),
+        },
+      ]);
+      setMeasuringIdx(1);
+      return;
+    }
+    const nextUnrecordedIdx = STANDARD_CONCENTRATIONS.findIndex(
+      (m) => !recordedPoints.some((p) => Math.abs(p.molarityMolL - m) < 0.0001)
     );
+    if (nextUnrecordedIdx === -1) return;
+    const immediateM = STANDARD_CONCENTRATIONS[nextUnrecordedIdx];
+    setSelectedStdM(immediateM);
+    recordStandard(immediateM);
+    if (nextUnrecordedIdx + 1 < STANDARD_CONCENTRATIONS.length) {
+      setMeasuringIdx(nextUnrecordedIdx + 1);
+    }
   };
 
   return (
@@ -122,10 +162,11 @@ export const ChemLakeCalibrationWidget: React.FC<Props> = ({ config }) => {
               </div>
               <button
                 type="button"
+                data-testid="btn-measure-all-standards"
                 onClick={recordAllStandards}
                 className="text-[11px] font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
               >
-                Measure All 5
+                {measuringIdx !== null ? 'Pause Measuring' : 'Measure All 5'}
               </button>
             </div>
 

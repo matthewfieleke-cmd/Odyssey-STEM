@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { RotateCcw, StepForward } from 'lucide-react';
+import { Pause, Play, RotateCcw, StepForward } from 'lucide-react';
 import type { CsGraphTreeConfig } from '../../../types/curriculum';
 import {
   extractMinHeap,
@@ -12,6 +12,7 @@ import {
   type GraphNode,
   type WeightedGraphEdge,
 } from '../../../engine/csSimulations';
+import { useSequentialStepper } from '../../../hooks/useSequentialStepper';
 
 interface Props {
   config: CsGraphTreeConfig;
@@ -125,6 +126,38 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
     [bstSkewed, bstTarget]
   );
 
+  const bstStepper = useSequentialStepper({
+    step: bstStep,
+    setStep: setBstStep,
+    minStep: 1,
+    targetStep: bstResult.steps.length,
+    intervalMs: 440,
+  });
+
+  const dfsStepper = useSequentialStepper({
+    step: dfsStep,
+    setStep: setDfsStep,
+    minStep: 1,
+    targetStep: dfsResult.steps.length,
+    intervalMs: 460,
+  });
+
+  const dijkstraStepper = useSequentialStepper({
+    step: dijkstraStep,
+    setStep: setDijkstraStep,
+    minStep: 1,
+    targetStep: dijkstraResult.steps.length,
+    intervalMs: 480,
+  });
+
+  const bfsStepper = useSequentialStepper({
+    step: bfsStep,
+    setStep: setBfsStep,
+    minStep: 1,
+    targetStep: bfsResult.steps.length,
+    intervalMs: 460,
+  });
+
   // 1. Folder Tree Hierarchy
   if (config.mode === 'tree-folders') {
     const findNode = (node: FolderNode, target: string): FolderNode | null => {
@@ -216,6 +249,7 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
             <button
               type="button"
               onClick={() => {
+                bstStepper.stop();
                 setBstSkewed(false);
                 setBstStep(1);
               }}
@@ -230,6 +264,7 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
             <button
               type="button"
               onClick={() => {
+                bstStepper.stop();
                 setBstSkewed(true);
                 setBstStep(1);
               }}
@@ -255,6 +290,7 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
               key={t}
               type="button"
               onClick={() => {
+                bstStepper.stop();
                 setBstTarget(t);
                 setBstStep(1);
               }}
@@ -319,10 +355,13 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
             <div className="font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
               height = {bstResult.height} · comparisons so far: {Math.min(bstStep, bstResult.steps.length)} / {bstResult.steps.length}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => setBstStep(1)}
+                onClick={() => {
+                  bstStepper.stop();
+                  setBstStep(1);
+                }}
                 className="inline-flex items-center gap-1 rounded-lg border border-[#D8D6CE] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-300"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -332,12 +371,24 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
                 type="button"
                 data-testid="bst-step-btn"
                 disabled={isDone}
-                onClick={() => setBstStep((s) => Math.min(s + 1, bstResult.steps.length))}
-                style={!isDone ? { backgroundColor: accentColor } : undefined}
-                className="inline-flex items-center gap-1 rounded-lg bg-zinc-300 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 disabled:opacity-45 dark:bg-zinc-700"
+                onClick={() => {
+                  bstStepper.stop();
+                  setBstStep((s) => Math.min(s + 1, bstResult.steps.length));
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#D8D6CE] bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 whitespace-nowrap shrink-0 hover:bg-zinc-50 disabled:opacity-45 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-200"
               >
                 <StepForward className="h-3.5 w-3.5" />
                 Step Search ({bstStep}/{bstResult.steps.length})
+              </button>
+              <button
+                type="button"
+                data-testid="bst-run-btn"
+                onClick={() => bstStepper.toggleRun()}
+                style={{ backgroundColor: accentColor }}
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 hover:opacity-92"
+              >
+                {bstStepper.isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {bstStepper.isPlaying ? 'Pause' : 'Run Search'}
               </button>
             </div>
           </div>
@@ -557,10 +608,13 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
             <div className="font-mono text-zinc-700 dark:text-zinc-300">
               LIFO stack: [{activeTrace?.stack.join(', ') ?? ''}] · visited: {activeTrace?.visited.join(' → ')}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => setDfsStep(1)}
+                onClick={() => {
+                  dfsStepper.stop();
+                  setDfsStep(1);
+                }}
                 className="inline-flex items-center gap-1 rounded-lg border border-[#D8D6CE] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-300"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -570,12 +624,24 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
                 type="button"
                 data-testid="dfs-step-btn"
                 disabled={isDone}
-                onClick={() => setDfsStep((s) => Math.min(s + 1, dfsResult.steps.length))}
-                style={!isDone ? { backgroundColor: accentColor } : undefined}
-                className="inline-flex items-center gap-1 rounded-lg bg-zinc-300 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 disabled:opacity-45 dark:bg-zinc-700"
+                onClick={() => {
+                  dfsStepper.stop();
+                  setDfsStep((s) => Math.min(s + 1, dfsResult.steps.length));
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#D8D6CE] bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 whitespace-nowrap shrink-0 hover:bg-zinc-50 disabled:opacity-45 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-200"
               >
                 <StepForward className="h-3.5 w-3.5" />
                 Step Dive ({dfsStep}/{dfsResult.steps.length})
+              </button>
+              <button
+                type="button"
+                data-testid="dfs-run-btn"
+                onClick={() => dfsStepper.toggleRun()}
+                style={{ backgroundColor: accentColor }}
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 hover:opacity-92"
+              >
+                {dfsStepper.isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {dfsStepper.isPlaying ? 'Pause' : 'Run Dive'}
               </button>
             </div>
           </div>
@@ -624,6 +690,7 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
                 key={target}
                 type="button"
                 onClick={() => {
+                  dijkstraStepper.stop();
                   setGoalNode(target);
                   setDijkstraStep(1);
                 }}
@@ -715,10 +782,13 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
             <div className="font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
               settled: [{activeTrace?.settled.join(', ') ?? ''}]
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => setDijkstraStep(1)}
+                onClick={() => {
+                  dijkstraStepper.stop();
+                  setDijkstraStep(1);
+                }}
                 className="inline-flex items-center gap-1 rounded-lg border border-[#D8D6CE] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-300"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -728,14 +798,24 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
                 type="button"
                 data-testid="dijkstra-step-btn"
                 disabled={isDone}
-                onClick={() =>
-                  setDijkstraStep((s) => Math.min(s + 1, dijkstraResult.steps.length))
-                }
-                style={!isDone ? { backgroundColor: accentColor } : undefined}
-                className="inline-flex items-center gap-1 rounded-lg bg-zinc-300 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 disabled:opacity-45 dark:bg-zinc-700"
+                onClick={() => {
+                  dijkstraStepper.stop();
+                  setDijkstraStep((s) => Math.min(s + 1, dijkstraResult.steps.length));
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#D8D6CE] bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 whitespace-nowrap shrink-0 hover:bg-zinc-50 disabled:opacity-45 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-200"
               >
                 <StepForward className="h-3.5 w-3.5" />
                 Relax Next ({dijkstraStep}/{dijkstraResult.steps.length})
+              </button>
+              <button
+                type="button"
+                data-testid="dijkstra-run-btn"
+                onClick={() => dijkstraStepper.toggleRun()}
+                style={{ backgroundColor: accentColor }}
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 hover:opacity-92"
+              >
+                {dijkstraStepper.isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {dijkstraStepper.isPlaying ? 'Pause' : 'Run Dijkstra'}
               </button>
             </div>
           </div>
@@ -789,6 +869,7 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
               key={target}
               type="button"
               onClick={() => {
+                bfsStepper.stop();
                 setGoalNode(target);
                 setBfsStep(1);
               }}
@@ -859,10 +940,13 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
           <div className="font-mono text-zinc-700 dark:text-zinc-300">
             queue: [{activeTrace?.queue.join(', ') ?? ''}]
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setBfsStep(1)}
+              onClick={() => {
+                bfsStepper.stop();
+                setBfsStep(1);
+              }}
               className="inline-flex items-center gap-1 rounded-lg border border-[#D8D6CE] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-300"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -872,12 +956,24 @@ export const CsGraphTreeWidget: React.FC<Props> = ({ config, accentColor }) => {
               type="button"
               data-testid="bfs-step-btn"
               disabled={isDone}
-              onClick={() => setBfsStep((s) => Math.min(s + 1, bfsResult.steps.length))}
-              style={!isDone ? { backgroundColor: accentColor } : undefined}
-              className="inline-flex items-center gap-1 rounded-lg bg-zinc-300 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 disabled:opacity-45 dark:bg-zinc-700"
+              onClick={() => {
+                bfsStepper.stop();
+                setBfsStep((s) => Math.min(s + 1, bfsResult.steps.length));
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#D8D6CE] bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 whitespace-nowrap shrink-0 hover:bg-zinc-50 disabled:opacity-45 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-200"
             >
               <StepForward className="h-3.5 w-3.5" />
               Next Wave ({bfsStep}/{bfsResult.steps.length})
+            </button>
+            <button
+              type="button"
+              data-testid="bfs-run-btn"
+              onClick={() => bfsStepper.toggleRun()}
+              style={{ backgroundColor: accentColor }}
+              className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 hover:opacity-92"
+            >
+              {bfsStepper.isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              {bfsStepper.isPlaying ? 'Pause' : 'Run BFS'}
             </button>
           </div>
         </div>

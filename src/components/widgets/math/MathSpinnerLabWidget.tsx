@@ -1,11 +1,17 @@
-import React, { useState } from 'react';
-import { Minus, Play, Plus, RotateCcw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Minus, Pause, Play, Plus, RotateCcw } from 'lucide-react';
 import type { MathSpinnerLabConfig } from '../../../types/curriculum';
 import { runSpinnerTrials } from '../../../engine/mathCourseSimulations';
 
 interface MathSpinnerLabWidgetProps {
   config: MathSpinnerLabConfig;
   accentColor: string;
+}
+
+interface PendingSpinQueue {
+  batchSize: number;
+  remainingTicks: number;
+  chunkSize: number;
 }
 
 export const MathSpinnerLabWidget: React.FC<MathSpinnerLabWidgetProps> = ({
@@ -18,20 +24,63 @@ export const MathSpinnerLabWidget: React.FC<MathSpinnerLabWidgetProps> = ({
   const [totalSpins, setTotalSpins] = useState(0);
   const [seed, setSeed] = useState(101);
   const [pointerDeg, setPointerDeg] = useState(25);
+  const [spinQueue, setSpinQueue] = useState<PendingSpinQueue | null>(null);
 
   const safeWins = Math.min(winSectors, totalSectors);
   const theoretical = safeWins / totalSectors;
   const experimental = totalSpins > 0 ? totalWins / totalSpins : null;
 
-  const spinBatch = (count: number) => {
-    const res = runSpinnerTrials(safeWins, totalSectors, count, seed);
+  const applySpinChunk = (chunkCount: number, currentSeed: number) => {
+    const res = runSpinnerTrials(safeWins, totalSectors, chunkCount, currentSeed);
     setTotalWins((w) => w + res.wins);
     setTotalSpins((s) => s + res.trials);
-    setSeed((s) => s + count * 17 + 31);
-    setPointerDeg((d) => (d + 137 + count * 43) % 360);
+    setSeed(currentSeed + chunkCount * 17 + 31);
+    setPointerDeg((d) => (d + 137 + chunkCount * 43) % 360);
+  };
+
+  useEffect(() => {
+    if (!spinQueue || spinQueue.remainingTicks <= 0) {
+      if (spinQueue) setSpinQueue(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      applySpinChunk(spinQueue.chunkSize, seed);
+      setSpinQueue((prev) => {
+        if (!prev || prev.remainingTicks <= 1) return null;
+        return { ...prev, remainingTicks: prev.remainingTicks - 1 };
+      });
+    }, 85);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spinQueue, seed]);
+
+  const spinBatch = (count: number) => {
+    if (spinQueue && spinQueue.batchSize === count) {
+      setSpinQueue(null);
+      return;
+    }
+    if (count <= 1) {
+      setSpinQueue(null);
+      applySpinChunk(1, seed);
+      return;
+    }
+    // Step 10 visible ticks sequentially (1 spin/tick for ×10, 10 spins/tick for ×100)
+    const chunkSize = count === 10 ? 1 : Math.max(1, Math.round(count / 10));
+    const totalTicks = Math.max(1, Math.round(count / chunkSize));
+    applySpinChunk(chunkSize, seed);
+    if (totalTicks > 1) {
+      setSpinQueue({
+        batchSize: count,
+        remainingTicks: totalTicks - 1,
+        chunkSize,
+      });
+    } else {
+      setSpinQueue(null);
+    }
   };
 
   const resetHistory = () => {
+    setSpinQueue(null);
     setTotalWins(0);
     setTotalSpins(0);
   };
@@ -192,23 +241,26 @@ export const MathSpinnerLabWidget: React.FC<MathSpinnerLabWidgetProps> = ({
 
           {/* Spin Buttons */}
           <div className="flex flex-wrap gap-2">
-            {[1, 10, 100].map((n) => (
-              <button
-                key={n}
-                type="button"
-                data-testid={`spin-${n}`}
-                onClick={() => spinBatch(n)}
-                style={n === 100 ? { backgroundColor: accentColor, borderColor: accentColor } : undefined}
-                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                  n === 100
-                    ? 'text-white'
-                    : 'border-[#D8D6CE] bg-white text-zinc-800 hover:bg-zinc-50 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-200'
-                }`}
-              >
-                <Play className="h-3 w-3" />
-                Spin ×{n}
-              </button>
-            ))}
+            {[1, 10, 100].map((n) => {
+              const isBatchRunning = spinQueue?.batchSize === n;
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  data-testid={`spin-${n}`}
+                  onClick={() => spinBatch(n)}
+                  style={n === 100 ? { backgroundColor: accentColor, borderColor: accentColor } : undefined}
+                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                    n === 100
+                      ? 'text-white'
+                      : 'border-[#D8D6CE] bg-white text-zinc-800 hover:bg-zinc-50 dark:border-[#323B4B] dark:bg-[#161B22] dark:text-zinc-200'
+                  }`}
+                >
+                  {isBatchRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                  {isBatchRunning ? 'Pause' : `Spin ×${n}`}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

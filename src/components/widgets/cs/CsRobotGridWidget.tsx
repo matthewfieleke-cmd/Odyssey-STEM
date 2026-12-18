@@ -1,11 +1,15 @@
-import React, { useMemo, useState } from 'react';
-import { Play, RotateCcw, StepForward, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Pause, Play, RotateCcw, StepForward, Trash2 } from 'lucide-react';
 import type { CsRobotGridConfig } from '../../../types/curriculum';
 import {
   simulateRobot,
   type RobotCommand,
   type RobotDir,
 } from '../../../engine/csSimulations';
+import {
+  scrollActiveChildInContainer,
+  useSequentialStepper,
+} from '../../../hooks/useSequentialStepper';
 
 interface Props {
   config: CsRobotGridConfig;
@@ -31,6 +35,7 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
   const [program, setProgram] = useState<RobotCommand[]>([...config.initialProgram]);
   const [walls, setWalls] = useState<{ x: number; y: number }[]>([...config.walls]);
   const [stepCursor, setStepCursor] = useState<number>(0);
+  const queueListRef = useRef<HTMLOListElement | null>(null);
 
   const runResult = useMemo(
     () =>
@@ -47,6 +52,14 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
     [config.width, config.height, config.start, config.goal, walls, program]
   );
 
+  const stepper = useSequentialStepper({
+    step: stepCursor,
+    setStep: setStepCursor,
+    minStep: 0,
+    targetStep: runResult.steps.length,
+    intervalMs: 420,
+  });
+
   const activeState =
     stepCursor === 0
       ? config.start
@@ -57,6 +70,21 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
       ? runResult.steps[Math.min(stepCursor - 1, runResult.steps.length - 1)]
       : null;
 
+  useEffect(() => {
+    const listEl = queueListRef.current;
+    if (!listEl) return;
+    if (stepCursor === 0 || !activeStepRecord) {
+      if (listEl.scrollTop > 0) {
+        listEl.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
+    const activeItem = listEl.querySelector<HTMLElement>(
+      `[data-queue-idx="${activeStepRecord.commandIndex}"]`
+    );
+    scrollActiveChildInContainer(listEl, activeItem, 6);
+  }, [activeStepRecord, stepCursor]);
+
   const toggleWall = (x: number, y: number) => {
     if (!config.allowWallToggle) return;
     if (
@@ -65,6 +93,7 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
     ) {
       return;
     }
+    stepper.stop();
     setStepCursor(0);
     setWalls((prev) => {
       const exists = prev.some((w) => w.x === x && w.y === y);
@@ -74,16 +103,19 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
 
   const addCmd = (cmd: RobotCommand) => {
     if (program.length >= 12) return;
+    stepper.stop();
     setStepCursor(0);
     setProgram((p) => [...p, cmd]);
   };
 
   const removeCmd = (idx: number) => {
+    stepper.stop();
     setStepCursor(0);
     setProgram((p) => p.filter((_, i) => i !== idx));
   };
 
   const resetAll = () => {
+    stepper.stop();
     setProgram([...config.initialProgram]);
     setWalls([...config.walls]);
     setStepCursor(0);
@@ -99,6 +131,8 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
   return (
     <section
       data-testid="cs-robot-grid-widget"
+      data-step-cursor={stepCursor}
+      data-playing={stepper.isPlaying ? 'true' : 'false'}
       className="rounded-2xl border border-[#E6E4DD] bg-white p-5 dark:border-[#28303D] dark:bg-[#161B22]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -161,7 +195,7 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
                       <span
                         data-testid="robot-marker"
                         style={{ backgroundColor: accentColor }}
-                        className="flex h-8 w-8 items-center justify-center rounded-md text-base text-white shadow-xs"
+                        className="flex h-8 w-8 items-center justify-center rounded-md text-base text-white shadow-xs transition-transform duration-150"
                       >
                         {DIR_ARROW[activeState.dir]}
                       </span>
@@ -177,7 +211,7 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
             <span>
               pos=({activeState.x}, {activeState.y}) · facing={activeState.dir}
             </span>
-            <span>
+            <span data-testid="robot-step-readout">
               step {stepCursor}/{runResult.steps.length}
             </span>
           </div>
@@ -211,7 +245,11 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
             <div className="mt-3 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
               Program Queue ({program.length})
             </div>
-            <ol className="mt-1.5 max-h-44 space-y-1 overflow-y-auto rounded-xl border border-[#ECEAE4] bg-[#FAF9F6] p-2 dark:border-[#242B37] dark:bg-[#0E1117]">
+            <ol
+              ref={queueListRef}
+              data-testid="robot-program-queue"
+              className="mt-1.5 max-h-44 space-y-1 overflow-y-auto rounded-xl border border-[#ECEAE4] bg-[#FAF9F6] p-2 dark:border-[#242B37] dark:bg-[#0E1117]"
+            >
               {program.length === 0 ? (
                 <li className="px-2 py-2 text-xs text-zinc-400">
                   No instructions yet — add commands above.
@@ -222,14 +260,17 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
                   return (
                     <li
                       key={`${cmd}-${idx}`}
-                      className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 font-mono text-xs ${
+                      data-queue-idx={idx}
+                      className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 font-mono text-xs transition-colors ${
                         isActive
-                          ? 'bg-teal-600/15 font-bold text-teal-900 dark:bg-teal-500/20 dark:text-teal-200'
+                          ? 'bg-teal-600/15 font-bold text-teal-900 ring-1 ring-teal-600/30 dark:bg-teal-500/20 dark:text-teal-200'
                           : 'text-zinc-700 dark:text-zinc-300'
                       }`}
                     >
                       <span>
-                        <span className="mr-2 text-zinc-400">{idx + 1}.</span>
+                        <span className="mr-2 text-zinc-400">
+                          {isActive ? '▶' : `${idx + 1}.`}
+                        </span>
                         {COMMAND_LABELS[cmd]}
                       </span>
                       <button
@@ -252,9 +293,10 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
               <button
                 type="button"
                 data-testid="robot-step-btn"
-                onClick={() =>
-                  setStepCursor((c) => Math.min(c + 1, runResult.steps.length))
-                }
+                onClick={() => {
+                  stepper.stop();
+                  setStepCursor((c) => Math.min(c + 1, runResult.steps.length));
+                }}
                 disabled={stepCursor >= runResult.steps.length}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8D6CE] bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-45 dark:border-[#323B4B] dark:bg-[#0E1117] dark:text-zinc-200"
               >
@@ -264,12 +306,17 @@ export const CsRobotGridWidget: React.FC<Props> = ({ config, accentColor }) => {
               <button
                 type="button"
                 data-testid="robot-run-btn"
-                onClick={() => setStepCursor(runResult.steps.length)}
+                disabled={runResult.steps.length === 0}
+                onClick={() => stepper.toggleRun()}
                 style={{ backgroundColor: accentColor }}
-                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white hover:opacity-92"
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white hover:opacity-92 disabled:opacity-45"
               >
-                <Play className="h-3.5 w-3.5" />
-                Run All
+                {stepper.isPlaying ? (
+                  <Pause className="h-3.5 w-3.5" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+                {stepper.isPlaying ? 'Pause' : 'Run All'}
               </button>
             </div>
 

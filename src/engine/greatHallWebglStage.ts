@@ -36,6 +36,7 @@ import {
   HALL_PIER_X_ABS,
   HALL_PIER_Z_POSITIONS,
   HALL_START_Z,
+  TAKEOFF_FIRST_STEP_PHASE_FRAC,
   applyGreatHallLookDelta,
   applyGreatHallScrollThrust,
   applyGreatHallStickMove,
@@ -3420,6 +3421,9 @@ export function mountGreatHallWebglStage(
       navState.desktopWheelSteerSign = 0;
       navState.walkSpeedMps = 0;
       navState.sprintBlend01 = 0;
+      navState.stridePhaseRad = TAKEOFF_FIRST_STEP_PHASE_FRAC * Math.PI;
+      navState.lastFootstepIndex = 0;
+      navState.nextFootstepSide = 'left';
       deliberateFocusSubjectId = null;
       v4SelectedArchwayId = undefined;
       lastAimedRef = null;

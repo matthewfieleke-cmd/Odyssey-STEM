@@ -531,6 +531,8 @@ export interface GreatHallStepResult {
   completedEntrySubjectId: SubjectId | null;
 }
 
+export const TAKEOFF_FIRST_STEP_PHASE_FRAC = 0.74;
+
 /**
  * Creates initial Great Hall navigation state. If `returningFromSubjectId` is supplied,
  * spawns Odysseus right outside that chamber's bay gently angled into the hall.
@@ -553,7 +555,7 @@ export function createGreatHallNavigationState(
       sprintBoostTimerSec: 0,
       lastForwardScrollAgeSec: 99,
       sprintBlend01: 0,
-      stridePhaseRad: 0,
+      stridePhaseRad: TAKEOFF_FIRST_STEP_PHASE_FRAC * Math.PI,
       lastFootstepIndex: 0,
       nextFootstepSide: 'left',
       gazeYaw: gentleYaw,
@@ -589,7 +591,7 @@ export function createGreatHallNavigationState(
     sprintBoostTimerSec: 0,
     lastForwardScrollAgeSec: 99,
     sprintBlend01: 0,
-    stridePhaseRad: 0,
+    stridePhaseRad: TAKEOFF_FIRST_STEP_PHASE_FRAC * Math.PI,
     lastFootstepIndex: 0,
     nextFootstepSide: 'left',
     gazeYaw: 0,
@@ -1408,7 +1410,8 @@ export function stepGreatHallState(
   const targetLean = clampHall(-bodyYawVel * 0.045 * clampHall(state.walkSpeedMps / 3.0, 0, 1), -0.22, 0.22);
   state.turnLeanRad = dampHall(state.turnLeanRad, targetLean, 10, dt);
 
-  // 4. Distance-locked echoing stone footsteps (stride lengthens slightly during sprint)
+  // 4. Distance-locked echoing stone footsteps (stride lengthens slightly during sprint;
+  //    prime fractional phase while standing still so first boot strike on takeoff sounds within ~0.31m)
   let footstepSide: 'left' | 'right' | null = null;
   if (movedDist > 1e-4) {
     const stepMeters = lerpHall(1.18, 1.48, state.sprintBlend01);
@@ -1419,6 +1422,11 @@ export function stepGreatHallState(
       footstepSide = state.nextFootstepSide;
       state.nextFootstepSide = state.nextFootstepSide === 'left' ? 'right' : 'left';
     }
+  } else if (state.walkSpeedMps < 0.04) {
+    state.stridePhaseRad = Math.max(
+      state.stridePhaseRad,
+      (state.lastFootstepIndex + TAKEOFF_FIRST_STEP_PHASE_FRAC) * Math.PI
+    );
   }
 
   const strideAmplitude01 = reducedMotion

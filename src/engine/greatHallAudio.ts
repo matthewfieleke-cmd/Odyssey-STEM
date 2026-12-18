@@ -15,16 +15,122 @@ let hallAudioCtx: AudioContext | null = null;
 let sharedPinkNoise: AudioBuffer | null = null;
 let sharedCathedralIr: AudioBuffer | null = null;
 let sharedConvolver: ConvolverNode | null = null;
-let sharedScoreBuffer: AudioBuffer | null = null;
-let scoreLoadPromise: Promise<AudioBuffer | null> | null = null;
+let hasSessionAudioUnlock = false;
+let gestureHealerAttached = false;
 
-function getCtx(): AudioContext | null {
+export interface ResumableAudioLike {
+  readonly state: string;
+  resume: () => Promise<void>;
+}
+
+/**
+ * Pure, deterministic dispatcher that runs `playFn` synchronously when the AudioContext
+ * is already `'running'`, or—when the context is `'suspended'`/`'interrupted'` right as
+ * Odysseus takes off—awaits `ctx.resume()` and fires the latest pending footstep as soon
+ * as hardware playback opens (within `maxFreshnessMs`), coalescing duplicates and
+ * dropping stale events so footsteps neither vanish nor burst out of sync.
+ */
+export function createCoalescedAudioDispatcher(
+  nowMs: () => number = () =>
+    typeof performance !== 'undefined' ? performance.now() : Date.now(),
+  maxFreshnessMs = 240
+) {
+  let pendingPlay: (() => void) | null = null;
+  let pendingQueuedAtMs = 0;
+  let resumeInFlight = false;
+
+  return {
+    dispatch(ctx: ResumableAudioLike, playFn: () => void): void {
+      if (ctx.state === 'running') {
+        pendingPlay = null;
+        playFn();
+        return;
+      }
+
+      pendingPlay = playFn;
+      pendingQueuedAtMs = nowMs();
+
+      if (resumeInFlight) return;
+      resumeInFlight = true;
+
+      let resumePromise: Promise<void>;
+      try {
+        resumePromise = Promise.resolve(ctx.resume());
+      } catch {
+        resumeInFlight = false;
+        pendingPlay = null;
+        return;
+      }
+
+      void resumePromise
+        .then(() => {
+          resumeInFlight = false;
+          const fn = pendingPlay;
+          const ageMs = nowMs() - pendingQueuedAtMs;
+          pendingPlay = null;
+          if (fn && ctx.state === 'running' && ageMs <= maxFreshnessMs) {
+            fn();
+          }
+        })
+        .catch(() => {
+          resumeInFlight = false;
+          pendingPlay = null;
+        });
+    },
+    clear(): void {
+      pendingPlay = null;
+    },
+  };
+}
+
+function playSilentUnlockPulse(ctx: AudioContext): void {
+  try {
+    const silentBuf = ctx.createBuffer(1, 1, ctx.sampleRate);
+    const src = ctx.createBufferSource();
+    src.buffer = silentBuf;
+    const zeroGain = ctx.createGain();
+    zeroGain.gain.value = 0;
+    src.connect(zeroGain);
+    zeroGain.connect(ctx.destination);
+    src.start(0);
+  } catch {
+    // Ignore restricted context errors prior to activation
+  }
+}
+
+function ensureGlobalGestureAudioHealer(): void {
+  if (gestureHealerAttached || typeof window === 'undefined') return;
+  gestureHealerAttached = true;
+
+  const healOnGesture = () => {
+    hasSessionAudioUnlock = true;
+    const ctx = hallAudioCtx ?? getCtx(true);
+    if (!ctx) return;
+    getCathedralConvolver(ctx);
+    getPinkNoise(ctx);
+    if (ctx.state !== 'running') {
+      playSilentUnlockPulse(ctx);
+      void ctx.resume().catch(() => {});
+    }
+  };
+
+  const opts: AddEventListenerOptions = { capture: true, passive: true };
+  window.addEventListener('pointerdown', healOnGesture, opts);
+  window.addEventListener('pointerup', healOnGesture, opts);
+  window.addEventListener('touchend', healOnGesture, opts);
+  window.addEventListener('keydown', healOnGesture, opts);
+  window.addEventListener('click', healOnGesture, opts);
+}
+
+function getCtx(fromUserGesture = false): AudioContext | null {
   if (typeof window === 'undefined') return null;
-  if (typeof navigator !== 'undefined' && 'userActivation' in navigator) {
-    const ua = (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } })
-      .userActivation;
-    if (ua && ua.hasBeenActive === false) {
-      return null;
+  if (!fromUserGesture && !hasSessionAudioUnlock) {
+    if (typeof navigator !== 'undefined' && 'userActivation' in navigator) {
+      const ua = (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } })
+        .userActivation;
+      if (ua && ua.hasBeenActive === false) {
+        return null;
+      }
     }
   }
   const Ctor =
@@ -38,8 +144,6 @@ function getCtx(): AudioContext | null {
     sharedPinkNoise = null;
     sharedCathedralIr = null;
     sharedConvolver = null;
-    sharedScoreBuffer = null;
-    scoreLoadPromise = null;
   }
   return hallAudioCtx;
 }
@@ -131,10 +235,33 @@ function getCathedralConvolver(ctx: AudioContext): ConvolverNode {
 
 export class GreatHallSoundscapeController {
   private running = false;
-  private userUnlocked = false;
+  private userUnlocked = hasSessionAudioUnlock;
+  private readonly footstepDispatcher = createCoalescedAudioDispatcher();
 
-  public markUserUnlocked(): void {
+  private isUnlocked(): boolean {
+    return this.userUnlocked || hasSessionAudioUnlock || hallAudioCtx?.state === 'running';
+  }
+
+  /**
+   * Call synchronously inside a user click/tap/key/gamepad handler (such as "Begin Odyssey",
+   * "Skip Intro", or movement controls) to immediately instantiate, hardware-unlock (via a
+   * silent 1-sample buffer + `resume()`), and pre-warm the 2.15s cathedral convolver & pink
+   * noise buffer—so footsteps play on frame 1 when the 55-second intro film finishes even if
+   * the player's very first post-film input is a mouse-wheel scroll!
+   */
+  public markUserUnlocked(fromUserGesture = true): void {
     this.userUnlocked = true;
+    hasSessionAudioUnlock = true;
+    ensureGlobalGestureAudioHealer();
+    if (!fromUserGesture) return;
+    const ctx = getCtx(true);
+    if (!ctx) return;
+    getCathedralConvolver(ctx);
+    getPinkNoise(ctx);
+    if (ctx.state !== 'running') {
+      playSilentUnlockPulse(ctx);
+      void ctx.resume().catch(() => {});
+    }
   }
 
   /**
@@ -145,34 +272,40 @@ export class GreatHallSoundscapeController {
   public startAmbient(muted: boolean, fromUserGesture = true): void {
     if (fromUserGesture) {
       this.userUnlocked = true;
+      hasSessionAudioUnlock = true;
+      ensureGlobalGestureAudioHealer();
     }
-    if (muted || !this.userUnlocked) return;
-    const ctx = getCtx();
+    if (muted || !this.isUnlocked()) return;
+    const ctx = getCtx(fromUserGesture);
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
-    }
     // Pre-build the 2.15s vaulted cathedral convolver & 2.0s pink noise buffer so first footstep & Odie vortex run hitch-free
     getCathedralConvolver(ctx);
     getPinkNoise(ctx);
+    if (ctx.state !== 'running') {
+      if (fromUserGesture) {
+        playSilentUnlockPulse(ctx);
+      }
+      void ctx.resume().catch(() => {});
+    }
     this.running = true;
   }
 
   public syncMute(muted: boolean): void {
     if (muted) {
       this.stopAmbient();
-    } else if (!this.running && this.userUnlocked) {
+    } else if (!this.running && this.isUnlocked()) {
       this.startAmbient(false, false);
     }
   }
 
   public stopAmbient(): void {
     this.running = false;
+    this.footstepDispatcher.clear();
   }
 
   /**
    * Plays a crisp, dignified leather-boot footstep on polished limestone flagstones with
-   * authentic 2.15-second vaulted cathedral stone reverberation clearly audible above the gentle score.
+   * authentic 2.15-second vaulted cathedral stone reverberation.
    */
   public playStoneFootstep(
     side: 'left' | 'right',
@@ -180,13 +313,21 @@ export class GreatHallSoundscapeController {
     muted: boolean,
     sprintBlend01 = 0
   ): void {
-    if (muted || !this.userUnlocked) return;
-    const ctx = getCtx();
+    if (muted || !this.isUnlocked()) return;
+    const ctx = getCtx(false);
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
-    }
 
+    this.footstepDispatcher.dispatch(ctx, () => {
+      this.synthesizeStoneFootstep(ctx, side, speedNorm01, sprintBlend01);
+    });
+  }
+
+  private synthesizeStoneFootstep(
+    ctx: AudioContext,
+    side: 'left' | 'right',
+    speedNorm01: number,
+    sprintBlend01: number
+  ): void {
     const now = ctx.currentTime + 0.004;
     const sprint = Math.max(0, Math.min(1, sprintBlend01));
     const vel = Math.max(0.48, Math.min(1.12, 0.38 + speedNorm01 * 0.62 + sprint * 0.14));
@@ -289,9 +430,9 @@ export class GreatHallSoundscapeController {
    */
   public playArchwayThresholdChime(muted: boolean): void {
     if (muted) return;
-    const ctx = getCtx();
+    const ctx = getCtx(false);
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
+    if (ctx.state !== 'running') {
       void ctx.resume().catch(() => {});
     }
     const now = ctx.currentTime + 0.01;
@@ -322,10 +463,10 @@ export class GreatHallSoundscapeController {
    * to conjure the floating curved 3D arc of Subtopic cards!
    */
   public playCardConjureChime(muted: boolean): void {
-    if (muted || !this.userUnlocked) return;
-    const ctx = getCtx();
+    if (muted || !this.isUnlocked()) return;
+    const ctx = getCtx(false);
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
+    if (ctx.state !== 'running') {
       void ctx.resume().catch(() => {});
     }
     const now = ctx.currentTime + 0.01;
@@ -434,9 +575,9 @@ function scheduleRealisticWingFlap(
  */
 export function playWizardToTernAudioSequence(muted: boolean): () => void {
   if (muted) return () => {};
-  const ctx = getCtx();
+  const ctx = getCtx(false);
   if (!ctx) return () => {};
-  if (ctx.state === 'suspended') {
+  if (ctx.state !== 'running') {
     void ctx.resume().catch(() => {});
   }
 
@@ -572,9 +713,9 @@ export function playWizardToTernAudioSequence(muted: boolean): () => void {
  */
 export function playTernToWizardAudioSequence(muted: boolean): () => void {
   if (muted) return () => {};
-  const ctx = getCtx();
+  const ctx = getCtx(false);
   if (!ctx) return () => {};
-  if (ctx.state === 'suspended') {
+  if (ctx.state !== 'running') {
     void ctx.resume().catch(() => {});
   }
 

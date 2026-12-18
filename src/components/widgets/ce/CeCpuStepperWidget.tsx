@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CeCpuStepperConfig } from '../../../types/curriculum';
 import {
   CPU_PROGRAMS,
@@ -7,7 +7,8 @@ import {
   stepCpuOneInstruction,
   CpuState,
 } from '../../../engine/ceCpuEngine';
-import { Cpu, Play, SkipForward, RotateCcw, CheckCircle2 } from 'lucide-react';
+import { Cpu, Pause, Play, SkipForward, RotateCcw, CheckCircle2 } from 'lucide-react';
+import { scrollActiveChildInContainer } from '../../../hooks/useSequentialStepper';
 
 interface Props {
   config: CeCpuStepperConfig;
@@ -16,10 +17,69 @@ interface Props {
 export const CeCpuStepperWidget: React.FC<Props> = ({ config }) => {
   const preset = CPU_PROGRAMS[config.programId];
   const [cpu, setCpu] = useState<CpuState>(() => createCpuState(config.programId));
+  const [isRunning, setIsRunning] = useState(false);
+  const imemListRef = useRef<HTMLDivElement | null>(null);
 
-  const handleReset = () => setCpu(createCpuState(config.programId));
-  const handleMicroStep = () => setCpu((s) => stepCpuMicroPhase(s));
-  const handleInstrStep = () => setCpu((s) => stepCpuOneInstruction(s));
+  useEffect(() => {
+    setIsRunning(false);
+    setCpu(createCpuState(config.programId));
+  }, [config.programId]);
+
+  useEffect(() => {
+    if (!isRunning) return;
+    if (cpu.halted) {
+      setIsRunning(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setCpu((s) => {
+        const next = stepCpuMicroPhase(s);
+        if (next.halted) {
+          setIsRunning(false);
+        }
+        return next;
+      });
+    }, 340);
+    return () => window.clearTimeout(timer);
+  }, [cpu, isRunning]);
+
+  useEffect(() => {
+    const box = imemListRef.current;
+    if (!box) return;
+    const row = box.querySelector<HTMLElement>(`[data-cpu-pc-row="${cpu.pc}"]`);
+    scrollActiveChildInContainer(box, row, 6);
+  }, [cpu.pc]);
+
+  const handleReset = () => {
+    setIsRunning(false);
+    setCpu(createCpuState(config.programId));
+  };
+  const handleMicroStep = () => {
+    setIsRunning(false);
+    setCpu((s) => stepCpuMicroPhase(s));
+  };
+  const handleInstrStep = () => {
+    setIsRunning(false);
+    setCpu((s) => stepCpuOneInstruction(s));
+  };
+  const handleToggleRun = () => {
+    if (isRunning) {
+      setIsRunning(false);
+      return;
+    }
+    if (cpu.halted) {
+      setCpu(createCpuState(config.programId));
+      setIsRunning(true);
+      return;
+    }
+    setCpu((s) => {
+      const next = stepCpuMicroPhase(s);
+      if (!next.halted) {
+        setIsRunning(true);
+      }
+      return next;
+    });
+  };
 
   const phaseBadge = (phase: 'FETCH' | 'DECODE' | 'EXECUTE') => {
     const active = !cpu.halted && cpu.phase === phase;
@@ -61,7 +121,7 @@ export const CeCpuStepperWidget: React.FC<Props> = ({ config }) => {
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white transition-colors"
           data-testid="cpu-micro-step"
         >
-          <Play className="w-3.5 h-3.5" /> Next Micro-Step ({cpu.halted ? 'HALTED' : cpu.phase})
+          <SkipForward className="w-3.5 h-3.5" /> Next Micro-Step ({cpu.halted ? 'HALTED' : cpu.phase})
         </button>
         <button
           type="button"
@@ -71,6 +131,15 @@ export const CeCpuStepperWidget: React.FC<Props> = ({ config }) => {
           data-testid="cpu-instr-step"
         >
           <SkipForward className="w-3.5 h-3.5" /> Step 1 Instruction
+        </button>
+        <button
+          type="button"
+          onClick={handleToggleRun}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+          data-testid="cpu-run-btn"
+        >
+          {isRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+          {isRunning ? 'Pause' : 'Run Program'}
         </button>
         <button
           type="button"
@@ -144,12 +213,13 @@ export const CeCpuStepperWidget: React.FC<Props> = ({ config }) => {
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
             Instruction Memory (Machine Code ↔ Python)
           </div>
-          <div className="space-y-1 font-mono text-[11px]">
+          <div ref={imemListRef} className="max-h-44 overflow-y-auto space-y-1 font-mono text-[11px]">
             {preset.instructions.map((ins) => {
               const isCurrent = ins.pc === cpu.pc && !cpu.halted;
               return (
                 <div
                   key={ins.pc}
+                  data-cpu-pc-row={ins.pc}
                   className={`flex items-center justify-between gap-2 px-2 py-1 rounded ${
                     isCurrent ? 'bg-indigo-600 text-white font-bold' : 'text-slate-300'
                   }`}

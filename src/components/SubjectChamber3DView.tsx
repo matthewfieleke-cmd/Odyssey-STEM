@@ -225,6 +225,12 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   const handleMobileStickMove = useCallback(
     (moveRight: number, moveForward: number, dtSec: number, sprintHeld: boolean) => {
       if (diveInProgressRef.current || avatarCoverVisibleRef.current) return;
+      if (Math.hypot(moveRight, moveForward) > 0.02) {
+        soundscapeRef.current?.markUserUnlocked(true);
+        if (!soundMutedRef.current) {
+          soundscapeRef.current?.startAmbient(false, true);
+        }
+      }
       stageHandleRef.current?.applyStickMove(moveRight, moveForward, dtSec, sprintHeld);
     },
     []

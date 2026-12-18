@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Dna, RotateCcw } from 'lucide-react';
+import { Dna, Pause, Play, RotateCcw } from 'lucide-react';
 import type { BioEvolutionLabConfig } from '../../../types/curriculum';
 import { simulateEvolutionGenerations } from '../../../engine/biologyCourseEngine';
+import { useSequentialStepper } from '../../../hooks/useSequentialStepper';
 
 interface Props {
   config: BioEvolutionLabConfig;
@@ -34,6 +35,14 @@ export const BioEvolutionLabWidget: React.FC<Props> = ({ config }) => {
   const [selectionStrength, setSelectionStrength] = useState(config.initialSelectionStrength);
   const [populationSize, setPopulationSize] = useState(config.initialPopulationSize);
   const [activeGen, setActiveGen] = useState(0);
+
+  const genStepper = useSequentialStepper({
+    step: activeGen,
+    setStep: setActiveGen,
+    minStep: 0,
+    targetStep: 10,
+    intervalMs: 260,
+  });
 
   const series = useMemo(
     () =>
@@ -80,7 +89,10 @@ export const BioEvolutionLabWidget: React.FC<Props> = ({ config }) => {
             value={heritability}
             aria-label="Heritability h squared"
             data-testid="evo-heritability-slider"
-            onChange={(e) => setHeritability(Number(e.target.value))}
+            onChange={(e) => {
+              genStepper.stop();
+              setHeritability(Number(e.target.value));
+            }}
             className="w-full accent-[#0F766E]"
           />
           <span className="text-[10px] text-[#42586E] dark:text-[#A5B8CB] block truncate">Heritability</span>
@@ -101,7 +113,10 @@ export const BioEvolutionLabWidget: React.FC<Props> = ({ config }) => {
             value={selectionStrength}
             aria-label="Selection Pressure S"
             data-testid="evo-selection-slider"
-            onChange={(e) => setSelectionStrength(Number(e.target.value))}
+            onChange={(e) => {
+              genStepper.stop();
+              setSelectionStrength(Number(e.target.value));
+            }}
             className="w-full accent-[#C47A14]"
           />
           <span className="text-[10px] text-[#42586E] dark:text-[#A5B8CB] block truncate">Selection</span>
@@ -120,7 +135,10 @@ export const BioEvolutionLabWidget: React.FC<Props> = ({ config }) => {
             value={populationSize}
             aria-label="Population Size N"
             data-testid="evo-pop-slider"
-            onChange={(e) => setPopulationSize(Number(e.target.value))}
+            onChange={(e) => {
+              genStepper.stop();
+              setPopulationSize(Number(e.target.value));
+            }}
             className="w-full accent-[#10253A]"
           />
           <span className="text-[10px] text-[#42586E] dark:text-[#A5B8CB] block truncate">Pop Size</span>
@@ -143,23 +161,31 @@ export const BioEvolutionLabWidget: React.FC<Props> = ({ config }) => {
             <button
               type="button"
               data-testid="evo-step-gen-btn"
-              onClick={() => setActiveGen((g) => Math.min(10, g + 1))}
-              className="px-2.5 py-1 rounded-md bg-[#0F766E] text-white dark:bg-[#2DD4BF] dark:text-[#0B1623] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+              disabled={activeGen >= 10}
+              onClick={() => {
+                genStepper.stop();
+                setActiveGen((g) => Math.min(10, g + 1));
+              }}
+              className="px-2.5 py-1 rounded-md bg-[#0F766E] text-white dark:bg-[#2DD4BF] dark:text-[#0B1623] text-[11px] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-45"
             >
               +1 Gen →
             </button>
             <button
               type="button"
               data-testid="evo-gen10-btn"
-              onClick={() => setActiveGen(10)}
-              className="px-2 py-1 rounded-md border border-[#DDD5C5] dark:border-[#243A52] text-[11px] font-semibold text-[#10253A] dark:text-[#F3EFE6] cursor-pointer whitespace-nowrap"
+              onClick={() => genStepper.toggleRun()}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#DDD5C5] dark:border-[#243A52] text-[11px] font-semibold text-[#10253A] dark:text-[#F3EFE6] cursor-pointer whitespace-nowrap"
             >
-              Gen 10
+              {genStepper.isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+              {genStepper.isPlaying ? 'Pause' : 'Run to Gen 10'}
             </button>
             <button
               type="button"
               aria-label="Reset generation to 0"
-              onClick={() => setActiveGen(0)}
+              onClick={() => {
+                genStepper.stop();
+                setActiveGen(0);
+              }}
               className="p-1 rounded-md border border-[#DDD5C5] dark:border-[#243A52] text-[#42586E] dark:text-[#A5B8CB] cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />

@@ -173,7 +173,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   }>({ graceUntilMs: 0, anchorX: null, anchorY: null });
 
   const wakeHud = useCallback(() => {
-    if (introStateRef.current !== 'done') return;
+    if (introStateRef.current !== 'done' && introStateRef.current !== 'dissolving') return;
     if (!hudAwakeRef.current) {
       hudAwakeRef.current = true;
       setHudAwake(true);
@@ -345,12 +345,17 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     stageHandleRef.current?.resetToIntroFraming();
     introStateRef.current = 'dissolving';
     setIntroState('dissolving');
+    // Activate the pre-warmed cathedral Web Audio bus immediately when the film ends
+    // (not 1.1s later!) so footsteps play on step 1 if Odysseus takes off during the cross-dissolve.
+    if (!soundMutedRef.current) {
+      soundscapeRef.current?.startAmbient(false, false);
+    }
     window.setTimeout(() => {
       introVideoRef.current?.pause();
       introStateRef.current = 'done';
       setIntroState('done');
       if (!soundMutedRef.current) {
-        soundscapeRef.current?.startAmbient(false, true);
+        soundscapeRef.current?.startAmbient(false, false);
       }
       stageHandleRef.current?.requestRender();
     }, 1100);
@@ -436,7 +441,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         }
       }
     }
-    soundscapeRef.current?.syncMute(soundMuted || introState !== 'done');
+    soundscapeRef.current?.syncMute(
+      soundMuted || (introState !== 'done' && introState !== 'dissolving')
+    );
   }, [soundMuted, introState]);
 
   useEffect(() => {
@@ -449,8 +456,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   }, []);
 
   const unlockHallSoundscape = useCallback(() => {
-    soundscapeRef.current?.markUserUnlocked();
-    if (!soundMutedRef.current && introStateRef.current === 'done') {
+    soundscapeRef.current?.markUserUnlocked(true);
+    if (
+      !soundMutedRef.current &&
+      (introStateRef.current === 'done' || introStateRef.current === 'dissolving')
+    ) {
       soundscapeRef.current?.startAmbient(false, true);
     }
   }, []);
@@ -560,7 +570,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       }
 
       // 1. Cathedral-echoed stone footsteps synced to Odysseus's left/right boot strikes
-      if (tel.footstepSide && introStateRef.current === 'done') {
+      if (
+        tel.footstepSide &&
+        (introStateRef.current === 'done' || introStateRef.current === 'dissolving')
+      ) {
         soundscapeRef.current?.playStoneFootstep(
           tel.footstepSide,
           tel.strideAmplitude01,
@@ -752,13 +765,19 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
   const handleMobileStickMove = useCallback(
     (moveRight: number, moveForward: number, dtSec: number, sprintHeld: boolean) => {
-      if (introStateRef.current !== 'done' || avatarCoverVisibleRef.current) return;
+      if (
+        (introStateRef.current !== 'done' && introStateRef.current !== 'dissolving') ||
+        avatarCoverVisibleRef.current
+      ) {
+        return;
+      }
       if (Math.hypot(moveRight, moveForward) > 0.02) {
         wakeHud();
+        unlockHallSoundscape();
       }
       stageHandleRef.current?.applyStickMove(moveRight, moveForward, dtSec, sprintHeld);
     },
-    [wakeHud]
+    [unlockHallSoundscape, wakeHud]
   );
 
   // Native non-passive wheel listener supporting both notched desktop mice & trackpads without page bounce
@@ -772,7 +791,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     let lastSign = 0;
 
     const onNativeWheel = (e: WheelEvent) => {
-      if (introStateRef.current !== 'done') return;
+      if (introStateRef.current !== 'done' && introStateRef.current !== 'dissolving') return;
       if (avatarCoverVisibleRef.current) return;
       if ((e.target as HTMLElement | null)?.closest('[data-hall-hud="true"], header, footer, aside')) {
         return;
@@ -824,16 +843,18 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (introStateRef.current === 'playing') {
+      unlockHallSoundscape();
       revealSkipControlTemporarily();
       return;
     }
-    if (introStateRef.current === 'curtain' || introStateRef.current === 'dissolving') return;
+    if (introStateRef.current === 'curtain') return;
+    unlockHallSoundscape();
     if ((e.target as HTMLElement).closest('[data-hall-hud="true"], header, footer, aside, button')) {
       stageHandleRef.current?.setCursorSteer(null, null);
       return;
     }
+    if (introStateRef.current === 'dissolving') return;
     wakeHud();
-    unlockHallSoundscape();
     stageHandleRef.current?.setCursorSteer(null, null);
     dragRef.current = {
       pointerId: e.pointerId,

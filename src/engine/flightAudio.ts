@@ -77,7 +77,7 @@ function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
 export function unlockFlightAudio(): void {
   const ctx = getAudioContext();
   if (!ctx) return;
-  if (ctx.state === 'suspended') {
+  if (ctx.state !== 'running') {
     void ctx.resume().catch(() => {});
   }
 }

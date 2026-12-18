@@ -398,7 +398,7 @@ export function createSubjectChamberNavigationState(options?: {
     sprintBoostTimerSec: 0,
     lastForwardScrollAgeSec: 99,
     sprintBlend01: 0,
-    stridePhaseRad: 0,
+    stridePhaseRad: 0.74 * Math.PI,
     lastFootstepIndex: 0,
     nextFootstepSide: 'left',
     cursorSteerX: null,
@@ -1134,6 +1134,11 @@ export function stepSubjectChamberState(
       footstepSide = state.nextFootstepSide;
       state.nextFootstepSide = state.nextFootstepSide === 'left' ? 'right' : 'left';
     }
+  } else if (state.walkSpeedMps < 0.04) {
+    state.stridePhaseRad = Math.max(
+      state.stridePhaseRad,
+      (state.lastFootstepIndex + 0.74) * Math.PI
+    );
   }
 
   // 4. Central Floor Sigil Card-Conjuring Trigger (`(0, +1.4m)`)
