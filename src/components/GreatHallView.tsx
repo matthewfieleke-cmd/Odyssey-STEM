@@ -77,6 +77,7 @@ import {
   WebglContextRecoveryOverlay,
   useWebglContextRecovery,
 } from './WebglContextRecoveryOverlay';
+import { getFireTvProfile } from '../engine/fireTvProfile';
 import { useMobileViewport } from '../hooks/useMobileViewport';
 
 export interface GreatHallViewProps {
@@ -160,9 +161,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const returnPortalVeilRef = useRef<HTMLDivElement | null>(null);
   const introVideoRef = useRef<HTMLVideoElement | null>(null);
   const returnVideoRef = useRef<HTMLVideoElement | null>(null);
+  const beginButtonRef = useRef<HTMLButtonElement | null>(null);
   const skipHideTimerRef = useRef<number>(0);
   const returnSkipHideTimerRef = useRef<number>(0);
   const returnDissolveTimerRef = useRef<number>(0);
+  const fireTvProfile = getFireTvProfile();
 
   const soundscapeRef = useRef<GreatHallSoundscapeController | null>(null);
   if (!soundscapeRef.current) {
@@ -377,6 +380,17 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     }, 3200);
   }, []);
 
+  const releaseVideoHardwareDecoderOnFireTv = useCallback((vid: HTMLVideoElement | null) => {
+    if (!vid || !getFireTvProfile().isFireTv) return;
+    try {
+      vid.pause();
+      vid.removeAttribute('src');
+      vid.load();
+    } catch {
+      // Ignore media teardown errors
+    }
+  }, []);
+
   const finishIntro = useCallback(() => {
     if (introStateRef.current !== 'playing' && introStateRef.current !== 'curtain') return;
     if (skipHideTimerRef.current) {
@@ -399,6 +413,19 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       anchorX: null,
       anchorY: null,
     };
+
+    if (getFireTvProfile().deferStageDuringIntroVideo) {
+      // On Fire TV sticks, free the ~55 MB 1080p hardware MediaCodec H.264 decoder BEFORE
+      // mounting Three.js WebGL + Odysseus GLB so video and 3D never overlap in RAM.
+      releaseVideoHardwareDecoderOnFireTv(introVideoRef.current);
+      introStateRef.current = 'done';
+      setIntroState('done');
+      if (!soundMutedRef.current) {
+        soundscapeRef.current?.startAmbient(false, false);
+      }
+      return;
+    }
+
     stageHandleRef.current?.setCursorSteer(null, null);
     stageHandleRef.current?.resetToIntroFraming();
     introStateRef.current = 'dissolving';
@@ -417,7 +444,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       }
       stageHandleRef.current?.requestRender();
     }, 1100);
-  }, []);
+  }, [releaseVideoHardwareDecoderOnFireTv]);
 
   const handleBeginOdyssey = useCallback(() => {
     if (introStateRef.current !== 'curtain') return;
@@ -435,14 +462,22 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
     const vid = introVideoRef.current;
     if (vid) {
-      vid.currentTime = 0;
+      if (!vid.getAttribute('src')) {
+        vid.src = introVideoSrc;
+        vid.load();
+      }
+      try {
+        vid.currentTime = 0;
+      } catch {
+        // Ignore if metadata still loading
+      }
       vid.muted = soundMutedRef.current;
       void vid.play().catch(() => {
         vid.muted = true;
         void vid.play().catch(() => finishIntro());
       });
     }
-  }, [finishIntro]);
+  }, [finishIntro, introVideoSrc]);
 
   const handleIntroVideoError = useCallback(() => {
     if (!triedCloudFallbackRef.current && introVideoSrc !== CLOUD_FALLBACK_INTRO_VIDEO_URL) {
@@ -485,12 +520,24 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     setIntroState('curtain');
   }, []);
 
+  // Auto-focus "Begin Odyssey" on Fire TV when the Title Curtain is active for instant D-pad Select
+  useEffect(() => {
+    if (introState !== 'curtain' || !getFireTvProfile().isFireTv) return;
+    const raf = window.requestAnimationFrame(() => {
+      beginButtonRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [introState]);
+
   // Whenever the Begin Odyssey curtain mounts (initial load or Replay Film), rewind the preloaded <video> to 0:00
   useEffect(() => {
     const vid = introVideoRef.current;
     if (vid) {
       vid.muted = soundMuted;
       if (introState === 'curtain') {
+        if (!vid.getAttribute('src')) {
+          vid.src = introVideoSrc;
+        }
         vid.pause();
         try {
           vid.currentTime = 0;
@@ -508,7 +555,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         (introState !== 'done' && introState !== 'dissolving') ||
         returnVideoStage === 'playing'
     );
-  }, [soundMuted, introState, returnVideoStage]);
+  }, [soundMuted, introState, returnVideoStage, introVideoSrc]);
 
   const revealReturnSkipTemporarily = useCallback(() => {
     if (returnVideoStageRef.current !== 'playing') return;
@@ -543,11 +590,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     }
     clearBackgroundPausedMarker(returnVideoRef.current);
     returnVideoRef.current?.pause();
+    releaseVideoHardwareDecoderOnFireTv(returnVideoRef.current);
     returnVideoStageRef.current = 'done';
     setReturnVideoStage('done');
     stageHandleRef.current?.requestRender();
     onOdieReturnCompleteRef.current?.();
-  }, []);
+  }, [releaseVideoHardwareDecoderOnFireTv]);
 
   const beginReturnVideoDissolve = useCallback(
     (pauseImmediately = false) => {
@@ -771,7 +819,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   }, [aimedSubjectId]);
 
   useEffect(() => {
-    if (introState !== 'done') return;
+    if (introState !== 'done' || getFireTvProfile().isFireTv) return;
     const timers = GREAT_HALL_ARCHWAYS.map((arch, idx) =>
       window.setTimeout(() => {
         loadSubjectWorldImage(arch.subjectId, 'subtopics');
@@ -782,8 +830,18 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     };
   }, [introState]);
 
-  // Mount Three.js WebGL Great Hall Stage ONCE (`useEffect(..., [])`)
+  const deferWebglForIntro =
+    fireTvProfile.deferStageDuringIntroVideo &&
+    (introState === 'curtain' || introState === 'playing');
+
+  // Mount Three.js WebGL Great Hall Stage ONCE on desktop/mobile (`deferWebglForIntro === false`),
+  // and on Fire TV strictly AFTER the 1080p intro film releases its hardware MediaCodec decoder!
   useEffect(() => {
+    if (deferWebglForIntro) {
+      stageAvatarReadyRef.current = false;
+      setStageAvatarReady(false);
+      return;
+    }
     const mountEl = canvasMountRef.current;
     if (!mountEl) return;
 
@@ -1032,7 +1090,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       handle.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stageRemountKey]);
+  }, [stageRemountKey, deferWebglForIntro]);
 
   const handleEnterSubject = useCallback(
     (subjectId: SubjectId) => {
@@ -2083,7 +2141,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             src={introVideoSrc}
             poster={BUILT_IN_INTRO_POSTER_URL}
             playsInline
-            preload="auto"
+            preload={fireTvProfile.isFireTv && introState === 'curtain' ? 'metadata' : 'auto'}
             onEnded={finishIntro}
             onError={handleIntroVideoError}
             className={`max-h-full w-full object-contain object-center transition-opacity duration-300 [@media(min-aspect-ratio:4/3)]:h-full [@media(min-aspect-ratio:4/3)]:object-cover ${
@@ -2177,6 +2235,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 </p>
 
                 <button
+                  ref={beginButtonRef}
                   type="button"
                   data-start="true"
                   data-testid="begin-odyssey-btn"

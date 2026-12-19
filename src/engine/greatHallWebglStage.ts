@@ -1182,62 +1182,97 @@ export function mountGreatHallWebglStage(
     })
   );
 
-  texLoader.load(hallTextureUrls.limestoneFlagstones, (tex) => {
-    if (disposed) {
-      tex.dispose();
+  const loadHallTexture = (
+    url: string,
+    wrapMode: THREE.Wrapping,
+    onLoaded: (tex: THREE.Texture, sourceImg?: HTMLImageElement) => void
+  ): void => {
+    if (!fireTv.isFireTv) {
+      texLoader.load(url, (tex) => {
+        if (disposed) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = wrapMode;
+        tex.wrapT = wrapMode;
+        tex.anisotropy = maxAniso;
+        onLoaded(tex, tex.image as HTMLImageElement | undefined);
+      });
       return;
     }
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+
+    // Fire TV VRAM diet: downscale 1024-1376px stone/wood photographs onto a 512x512 POT canvas
+    // without mipmaps and release the full-res HTMLImageElement immediately.
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (disposed) {
+        img.src = '';
+        return;
+      }
+      const cap = fireTv.maxHallTexSize;
+      const c = document.createElement('canvas');
+      c.width = cap;
+      c.height = cap;
+      const cx = c.getContext('2d');
+      if (cx) {
+        cx.drawImage(img, 0, 0, cap, cap);
+      }
+      img.src = '';
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = wrapMode;
+      tex.wrapT = wrapMode;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = maxAniso;
+      onLoaded(tex);
+    };
+    img.src = url;
+  };
+
+  loadHallTexture(hallTextureUrls.limestoneFlagstones, THREE.RepeatWrapping, (tex) => {
     tex.repeat.set(5, 21);
-    tex.anisotropy = maxAniso;
     track(tex);
     floorMat.map = tex;
     floorMat.needsUpdate = true;
     requestRender();
   });
 
-  texLoader.load(hallTextureUrls.gothicAshlarStone, (tex) => {
-    if (disposed) {
-      tex.dispose();
-      return;
-    }
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+  loadHallTexture(hallTextureUrls.gothicAshlarStone, THREE.RepeatWrapping, (tex) => {
     tex.repeat.set(2.5, 4.2);
-    tex.anisotropy = maxAniso;
     track(tex);
     pierStoneMat.map = tex;
     pierStoneMat.needsUpdate = true;
 
-    const trimTex = tex.clone();
-    trimTex.repeat.set(1.5, 5);
-    trimTex.needsUpdate = true;
-    track(trimTex);
-    trimStoneMat.map = trimTex;
-    trimStoneMat.needsUpdate = true;
+    if (fireTv.isFireTv) {
+      // Share the single GPU texture across pier, trim, and vault stonework on Fire TV
+      trimStoneMat.map = tex;
+      trimStoneMat.needsUpdate = true;
+      vaultStoneMat.map = tex;
+      vaultStoneMat.needsUpdate = true;
+    } else {
+      const trimTex = tex.clone();
+      trimTex.repeat.set(1.5, 5);
+      trimTex.needsUpdate = true;
+      track(trimTex);
+      trimStoneMat.map = trimTex;
+      trimStoneMat.needsUpdate = true;
 
-    const vaultTex = tex.clone();
-    vaultTex.repeat.set(5, 16);
-    vaultTex.needsUpdate = true;
-    track(vaultTex);
-    vaultStoneMat.map = vaultTex;
-    vaultStoneMat.needsUpdate = true;
+      const vaultTex = tex.clone();
+      vaultTex.repeat.set(5, 16);
+      vaultTex.needsUpdate = true;
+      track(vaultTex);
+      vaultStoneMat.map = vaultTex;
+      vaultStoneMat.needsUpdate = true;
+    }
     requestRender();
   });
 
-  texLoader.load(hallTextureUrls.weatheredOakWood, (tex) => {
-    if (disposed) {
-      tex.dispose();
-      return;
-    }
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+  loadHallTexture(hallTextureUrls.weatheredOakWood, THREE.RepeatWrapping, (tex) => {
     tex.repeat.set(2, 2);
-    tex.anisotropy = maxAniso;
     track(tex);
     englishOakMat.map = tex;
     englishOakMat.needsUpdate = true;
@@ -1277,58 +1312,46 @@ export function mountGreatHallWebglStage(
   };
 
   if (hallTextureUrls.gothicFiligreeStone) {
-    const filImg = new Image();
-    filImg.crossOrigin = 'anonymous';
-    filImg.onload = () => {
-      if (disposed) return;
-      const tex = new THREE.Texture(filImg);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.wrapS = THREE.ClampToEdgeWrapping;
-      tex.wrapT = THREE.ClampToEdgeWrapping;
-      tex.anisotropy = maxAniso;
-      tex.needsUpdate = true;
-      track(tex);
-      filigreeStoneMat.map = tex;
-      if (!isSoftwareGl) {
-        const bTex = buildLuminanceBumpTexture(filImg, 1, 1, THREE.ClampToEdgeWrapping);
-        if (bTex) {
-          track(bTex);
-          filigreeStoneMat.bumpMap = bTex;
-          filigreeStoneMat.bumpScale = 0.088;
+    loadHallTexture(
+      hallTextureUrls.gothicFiligreeStone,
+      THREE.ClampToEdgeWrapping,
+      (tex, srcImg) => {
+        track(tex);
+        filigreeStoneMat.map = tex;
+        if (!isSoftwareGl && !fireTv.isFireTv && srcImg) {
+          const bTex = buildLuminanceBumpTexture(srcImg, 1, 1, THREE.ClampToEdgeWrapping);
+          if (bTex) {
+            track(bTex);
+            filigreeStoneMat.bumpMap = bTex;
+            filigreeStoneMat.bumpScale = 0.088;
+          }
         }
+        filigreeStoneMat.needsUpdate = true;
+        requestRender();
       }
-      filigreeStoneMat.needsUpdate = true;
-      requestRender();
-    };
-    filImg.src = hallTextureUrls.gothicFiligreeStone;
+    );
   }
 
   if (hallTextureUrls.gothicFlutedColumnStone) {
-    const colImg = new Image();
-    colImg.crossOrigin = 'anonymous';
-    colImg.onload = () => {
-      if (disposed) return;
-      const tex = new THREE.Texture(colImg);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(1.5, 2.6);
-      tex.anisotropy = maxAniso;
-      tex.needsUpdate = true;
-      track(tex);
-      flutedPierMat.map = tex;
-      if (!isSoftwareGl) {
-        const bTex = buildLuminanceBumpTexture(colImg, 1.5, 2.6, THREE.RepeatWrapping);
-        if (bTex) {
-          track(bTex);
-          flutedPierMat.bumpMap = bTex;
-          flutedPierMat.bumpScale = 0.072;
+    loadHallTexture(
+      hallTextureUrls.gothicFlutedColumnStone,
+      THREE.RepeatWrapping,
+      (tex, srcImg) => {
+        tex.repeat.set(1.5, 2.6);
+        track(tex);
+        flutedPierMat.map = tex;
+        if (!isSoftwareGl && !fireTv.isFireTv && srcImg) {
+          const bTex = buildLuminanceBumpTexture(srcImg, 1.5, 2.6, THREE.RepeatWrapping);
+          if (bTex) {
+            track(bTex);
+            flutedPierMat.bumpMap = bTex;
+            flutedPierMat.bumpScale = 0.072;
+          }
         }
+        flutedPierMat.needsUpdate = true;
+        requestRender();
       }
-      flutedPierMat.needsUpdate = true;
-      requestRender();
-    };
-    colImg.src = hallTextureUrls.gothicFlutedColumnStone;
+    );
   }
 
   const wroughtIronMat = track(
@@ -1538,6 +1561,9 @@ export function mountGreatHallWebglStage(
       entry.mat.map = richTex;
       entry.mat.emissiveMap = richTex;
       entry.mat.needsUpdate = true;
+    }
+    if (fireTv.isFireTv) {
+      apseImg.src = '';
     }
     requestRender();
   };
@@ -2045,9 +2071,16 @@ export function mountGreatHallWebglStage(
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => {
-        if (disposed) return;
-        const potW = PORTAL_VISTA_CANVAS_W;
-        const potH = PORTAL_VISTA_CANVAS_H;
+        if (disposed) {
+          if (fireTv.isFireTv) img.src = '';
+          return;
+        }
+        const potW = fireTv.isFireTv
+          ? Math.round(PORTAL_VISTA_CANVAS_W * 0.5)
+          : PORTAL_VISTA_CANVAS_W;
+        const potH = fireTv.isFireTv
+          ? Math.round(PORTAL_VISTA_CANVAS_H * 0.5)
+          : PORTAL_VISTA_CANVAS_H;
         const c = document.createElement('canvas');
         c.width = potW;
         c.height = potH;
@@ -2064,7 +2097,7 @@ export function mountGreatHallWebglStage(
             0.5
           );
           cx.imageSmoothingEnabled = true;
-          cx.imageSmoothingQuality = 'high';
+          cx.imageSmoothingQuality = fireTv.isFireTv ? 'medium' : 'high';
           cx.save();
           if (mirror === -1) {
             cx.translate(potW, 0);
@@ -2074,11 +2107,18 @@ export function mountGreatHallWebglStage(
           cx.restore();
           paintSubjectVistaOverlay(cx, arch.subjectId, potW, potH);
         }
+        if (fireTv.isFireTv) {
+          img.src = '';
+        }
         const potTex = new THREE.CanvasTexture(c);
         potTex.colorSpace = THREE.SRGBColorSpace;
         potTex.anisotropy = maxAniso;
         potTex.wrapS = THREE.ClampToEdgeWrapping;
         potTex.wrapT = THREE.ClampToEdgeWrapping;
+        if (fireTv.isFireTv) {
+          potTex.generateMipmaps = false;
+          potTex.minFilter = THREE.LinearFilter;
+        }
         track(potTex);
         vistaTexCache.set(cacheKey, potTex);
         vistaMat.color.setHex(0xffffff);

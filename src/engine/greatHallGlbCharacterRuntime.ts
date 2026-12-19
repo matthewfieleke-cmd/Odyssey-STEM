@@ -114,6 +114,7 @@ import {
   withTimeout,
   type BundledAssetLoadState,
 } from './odysseusV4Release';
+import { getFireTvProfile } from './fireTvProfile';
 
 export type CanTestGesturesMap = Record<Gesture, boolean>;
 export type CanTriggerReviewActionsMap = Record<ReviewAction, boolean>;
@@ -649,6 +650,89 @@ function sanitizeOdysseusV4TemplateScene(root: THREE.Object3D): void {
         applyOdysseusWizardPbrShader(std);
       }
     }
+  });
+}
+
+const FIRE_TV_TEXTURE_SLOTS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'aoMap',
+  'emissiveMap',
+  'alphaMap',
+  'bumpMap',
+] as const;
+
+/**
+ * Strictly on Amazon Fire TV / Fire Stick (`isFireTv === true`), downscales embedded `2048x2048`+
+ * GLB PBR textures to `fireTv.maxAvatarTexSize` (`512` on standard Stick, `1024` on 4K Max),
+ * disables mipmap chains, and closes the original decoded `ImageBitmap`s so ~200+ MB of native
+ * CPU/GPU texture memory is freed immediately. Complete no-op on Desktop and Mobile.
+ */
+function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
+  const fireTv = getFireTvProfile();
+  if (!fireTv.isFireTv || typeof document === 'undefined') return;
+
+  const maxDim = fireTv.maxAvatarTexSize;
+  const seenTextures = new Set<THREE.Texture>();
+
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      const rec = mat as unknown as Record<string, unknown>;
+      for (const slot of FIRE_TV_TEXTURE_SLOTS) {
+        const val = rec[slot];
+        if (val && typeof val === 'object' && (val as THREE.Texture).isTexture) {
+          seenTextures.add(val as THREE.Texture);
+        }
+      }
+    }
+  });
+
+  seenTextures.forEach((tex) => {
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = 1;
+
+    const src = tex.image as
+      | (CanvasImageSource & {
+          width?: number;
+          height?: number;
+          naturalWidth?: number;
+          naturalHeight?: number;
+          close?: () => void;
+        })
+      | null
+      | undefined;
+    if (src) {
+      const srcW = Number(src.naturalWidth || src.width || 0);
+      const srcH = Number(src.naturalHeight || src.height || 0);
+      if (srcW > maxDim || srcH > maxDim) {
+        const scale = maxDim / Math.max(srcW, srcH);
+        const dstW = Math.max(1, Math.round(srcW * scale));
+        const dstH = Math.max(1, Math.round(srcH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = dstW;
+        canvas.height = dstH;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'medium';
+          ctx.drawImage(src, 0, 0, dstW, dstH);
+          tex.image = canvas;
+          try {
+            src.close?.();
+          } catch {
+            // Ignore if image source is not an ImageBitmap
+          }
+        }
+      }
+    }
+    tex.needsUpdate = true;
   });
 }
 
@@ -2822,6 +2906,7 @@ async function parseBundledExplorerTemplateFromBuffer(
   if (contract.isExplorerV4 && !contract.isExplorerV5) {
     sanitizeOdysseusV4TemplateScene(gltf.scene);
   }
+  downscaleTemplateTexturesForFireTv(gltf.scene);
 
   return {
     scene: gltf.scene,

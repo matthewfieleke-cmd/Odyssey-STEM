@@ -739,8 +739,8 @@ export function mountSubjectChamberWebglStage(
       : null;
 
   const domeCanvas = document.createElement('canvas');
-  domeCanvas.width = 2048;
-  domeCanvas.height = 1024;
+  domeCanvas.width = fireTv.isFireTv ? 1024 : 2048;
+  domeCanvas.height = fireTv.isFireTv ? 512 : 1024;
   paintHighCraftSeamless360SubjectDome(domeCanvas, subjectId, palette, readyVista);
 
   const domeTex = trackTex(new THREE.CanvasTexture(domeCanvas));
@@ -748,6 +748,10 @@ export function mountSubjectChamberWebglStage(
   domeTex.wrapS = THREE.RepeatWrapping;
   domeTex.wrapT = THREE.ClampToEdgeWrapping;
   domeTex.anisotropy = maxAniso;
+  if (fireTv.isFireTv) {
+    domeTex.generateMipmaps = false;
+    domeTex.minFilter = THREE.LinearFilter;
+  }
 
   const domeMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -768,8 +772,14 @@ export function mountSubjectChamberWebglStage(
     const vistaImg = new Image();
     vistaImg.crossOrigin = 'anonymous';
     vistaImg.onload = () => {
-      if (disposed) return;
+      if (disposed) {
+        if (fireTv.isFireTv) vistaImg.src = '';
+        return;
+      }
       paintHighCraftSeamless360SubjectDome(domeCanvas, subjectId, palette, vistaImg);
+      if (fireTv.isFireTv) {
+        vistaImg.src = '';
+      }
       domeTex.needsUpdate = true;
       requestRender();
     };
@@ -798,22 +808,52 @@ export function mountSubjectChamberWebglStage(
   );
 
   const texLoader = new THREE.TextureLoader();
-  texLoader.load(hallTextureUrls.limestoneFlagstones, (tex) => {
-    if (disposed) {
-      tex.dispose();
-      return;
-    }
-    trackTex(tex);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(18, 18);
-    tex.anisotropy = maxAniso;
-    floorMat.map = tex;
-    floorMat.color.setHex(0xd4cec2);
-    floorMat.needsUpdate = true;
-    requestRender();
-  });
+  if (fireTv.isFireTv) {
+    const floorImg = new Image();
+    floorImg.crossOrigin = 'anonymous';
+    floorImg.onload = () => {
+      if (disposed) {
+        floorImg.src = '';
+        return;
+      }
+      const cap = fireTv.maxHallTexSize;
+      const c = document.createElement('canvas');
+      c.width = cap;
+      c.height = cap;
+      c.getContext('2d')?.drawImage(floorImg, 0, 0, cap, cap);
+      floorImg.src = '';
+      const tex = trackTex(new THREE.CanvasTexture(c));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(18, 18);
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.anisotropy = maxAniso;
+      floorMat.map = tex;
+      floorMat.color.setHex(0xd4cec2);
+      floorMat.needsUpdate = true;
+      requestRender();
+    };
+    floorImg.src = hallTextureUrls.limestoneFlagstones;
+  } else {
+    texLoader.load(hallTextureUrls.limestoneFlagstones, (tex) => {
+      if (disposed) {
+        tex.dispose();
+        return;
+      }
+      trackTex(tex);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(18, 18);
+      tex.anisotropy = maxAniso;
+      floorMat.map = tex;
+      floorMat.color.setHex(0xd4cec2);
+      floorMat.needsUpdate = true;
+      requestRender();
+    });
+  }
 
   const floorMesh = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(39.5, 64)), floorMat);
   floorMesh.rotation.x = -Math.PI * 0.5;

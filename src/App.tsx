@@ -114,13 +114,6 @@ function OdysseyGameApp({
     return attachGlobalMediaLifecycle();
   }, []);
 
-  // Preload permanent default Odysseus v5-rev3 (with automatic verified v4 fallback) during title curtain / intro film
-  useEffect(() => {
-    void ensureBundledOdysseusV4Loaded(BUILT_IN_ODYSSEUS_V5_MODEL_URL).catch(() => {
-      // Handled by GreatHallView / SubjectChamber3DView transition cover + Retry UI
-    });
-  }, []);
-
   const [progress, setProgress] = useState<UserProgress>(() =>
     loadProgressFromStorage()
   );
@@ -140,6 +133,24 @@ function OdysseyGameApp({
   const [hasVisitedWorldInSession, setHasVisitedWorldInSession] = useState<boolean>(
     () => route.view !== 'home'
   );
+
+  // Preload permanent default Odysseus v5-rev3 (with automatic verified v4 fallback).
+  // On Fire TV, defer this 17 MB download + 6x texture decode while the cold 1080p intro film is active
+  // (unless ?autostart=1 skipped the intro) so hardware MediaCodec never competes with GLB parsing in RAM.
+  useEffect(() => {
+    const fireTv = getFireTvProfile();
+    if (fireTv.deferStageDuringIntroVideo && route.view === 'home' && !hasVisitedWorldInSession) {
+      const search = typeof window !== 'undefined' ? window.location.search || '' : '';
+      const hash = typeof window !== 'undefined' ? window.location.hash || '' : '';
+      const autoStart = search.includes('autostart=1') || hash.includes('autostart=1');
+      if (!autoStart) {
+        return;
+      }
+    }
+    void ensureBundledOdysseusV4Loaded(BUILT_IN_ODYSSEUS_V5_MODEL_URL).catch(() => {
+      // Handled by GreatHallView / SubjectChamber3DView transition cover + Retry UI
+    });
+  }, [route.view, hasVisitedWorldInSession]);
   const [activeOdieReturnMode, setActiveOdieReturnMode] =
     useState<OdieGreatHallReturnMode | null>(null);
   const [lastVisitedSubjectId, setLastVisitedSubjectId] =
@@ -600,6 +611,7 @@ function OdysseyGameApp({
   }
 
   const shouldPrewarmReturnFilm =
+    !getFireTvProfile().isFireTv &&
     (route.view === 'subtopic' || route.view === 'lesson') &&
     isWingGagReturnTrip(loadOdieReturnTripCount() + 1);
 

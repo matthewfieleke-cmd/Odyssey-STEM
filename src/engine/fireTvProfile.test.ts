@@ -17,6 +17,9 @@ test('Desktop Chrome, Safari, and Mobile phones receive untouched full-quality p
   assert.equal(desktopChrome.maxPixelRatio, 2);
   assert.equal(desktopChrome.shadowMapSize, 1024);
   assert.equal(desktopChrome.enableAntialias, true);
+  assert.equal(desktopChrome.maxAvatarTexSize, 2048);
+  assert.equal(desktopChrome.maxHallTexSize, 2048);
+  assert.equal(desktopChrome.deferStageDuringIntroVideo, false);
   assert.equal(desktopChrome.useTvSafeArea, false);
 
   const mobileSafari = resolveFireTvProfile({
@@ -25,6 +28,7 @@ test('Desktop Chrome, Safari, and Mobile phones receive untouched full-quality p
   });
   assert.equal(mobileSafari.isFireTv, false);
   assert.equal(mobileSafari.maxPixelRatio, 2);
+  assert.equal(mobileSafari.deferStageDuringIntroVideo, false);
 });
 
 test('Amazon Fire TV Stick 4K Max (AFTKA / AFTKRT) activates 4K Max TV profile', () => {
@@ -37,7 +41,10 @@ test('Amazon Fire TV Stick 4K Max (AFTKA / AFTKRT) activates 4K Max TV profile',
   assert.equal(maxGen1.tier, 'fire-tv-4k-max');
   assert.equal(maxGen1.maxPixelRatio, 1);
   assert.equal(maxGen1.shadowMapSize, 512);
-  assert.equal(maxGen1.enableAntialias, true);
+  assert.equal(maxGen1.enableAntialias, false);
+  assert.equal(maxGen1.maxAvatarTexSize, 1024);
+  assert.equal(maxGen1.maxHallTexSize, 512);
+  assert.equal(maxGen1.deferStageDuringIntroVideo, true);
   assert.equal(maxGen1.useTvSafeArea, true);
 
   const maxGen2 = resolveFireTvProfile({
@@ -45,6 +52,7 @@ test('Amazon Fire TV Stick 4K Max (AFTKA / AFTKRT) activates 4K Max TV profile',
       'Mozilla/5.0 (Linux; Android 11; AFTKRT Build/RS8110) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
   });
   assert.equal(maxGen2.tier, 'fire-tv-4k-max');
+  assert.equal(maxGen2.deferStageDuringIntroVideo, true);
   assert.equal(maxGen2.useTvSafeArea, true);
 });
 
@@ -57,6 +65,9 @@ test('Standard Fire TV Stick (AFTMM / AFTSS) activates lean standard TV profile'
   assert.equal(stick4kGen1.isFireTv, true);
   assert.equal(stick4kGen1.enableAntialias, false);
   assert.equal(stick4kGen1.maxDynamicTexSize, 512);
+  assert.equal(stick4kGen1.maxAvatarTexSize, 512);
+  assert.equal(stick4kGen1.maxHallTexSize, 512);
+  assert.equal(stick4kGen1.deferStageDuringIntroVideo, true);
 });
 
 test('Explicit ?tv=1 / ?tv=std / ?tv=0 URL overrides work cleanly for desktop preview testing', () => {

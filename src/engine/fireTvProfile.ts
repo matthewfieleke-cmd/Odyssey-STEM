@@ -21,12 +21,18 @@ export interface FireTvProfile {
   maxPixelRatio: number;
   /** Directional shadow map width/height in pixels (`1024` desktop, `512` Fire TV). */
   shadowMapSize: number;
-  /** Whether WebGL MSAA antialiasing is requested (`true` desktop & 4K Max, `false` base Fire Stick). */
+  /** Whether WebGL MSAA antialiasing is requested (`true` desktop/mobile, `false` Fire TV sticks to save ~66 MB 1080p MSAA FBO RAM). */
   enableAntialias: boolean;
-  /** Maximum texture anisotropy (`16` desktop, `4` Fire TV). */
+  /** Maximum texture anisotropy (`16` desktop, `2` Fire TV). */
   maxAnisotropy: number;
   /** Maximum dynamic canvas texture dimension (`1024` desktop, `1024` 4K Max, `512` base Fire Stick). */
   maxDynamicTexSize: number;
+  /** Maximum Odysseus GLB embedded PBR texture dimension (`2048` desktop/mobile untouched, `1024` 4K Max, `512` standard Fire Stick). */
+  maxAvatarTexSize: number;
+  /** Maximum Great Hall / Chamber tiling masonry & wood texture dimension (`2048` desktop/mobile untouched, `512` Fire TV). */
+  maxHallTexSize: number;
+  /** Defer Three.js WebGL stage & 17 MB GLB load until 1080p intro video finishes so MediaCodec never competes with WebGL/GLB in RAM. */
+  deferStageDuringIntroVideo: boolean;
   /** Whether to apply TV overscan safe-area inset margins around HUD chrome. */
   useTvSafeArea: boolean;
 }
@@ -81,6 +87,9 @@ export const DESKTOP_DEFAULT_PROFILE: Readonly<FireTvProfile> = Object.freeze({
   enableAntialias: true,
   maxAnisotropy: 16,
   maxDynamicTexSize: 1024,
+  maxAvatarTexSize: 2048,
+  maxHallTexSize: 2048,
+  deferStageDuringIntroVideo: false,
   useTvSafeArea: false,
 });
 
@@ -89,9 +98,12 @@ export const FIRE_TV_4K_MAX_PROFILE: Readonly<FireTvProfile> = Object.freeze({
   tier: 'fire-tv-4k-max',
   maxPixelRatio: 1,
   shadowMapSize: 512,
-  enableAntialias: true,
-  maxAnisotropy: 4,
+  enableAntialias: false,
+  maxAnisotropy: 2,
   maxDynamicTexSize: 1024,
+  maxAvatarTexSize: 1024,
+  maxHallTexSize: 512,
+  deferStageDuringIntroVideo: true,
   useTvSafeArea: true,
 });
 
@@ -101,8 +113,11 @@ export const FIRE_TV_STANDARD_PROFILE: Readonly<FireTvProfile> = Object.freeze({
   maxPixelRatio: 1,
   shadowMapSize: 512,
   enableAntialias: false,
-  maxAnisotropy: 4,
+  maxAnisotropy: 2,
   maxDynamicTexSize: 512,
+  maxAvatarTexSize: 512,
+  maxHallTexSize: 512,
+  deferStageDuringIntroVideo: true,
   useTvSafeArea: true,
 });
 

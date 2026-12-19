@@ -13,6 +13,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -20,6 +21,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.webkit.ConsoleMessage
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -35,6 +37,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
+
+    companion object {
+        private const val TAG = "OdysseyFireTV"
+    }
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var errorOverlay: LinearLayout
@@ -86,7 +92,14 @@ class MainActivity : Activity() {
             overScrollMode = View.OVER_SCROLL_NEVER
             isHorizontalScrollBarEnabled = false
             isVerticalScrollBarEnabled = false
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            // IMPORTANT: Do NOT set LAYER_TYPE_HARDWARE on WebView.
+            // Window-level android:hardwareAccelerated="true" already accelerates WebGL & HTML5 <video>
+            // SurfaceTexture overlays directly; forcing LAYER_TYPE_HARDWARE allocates a redundant full-screen
+            // GPU offscreen FBO texture and blacks out hardware MediaCodec video surfaces on Fire OS.
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
         }
 
         wv.settings.apply {
@@ -136,6 +149,16 @@ class MainActivity : Activity() {
             override fun onPermissionRequest(request: PermissionRequest?) {
                 // Odyssey requires no camera or microphone permissions on Fire TV
                 request?.deny()
+            }
+
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                if (BuildConfig.DEBUG && consoleMessage != null) {
+                    Log.d(
+                        TAG,
+                        "[JS ${consoleMessage.messageLevel()}] ${consoleMessage.message()} (${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})"
+                    )
+                }
+                return super.onConsoleMessage(consoleMessage)
             }
         }
 
@@ -234,9 +257,26 @@ class MainActivity : Activity() {
             view: WebView?,
             detail: RenderProcessGoneDetail?
         ): Boolean {
-            runOnUiThread {
-                mountWebView()
-                loadApp()
+            Log.e(
+                TAG,
+                "WebView render process gone (didCrash=${detail?.didCrash()}, priorityAtExit=${detail?.rendererPriorityAtExit()})"
+            )
+            if (view != null) {
+                (view.parent as? ViewGroup)?.removeView(view)
+                if (webView === view) {
+                    webView = null
+                }
+                try {
+                    view.destroy()
+                } catch (_: Throwable) {
+                    // Ignore teardown errors on already-terminated renderer view
+                }
+            }
+            rootContainer.post {
+                if (!isFinishing && !isDestroyed) {
+                    mountWebView()
+                    loadApp()
+                }
             }
             return true
         }
@@ -503,10 +543,25 @@ class MainActivity : Activity() {
     private fun destroyWebView() {
         webView?.let { wv ->
             (wv.parent as? ViewGroup)?.removeView(wv)
-            wv.stopLoading()
-            wv.destroy()
+            try {
+                wv.stopLoading()
+            } catch (_: Throwable) {
+                // Ignore
+            }
+            try {
+                wv.destroy()
+            } catch (_: Throwable) {
+                // Ignore
+            }
         }
         webView = null
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (BuildConfig.DEBUG) {
+            Log.w(TAG, "onTrimMemory(level=$level)")
+        }
     }
 
     override fun onDestroy() {

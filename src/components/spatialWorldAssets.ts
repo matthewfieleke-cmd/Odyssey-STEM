@@ -6,6 +6,7 @@
  * Kept separate from pure `src/engine/*` modules so Node unit tests never import `.jpg` binaries.
  */
 import type { SubjectId } from '../types/curriculum';
+import { getFireTvProfile } from '../engine/fireTvProfile';
 import hallLimestoneFlagstonesImg from '../assets/images/hall_limestone_flagstones_1797172413368.jpg';
 import hallGothicAshlarStoneImg from '../assets/images/hall_gothic_ashlar_stone_1797172411983.jpg';
 import hallWeatheredOakWoodImg from '../assets/images/hall_weathered_oak_wood_1797172414723.jpg';
@@ -166,6 +167,18 @@ export function loadSubjectWorldImage(
       cached.addEventListener('load', () => onReady(cached), { once: true });
     }
     return null;
+  }
+
+  // On Fire TV sticks, keep at most 2 decoded world panoramas resident in RAM at once
+  if (getFireTvProfile().isFireTv && decodedWorldCache.size >= 2) {
+    const oldestKey = decodedWorldCache.keys().next().value;
+    if (oldestKey) {
+      const evicted = decodedWorldCache.get(oldestKey);
+      decodedWorldCache.delete(oldestKey);
+      if (evicted) {
+        evicted.src = '';
+      }
+    }
   }
 
   const img = new Image();
