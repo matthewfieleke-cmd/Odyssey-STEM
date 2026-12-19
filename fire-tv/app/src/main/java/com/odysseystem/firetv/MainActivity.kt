@@ -138,73 +138,94 @@ class MainActivity : Activity() {
             }
         }
 
-        wv.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): Boolean {
-                val uri = request?.url ?: return false
-                return handleUriNavigation(uri)
-            }
-
-            @Deprecated("Deprecated in Java")
-            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-                if (url.isNullOrBlank()) return false
-                return handleUriNavigation(Uri.parse(url))
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                if (!pageLoadFailed) {
-                    errorOverlay.visibility = View.GONE
-                    view?.visibility = View.VISIBLE
-                    view?.requestFocus()
-                }
-            }
-
-            override fun onReceivedError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                error: WebResourceError?
-            ) {
-                super.onReceivedError(view, request, error)
-                if (request?.isForMainFrame == true) {
-                    val desc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        error?.description?.toString()
-                    } else {
-                        null
-                    }
-                    showOfflineOverlay(desc)
-                }
-            }
-
-            override fun onReceivedHttpError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                errorResponse: WebResourceResponse?
-            ) {
-                super.onReceivedHttpError(view, request, errorResponse)
-                if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 200) >= 400) {
-                    showOfflineOverlay("Server returned HTTP ${errorResponse?.statusCode}.")
-                }
-            }
-
-            override fun onRenderProcessGone(
-                view: WebView?,
-                detail: RenderProcessGoneDetail?
-            ): Boolean {
-                // Recover gracefully if Fire Stick reclaims the renderer process under memory pressure
-                runOnUiThread {
-                    mountWebView()
-                    loadApp()
-                }
-                return true
-            }
+        wv.webViewClient = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Api26OdysseyWebViewClient()
+        } else {
+            OdysseyWebViewClient()
         }
 
         rootContainer.addView(wv, 0)
         webView = wv
         wv.requestFocus()
+    }
+
+    private open inner class OdysseyWebViewClient : WebViewClient() {
+        override fun shouldOverrideUrlLoading(
+            view: WebView?,
+            request: WebResourceRequest?
+        ): Boolean {
+            val uri = request?.url ?: return false
+            return handleUriNavigation(uri)
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+            if (url.isNullOrBlank()) return false
+            return handleUriNavigation(Uri.parse(url))
+        }
+
+        override fun onPageFinished(view: WebView?, url: String?) {
+            super.onPageFinished(view, url)
+            if (!pageLoadFailed) {
+                errorOverlay.visibility = View.GONE
+                view?.visibility = View.VISIBLE
+                view?.requestFocus()
+            }
+        }
+
+        override fun onReceivedError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            error: WebResourceError?
+        ) {
+            super.onReceivedError(view, request, error)
+            if (request?.isForMainFrame == true) {
+                val desc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    error?.description?.toString()
+                } else {
+                    null
+                }
+                showOfflineOverlay(desc)
+            }
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onReceivedError(
+            view: WebView?,
+            errorCode: Int,
+            description: String?,
+            failingUrl: String?
+        ) {
+            super.onReceivedError(view, errorCode, description, failingUrl)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                showOfflineOverlay(description)
+            }
+        }
+
+        override fun onReceivedHttpError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            errorResponse: WebResourceResponse?
+        ) {
+            super.onReceivedHttpError(view, request, errorResponse)
+            if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 200) >= 400) {
+                showOfflineOverlay("Server returned HTTP ${errorResponse?.statusCode}.")
+            }
+        }
+    }
+
+    @android.annotation.TargetApi(Build.VERSION_CODES.O)
+    private inner class Api26OdysseyWebViewClient : OdysseyWebViewClient() {
+        override fun onRenderProcessGone(
+            view: WebView?,
+            detail: RenderProcessGoneDetail?
+        ): Boolean {
+            runOnUiThread {
+                mountWebView()
+                loadApp()
+            }
+            return true
+        }
     }
 
     private fun handleUriNavigation(uri: Uri): Boolean {

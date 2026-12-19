@@ -3,7 +3,21 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
-def hostedAppUrl = System.getenv("ODYSSEY_APP_URL") ?: "https://matthewfieleke-cmd.github.io/Odyssey-STEM/"
+def rawHostedUrl = System.getenv("ODYSSEY_APP_URL")
+def hostedAppUrl = (rawHostedUrl && !rawHostedUrl.trim().isEmpty())
+    ? rawHostedUrl.trim()
+    : "https://matthewfieleke-cmd.github.io/Odyssey-STEM/"
+
+def rawVersionCode = System.getenv("ANDROID_VERSION_CODE")
+def resolvedVersionCode = (rawVersionCode && rawVersionCode.trim().isInteger())
+    ? rawVersionCode.trim().toInteger()
+    : 1
+
+def rawVersionName = System.getenv("ANDROID_VERSION_NAME")
+def resolvedVersionName = (rawVersionName && !rawVersionName.trim().isEmpty())
+    ? rawVersionName.trim()
+    : "1.0.0"
+
 def keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 def keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 def keyAliasName = System.getenv("ANDROID_KEY_ALIAS")
@@ -11,55 +25,52 @@ def keyPasswordValue = System.getenv("ANDROID_KEY_PASSWORD")
 def hasReleaseSigning = keystorePath && keystorePassword && keyAliasName && keyPasswordValue && file(keystorePath).exists()
 
 android {
-    namespace 'com.odysseystem.firetv'
-    compileSdk 35
+    namespace = 'com.odysseystem.firetv'
+    compileSdk = 35
 
     defaultConfig {
-        applicationId "com.odysseystem.firetv"
-        minSdk 22
-        targetSdk 35
-        versionCode (System.getenv("ANDROID_VERSION_CODE")?.toInteger() ?: 1)
-        versionName (System.getenv("ANDROID_VERSION_NAME") ?: "1.0.0")
+        applicationId = "com.odysseystem.firetv"
+        minSdk = 22
+        targetSdk = 35
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
 
-        androidResources {
-            localeFilters += ["en"]
-        }
         buildConfigField "String", "HOSTED_APP_URL", "\"${hostedAppUrl}\""
     }
 
     signingConfigs {
         if (hasReleaseSigning) {
             release {
-                storeFile file(keystorePath)
-                storePassword keystorePassword
-                keyAlias keyAliasName
-                keyPassword keyPasswordValue
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                keyAlias = keyAliasName
+                keyPassword = keyPasswordValue
             }
         }
     }
 
     buildTypes {
         release {
-            minifyEnabled false
-            shrinkResources false
+            minifyEnabled = false
+            shrinkResources = false
             if (hasReleaseSigning) {
-                signingConfig signingConfigs.release
+                signingConfig = signingConfigs.release
             }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
-            applicationIdSuffix ".debug"
-            debuggable true
+            applicationIdSuffix = ".debug"
+            debuggable = true
         }
     }
 
     buildFeatures {
-        buildConfig true
+        buildConfig = true
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     kotlinOptions {
