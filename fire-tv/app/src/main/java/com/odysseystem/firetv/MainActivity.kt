@@ -1,0 +1,469 @@
+package com.odysseystem.firetv
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+
+class MainActivity : Activity() {
+
+    private lateinit var rootContainer: FrameLayout
+    private lateinit var errorOverlay: LinearLayout
+    private lateinit var errorMessageView: TextView
+    private lateinit var retryButton: Button
+    private var webView: WebView? = null
+
+    private var customFullscreenView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var exitDialog: AlertDialog? = null
+
+    private val hostedUrl: String = BuildConfig.HOSTED_APP_URL
+    private val allowedHost: String? by lazy { Uri.parse(hostedUrl).host?.lowercase() }
+    private var pageLoadFailed: Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applyImmersiveFullscreen()
+
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0D0A07"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        buildErrorOverlay()
+        setContentView(rootContainer)
+
+        mountWebView()
+        loadApp()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun mountWebView() {
+        destroyWebView()
+
+        val wv = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#0D0A07"))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            isFocusable = true
+            isFocusableInTouchMode = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isHorizontalScrollBarEnabled = false
+            isVerticalScrollBarEnabled = false
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
+
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            @Suppress("DEPRECATION")
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            cacheMode = WebSettings.LOAD_DEFAULT
+            userAgentString = "$userAgentString OdysseyFireTV/1.0"
+        }
+
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (view == null) {
+                    callback?.onCustomViewHidden()
+                    return
+                }
+                if (customFullscreenView != null) {
+                    onHideCustomView()
+                }
+                customFullscreenView = view
+                customViewCallback = callback
+                rootContainer.addView(
+                    view,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+                webView?.visibility = View.GONE
+                applyImmersiveFullscreen()
+            }
+
+            override fun onHideCustomView() {
+                hideCustomFullscreenView()
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                // Odyssey requires no camera or microphone permissions on Fire TV
+                request?.deny()
+            }
+        }
+
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val uri = request?.url ?: return false
+                return handleUriNavigation(uri)
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                if (url.isNullOrBlank()) return false
+                return handleUriNavigation(Uri.parse(url))
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (!pageLoadFailed) {
+                    errorOverlay.visibility = View.GONE
+                    view?.visibility = View.VISIBLE
+                    view?.requestFocus()
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true) {
+                    val desc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        error?.description?.toString()
+                    } else {
+                        null
+                    }
+                    showOfflineOverlay(desc)
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 200) >= 400) {
+                    showOfflineOverlay("Server returned HTTP ${errorResponse?.statusCode}.")
+                }
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean {
+                // Recover gracefully if Fire Stick reclaims the renderer process under memory pressure
+                runOnUiThread {
+                    mountWebView()
+                    loadApp()
+                }
+                return true
+            }
+        }
+
+        rootContainer.addView(wv, 0)
+        webView = wv
+        wv.requestFocus()
+    }
+
+    private fun handleUriNavigation(uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme == "about" || scheme == "data" || scheme == "blob") {
+            return false
+        }
+        val host = uri.host?.lowercase()
+        val sameHost = allowedHost != null && host == allowedHost
+        if (scheme == "https" && sameHost) {
+            return false
+        }
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+            true
+        } catch (_: ActivityNotFoundException) {
+            true
+        }
+    }
+
+    private fun loadApp() {
+        pageLoadFailed = false
+        if (!isNetworkAvailable()) {
+            showOfflineOverlay(getString(R.string.offline_message))
+            return
+        }
+        errorOverlay.visibility = View.GONE
+        webView?.visibility = View.VISIBLE
+        webView?.loadUrl(hostedUrl)
+        webView?.requestFocus()
+    }
+
+    private fun buildErrorOverlay() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#0D0A07"))
+            setPadding(96, 64, 96, 64)
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val title = TextView(this).apply {
+            text = getString(R.string.offline_title)
+            setTextColor(Color.parseColor("#FBF6EA"))
+            textSize = 28f
+            typeface = Typeface.SERIF
+            gravity = Gravity.CENTER
+        }
+
+        errorMessageView = TextView(this).apply {
+            text = getString(R.string.offline_message)
+            setTextColor(Color.parseColor("#C2B8A6"))
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(0, 20, 0, 40)
+        }
+
+        retryButton = Button(this).apply {
+            text = getString(R.string.retry_label)
+            setTextColor(Color.parseColor("#FBF6EA"))
+            setBackgroundColor(Color.parseColor("#1A5653"))
+            textSize = 18f
+            setPadding(64, 24, 64, 24)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnClickListener { loadApp() }
+        }
+
+        panel.addView(title)
+        panel.addView(errorMessageView)
+        panel.addView(retryButton)
+        errorOverlay = panel
+        rootContainer.addView(panel)
+    }
+
+    private fun showOfflineOverlay(detail: String?) {
+        pageLoadFailed = true
+        runOnUiThread {
+            webView?.visibility = View.INVISIBLE
+            errorMessageView.text = if (!detail.isNullOrBlank()) {
+                "${getString(R.string.offline_message)}\n\n$detail"
+            } else {
+                getString(R.string.offline_message)
+            }
+            errorOverlay.visibility = View.VISIBLE
+            retryButton.requestFocus()
+        }
+    }
+
+    private fun isNetworkAvailable(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } else {
+            @Suppress("DEPRECATION")
+            cm.activeNetworkInfo?.isConnected == true
+        }
+    }
+
+    private fun hideCustomFullscreenView() {
+        customFullscreenView?.let { rootContainer.removeView(it) }
+        customFullscreenView = null
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+        webView?.visibility = View.VISIBLE
+        webView?.requestFocus()
+        applyImmersiveFullscreen()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                handleBackAction()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        handleBackAction()
+    }
+
+    private fun handleBackAction() {
+        if (customFullscreenView != null) {
+            hideCustomFullscreenView()
+            return
+        }
+        val wv = webView
+        if (wv == null || errorOverlay.visibility == View.VISIBLE) {
+            promptExitDialog()
+            return
+        }
+        // Let Odyssey close open dialogs, lessons, or Subject Chambers cleanly first
+        val probeJs = """
+            (function() {
+              var hasDialog = !!document.querySelector('[role="dialog"], [aria-modal="true"]');
+              var h = (window.location.hash || '').replace(/^#/, '');
+              var inSubRoute = h.length > 1 && h !== '/' && h !== '/hall';
+              var inIntro = document.body && document.body.dataset.state === 'playing' &&
+                !!document.querySelector('[data-testid="skip-hall-intro-btn"]');
+              if (hasDialog || inSubRoute || inIntro) {
+                var ev = new KeyboardEvent('keydown', {
+                  key: 'Escape',
+                  code: 'Escape',
+                  keyCode: 27,
+                  which: 27,
+                  bubbles: true,
+                  cancelable: true
+                });
+                window.dispatchEvent(ev);
+                document.dispatchEvent(ev);
+                return 'handled';
+              }
+              return 'root';
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(probeJs) { result ->
+            runOnUiThread {
+                val clean = result?.trim('"')
+                if (clean == "handled") {
+                    return@runOnUiThread
+                }
+                if (wv.canGoBack()) {
+                    wv.goBack()
+                } else {
+                    promptExitDialog()
+                }
+            }
+        }
+    }
+
+    private fun promptExitDialog() {
+        if (exitDialog?.isShowing == true) return
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(R.string.exit_title)
+            .setMessage(R.string.exit_message)
+            .setNegativeButton(R.string.exit_cancel) { d, _ -> d.dismiss() }
+            .setPositiveButton(R.string.exit_confirm) { _, _ -> finish() }
+            .create()
+        exitDialog = dialog
+        dialog.show()
+        // Default focus to "Keep Exploring" for accidental Back presses on Fire TV remote
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.requestFocus()
+    }
+
+    private fun applyImmersiveFullscreen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    or View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                )
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveFullscreen()
+        }
+    }
+
+    override fun onPause() {
+        // Required for Amazon Appstore: pressing Home must immediately silence audio & pause videos
+        webView?.evaluateJavascript(
+            """
+            (function() {
+              document.querySelectorAll('video, audio').forEach(function(m) {
+                try { m.pause(); } catch (e) {}
+              });
+            })();
+            """.trimIndent(),
+            null
+        )
+        webView?.onPause()
+        webView?.pauseTimers()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyImmersiveFullscreen()
+        webView?.resumeTimers()
+        webView?.onResume()
+        webView?.requestFocus()
+    }
+
+    private fun destroyWebView() {
+        webView?.let { wv ->
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.stopLoading()
+            wv.destroy()
+        }
+        webView = null
+    }
+
+    override fun onDestroy() {
+        exitDialog?.dismiss()
+        exitDialog = null
+        destroyWebView()
+        super.onDestroy()
+    }
+}

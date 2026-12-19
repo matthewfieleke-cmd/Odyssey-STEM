@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Odyssey</string>
+    <string name="offline_title">Unable to reach Odyssey</string>
+    <string name="offline_message">Check your Fire TV Wi-Fi connection and press Select to try again.</string>
+    <string name="retry_label">Retry</string>
+    <string name="exit_title">Exit Odyssey?</string>
+    <string name="exit_message">Your lesson progress is saved automatically on this device.</string>
+    <string name="exit_confirm">Exit</string>
+    <string name="exit_cancel">Keep Exploring</string>
+</resources>

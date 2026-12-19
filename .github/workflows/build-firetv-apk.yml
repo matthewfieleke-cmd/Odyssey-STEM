@@ -1,0 +1,97 @@
+name: Build Fire TV APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Hosted HTTPS URL loaded by the Fire TV WebView"
+        required: false
+        default: "https://matthewfieleke-cmd.github.io/Odyssey-STEM/"
+      version_code:
+        description: "Android versionCode (increment for every Appstore update)"
+        required: false
+        default: "1"
+      version_name:
+        description: "Android versionName shown on Amazon Appstore"
+        required: false
+        default: "1.0.0"
+
+jobs:
+  build-firetv-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fire-tv
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK (API 35)
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 35 platform and build-tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Decode release keystore (if configured in repository secrets)
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/odyssey-firetv-release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$RUNNER_TEMP/odyssey-firetv-release.jks" >> "$GITHUB_OUTPUT"
+            echo "Release signing configured."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "No release keystore secrets found; building sideload-ready debug APK."
+          fi
+
+      - name: Build Fire TV APK
+        env:
+          ODYSSEY_APP_URL: ${{ github.event.inputs.app_url || 'https://matthewfieleke-cmd.github.io/Odyssey-STEM/' }}
+          ANDROID_VERSION_CODE: ${{ github.event.inputs.version_code || '1' }}
+          ANDROID_VERSION_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
+          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+            gradle assembleRelease --no-daemon --stacktrace
+          else
+            gradle assembleDebug --no-daemon --stacktrace
+          fi
+
+      - name: Upload signed release APK (Amazon Appstore ready)
+        if: steps.keystore.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: odyssey-firetv-release-apk
+          path: fire-tv/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload debug APK (Fire Stick sideload testing)
+        if: steps.keystore.outputs.signed != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: odyssey-firetv-debug-apk
+          path: fire-tv/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
