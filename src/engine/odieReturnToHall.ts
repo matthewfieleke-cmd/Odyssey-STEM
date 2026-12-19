@@ -48,14 +48,38 @@ export const RETURN_VIDEO_DISSOLVE_START_SEC = 18.65;
 /** Duration (ms) of the smooth video-to-3D mid-stride cross-dissolve. */
 export const RETURN_VIDEO_DISSOLVE_DURATION_MS = 1250;
 
-/** Forward center-aisle walking distance (meters) engaged during return handoff (`-6.0 -> -8.85`). */
+/** Forward center-aisle auto-walk starting pace (model m/s) for unhurried first steps out of return. */
+export const RETURN_AUTO_WALK_START_PACE_MPS = 0.48;
+
+/** Forward center-aisle auto-walk steady cruise pace (model m/s) until the player takes over. */
+export const RETURN_AUTO_WALK_CRUISE_PACE_MPS = 0.84;
+
+/** Ramp duration (seconds) easing from slow first steps into the steady stroll down the Great Hall. */
+export const RETURN_AUTO_WALK_RAMP_SEC = 3.0;
+
+/** Forward center-aisle fallback distance (meters) when legacy non-v4 rigs engage return walk. */
 export const RETURN_MOMENTUM_WALK_DISTANCE_M = 2.85;
 
 /** Duration (seconds) of the fast 4-in-5 live 3D Odie swoop -> vortex -> walking Odysseus sequence. */
 export const LIVE_3D_HALL_RETURN_DURATION_SEC = 1.58;
 
-/** Forward center-aisle walking distance (meters) engaged at the end of the 4-in-5 live 3D return. */
+/** Forward center-aisle fallback distance (meters) for legacy non-v4 rigs after 4-in-5 live 3D return. */
 export const LIVE_3D_RETURN_WALK_DISTANCE_M = 2.65;
+
+/**
+ * Computes Odysseus's slow, unhurried auto-walk pace (model m/s) after either the 1-in-5 wing-gag
+ * film cross-dissolve or the 4-in-5 live 3D vortex materialization:
+ *   • Begins gently at `0.48` model m/s for the first couple of steps
+ *   • Ramps smoothly via quintic easing over `3.0s` to a calm `0.84` model m/s stroll
+ *   • Holds steady until the player takes over or Odysseus reaches the far end of the Great Hall
+ */
+export function sampleReturnAutoWalkPaceMps(elapsedSec: number): number {
+  if (!Number.isFinite(elapsedSec) || elapsedSec <= 0) {
+    return RETURN_AUTO_WALK_START_PACE_MPS;
+  }
+  const u = smootherstep01(elapsedSec / RETURN_AUTO_WALK_RAMP_SEC);
+  return lerpHall(RETURN_AUTO_WALK_START_PACE_MPS, RETURN_AUTO_WALK_CRUISE_PACE_MPS, u);
+}
 
 let memoryFallbackTripCount = 0;
 

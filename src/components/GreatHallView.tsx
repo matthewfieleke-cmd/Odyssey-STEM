@@ -203,6 +203,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const returnWalkStartedRef = useRef(false);
   const returnDissolveStartedRef = useRef(false);
   const returnSkipHoverPinnedRef = useRef(false);
+  const [returnVideoFirstFrameReady, setReturnVideoFirstFrameReady] = useState(false);
+  const returnVideoFirstFrameReadyRef = useRef(false);
+  returnVideoFirstFrameReadyRef.current = returnVideoFirstFrameReady;
+  const returnVideoReadyFallbackRef = useRef<number>(0);
+  const returnVideoFrameWaitCancelRef = useRef<(() => void) | null>(null);
   const [returnSkipVisible, setReturnSkipVisible] = useState(false);
   const [returnVideoSrc, setReturnVideoSrc] = useState<string>(
     BUILT_IN_RETURN_TO_PLAY_VIDEO_URL
@@ -530,6 +535,20 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     }
   }, []);
 
+  const completeReturnVideoPlayback = useCallback(() => {
+    if (returnVideoStageRef.current === 'done') return;
+    if (returnDissolveTimerRef.current) {
+      window.clearTimeout(returnDissolveTimerRef.current);
+      returnDissolveTimerRef.current = 0;
+    }
+    clearBackgroundPausedMarker(returnVideoRef.current);
+    returnVideoRef.current?.pause();
+    returnVideoStageRef.current = 'done';
+    setReturnVideoStage('done');
+    stageHandleRef.current?.requestRender();
+    onOdieReturnCompleteRef.current?.();
+  }, []);
+
   const beginReturnVideoDissolve = useCallback(
     (pauseImmediately = false) => {
       if (returnDissolveStartedRef.current || returnVideoStageRef.current === 'done') return;
@@ -552,16 +571,16 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       if (returnDissolveTimerRef.current) {
         window.clearTimeout(returnDissolveTimerRef.current);
       }
+      // When dissolving normally (not skipped), wait for `onEnded` so the final score decay rings
+      // cleanly to silence instead of pausing mid-chord at 19.90s; safety fallback closes at +2400ms.
+      const maxHoldMs = pauseImmediately
+        ? RETURN_VIDEO_DISSOLVE_DURATION_MS
+        : Math.max(RETURN_VIDEO_DISSOLVE_DURATION_MS + 1150, 2400);
       returnDissolveTimerRef.current = window.setTimeout(() => {
-        clearBackgroundPausedMarker(returnVideoRef.current);
-        returnVideoRef.current?.pause();
-        returnVideoStageRef.current = 'done';
-        setReturnVideoStage('done');
-        stageHandleRef.current?.requestRender();
-        onOdieReturnCompleteRef.current?.();
-      }, RETURN_VIDEO_DISSOLVE_DURATION_MS);
+        completeReturnVideoPlayback();
+      }, maxHoldMs);
     },
-    [triggerReturn3DMomentumWalk]
+    [triggerReturn3DMomentumWalk, completeReturnVideoPlayback]
   );
 
   const handleReturnVideoError = useCallback(() => {
@@ -620,11 +639,33 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     if (odieReturnMode === 'wing-gag-video') {
       returnWalkStartedRef.current = false;
       returnDissolveStartedRef.current = false;
+      returnVideoFirstFrameReadyRef.current = false;
+      setReturnVideoFirstFrameReady(false);
       returnVideoStageRef.current = 'playing';
       setReturnVideoStage('playing');
       setReturnSkipVisible(false);
+      if (returnPortalVeilRef.current) {
+        returnPortalVeilRef.current.style.opacity = '1';
+      }
       stageHandleRef.current?.resetToIntroFraming();
       stageHandleRef.current?.setAvatarBusy(true);
+
+      if (returnVideoFrameWaitCancelRef.current) {
+        returnVideoFrameWaitCancelRef.current();
+        returnVideoFrameWaitCancelRef.current = null;
+      }
+      if (returnVideoReadyFallbackRef.current) {
+        window.clearTimeout(returnVideoReadyFallbackRef.current);
+      }
+      returnVideoReadyFallbackRef.current = window.setTimeout(() => {
+        if (returnVideoStageRef.current === 'playing' && !returnVideoFirstFrameReadyRef.current) {
+          returnVideoFirstFrameReadyRef.current = true;
+          setReturnVideoFirstFrameReady(true);
+          if (returnPortalVeilRef.current) {
+            returnPortalVeilRef.current.style.opacity = '0';
+          }
+        }
+      }, 1400);
 
       const vid = returnVideoRef.current;
       if (vid) {
@@ -698,6 +739,13 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       }
       if (returnDissolveTimerRef.current) {
         window.clearTimeout(returnDissolveTimerRef.current);
+      }
+      if (returnVideoFrameWaitCancelRef.current) {
+        returnVideoFrameWaitCancelRef.current();
+        returnVideoFrameWaitCancelRef.current = null;
+      }
+      if (returnVideoReadyFallbackRef.current) {
+        window.clearTimeout(returnVideoReadyFallbackRef.current);
       }
       soundscapeRef.current?.stopAmbient();
     };
@@ -776,6 +824,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         rootRef.current.dataset.avatarReady = tel.avatarReady ? 'true' : 'false';
         rootRef.current.dataset.avatarV4 = tel.isV4Active ? 'true' : 'false';
         rootRef.current.dataset.live3dReturn = tel.live3DReturnActive ? 'true' : 'false';
+        rootRef.current.dataset.returnAutowalk = tel.returnAutoWalkActive ? 'true' : 'false';
         if (import.meta.env.DEV && devHallGlbTestActiveRef.current) {
           rootRef.current.dataset.hallGlbVisual = tel.devGlb?.activeVisual ?? 'original';
           rootRef.current.dataset.hallGlbFallback = tel.devGlb?.fallbackReason ?? 'none';
@@ -838,7 +887,15 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         thresholdFadeRef.current.style.opacity = tel.crossingBloom01.toFixed(3);
       }
       if (returnPortalVeilRef.current) {
-        returnPortalVeilRef.current.style.opacity = (tel.returnPortalVeilAlpha01 ?? 0).toFixed(3);
+        if (returnVideoStageRef.current === 'playing') {
+          returnPortalVeilRef.current.style.opacity = returnVideoFirstFrameReadyRef.current
+            ? '0'
+            : '1';
+        } else if (returnVideoStageRef.current === 'dissolving') {
+          returnPortalVeilRef.current.style.opacity = '0';
+        } else {
+          returnPortalVeilRef.current.style.opacity = (tel.returnPortalVeilAlpha01 ?? 0).toFixed(3);
+        }
       }
 
       // 3. Dispatch room entry once Odysseus crosses the open Gothic portal threshold
@@ -1126,6 +1183,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     }
     if (introStateRef.current === 'dissolving') return;
     wakeHud();
+    stageHandleRef.current?.cancelReturnAutoWalk();
     stageHandleRef.current?.setCursorSteer(null, null);
     dragRef.current = {
       pointerId: e.pointerId,
@@ -1367,6 +1425,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       if (moveCodes.includes(e.code)) {
         e.preventDefault();
         wakeHud();
+        stageHandleRef.current?.cancelReturnAutoWalk();
         unlockHallSoundscape();
         keysDown.add(e.code);
         if (!keyRafId) {
@@ -1653,6 +1712,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       data-intro-state={introState}
       data-return-mode={odieReturnMode ?? 'none'}
       data-return-video-stage={returnVideoStage}
+      data-return-video-ready={returnVideoFirstFrameReady ? 'true' : 'false'}
       data-hud-awake={hudAwake ? 'true' : 'false'}
       data-active-bay={activeBayIndex}
       data-aimed-subject={aimedSubjectId ?? 'none'}
@@ -2223,8 +2283,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             opacity: returnVideoStage === 'dissolving' ? 0 : 1,
             transition: `opacity ${RETURN_VIDEO_DISSOLVE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
             pointerEvents: returnVideoStage === 'dissolving' ? 'none' : 'auto',
+            background:
+              returnVideoStage === 'playing' && !returnVideoFirstFrameReady
+                ? 'radial-gradient(circle at 46% 44%, #FFFAEC 0%, #F8E1AC 46%, #E8C076 80%, #D6A65E 100%)'
+                : 'transparent',
           }}
-          className="absolute inset-0 z-45 flex items-center justify-center bg-[radial-gradient(circle_at_50%_50%,#1F1811_0%,#090705_78%)]"
+          className="absolute inset-0 z-45 flex items-center justify-center"
         >
           <video
             ref={returnVideoRef}
@@ -2232,6 +2296,47 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             src={returnVideoSrc}
             playsInline
             preload="auto"
+            onPlaying={(e) => {
+              if (returnVideoFirstFrameReadyRef.current) return;
+              const vid = e.currentTarget as HTMLVideoElement & {
+                requestVideoFrameCallback?: (cb: () => void) => number;
+                cancelVideoFrameCallback?: (handle: number) => void;
+              };
+              const revealVideo = () => {
+                returnVideoFrameWaitCancelRef.current = null;
+                if (returnVideoFirstFrameReadyRef.current) return;
+                if (returnVideoReadyFallbackRef.current) {
+                  window.clearTimeout(returnVideoReadyFallbackRef.current);
+                  returnVideoReadyFallbackRef.current = 0;
+                }
+                returnVideoFirstFrameReadyRef.current = true;
+                setReturnVideoFirstFrameReady(true);
+                if (returnPortalVeilRef.current) {
+                  returnPortalVeilRef.current.style.opacity = '0';
+                }
+              };
+              if (returnVideoFrameWaitCancelRef.current) {
+                returnVideoFrameWaitCancelRef.current();
+                returnVideoFrameWaitCancelRef.current = null;
+              }
+              if (typeof vid.requestVideoFrameCallback === 'function') {
+                const handle = vid.requestVideoFrameCallback(revealVideo);
+                returnVideoFrameWaitCancelRef.current = () => {
+                  vid.cancelVideoFrameCallback?.(handle);
+                };
+              } else {
+                const rafId = window.requestAnimationFrame(() => {
+                  if (vid.readyState >= 2) {
+                    revealVideo();
+                  } else {
+                    const retryRaf = window.requestAnimationFrame(revealVideo);
+                    returnVideoFrameWaitCancelRef.current = () =>
+                      window.cancelAnimationFrame(retryRaf);
+                  }
+                });
+                returnVideoFrameWaitCancelRef.current = () => window.cancelAnimationFrame(rafId);
+              }
+            }}
             onTimeUpdate={(e) => {
               const vid = e.currentTarget;
               const evalRes = evaluateReturnVideoHandoff(vid.currentTime, vid.duration);
@@ -2242,7 +2347,13 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 beginReturnVideoDissolve(false);
               }
             }}
-            onEnded={() => beginReturnVideoDissolve(true)}
+            onEnded={() => {
+              if (!returnDissolveStartedRef.current) {
+                beginReturnVideoDissolve(true);
+              } else {
+                completeReturnVideoPlayback();
+              }
+            }}
             onError={handleReturnVideoError}
             className="max-h-full w-full object-contain object-center [@media(min-aspect-ratio:4/3)]:h-full [@media(min-aspect-ratio:4/3)]:object-cover"
           />
@@ -2290,16 +2401,27 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         </div>
       )}
 
-      {/* Warm Golden-Teal Portal Arrival Veil for 4-in-5 Real-Time 3D Odie Return */}
+      {/* Warm Golden-Cream Portal Arrival Veil for BOTH Return Modes (eliminates black flash before frame 0) */}
       <div
         ref={returnPortalVeilRef}
         aria-hidden="true"
         style={{
-          opacity: 0,
+          opacity:
+            odieReturnMode === 'wing-gag-video'
+              ? returnVideoStage === 'playing' && !returnVideoFirstFrameReady
+                ? 1
+                : 0
+              : odieReturnMode === 'live-3d-vortex'
+                ? 1
+                : 0,
+          transition:
+            returnVideoStage === 'playing'
+              ? 'opacity 420ms cubic-bezier(0.22, 1, 0.36, 1)'
+              : 'none',
           background:
-            'radial-gradient(circle at 46% 44%, rgba(255, 224, 152, 0.78) 0%, rgba(45, 212, 191, 0.24) 38%, rgba(20, 15, 11, 0.92) 78%)',
+            'radial-gradient(circle at 46% 44%, rgba(255, 250, 236, 1) 0%, rgba(248, 225, 172, 0.99) 46%, rgba(232, 192, 118, 0.98) 80%, rgba(214, 166, 94, 0.98) 100%)',
         }}
-        className="pointer-events-none absolute inset-0 z-40"
+        className="pointer-events-none absolute inset-0 z-48"
       />
 
       {/* Full-Opacity Warm Obsidian-Gold Threshold Curtain for Glitch-Free Subject Room Handoff */}

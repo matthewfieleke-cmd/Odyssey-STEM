@@ -1761,9 +1761,10 @@ export function sampleReturnHallFlightFrame(
   const bloomHaloAlpha = bloomHaloIn * bloomHaloOut * 0.92;
   const bloomScale = lerp(0.24, 1.18, portalExpand);
 
-  // Warm golden cathedral veil sealing the route commit at t = 0.80 and parting over the Great Hall
-  const veilRise = smootherstep(clamp01((t - 0.52) / 0.24));
-  const veilPart = 1 - smootherstep(clamp01((t - 0.83) / 0.17));
+  // Warm golden-cream portal wash sealing the route commit at t = 0.78..0.85 (zero black flash!)
+  // then parting softly over the Great Hall's matching golden-cream handoff veil
+  const veilRise = smootherstep(clamp01((t - 0.46) / 0.28));
+  const veilPart = 1 - smootherstep(clamp01((t - 0.85) / 0.15));
   const sunlitMistAlpha = veilRise * veilPart;
 
   const zeroSleeve: GpuWarpSleeveState = { rotateRad: 0, scale: 1, alpha: 0 };

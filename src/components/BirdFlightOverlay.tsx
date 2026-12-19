@@ -897,7 +897,7 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
     }
     if (sunlitMistEl) {
       sunlitMistEl.style.background = isReturnHall
-        ? 'radial-gradient(circle at 36% 44%, rgba(44,33,19,0.98) 0%, rgba(18,14,10,0.99) 72%)'
+        ? 'radial-gradient(circle at 46% 44%, rgba(255,250,236,1) 0%, rgba(248,225,172,0.99) 46%, rgba(232,192,118,0.98) 80%, rgba(214,166,94,0.98) 100%)'
         : isLessonDive
           ? 'radial-gradient(circle at 50% 48%, rgba(244,236,224,0.94) 0%, rgba(244,236,224,0.98) 58%, #F4ECE0 100%)'
           : destIsSpatialRoom

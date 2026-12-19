@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import {
   LIVE_3D_HALL_RETURN_DURATION_SEC,
   ODIE_RETURN_CYCLE_LENGTH,
+  RETURN_AUTO_WALK_CRUISE_PACE_MPS,
+  RETURN_AUTO_WALK_RAMP_SEC,
+  RETURN_AUTO_WALK_START_PACE_MPS,
   RETURN_VIDEO_DISSOLVE_START_SEC,
   RETURN_VIDEO_WALK_START_SEC,
   evaluateReturnVideoHandoff,
   isWingGagReturnTrip,
   resolveNextOdieReturnMode,
   sampleLive3DGreatHallReturnTimeline,
+  sampleReturnAutoWalkPaceMps,
 } from './odieReturnToHall';
 import { HALL_START_Z, type GreatHallCameraPose } from './greatHallMath';
 import {
@@ -142,10 +146,26 @@ test('sampleReturnHallFlightFrame launches from exact top-right ring anchor and 
   const fSwap = sampleReturnHallFlightFrame(RETURN_HALL_SWAP_T + 0.01, viewport, topRightPerch, 'upper');
   assert.equal(fSwap.shouldCommitRoute, true);
   assert.equal(fSwap.birdOpacity, 0);
-  assert.ok(fSwap.sunlitMistAlpha > 0.85, 'Golden portal veil seals route swap cleanly');
+  assert.equal(fSwap.sunlitMistAlpha, 1, 'Golden-cream wash stays fully opaque across swap boundary');
 
   const fEnd = sampleReturnHallFlightFrame(1, viewport, topRightPerch, 'upper');
   assert.equal(fEnd.shouldCommitRoute, true);
   assert.equal(fEnd.birdOpacity, 0);
   assert.equal(fEnd.sunlitMistAlpha, 0);
+});
+
+test('sampleReturnAutoWalkPaceMps starts unhurried and ramps monotonically to steady slow stroll', () => {
+  const p0 = sampleReturnAutoWalkPaceMps(0);
+  const pNeg = sampleReturnAutoWalkPaceMps(-1);
+  const pEarly = sampleReturnAutoWalkPaceMps(0.5);
+  const pMid = sampleReturnAutoWalkPaceMps(RETURN_AUTO_WALK_RAMP_SEC * 0.5);
+  const pCruise = sampleReturnAutoWalkPaceMps(RETURN_AUTO_WALK_RAMP_SEC);
+  const pLater = sampleReturnAutoWalkPaceMps(25);
+
+  assert.equal(p0, RETURN_AUTO_WALK_START_PACE_MPS);
+  assert.equal(pNeg, RETURN_AUTO_WALK_START_PACE_MPS);
+  assert.ok(p0 < pEarly && pEarly < pMid && pMid < pCruise);
+  assert.equal(pCruise, RETURN_AUTO_WALK_CRUISE_PACE_MPS);
+  assert.equal(pLater, RETURN_AUTO_WALK_CRUISE_PACE_MPS);
+  assert.ok(pCruise < 1.25, 'Steady post-return stroll stays calm and unhurried');
 });

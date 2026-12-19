@@ -92,9 +92,8 @@ import {
 } from './odyssey3dActors';
 import {
   LIVE_3D_HALL_RETURN_DURATION_SEC,
-  LIVE_3D_RETURN_WALK_DISTANCE_M,
-  RETURN_MOMENTUM_WALK_DISTANCE_M,
   sampleLive3DGreatHallReturnTimeline,
+  sampleReturnAutoWalkPaceMps,
   type OdieGreatHallReturnMode,
 } from './odieReturnToHall';
 
@@ -138,6 +137,8 @@ export interface GreatHallFrameTelemetry {
   returnPortalVeilAlpha01?: number;
   /** True while the 4-in-5 live 3D Odie swoop -> vortex -> walk return choreography is active. */
   live3DReturnActive?: boolean;
+  /** True while Odysseus is slowly walking down the center aisle post-return until the player takes over. */
+  returnAutoWalkActive?: boolean;
   /** Present in development builds when the opt-in Great Hall GLB test panel is active. */
   devGlb?: HallGlbRuntimeSnapshot | null;
 }
@@ -187,8 +188,10 @@ export interface GreatHallWebglStageHandle {
   enterArchway: (subjectId: SubjectId) => void;
   aimAtArchway: (subjectId: SubjectId) => void;
   resetToIntroFraming: () => void;
-  /** Starts Odysseus walking smoothly forward down the center aisle so player controls take over mid-stride. */
+  /** Starts Odysseus walking slowly and continuously forward down the center aisle until the player takes over. */
   beginReturnMomentumWalk: (distanceM?: number) => void;
+  /** Cancels continuous post-return auto-walk immediately so the player takes over control. */
+  cancelReturnAutoWalk: () => void;
   /** Runs the fast 4-in-5 real-time 3D Odie swoop -> golden-turquoise vortex -> walking Odysseus return. */
   beginLive3DHallReturn: (onComplete?: () => void) => void;
   getState: () => Readonly<GreatHallNavigationState>;
@@ -2393,6 +2396,10 @@ export function mountGreatHallWebglStage(
   let live3DReturnWalkTriggered = false;
   let live3DReturnOnComplete: (() => void) | undefined;
 
+  // Shared slow continuous center-aisle auto-walk after EITHER 1-in-5 MP4 or 4-in-5 live 3D return
+  let returnAutoWalkActive = false;
+  let returnAutoWalkElapsedSec = 0;
+
   const clearV4ManualInput = () => {
     v4Travel.reset();
     v4Mode = 'stop';
@@ -2543,6 +2550,7 @@ export function mountGreatHallWebglStage(
 
   const isNavMotionActive = () =>
     live3DReturnActive ||
+    returnAutoWalkActive ||
     v4TouchRoute.active ||
     (v4Mode === 'goal' && v4GoalTarget !== null) ||
     v4Mode === 'drive' ||
@@ -2580,6 +2588,8 @@ export function mountGreatHallWebglStage(
     v4DriveForward = 0;
     v4GoalTarget = null;
     pendingGroundedWheelMeters = 0;
+    returnAutoWalkActive = false;
+    returnAutoWalkElapsedSec = 0;
     navState.wizardX = 0;
     navState.wizardZ = HALL_START_Z;
     navState.targetWizardX = 0;
@@ -2597,7 +2607,25 @@ export function mountGreatHallWebglStage(
     devGlbRuntime?.markPositionReset();
   };
 
-  const engageReturnMomentumWalk = (distanceM = RETURN_MOMENTUM_WALK_DISTANCE_M) => {
+  const cancelReturnAutoWalk = () => {
+    if (!returnAutoWalkActive) return;
+    returnAutoWalkActive = false;
+    returnAutoWalkElapsedSec = 0;
+    if (
+      v4Mode === 'goal' &&
+      v4GoalTarget &&
+      !v4GoalTarget.subjectId &&
+      v4GoalTarget.z <= HALL_MIN_Z + 0.05
+    ) {
+      v4GoalTarget = null;
+      v4Mode = 'stop';
+      v4Travel.reset();
+    }
+    navState.targetWizardX = navState.wizardX;
+    navState.targetWizardZ = navState.wizardZ;
+  };
+
+  const engageReturnMomentumWalk = (_distanceM?: number) => {
     if (disposed || navState.crossingSubjectId) return;
     devGlbRuntime?.cancelReviewAction();
     v4TouchRoute.end(true);
@@ -2605,12 +2633,10 @@ export function mountGreatHallWebglStage(
     navState.desktopWheelSteerSign = 0;
     deliberateFocusSubjectId = null;
     pendingGroundedWheelMeters = 0;
+    returnAutoWalkActive = true;
+    returnAutoWalkElapsedSec = 0;
     const goalX = 0;
-    const goalZ = clampHall(
-      HALL_START_Z - Math.max(0.6, distanceM),
-      HALL_MIN_Z,
-      HALL_MAX_Z
-    );
+    const goalZ = HALL_MIN_Z;
     navState.targetWizardX = goalX;
     navState.targetWizardZ = goalZ;
     navState.targetGazeYaw = 0;
@@ -2648,7 +2674,7 @@ export function mountGreatHallWebglStage(
     finishLive3DReturnIfActive(false);
     resetCenterAisleEntranceState();
     if (options.reducedMotion) {
-      engageReturnMomentumWalk(LIVE_3D_RETURN_WALK_DISTANCE_M);
+      engageReturnMomentumWalk();
       onComplete?.();
       options.onLive3DReturnComplete?.();
       return;
@@ -2746,7 +2772,22 @@ export function mountGreatHallWebglStage(
       );
       if (live3DReturnT01 >= 0.84 && !live3DReturnWalkTriggered) {
         live3DReturnWalkTriggered = true;
-        engageReturnMomentumWalk(LIVE_3D_RETURN_WALK_DISTANCE_M);
+        engageReturnMomentumWalk();
+      }
+    }
+
+    if (returnAutoWalkActive && !isExplorerV4) {
+      const slowPace = sampleReturnAutoWalkPaceMps(returnAutoWalkElapsedSec);
+      returnAutoWalkElapsedSec += totalDt;
+      if (navState.wizardZ <= HALL_MIN_Z + 0.08) {
+        cancelReturnAutoWalk();
+      } else {
+        navState.targetWizardX = 0;
+        navState.targetWizardZ = clampHall(
+          navState.wizardZ - Math.max(0.55, slowPace * 0.55),
+          HALL_MIN_Z,
+          HALL_MAX_Z
+        );
       }
     }
 
@@ -2846,8 +2887,16 @@ export function mountGreatHallWebglStage(
                   v4Travel.reset();
                   v4GoalTarget = null;
                   v4Mode = 'stop';
+                  returnAutoWalkActive = false;
+                  returnAutoWalkElapsedSec = 0;
                   v4ArrivedThisTick = true;
                   return { nextX: wx, nextZ: wz, requestedWorldDist: 0 };
+                }
+                const autoPace = returnAutoWalkActive
+                  ? sampleReturnAutoWalkPaceMps(returnAutoWalkElapsedSec)
+                  : undefined;
+                if (returnAutoWalkActive) {
+                  returnAutoWalkElapsedSec += dtStep;
                 }
                 const step = v4Travel.step({
                   dt: dtStep,
@@ -2856,14 +2905,21 @@ export function mountGreatHallWebglStage(
                   x: dx,
                   z: dz,
                   remaining: distWorld / v4UnitsPerModelM,
-                  measured: v4MeasuredPace,
-                  maxPace: v4MeasuredPace ? undefined : 4.1 / Math.max(0.5, v4UnitsPerModelM),
+                  measured: returnAutoWalkActive ? false : v4MeasuredPace,
+                  maxPace:
+                    autoPace !== undefined
+                      ? autoPace
+                      : v4MeasuredPace
+                        ? undefined
+                        : 4.1 / Math.max(0.5, v4UnitsPerModelM),
                 });
                 const reqDist = step.meters * v4UnitsPerModelM;
                 if (reqDist > 1e-5) v4RequestedMoveThisTick = true;
                 if (reqDist >= distWorld - 0.02) {
                   v4GoalTarget = null;
                   v4Mode = 'stop';
+                  returnAutoWalkActive = false;
+                  returnAutoWalkElapsedSec = 0;
                   v4ArrivedThisTick = true;
                 }
                 return {
@@ -2909,6 +2965,8 @@ export function mountGreatHallWebglStage(
                 if (v4Mode === 'goal') {
                   v4GoalTarget = null;
                   v4Mode = 'stop';
+                  returnAutoWalkActive = false;
+                  returnAutoWalkElapsedSec = 0;
                 }
               }
             },
@@ -3441,6 +3499,7 @@ export function mountGreatHallWebglStage(
       isV4Active: isExplorerV4,
       returnPortalVeilAlpha01,
       live3DReturnActive,
+      returnAutoWalkActive,
       devGlb: import.meta.env.DEV ? devGlbSnapshot : null,
     });
   };
@@ -3610,6 +3669,7 @@ export function mountGreatHallWebglStage(
         finishLive3DReturnIfActive(true);
       }
       if (Math.abs(thrustUnits) > 1e-4) {
+        cancelReturnAutoWalk();
         devGlbRuntime?.cancelReviewAction();
       }
       if (thrustUnits < 0) {
@@ -3653,6 +3713,7 @@ export function mountGreatHallWebglStage(
         finishLive3DReturnIfActive(true);
       }
       if (Math.hypot(moveRight, moveForward) > 0.02) {
+        cancelReturnAutoWalk();
         devGlbRuntime?.cancelReviewAction();
       }
       const measuredMaxMps = devGlbRuntime
@@ -3675,6 +3736,9 @@ export function mountGreatHallWebglStage(
         live3DReturnElapsedSec / LIVE_3D_HALL_RETURN_DURATION_SEC < 0.80
       ) {
         return;
+      }
+      if (Math.hypot(dYawRad, dPitchRad) > 0.008) {
+        cancelReturnAutoWalk();
       }
       if (Math.hypot(dYawRad, dPitchRad) > 0.015) {
         devGlbRuntime?.cancelReviewAction();
@@ -3702,6 +3766,7 @@ export function mountGreatHallWebglStage(
       requestRender();
     },
     enterArchway(subjectId: SubjectId) {
+      cancelReturnAutoWalk();
       devGlbRuntime?.cancelReviewAction();
       v4TouchRoute.end(false);
       deliberateFocusSubjectId = subjectId;
@@ -3715,6 +3780,7 @@ export function mountGreatHallWebglStage(
     },
     aimAtArchway(subjectId: SubjectId) {
       if (navState.crossingSubjectId) return;
+      cancelReturnAutoWalk();
       devGlbRuntime?.cancelReviewAction();
       v4TouchRoute.end(false);
       navState.desktopWheelSteerSign = 0;
@@ -3743,8 +3809,11 @@ export function mountGreatHallWebglStage(
       stepAndDraw();
       requestRender();
     },
-    beginReturnMomentumWalk(distanceM = RETURN_MOMENTUM_WALK_DISTANCE_M) {
+    beginReturnMomentumWalk(distanceM?: number) {
       engageReturnMomentumWalk(distanceM);
+    },
+    cancelReturnAutoWalk() {
+      cancelReturnAutoWalk();
     },
     beginLive3DHallReturn(onComplete?: () => void) {
       startLive3DHallReturn(onComplete);
@@ -3771,6 +3840,7 @@ export function mountGreatHallWebglStage(
         finishLive3DReturnIfActive(true);
       }
       if (Math.abs(signedModelMeters) > 1e-4) {
+        cancelReturnAutoWalk();
         devGlbRuntime.cancelReviewAction();
       }
       v4TouchRoute.end(true);
@@ -3813,6 +3883,7 @@ export function mountGreatHallWebglStage(
       if (live3DReturnActive) {
         finishLive3DReturnIfActive(true);
       }
+      cancelReturnAutoWalk();
       devGlbRuntime.cancelReviewAction();
       v4TouchRoute.end(true);
       if (navState.autoGlideSubjectId) {
