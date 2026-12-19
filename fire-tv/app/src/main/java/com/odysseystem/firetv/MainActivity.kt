@@ -53,7 +53,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        applyImmersiveFullscreen()
 
         rootContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0D0A07"))
@@ -65,6 +64,8 @@ class MainActivity : Activity() {
 
         buildErrorOverlay()
         setContentView(rootContainer)
+        applyImmersiveFullscreen()
+        rootContainer.post { applyImmersiveFullscreen() }
 
         mountWebView()
         loadApp()
@@ -103,7 +104,7 @@ class MainActivity : Activity() {
             builtInZoomControls = false
             displayZoomControls = false
             cacheMode = WebSettings.LOAD_DEFAULT
-            userAgentString = "$userAgentString OdysseyFireTV/1.0"
+            userAgentString = "$userAgentString FireTV Leanback Model/${Build.MODEL} OdysseyFireTV/1.0"
         }
 
         wv.webChromeClient = object : WebChromeClient() {
@@ -170,6 +171,19 @@ class MainActivity : Activity() {
                 errorOverlay.visibility = View.GONE
                 view?.visibility = View.VISIBLE
                 view?.requestFocus()
+                view?.evaluateJavascript(
+                    """
+                    (function() {
+                      if (document.body && (!document.activeElement || document.activeElement === document.documentElement)) {
+                        if (!document.body.hasAttribute('tabindex')) {
+                          document.body.setAttribute('tabindex', '-1');
+                        }
+                        document.body.focus();
+                      }
+                    })();
+                    """.trimIndent(),
+                    null
+                )
             }
         }
 
@@ -357,6 +371,10 @@ class MainActivity : Activity() {
     }
 
     private fun handleBackAction() {
+        if (exitDialog?.isShowing == true) {
+            exitDialog?.dismiss()
+            return
+        }
         if (customFullscreenView != null) {
             hideCustomFullscreenView()
             return
@@ -366,26 +384,26 @@ class MainActivity : Activity() {
             promptExitDialog()
             return
         }
-        // Let Odyssey close open dialogs, lessons, or Subject Chambers cleanly first
+        // Dispatch a single bubbling Escape keydown so Odyssey's TV navigation hooks close
+        // open modals, lessons, subtopics, Subject Chambers, or intro/return videos first.
         val probeJs = """
             (function() {
-              var hasDialog = !!document.querySelector('[role="dialog"], [aria-modal="true"]');
-              var h = (window.location.hash || '').replace(/^#/, '');
-              var inSubRoute = h.length > 1 && h !== '/' && h !== '/hall';
-              var inIntro = document.body && document.body.dataset.state === 'playing' &&
-                !!document.querySelector('[data-testid="skip-hall-intro-btn"]');
-              if (hasDialog || inSubRoute || inIntro) {
-                var ev = new KeyboardEvent('keydown', {
-                  key: 'Escape',
-                  code: 'Escape',
-                  keyCode: 27,
-                  which: 27,
-                  bubbles: true,
-                  cancelable: true
-                });
-                window.dispatchEvent(ev);
-                document.dispatchEvent(ev);
+              var target = document.activeElement || document.body || window;
+              var ev = new KeyboardEvent('keydown', {
+                key: 'Escape',
+                code: 'Escape',
+                keyCode: 27,
+                which: 27,
+                bubbles: true,
+                cancelable: true
+              });
+              target.dispatchEvent(ev);
+              if (ev.defaultPrevented) {
                 return 'handled';
+              }
+              var h = (window.location.hash || '').replace(/^#\/?/, '').trim();
+              if (h.length > 0) {
+                return 'subroute';
               }
               return 'root';
             })();
@@ -396,16 +414,21 @@ class MainActivity : Activity() {
                 if (clean == "handled") {
                     return@runOnUiThread
                 }
-                if (wv.canGoBack()) {
-                    wv.goBack()
-                } else {
-                    promptExitDialog()
+                if (clean == "subroute") {
+                    if (wv.canGoBack()) {
+                        wv.goBack()
+                    } else {
+                        wv.evaluateJavascript("window.location.hash = '#/';", null)
+                    }
+                    return@runOnUiThread
                 }
+                promptExitDialog()
             }
         }
     }
 
     private fun promptExitDialog() {
+        if (isFinishing || isDestroyed) return
         if (exitDialog?.isShowing == true) return
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(R.string.exit_title)
@@ -420,23 +443,28 @@ class MainActivity : Activity() {
     }
 
     private fun applyImmersiveFullscreen() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
-            window.insetsController?.let { controller ->
-                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-                controller.systemBarsBehavior =
-                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val decor = window?.peekDecorView() ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.setDecorFitsSystemWindows(false)
+                decor.windowInsetsController?.let { controller ->
+                    controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    controller.systemBarsBehavior =
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                decor.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        or View.SYSTEM_UI_FLAG_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    )
             }
-        } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    or View.SYSTEM_UI_FLAG_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                )
+        } catch (_: Throwable) {
+            // Guard against OEM Fire OS window attachment timing races
         }
     }
 
