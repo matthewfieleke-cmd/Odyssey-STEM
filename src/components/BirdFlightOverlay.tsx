@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import {
   FLIGHT_DURATION_MS,
   LESSON_DIVE_DURATION_MS,
+  RETURN_HALL_FLIGHT_DURATION_MS,
   SCOUT_DURATION_MS,
   SWOOP_DURATION_MS,
   VORTEX_MOTES,
@@ -9,6 +10,7 @@ import {
   VORTEX_STREAKS,
   sampleFlightFrame,
   sampleLessonDiveFlightFrame,
+  sampleReturnHallFlightFrame,
   sampleScoutFlightFrame,
   sampleSwoopFlightFrame,
   type FlightFrameState,
@@ -21,6 +23,7 @@ import {
 import {
   playFlightAudioSequence,
   playLessonDiveAudioSequence,
+  playReturnHallFlightAudioSequence,
   playScoutAudioSequence,
   playSwoopAudioSequence,
 } from '../engine/flightAudio';
@@ -849,6 +852,7 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
     const isSwoop = flight.mode === 'swoop';
     const isScout = flight.mode === 'scout';
     const isLessonDive = flight.mode === 'lesson-dive';
+    const isReturnHall = flight.mode === 'return-hall';
     const isPortal = flight.mode === 'portal';
     const destIsSpatialRoom = Boolean(flight.destIsSpatialRoom);
     const sourceIsSpatialRoom = Boolean(flight.sourceIsSpatialRoom);
@@ -858,11 +862,13 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
 
     const durationMs = isScout
       ? SCOUT_DURATION_MS
-      : isLessonDive
-        ? LESSON_DIVE_DURATION_MS
-        : isSwoop
-          ? SWOOP_DURATION_MS
-          : FLIGHT_DURATION_MS;
+      : isReturnHall
+        ? RETURN_HALL_FLIGHT_DURATION_MS
+        : isLessonDive
+          ? LESSON_DIVE_DURATION_MS
+          : isSwoop
+            ? SWOOP_DURATION_MS
+            : FLIGHT_DURATION_MS;
 
     // Ensure pre-baked offscreen textures match the exact subject & parchment/cosmic vortex theme
     const desiredBakeKey = `${vortexTheme}:${subjectId}`;
@@ -879,26 +885,35 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
       bakedKeyRef.current = desiredBakeKey;
     }
 
-    // Apply dark-obsidian golden-teal portal iris for 3D rooms (and deeper cosmic seal for Subtopics -> Lessons)
+    // Apply dark-obsidian golden-teal portal iris for 3D rooms (and warm cathedral gold portal for Return to Great Hall)
     if (bloomHaloEl) {
-      bloomHaloEl.style.background = sourceIsSpatialRoom
-        ? `radial-gradient(circle, #02050E 0%, #050D1E 36%, rgba(243,201,121,0.78) 56%, ${hexToRgba(subjectTheme.accentHex, 0.42)} 74%, rgba(2,5,13,0) 100%)`
-        : destIsSpatialRoom
-          ? `radial-gradient(circle, #060D1E 0%, rgba(243,201,121,0.72) 38%, rgba(45,212,191,0.34) 68%, rgba(2,5,13,0) 100%)`
-          : `radial-gradient(circle, ${subjectTheme.skyMid} 0%, ${hexToRgba(subjectTheme.accentHex, 0.72)} 34%, rgba(252,246,235,0.88) 62%, rgba(217,88,38,0) 100%)`;
+      bloomHaloEl.style.background = isReturnHall
+        ? 'radial-gradient(circle, rgba(255,248,224,0.96) 0%, rgba(243,201,121,0.84) 36%, rgba(45,212,191,0.36) 66%, rgba(15,11,8,0) 100%)'
+        : sourceIsSpatialRoom
+          ? `radial-gradient(circle, #02050E 0%, #050D1E 36%, rgba(243,201,121,0.78) 56%, ${hexToRgba(subjectTheme.accentHex, 0.42)} 74%, rgba(2,5,13,0) 100%)`
+          : destIsSpatialRoom
+            ? `radial-gradient(circle, #060D1E 0%, rgba(243,201,121,0.72) 38%, rgba(45,212,191,0.34) 68%, rgba(2,5,13,0) 100%)`
+            : `radial-gradient(circle, ${subjectTheme.skyMid} 0%, ${hexToRgba(subjectTheme.accentHex, 0.72)} 34%, rgba(252,246,235,0.88) 62%, rgba(217,88,38,0) 100%)`;
     }
     if (sunlitMistEl) {
-      sunlitMistEl.style.background = isLessonDive
-        ? 'radial-gradient(circle at 50% 48%, rgba(244,236,224,0.94) 0%, rgba(244,236,224,0.98) 58%, #F4ECE0 100%)'
-        : destIsSpatialRoom
-          ? `radial-gradient(circle at 50% 48%, rgba(5,11,22,0) 0%, rgba(5,11,22,0) 48%, rgba(243,201,121,0.14) 76%, ${hexToRgba(subjectTheme.skyTop, 0.58)} 100%)`
-          : 'radial-gradient(circle at 50% 48%, rgba(255,253,248,0) 0%, rgba(255,253,248,0) 34%, rgba(250,244,232,0.56) 68%, rgba(244,236,224,0.88) 100%)';
+      sunlitMistEl.style.background = isReturnHall
+        ? 'radial-gradient(circle at 36% 44%, rgba(44,33,19,0.98) 0%, rgba(18,14,10,0.99) 72%)'
+        : isLessonDive
+          ? 'radial-gradient(circle at 50% 48%, rgba(244,236,224,0.94) 0%, rgba(244,236,224,0.98) 58%, #F4ECE0 100%)'
+          : destIsSpatialRoom
+            ? `radial-gradient(circle at 50% 48%, rgba(5,11,22,0) 0%, rgba(5,11,22,0) 48%, rgba(243,201,121,0.14) 76%, ${hexToRgba(subjectTheme.skyTop, 0.58)} 100%)`
+            : 'radial-gradient(circle at 50% 48%, rgba(255,253,248,0) 0%, rgba(255,253,248,0) 34%, rgba(250,244,232,0.56) 68%, rgba(244,236,224,0.88) 100%)';
     }
     if (cardMorphEl) {
       cardMorphEl.style.borderColor =
-        vortexTheme === 'cosmic' && !isLessonDive ? subjectTheme.accentHex : '#F3C979';
-      cardMorphEl.style.boxShadow =
-        vortexTheme === 'cosmic' && !isLessonDive
+        isReturnHall
+          ? '#F3C979'
+          : vortexTheme === 'cosmic' && !isLessonDive
+            ? subjectTheme.accentHex
+            : '#F3C979';
+      cardMorphEl.style.boxShadow = isReturnHall
+        ? '0 0 36px rgba(243, 201, 121, 0.92), inset 0 0 28px rgba(45, 212, 191, 0.48)'
+        : vortexTheme === 'cosmic' && !isLessonDive
           ? `0 0 32px ${hexToRgba(subjectTheme.accentHex, 0.84)}, inset 0 0 26px ${hexToRgba(subjectTheme.secondaryHex, 0.50)}`
           : `0 0 30px rgba(243, 201, 121, 0.82), inset 0 0 22px ${hexToRgba(subjectTheme.accentHex, 0.36)}`;
     }
@@ -1005,7 +1020,7 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
     const drawAtProgress = (rawT: number) => {
       const viewport = syncViewportGeometry();
 
-      if (routeCommitted && !cachedDestPerch) {
+      if (routeCommitted && !cachedDestPerch && !isReturnHall) {
         framesSinceCommit += 1;
         const readyToMeasure = isLessonDive
           ? rawT >= 0.56
@@ -1021,36 +1036,38 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
       const fromOrigin = flight.fromOrigin;
       const frame = isScout
         ? sampleScoutFlightFrame(rawT, viewport, flight.fromPerch, fromSpot, fromOrigin)
-        : isLessonDive
-          ? sampleLessonDiveFlightFrame(
-              rawT,
-              viewport,
-              flight.fromPerch,
-              flight.targetCard,
-              cachedDestPerch,
-              fromSpot,
-              fromOrigin
-            )
-          : isSwoop
-            ? sampleSwoopFlightFrame(
-                rawT,
-                viewport,
-                flight.fromPerch,
-                cachedDestPerch,
-                flight.fallbackDestSide ?? 'center',
-                fromSpot,
-                fromOrigin
-              )
-            : sampleFlightFrame(
+        : isReturnHall
+          ? sampleReturnHallFlightFrame(rawT, viewport, flight.fromPerch, fromSpot, fromOrigin)
+          : isLessonDive
+            ? sampleLessonDiveFlightFrame(
                 rawT,
                 viewport,
                 flight.fromPerch,
                 flight.targetCard,
                 cachedDestPerch,
                 fromSpot,
-                fromOrigin,
-                { destIsSpatialRoom, sourceIsSpatialRoom }
-              );
+                fromOrigin
+              )
+            : isSwoop
+              ? sampleSwoopFlightFrame(
+                  rawT,
+                  viewport,
+                  flight.fromPerch,
+                  cachedDestPerch,
+                  flight.fallbackDestSide ?? 'center',
+                  fromSpot,
+                  fromOrigin
+                )
+              : sampleFlightFrame(
+                  rawT,
+                  viewport,
+                  flight.fromPerch,
+                  flight.targetCard,
+                  cachedDestPerch,
+                  fromSpot,
+                  fromOrigin,
+                  { destIsSpatialRoom, sourceIsSpatialRoom }
+                );
 
       // Stream live 3D camera warp progress ONLY after the outgoing stage is hidden (rawT >= 0.27),
       // strictly scoped to destSpatialVariant so an outgoing Subtopics room is NEVER shrunk into the tunnel!
@@ -1194,7 +1211,7 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
         const holdSeal =
           isPortal && destIsSpatialRoom && routeCommitted && !destRoomMounted;
         const haloAlpha = holdSeal ? 1 : frame.vortexLayers.bloomHaloAlpha;
-        if (vortexExited || haloAlpha <= 0.004) {
+        if ((vortexExited && !isReturnHall) || haloAlpha <= 0.004) {
           if (bloomHaloEl.style.visibility !== 'hidden') {
             bloomHaloEl.style.visibility = 'hidden';
             bloomHaloEl.style.opacity = '0';
@@ -1212,10 +1229,10 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
         }
       }
 
-      // 2B. Tapped-card-to-vortex morph frame (or Lesson card impact glow ring!)
+      // 2B. Tapped-card-to-vortex morph frame (or Lesson card impact / Return-Hall golden portal ring!)
       if (cardMorphEl) {
         const cm = frame.cardMorph;
-        if ((!isPortal && !isLessonDive) || !cm || cm.alpha <= 0.005) {
+        if ((!isPortal && !isLessonDive && !isReturnHall) || !cm || cm.alpha <= 0.005) {
           if (cardMorphEl.style.visibility !== 'hidden') {
             cardMorphEl.style.visibility = 'hidden';
             cardMorphEl.style.opacity = '0';
@@ -1312,11 +1329,13 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
 
     const cancelAudio = isScout
       ? playScoutAudioSequence(durationMs, flight.soundMuted)
-      : isLessonDive
-        ? playLessonDiveAudioSequence(durationMs, flight.soundMuted)
-        : isSwoop
-          ? playSwoopAudioSequence(durationMs, flight.soundMuted)
-          : playFlightAudioSequence(durationMs, flight.soundMuted);
+      : isReturnHall
+        ? playReturnHallFlightAudioSequence(durationMs, flight.soundMuted)
+        : isLessonDive
+          ? playLessonDiveAudioSequence(durationMs, flight.soundMuted)
+          : isSwoop
+            ? playSwoopAudioSequence(durationMs, flight.soundMuted)
+            : playFlightAudioSequence(durationMs, flight.soundMuted);
 
     drawAtProgress(0);
 

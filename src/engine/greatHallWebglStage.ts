@@ -84,6 +84,19 @@ import {
   markSceneGpuResourcesNeedsUpdate,
 } from './webglContextRecovery';
 import { getFireTvProfile } from './fireTvProfile';
+import {
+  createOdie3DRig,
+  createVolumetricVortex3DVfx,
+  updateOdie3DRig,
+  updateVolumetricVortex3DVfx,
+} from './odyssey3dActors';
+import {
+  LIVE_3D_HALL_RETURN_DURATION_SEC,
+  LIVE_3D_RETURN_WALK_DISTANCE_M,
+  RETURN_MOMENTUM_WALK_DISTANCE_M,
+  sampleLive3DGreatHallReturnTimeline,
+  type OdieGreatHallReturnMode,
+} from './odieReturnToHall';
 
 export interface ProjectedArchwayPortal {
   subjectId: SubjectId;
@@ -121,6 +134,10 @@ export interface GreatHallFrameTelemetry {
   avatarReady: boolean;
   /** True when the Explorer v4 avatar runtime is currently active on this frame. */
   isV4Active: boolean;
+  /** Warm golden portal arrival veil opacity [0..1] during 4-in-5 live 3D Odie return. */
+  returnPortalVeilAlpha01?: number;
+  /** True while the 4-in-5 live 3D Odie swoop -> vortex -> walk return choreography is active. */
+  live3DReturnActive?: boolean;
   /** Present in development builds when the opt-in Great Hall GLB test panel is active. */
   devGlb?: HallGlbRuntimeSnapshot | null;
 }
@@ -141,6 +158,8 @@ export interface GreatHallWebglStageOptions {
   chamberMirrorX?: Partial<Record<SubjectId, 1 | -1>>;
   bundledV4ModelUrl?: string;
   returningFromSubjectId?: SubjectId | null;
+  initialOdieReturnMode?: OdieGreatHallReturnMode | null;
+  onLive3DReturnComplete?: () => void;
   reducedMotion?: boolean;
   onFrame: (telemetry: GreatHallFrameTelemetry) => void;
   onContextLossChange?: (lost: boolean) => void;
@@ -168,6 +187,10 @@ export interface GreatHallWebglStageHandle {
   enterArchway: (subjectId: SubjectId) => void;
   aimAtArchway: (subjectId: SubjectId) => void;
   resetToIntroFraming: () => void;
+  /** Starts Odysseus walking smoothly forward down the center aisle so player controls take over mid-stride. */
+  beginReturnMomentumWalk: (distanceM?: number) => void;
+  /** Runs the fast 4-in-5 real-time 3D Odie swoop -> golden-turquoise vortex -> walking Odysseus return. */
+  beginLive3DHallReturn: (onComplete?: () => void) => void;
   getState: () => Readonly<GreatHallNavigationState>;
   requestRender: () => void;
   isV4Active: () => boolean;
@@ -2318,12 +2341,27 @@ export function mountGreatHallWebglStage(
   bayLights[3].position.set(1.8, 7.3, -44.8);
   bayLights.forEach((l) => scene.add(l));
 
+  const odieRig = createOdie3DRig(maxAniso, isSoftwareGl);
+  odieRig.group.visible = false;
+  scene.add(odieRig.group);
+
+  const vortexVfx = createVolumetricVortex3DVfx(maxAniso, isSoftwareGl);
+  scene.add(vortexVfx.group);
+  updateVolumetricVortex3DVfx(vortexVfx, {
+    active: false,
+    progress01: 0,
+    intensity01: 0,
+    timeSec: 0,
+  });
+
   const bundledV4Url = options.bundledV4ModelUrl ?? `./${ODYSSEUS_V5_ASSET_REL_PATH}`;
   const isDevSessionOverride = () => import.meta.env.DEV && isDevGlbSessionActive();
   const legacyWizardRoots: readonly THREE.Object3D[] = [];
 
   // ── 8. Navigation State, Unbounded 360° + Floor-to-Vault Camera & Software-WebGL Paced Loop ─
-  const navState = createGreatHallNavigationState(options.returningFromSubjectId);
+  const navState = createGreatHallNavigationState(
+    options.initialOdieReturnMode ? null : options.returningFromSubjectId
+  );
   let lastAimedRef: AimedArchwayMatch | null = null;
 
   let frameId = 0;
@@ -2347,6 +2385,13 @@ export function mountGreatHallWebglStage(
   let v4WasOnPadId: SubjectId | null = null;
   let pendingGroundedWheelMeters = 0;
   let pendingGroundedWheelAtSec = 0;
+
+  // 4-in-5 real-time 3D Odie swoop -> golden-turquoise vortex -> mid-stride Odysseus return state
+  let live3DReturnActive = false;
+  let live3DReturnElapsedSec = 0;
+  let live3DReturnLastWallMs = 0;
+  let live3DReturnWalkTriggered = false;
+  let live3DReturnOnComplete: (() => void) | undefined;
 
   const clearV4ManualInput = () => {
     v4Travel.reset();
@@ -2391,7 +2436,12 @@ export function mountGreatHallWebglStage(
         },
         {
           legacyRoots: legacyWizardRoots,
+          birdRoot: odieRig.group,
           sharedSunLight: odysseusStaffSunLight,
+          setBirdCut: (gone: number, clock: number) => {
+            odieRig.dissolveBag.uDissolve01.value = gone;
+            odieRig.dissolveBag.uDissolveTime.value = clock;
+          },
         }
       );
     }
@@ -2432,7 +2482,15 @@ export function mountGreatHallWebglStage(
       if (!isSoftwareGl && !contextRecovery.isLost()) {
         rt.prewarmV4DissolveShader(renderer, camera);
       }
+      const pendingGoalDist = Math.hypot(
+        navState.targetWizardX - navState.wizardX,
+        navState.targetWizardZ - navState.wizardZ
+      );
       clearV4ManualInput();
+      if (pendingGoalDist > 0.05 && !navState.crossingSubjectId) {
+        v4GoalTarget = { x: navState.targetWizardX, z: navState.targetWizardZ };
+        v4Mode = 'goal';
+      }
       ensureMotionLoop();
       requestRender();
     }
@@ -2484,7 +2542,10 @@ export function mountGreatHallWebglStage(
   };
 
   const isNavMotionActive = () =>
+    live3DReturnActive ||
     v4TouchRoute.active ||
+    (v4Mode === 'goal' && v4GoalTarget !== null) ||
+    v4Mode === 'drive' ||
     Boolean(devGlbRuntime?.isContinuousAnimationActive()) ||
     navState.crossingSubjectId !== null ||
     navState.autoGlideSubjectId !== null ||
@@ -2496,6 +2557,115 @@ export function mountGreatHallWebglStage(
     ) > 0.006 ||
     Math.abs(navState.targetGazeYaw - navState.gazeYaw) > 0.004 ||
     Math.abs(navState.targetGazePitch - navState.gazePitch) > 0.004;
+
+  const resetCenterAisleEntranceState = () => {
+    devGlbRuntime?.cancelReviewAction();
+    v4TouchRoute.end(true);
+    navState.autoGlideSubjectId = null;
+    navState.crossingSubjectId = null;
+    navState.crossingProgress01 = 0;
+    navState.desktopWheelSteerSign = 0;
+    navState.walkSpeedMps = 0;
+    navState.sprintBlend01 = 0;
+    navState.stridePhaseRad = TAKEOFF_FIRST_STEP_PHASE_FRAC * Math.PI;
+    navState.lastFootstepIndex = 0;
+    navState.nextFootstepSide = 'left';
+    deliberateFocusSubjectId = null;
+    v4SelectedArchwayId = undefined;
+    lastAimedRef = null;
+    hadFiniteDestination = false;
+    v4Travel.reset();
+    v4Mode = 'stop';
+    v4DriveRight = 0;
+    v4DriveForward = 0;
+    v4GoalTarget = null;
+    pendingGroundedWheelMeters = 0;
+    navState.wizardX = 0;
+    navState.wizardZ = HALL_START_Z;
+    navState.targetWizardX = 0;
+    navState.targetWizardZ = HALL_START_Z;
+    navState.parallaxX = 0;
+    navState.parallaxY = 0;
+    navState.cursorSteerX = null;
+    navState.cursorSteerY = null;
+    navState.pitchDrivenByCursor = false;
+    navState.targetGazePitch = 0.025;
+    navState.gazePitch = 0.025;
+    navState.targetGazeYaw = 0;
+    navState.gazeYaw = 0;
+    navState.wizardBodyYaw = 0;
+    devGlbRuntime?.markPositionReset();
+  };
+
+  const engageReturnMomentumWalk = (distanceM = RETURN_MOMENTUM_WALK_DISTANCE_M) => {
+    if (disposed || navState.crossingSubjectId) return;
+    devGlbRuntime?.cancelReviewAction();
+    v4TouchRoute.end(true);
+    navState.autoGlideSubjectId = null;
+    navState.desktopWheelSteerSign = 0;
+    deliberateFocusSubjectId = null;
+    pendingGroundedWheelMeters = 0;
+    const goalX = 0;
+    const goalZ = clampHall(
+      HALL_START_Z - Math.max(0.6, distanceM),
+      HALL_MIN_Z,
+      HALL_MAX_Z
+    );
+    navState.targetWizardX = goalX;
+    navState.targetWizardZ = goalZ;
+    navState.targetGazeYaw = 0;
+    hadFiniteDestination = true;
+    if (devGlbRuntime?.isExplorerV4Active()) {
+      v4GoalTarget = { x: goalX, z: goalZ };
+      v4Mode = 'goal';
+    }
+    if (stageLoopReady) {
+      ensureMotionLoop();
+      requestRender();
+    }
+  };
+
+  const finishLive3DReturnIfActive = (fireCallbacks: boolean) => {
+    if (!live3DReturnActive) return;
+    live3DReturnActive = false;
+    odieRig.group.visible = false;
+    updateVolumetricVortex3DVfx(vortexVfx, {
+      active: false,
+      progress01: 0,
+      intensity01: 0,
+      timeSec: navState.timeSec,
+    });
+    const cb = live3DReturnOnComplete;
+    live3DReturnOnComplete = undefined;
+    if (fireCallbacks) {
+      cb?.();
+      options.onLive3DReturnComplete?.();
+    }
+  };
+
+  const startLive3DHallReturn = (onComplete?: () => void) => {
+    if (disposed) return;
+    finishLive3DReturnIfActive(false);
+    resetCenterAisleEntranceState();
+    if (options.reducedMotion) {
+      engageReturnMomentumWalk(LIVE_3D_RETURN_WALK_DISTANCE_M);
+      onComplete?.();
+      options.onLive3DReturnComplete?.();
+      return;
+    }
+    const nowWallMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    live3DReturnActive = true;
+    live3DReturnElapsedSec = 0;
+    live3DReturnLastWallMs = nowWallMs;
+    live3DReturnWalkTriggered = false;
+    live3DReturnOnComplete = onComplete;
+    if (stageLoopReady) {
+      lastTickMs = nowWallMs;
+      stepAndDraw();
+      ensureMotionLoop();
+      requestRender();
+    }
+  };
 
   const afterDraw = (cb: () => void) => {
     if (disposed || contextRecovery.isLost()) return;
@@ -2561,6 +2731,24 @@ export function mountGreatHallWebglStage(
     const totalDt = simDtSec > 0 ? simDtSec : 0.004;
     const nowSec = nowMs / 1000;
     lastTickMs = nowMs;
+
+    let live3DReturnT01 = 0;
+    if (live3DReturnActive) {
+      const rawWallDtSec = isTabHidden
+        ? 0
+        : Math.max(0, Math.min(0.65, (nowMs - live3DReturnLastWallMs) / 1000));
+      live3DReturnLastWallMs = nowMs;
+      live3DReturnElapsedSec += rawWallDtSec;
+      live3DReturnT01 = clampHall(
+        live3DReturnElapsedSec / LIVE_3D_HALL_RETURN_DURATION_SEC,
+        0,
+        1
+      );
+      if (live3DReturnT01 >= 0.84 && !live3DReturnWalkTriggered) {
+        live3DReturnWalkTriggered = true;
+        engageReturnMomentumWalk(LIVE_3D_RETURN_WALK_DISTANCE_M);
+      }
+    }
 
     const vw = Math.max(320, container.clientWidth || window.innerWidth);
     const vh = Math.max(320, container.clientHeight || window.innerHeight);
@@ -2968,10 +3156,59 @@ export function mountGreatHallWebglStage(
       hadFiniteDestination = false;
     }
 
-    camera.position.set(res.camera.camX, res.camera.camY, res.camera.camZ);
-    camera.lookAt(res.camera.lookX, res.camera.lookY, res.camera.lookZ);
-    if (Math.abs(camera.fov - res.camera.fovDeg) > 0.05) {
-      camera.fov = res.camera.fovDeg;
+    let returnPortalVeilAlpha01 = 0;
+    let live3DWizardSpread01 = 0;
+    let live3DOdie01 = 0;
+    let live3DBusyLock = false;
+    let activeCameraPose = res.camera;
+    let live3DCompletedThisTick = false;
+
+    if (live3DReturnActive) {
+      const t01 = live3DReturnT01;
+      const sample = sampleLive3DGreatHallReturnTimeline(t01, res.camera, HALL_START_Z);
+      returnPortalVeilAlpha01 = sample.portalVeilAlpha;
+      live3DWizardSpread01 = sample.wizardSpread01;
+      live3DOdie01 = sample.odie01;
+      live3DBusyLock = t01 < 0.84;
+
+      if (t01 < 0.96) {
+        activeCameraPose = sample.camera;
+      }
+
+      vortexVfx.group.position.set(0, 0, HALL_START_Z);
+      updateVolumetricVortex3DVfx(vortexVfx, {
+        active: sample.vortexActive,
+        progress01: sample.vortexProgress01,
+        intensity01: sample.vortexIntensity01,
+        timeSec: navState.timeSec,
+        reverse: true,
+      });
+
+      if (sample.odie01 > 0.001) {
+        odieRig.group.visible = true;
+        odieRig.group.position.set(sample.odiePos.x, sample.odiePos.y, sample.odiePos.z);
+        updateOdie3DRig(odieRig, {
+          flapPhaseRad: sample.odieFlapPhaseRad,
+          flapAmplitude01: sample.odieFlapAmp01,
+          bankRollRad: sample.odieBankRollRad,
+          pitchRad: sample.odiePitchRad,
+          yawRad: sample.odieYawRad,
+          dissolve01: 1 - sample.odie01,
+          timeSec: navState.timeSec,
+        });
+      } else {
+        odieRig.group.visible = false;
+      }
+
+      if (t01 >= 1) {
+        live3DCompletedThisTick = true;
+      }
+    }
+
+    camera.position.set(activeCameraPose.camX, activeCameraPose.camY, activeCameraPose.camZ);
+    camera.lookAt(activeCameraPose.lookX, activeCameraPose.lookY, activeCameraPose.lookZ);
+    if (Math.abs(camera.fov - activeCameraPose.fovDeg) > 0.05) {
+      camera.fov = activeCameraPose.fovDeg;
       camera.updateProjectionMatrix();
     }
 
@@ -3003,7 +3240,7 @@ export function mountGreatHallWebglStage(
             : 0;
 
       let focus: Focus | undefined;
-      if (isExplorerV4 || isExplorerV3) {
+      if ((isExplorerV4 || isExplorerV3) && !live3DReturnActive) {
         const focusSubjectId =
           navState.autoGlideSubjectId ??
           deliberateFocusSubjectId ??
@@ -3066,19 +3303,24 @@ export function mountGreatHallWebglStage(
         portalCrossingActive: !isExplorerV4 && navState.crossingSubjectId !== null,
         unsupportedGestureActive: false,
         steering,
-        busy: avatarBusy || navState.crossingSubjectId !== null,
+        busy: live3DBusyLock || avatarBusy || navState.crossingSubjectId !== null,
         focus,
         arrived: arrivedThisTick,
         hatClear: clearance.hatClear,
         wideClear: clearance.wideClear,
         reducedMotion: reduced,
         staffRaise01: 0,
-        transfigureSpread01: 0,
-        odie01: 0,
+        transfigureSpread01: live3DWizardSpread01,
+        odie01: live3DOdie01,
         effectClockSec: navState.timeSec,
         onStage: true,
       });
       devGlbSnapshot = glbTick.snapshot;
+    }
+
+    if (live3DCompletedThisTick) {
+      finishLive3DReturnIfActive(true);
+      returnPortalVeilAlpha01 = 0;
     }
 
     odysseusBackRimLight.position.set(navState.wizardX + 1.5, 2.55, navState.wizardZ + 2.1);
@@ -3090,7 +3332,8 @@ export function mountGreatHallWebglStage(
     sunKeyLight.target.updateMatrixWorld();
 
     const avatarReadyForFloor =
-      isExplorerV4 || (allowDevOverride && devGlbSnapshot?.status === 'loaded');
+      (isExplorerV4 || (allowDevOverride && devGlbSnapshot?.status === 'loaded')) &&
+      live3DWizardSpread01 <= 0.45;
     odysseusContactShadowMesh.visible = avatarReadyForFloor;
     odysseusContactShadowMesh.position.set(navState.wizardX, 0.017, navState.wizardZ);
     const staffRightX = navState.wizardX + Math.cos(navState.wizardBodyYaw) * 0.48;
@@ -3196,6 +3439,8 @@ export function mountGreatHallWebglStage(
       completedEntrySubjectId: res.completedEntrySubjectId,
       avatarReady,
       isV4Active: isExplorerV4,
+      returnPortalVeilAlpha01,
+      live3DReturnActive,
       devGlb: import.meta.env.DEV ? devGlbSnapshot : null,
     });
   };
@@ -3298,6 +3543,10 @@ export function mountGreatHallWebglStage(
     },
   });
 
+  if (options.initialOdieReturnMode === 'live-3d-vortex') {
+    startLive3DHallReturn();
+  }
+
   stageLoopReady = true;
   stepAndDraw();
   if (isSoftwareGl) {
@@ -3351,6 +3600,15 @@ export function mountGreatHallWebglStage(
         isDesktopWheel?: boolean;
       }
     ) {
+      if (
+        live3DReturnActive &&
+        live3DReturnElapsedSec / LIVE_3D_HALL_RETURN_DURATION_SEC < 0.80
+      ) {
+        return;
+      }
+      if (live3DReturnActive && Math.abs(thrustUnits) > 1e-4) {
+        finishLive3DReturnIfActive(true);
+      }
       if (Math.abs(thrustUnits) > 1e-4) {
         devGlbRuntime?.cancelReviewAction();
       }
@@ -3385,6 +3643,15 @@ export function mountGreatHallWebglStage(
       dtSec: number,
       sprintHeld = false
     ) {
+      if (
+        live3DReturnActive &&
+        live3DReturnElapsedSec / LIVE_3D_HALL_RETURN_DURATION_SEC < 0.80
+      ) {
+        return;
+      }
+      if (live3DReturnActive && Math.hypot(moveRight, moveForward) > 0.02) {
+        finishLive3DReturnIfActive(true);
+      }
       if (Math.hypot(moveRight, moveForward) > 0.02) {
         devGlbRuntime?.cancelReviewAction();
       }
@@ -3403,6 +3670,12 @@ export function mountGreatHallWebglStage(
       ensureMotionLoop();
     },
     applyLookDelta(dYawRad: number, dPitchRad: number) {
+      if (
+        live3DReturnActive &&
+        live3DReturnElapsedSec / LIVE_3D_HALL_RETURN_DURATION_SEC < 0.80
+      ) {
+        return;
+      }
       if (Math.hypot(dYawRad, dPitchRad) > 0.015) {
         devGlbRuntime?.cancelReviewAction();
       }
@@ -3465,44 +3738,16 @@ export function mountGreatHallWebglStage(
       ensureMotionLoop();
     },
     resetToIntroFraming() {
-      devGlbRuntime?.cancelReviewAction();
-      v4TouchRoute.end(true);
-      navState.autoGlideSubjectId = null;
-      navState.crossingSubjectId = null;
-      navState.crossingProgress01 = 0;
-      navState.desktopWheelSteerSign = 0;
-      navState.walkSpeedMps = 0;
-      navState.sprintBlend01 = 0;
-      navState.stridePhaseRad = TAKEOFF_FIRST_STEP_PHASE_FRAC * Math.PI;
-      navState.lastFootstepIndex = 0;
-      navState.nextFootstepSide = 'left';
-      deliberateFocusSubjectId = null;
-      v4SelectedArchwayId = undefined;
-      lastAimedRef = null;
-      hadFiniteDestination = false;
-      v4Travel.reset();
-      v4Mode = 'stop';
-      v4DriveRight = 0;
-      v4DriveForward = 0;
-      v4GoalTarget = null;
-      pendingGroundedWheelMeters = 0;
-      navState.wizardX = 0;
-      navState.wizardZ = HALL_START_Z;
-      navState.targetWizardX = 0;
-      navState.targetWizardZ = HALL_START_Z;
-      navState.parallaxX = 0;
-      navState.parallaxY = 0;
-      navState.cursorSteerX = null;
-      navState.cursorSteerY = null;
-      navState.pitchDrivenByCursor = false;
-      navState.targetGazePitch = 0.025;
-      navState.gazePitch = 0.025;
-      navState.targetGazeYaw = 0;
-      navState.gazeYaw = 0;
-      navState.wizardBodyYaw = 0;
-      devGlbRuntime?.markPositionReset();
+      finishLive3DReturnIfActive(false);
+      resetCenterAisleEntranceState();
       stepAndDraw();
       requestRender();
+    },
+    beginReturnMomentumWalk(distanceM = RETURN_MOMENTUM_WALK_DISTANCE_M) {
+      engageReturnMomentumWalk(distanceM);
+    },
+    beginLive3DHallReturn(onComplete?: () => void) {
+      startLive3DHallReturn(onComplete);
     },
     getState() {
       return navState;
@@ -3516,6 +3761,15 @@ export function mountGreatHallWebglStage(
     },
     applyV4Wheel(signedModelMeters: number, nowSec: number) {
       if (!devGlbRuntime?.isExplorerV4Active() || navState.crossingSubjectId) return;
+      if (
+        live3DReturnActive &&
+        live3DReturnElapsedSec / LIVE_3D_HALL_RETURN_DURATION_SEC < 0.80
+      ) {
+        return;
+      }
+      if (live3DReturnActive && Math.abs(signedModelMeters) > 1e-4) {
+        finishLive3DReturnIfActive(true);
+      }
       if (Math.abs(signedModelMeters) > 1e-4) {
         devGlbRuntime.cancelReviewAction();
       }
@@ -3538,6 +3792,12 @@ export function mountGreatHallWebglStage(
     },
     setV4Drive(moveRight: number, moveForward: number, active: boolean, sprintHeld = false) {
       if (!devGlbRuntime?.isExplorerV4Active() || navState.crossingSubjectId) return;
+      if (
+        live3DReturnActive &&
+        live3DReturnElapsedSec / LIVE_3D_HALL_RETURN_DURATION_SEC < 0.80
+      ) {
+        return;
+      }
       if (!active || Math.hypot(moveRight, moveForward) < 1e-3) {
         v4DriveRight = 0;
         v4DriveForward = 0;
@@ -3549,6 +3809,9 @@ export function mountGreatHallWebglStage(
         }
         requestRender();
         return;
+      }
+      if (live3DReturnActive) {
+        finishLive3DReturnIfActive(true);
       }
       devGlbRuntime.cancelReviewAction();
       v4TouchRoute.end(true);
@@ -3643,8 +3906,11 @@ export function mountGreatHallWebglStage(
       unsubscribeBundledV4();
       v4TouchRoute.end(true);
       cancelScheduledLoop();
+      finishLive3DReturnIfActive(false);
       devGlbRuntime?.dispose();
       devGlbRuntime = null;
+      odieRig.dispose();
+      vortexVfx.dispose();
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }

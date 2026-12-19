@@ -881,3 +881,145 @@ export function playCousinResonanceChime(muted: boolean): void {
     osc.stop(start + dur + 0.02);
   });
 }
+
+/**
+ * Schedules a crisp ~1.02s procedural audio arc when tapping Odie on the top-right ring
+ * to swoop right-to-left into the golden Great Hall return portal:
+ * playful liftoff chirp, 3 rhythmic wingbeats, airy banking whoosh, and a warm golden D-major fifth portal swell.
+ */
+export function playReturnHallFlightAudioSequence(
+  durationMs: number,
+  muted: boolean
+): () => void {
+  if (muted) return () => {};
+  const ctx = getAudioContext();
+  if (!ctx) return () => {};
+
+  if (ctx.state === 'suspended') {
+    void ctx.resume().catch(() => {});
+  }
+
+  const now = ctx.currentTime + 0.008;
+  const durSec = Math.max(0.6, durationMs / 1000);
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.92, now);
+  master.connect(ctx.destination);
+
+  const activeNodes: AudioScheduledSourceNode[] = [];
+  const noiseBuf = getNoiseBuffer(ctx);
+
+  // Liftoff greeting chirp as Odie springs off the top-right ring
+  playOdieChirp(false);
+
+  // Three brisk wingbeats across the right-to-left banking arc
+  [
+    { frac: 0.05, freqStart: 940, freqEnd: 340, peak: 0.095, len: 0.19 },
+    { frac: 0.26, freqStart: 850, freqEnd: 300, peak: 0.082, len: 0.18 },
+    { frac: 0.49, freqStart: 770, freqEnd: 270, peak: 0.072, len: 0.17 },
+  ].forEach((beat, idx) => {
+    const start = now + durSec * beat.frac;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.9;
+    filter.frequency.setValueAtTime(beat.freqStart, start);
+    filter.frequency.exponentialRampToValueAtTime(beat.freqEnd, start + beat.len);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(beat.peak, start + 0.024);
+    env.gain.exponentialRampToValueAtTime(0.0001, start + beat.len);
+
+    src.connect(filter);
+    filter.connect(env);
+    env.connect(master);
+
+    src.start(start, idx * 0.26, beat.len + 0.02);
+    src.stop(start + beat.len + 0.02);
+    activeNodes.push(src);
+  });
+
+  // Airy right-to-left portal slipstream whoosh
+  {
+    const start = now + durSec * 0.16;
+    const peak = now + durSec * 0.68;
+    const end = now + durSec * 0.96;
+
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.35;
+    filter.frequency.setValueAtTime(340, start);
+    filter.frequency.exponentialRampToValueAtTime(780, peak);
+    filter.frequency.exponentialRampToValueAtTime(250, end);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(0.064, peak);
+    env.gain.exponentialRampToValueAtTime(0.0001, end);
+
+    src.connect(filter);
+    filter.connect(env);
+    env.connect(master);
+
+    src.start(start, 0.2, end - start + 0.04);
+    src.stop(end + 0.04);
+    activeNodes.push(src);
+  }
+
+  // Warm golden D-major fifth portal swell (D4 + A4 -> F#5 shimmer)
+  [
+    { offsetFrac: 0.28, f0: 293.66, f1: 369.99, peak: 0.022, dur: 0.62 },
+    { offsetFrac: 0.34, f0: 440.0, f1: 587.33, peak: 0.018, dur: 0.58 },
+    { offsetFrac: 0.62, f0: 739.99, f1: 739.99, peak: 0.024, dur: 0.42 },
+  ].forEach(({ offsetFrac, f0, f1, peak, dur }) => {
+    const start = now + durSec * offsetFrac;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f0, start);
+    if (Math.abs(f1 - f0) > 1) {
+      osc.frequency.exponentialRampToValueAtTime(f1, start + dur * 0.8);
+    }
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(peak, start + 0.04);
+    env.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+    osc.connect(env);
+    env.connect(master);
+    osc.start(start);
+    osc.stop(start + dur + 0.04);
+    activeNodes.push(osc);
+  });
+
+  return () => {
+    try {
+      const cancelAt = ctx.currentTime;
+      master.gain.cancelScheduledValues(cancelAt);
+      master.gain.setValueAtTime(master.gain.value, cancelAt);
+      master.gain.linearRampToValueAtTime(0.0001, cancelAt + 0.05);
+      window.setTimeout(() => {
+        activeNodes.forEach((node) => {
+          try {
+            node.stop();
+          } catch {
+            // Already stopped
+          }
+        });
+        try {
+          master.disconnect();
+        } catch {
+          // Ignore
+        }
+      }, 70);
+    } catch {
+      // Ignore cleanup errors
+    }
+  };
+}
+

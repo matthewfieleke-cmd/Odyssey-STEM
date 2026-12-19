@@ -69,6 +69,15 @@ export const BUILT_IN_INTRO_POSTER_URL = resolveBuiltInAssetUrl('assets/odyssey_
 export const CLOUD_FALLBACK_INTRO_VIDEO_URL =
   'https://res.cloudinary.com/vol6lszh/video/upload/v1797181206/Odyssey-Intro-55s.mp4';
 
+/** Built-in 20.5-second Return-to-Play wing-gag film bundled in `public/assets/Odysseus-Return-to-Play.MP4`. */
+export const BUILT_IN_RETURN_TO_PLAY_VIDEO_URL = resolveBuiltInAssetUrl(
+  'assets/Odysseus-Return-to-Play.MP4'
+);
+
+/** Verified GitHub streaming failover for `Odysseus-Return-to-Play.MP4`. */
+export const CLOUD_FALLBACK_RETURN_TO_PLAY_VIDEO_URL =
+  'https://raw.githubusercontent.com/matthewfieleke-cmd/Odyssey-STEM/main/Odysseus-Return-to-Play.MP4';
+
 /** Photorealistic seamless PBR masonry, antique English oak, and exact `0:55` tri-lancet stained-glass apse. */
 export const GREAT_HALL_TEXTURE_URLS: GreatHallTextureUrls = {
   limestoneFlagstones: hallLimestoneFlagstonesImg,

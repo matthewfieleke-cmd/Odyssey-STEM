@@ -17,8 +17,17 @@ import {
   getArchwayBySubjectId,
   type GreatHallArchwaySpec,
 } from '../engine/greatHallMath';
-import { GreatHallSoundscapeController } from '../engine/greatHallAudio';
+import {
+  GreatHallSoundscapeController,
+  playTernToWizardAudioSequence,
+} from '../engine/greatHallAudio';
 import { clearBackgroundPausedMarker } from '../engine/mediaLifecycle';
+import {
+  RETURN_MOMENTUM_WALK_DISTANCE_M,
+  RETURN_VIDEO_DISSOLVE_DURATION_MS,
+  evaluateReturnVideoHandoff,
+  type OdieGreatHallReturnMode,
+} from '../engine/odieReturnToHall';
 import {
   mountGreatHallWebglStage,
   type GreatHallFrameTelemetry,
@@ -55,7 +64,9 @@ import {
   BUILT_IN_INTRO_POSTER_URL,
   BUILT_IN_INTRO_VIDEO_URL,
   BUILT_IN_ODYSSEUS_V5_MODEL_URL,
+  BUILT_IN_RETURN_TO_PLAY_VIDEO_URL,
   CLOUD_FALLBACK_INTRO_VIDEO_URL,
+  CLOUD_FALLBACK_RETURN_TO_PLAY_VIDEO_URL,
   GREAT_HALL_TEXTURE_URLS,
   SUBJECT_WORLD_IMAGE_URLS,
   getSpatialWorldMirrorX,
@@ -71,6 +82,9 @@ import { useMobileViewport } from '../hooks/useMobileViewport';
 export interface GreatHallViewProps {
   progress: UserProgress;
   returningFromSubjectId?: SubjectId | null;
+  odieReturnMode?: OdieGreatHallReturnMode | null;
+  skipColdIntro?: boolean;
+  onOdieReturnComplete?: () => void;
   onEnterSubjectChamber: (subjectId: SubjectId) => void;
   soundMuted: boolean;
   onToggleSound: () => void;
@@ -107,9 +121,15 @@ function isDevHallGlbTestActiveNow(): boolean {
   return isDevGlbSessionActive();
 }
 
-function shouldAutoSkipIntro(returningFromSubjectId?: SubjectId | null): boolean {
+type ReturnCinemaStage = 'playing' | 'dissolving' | 'done';
+
+function shouldAutoSkipIntro(
+  returningFromSubjectId?: SubjectId | null,
+  odieReturnMode?: OdieGreatHallReturnMode | null,
+  skipColdIntro?: boolean
+): boolean {
   if (typeof window === 'undefined') return true;
-  if (returningFromSubjectId) return true;
+  if (returningFromSubjectId || odieReturnMode || skipColdIntro) return true;
   if (isDevHallGlbTestActiveNow()) return true;
 
   const search = window.location.search || '';
@@ -124,6 +144,9 @@ function shouldAutoSkipIntro(returningFromSubjectId?: SubjectId | null): boolean
 export const GreatHallView: React.FC<GreatHallViewProps> = ({
   progress,
   returningFromSubjectId = null,
+  odieReturnMode = null,
+  skipColdIntro = false,
+  onOdieReturnComplete,
   onEnterSubjectChamber,
   soundMuted,
   onToggleSound,
@@ -134,8 +157,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const portalButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const portalLabelWrapRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const thresholdFadeRef = useRef<HTMLDivElement | null>(null);
+  const returnPortalVeilRef = useRef<HTMLDivElement | null>(null);
   const introVideoRef = useRef<HTMLVideoElement | null>(null);
+  const returnVideoRef = useRef<HTMLVideoElement | null>(null);
   const skipHideTimerRef = useRef<number>(0);
+  const returnSkipHideTimerRef = useRef<number>(0);
+  const returnDissolveTimerRef = useRef<number>(0);
 
   const soundscapeRef = useRef<GreatHallSoundscapeController | null>(null);
   if (!soundscapeRef.current) {
@@ -152,18 +179,40 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
   const onEnterChamberRef = useRef(onEnterSubjectChamber);
   onEnterChamberRef.current = onEnterSubjectChamber;
+  const onOdieReturnCompleteRef = useRef(onOdieReturnComplete);
+  onOdieReturnCompleteRef.current = onOdieReturnComplete;
   const entryDispatchedRef = useRef(false);
 
+  const autoSkippedColdIntro = shouldAutoSkipIntro(
+    returningFromSubjectId,
+    odieReturnMode,
+    skipColdIntro
+  );
+
   const [introState, setIntroState] = useState<HallIntroStage>(() =>
-    shouldAutoSkipIntro(returningFromSubjectId) ? 'done' : 'curtain'
+    autoSkippedColdIntro ? 'done' : 'curtain'
   );
   const introStateRef = useRef<HallIntroStage>(introState);
   introStateRef.current = introState;
 
+  const [returnVideoStage, setReturnVideoStage] = useState<ReturnCinemaStage>(() =>
+    odieReturnMode === 'wing-gag-video' ? 'playing' : 'done'
+  );
+  const returnVideoStageRef = useRef<ReturnCinemaStage>(returnVideoStage);
+  returnVideoStageRef.current = returnVideoStage;
+  const returnWalkStartedRef = useRef(false);
+  const returnDissolveStartedRef = useRef(false);
+  const returnSkipHoverPinnedRef = useRef(false);
+  const [returnSkipVisible, setReturnSkipVisible] = useState(false);
+  const [returnVideoSrc, setReturnVideoSrc] = useState<string>(
+    BUILT_IN_RETURN_TO_PLAY_VIDEO_URL
+  );
+  const triedReturnCloudFallbackRef = useRef(false);
+
   // "Film goes quiet, then you take control": keep 100% zero-HUD chrome after the 0:55 film
-  // dissolves into the live 3D Great Hall until the player actually moves, steers, scrolls, or taps.
-  const [hudAwake, setHudAwake] = useState<boolean>(() =>
-    shouldAutoSkipIntro(returningFromSubjectId)
+  // dissolves into the live 3D Great Hall (and during Odie-ring return swoop) until Odysseus walks / player takes control.
+  const [hudAwake, setHudAwake] = useState<boolean>(
+    () => autoSkippedColdIntro && !odieReturnMode
   );
   const hudAwakeRef = useRef<boolean>(hudAwake);
   hudAwakeRef.current = hudAwake;
@@ -175,6 +224,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
   const wakeHud = useCallback(() => {
     if (introStateRef.current !== 'done' && introStateRef.current !== 'dissolving') return;
+    if (returnVideoStageRef.current === 'playing') return;
     if (!hudAwakeRef.current) {
       hudAwakeRef.current = true;
       setHudAwake(true);
@@ -284,8 +334,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     if (typeof document !== 'undefined') {
       document.body.dataset.state = introState === 'curtain' ? 'title' : 'playing';
     }
-    stageHandleRef.current?.setAvatarBusy(introState !== 'done' || avatarCoverVisible);
-  }, [introState, avatarCoverVisible]);
+    stageHandleRef.current?.setAvatarBusy(
+      introState !== 'done' || returnVideoStage === 'playing' || avatarCoverVisible
+    );
+  }, [introState, returnVideoStage, avatarCoverVisible]);
 
   const portalStats: SubjectPortalStats[] = useMemo(() => {
     return GREAT_HALL_ARCHWAYS.map((spec) => {
@@ -442,15 +494,210 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         }
       }
     }
+    const rVid = returnVideoRef.current;
+    if (rVid) {
+      rVid.muted = soundMuted;
+    }
     soundscapeRef.current?.syncMute(
-      soundMuted || (introState !== 'done' && introState !== 'dissolving')
+      soundMuted ||
+        (introState !== 'done' && introState !== 'dissolving') ||
+        returnVideoStage === 'playing'
     );
-  }, [soundMuted, introState]);
+  }, [soundMuted, introState, returnVideoStage]);
+
+  const revealReturnSkipTemporarily = useCallback(() => {
+    if (returnVideoStageRef.current !== 'playing') return;
+    setReturnSkipVisible(true);
+    if (returnSkipHideTimerRef.current) {
+      window.clearTimeout(returnSkipHideTimerRef.current);
+    }
+    returnSkipHideTimerRef.current = window.setTimeout(() => {
+      if (!returnSkipHoverPinnedRef.current) {
+        setReturnSkipVisible(false);
+      }
+    }, 3000);
+  }, []);
+
+  const triggerReturn3DMomentumWalk = useCallback(() => {
+    if (returnWalkStartedRef.current) return;
+    returnWalkStartedRef.current = true;
+    stageHandleRef.current?.setCursorSteer(null, null);
+    stageHandleRef.current?.resetToIntroFraming();
+    stageHandleRef.current?.setAvatarBusy(false);
+    stageHandleRef.current?.beginReturnMomentumWalk(RETURN_MOMENTUM_WALK_DISTANCE_M);
+    if (!soundMutedRef.current) {
+      soundscapeRef.current?.startAmbient(false, false);
+    }
+  }, []);
+
+  const beginReturnVideoDissolve = useCallback(
+    (pauseImmediately = false) => {
+      if (returnDissolveStartedRef.current || returnVideoStageRef.current === 'done') return;
+      returnDissolveStartedRef.current = true;
+      if (returnSkipHideTimerRef.current) {
+        window.clearTimeout(returnSkipHideTimerRef.current);
+        returnSkipHideTimerRef.current = 0;
+      }
+      setReturnSkipVisible(false);
+      triggerReturn3DMomentumWalk();
+      if (pauseImmediately) {
+        clearBackgroundPausedMarker(returnVideoRef.current);
+        returnVideoRef.current?.pause();
+      }
+      returnVideoStageRef.current = 'dissolving';
+      setReturnVideoStage('dissolving');
+      hudAwakeRef.current = true;
+      setHudAwake(true);
+
+      if (returnDissolveTimerRef.current) {
+        window.clearTimeout(returnDissolveTimerRef.current);
+      }
+      returnDissolveTimerRef.current = window.setTimeout(() => {
+        clearBackgroundPausedMarker(returnVideoRef.current);
+        returnVideoRef.current?.pause();
+        returnVideoStageRef.current = 'done';
+        setReturnVideoStage('done');
+        stageHandleRef.current?.requestRender();
+        onOdieReturnCompleteRef.current?.();
+      }, RETURN_VIDEO_DISSOLVE_DURATION_MS);
+    },
+    [triggerReturn3DMomentumWalk]
+  );
+
+  const handleReturnVideoError = useCallback(() => {
+    if (
+      !triedReturnCloudFallbackRef.current &&
+      returnVideoSrc !== CLOUD_FALLBACK_RETURN_TO_PLAY_VIDEO_URL
+    ) {
+      triedReturnCloudFallbackRef.current = true;
+      setReturnVideoSrc(CLOUD_FALLBACK_RETURN_TO_PLAY_VIDEO_URL);
+      if (returnVideoStageRef.current === 'playing') {
+        window.requestAnimationFrame(() => {
+          const vid = returnVideoRef.current;
+          if (!vid) return;
+          vid.load();
+          vid.muted = soundMutedRef.current;
+          void vid.play().catch(() => {
+            vid.muted = true;
+            void vid.play().catch(() => beginReturnVideoDissolve(true));
+          });
+        });
+      }
+      return;
+    }
+    // If both local and cloud MP4 fail, fall back cleanly to the live 3D return
+    if (returnDissolveTimerRef.current) {
+      window.clearTimeout(returnDissolveTimerRef.current);
+      returnDissolveTimerRef.current = 0;
+    }
+    returnVideoStageRef.current = 'done';
+    setReturnVideoStage('done');
+    hudAwakeRef.current = true;
+    setHudAwake(true);
+    playTernToWizardAudioSequence(soundMutedRef.current);
+    if (!soundMutedRef.current) {
+      soundscapeRef.current?.startAmbient(false, false);
+    }
+    stageHandleRef.current?.beginLive3DHallReturn(() => {
+      onOdieReturnCompleteRef.current?.();
+    });
+  }, [beginReturnVideoDissolve, returnVideoSrc]);
+
+  // Coordinate Odie-ring Great Hall return mode (`wing-gag-video` on trips 1, 6, 11...; `live-3d-vortex` on trips 2..5...)
+  const prevHandledReturnModeRef = useRef<OdieGreatHallReturnMode | null>(null);
+  useEffect(() => {
+    if (!odieReturnMode) {
+      prevHandledReturnModeRef.current = null;
+      return;
+    }
+    const alreadyStartedOnMount = prevHandledReturnModeRef.current === odieReturnMode;
+    prevHandledReturnModeRef.current = odieReturnMode;
+
+    introStateRef.current = 'done';
+    setIntroState('done');
+    soundscapeRef.current?.markUserUnlocked();
+
+    if (odieReturnMode === 'wing-gag-video') {
+      returnWalkStartedRef.current = false;
+      returnDissolveStartedRef.current = false;
+      returnVideoStageRef.current = 'playing';
+      setReturnVideoStage('playing');
+      setReturnSkipVisible(false);
+      stageHandleRef.current?.resetToIntroFraming();
+      stageHandleRef.current?.setAvatarBusy(true);
+
+      const vid = returnVideoRef.current;
+      if (vid) {
+        try {
+          vid.currentTime = 0;
+        } catch {
+          // Ignore if metadata still buffering
+        }
+        vid.muted = soundMutedRef.current;
+        void vid.play().catch(() => {
+          vid.muted = true;
+          void vid.play().catch(() => beginReturnVideoDissolve(true));
+        });
+      }
+      return;
+    }
+
+    // 4-in-5 fast real-time 3D Odie swoop -> golden-turquoise vortex -> walking Odysseus
+    returnVideoStageRef.current = 'done';
+    setReturnVideoStage('done');
+    hudAwakeRef.current = false;
+    setHudAwake(false);
+    playTernToWizardAudioSequence(soundMutedRef.current);
+    if (!soundMutedRef.current) {
+      soundscapeRef.current?.startAmbient(false, false);
+    }
+    if (!alreadyStartedOnMount && stageHandleRef.current && !stageHandleRef.current.getState().crossingSubjectId) {
+      // If GreatHallView was already mounted when `odieReturnMode` flipped to `live-3d-vortex`, start it explicitly
+      // (on fresh mount, `initialOdieReturnMode` already started it on frame 0 inside `mountGreatHallWebglStage`).
+      if (rootRef.current?.dataset.live3dReturn !== 'true') {
+        stageHandleRef.current.beginLive3DHallReturn(() => {
+          hudAwakeRef.current = true;
+          setHudAwake(true);
+          onOdieReturnCompleteRef.current?.();
+        });
+      }
+    }
+  }, [odieReturnMode, beginReturnVideoDissolve]);
+
+  // High-precision rAF handoff watcher for `Odysseus-Return-to-Play.MP4` (`18.35s` walk start -> `18.65s` cross-dissolve)
+  useEffect(() => {
+    if (returnVideoStage !== 'playing') return;
+    let rafId = 0;
+    const checkProgress = () => {
+      const vid = returnVideoRef.current;
+      if (vid) {
+        const evalRes = evaluateReturnVideoHandoff(vid.currentTime, vid.duration);
+        if (evalRes.shouldStart3DWalk) {
+          triggerReturn3DMomentumWalk();
+        }
+        if (evalRes.shouldStartDissolve || evalRes.shouldComplete) {
+          beginReturnVideoDissolve(false);
+          return;
+        }
+      }
+      rafId = window.requestAnimationFrame(checkProgress);
+    };
+    rafId = window.requestAnimationFrame(checkProgress);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [returnVideoStage, beginReturnVideoDissolve, triggerReturn3DMomentumWalk]);
 
   useEffect(() => {
     return () => {
       if (skipHideTimerRef.current) {
         window.clearTimeout(skipHideTimerRef.current);
+      }
+      if (returnSkipHideTimerRef.current) {
+        window.clearTimeout(returnSkipHideTimerRef.current);
+      }
+      if (returnDissolveTimerRef.current) {
+        window.clearTimeout(returnDissolveTimerRef.current);
       }
       soundscapeRef.current?.stopAmbient();
     };
@@ -460,7 +707,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     soundscapeRef.current?.markUserUnlocked(true);
     if (
       !soundMutedRef.current &&
-      (introStateRef.current === 'done' || introStateRef.current === 'dissolving')
+      (introStateRef.current === 'done' || introStateRef.current === 'dissolving') &&
+      returnVideoStageRef.current !== 'playing'
     ) {
       soundscapeRef.current?.startAmbient(false, true);
     }
@@ -527,6 +775,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         rootRef.current.dataset.sprintBlend = tel.sprintBlend01.toFixed(2);
         rootRef.current.dataset.avatarReady = tel.avatarReady ? 'true' : 'false';
         rootRef.current.dataset.avatarV4 = tel.isV4Active ? 'true' : 'false';
+        rootRef.current.dataset.live3dReturn = tel.live3DReturnActive ? 'true' : 'false';
         if (import.meta.env.DEV && devHallGlbTestActiveRef.current) {
           rootRef.current.dataset.hallGlbVisual = tel.devGlb?.activeVisual ?? 'original';
           rootRef.current.dataset.hallGlbFallback = tel.devGlb?.fallbackReason ?? 'none';
@@ -573,7 +822,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       // 1. Cathedral-echoed stone footsteps synced to Odysseus's left/right boot strikes
       if (
         tel.footstepSide &&
-        (introStateRef.current === 'done' || introStateRef.current === 'dissolving')
+        (introStateRef.current === 'done' || introStateRef.current === 'dissolving') &&
+        returnVideoStageRef.current !== 'playing'
       ) {
         soundscapeRef.current?.playStoneFootstep(
           tel.footstepSide,
@@ -586,6 +836,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       // 2. Silky warm golden portal light bloom when gliding through an open Gothic portal
       if (thresholdFadeRef.current) {
         thresholdFadeRef.current.style.opacity = tel.crossingBloom01.toFixed(3);
+      }
+      if (returnPortalVeilRef.current) {
+        returnPortalVeilRef.current.style.opacity = (tel.returnPortalVeilAlpha01 ?? 0).toFixed(3);
       }
 
       // 3. Dispatch room entry once Odysseus crosses the open Gothic portal threshold
@@ -610,7 +863,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         const showPortal =
           withinRange &&
           !tel.crossingSubjectId &&
-          introStateRef.current === 'done';
+          introStateRef.current === 'done' &&
+          returnVideoStageRef.current !== 'playing';
 
         if (!showPortal) {
           if (btn.style.opacity !== '0') {
@@ -699,12 +953,22 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       chamberMirrorX: mirrorMap,
       bundledV4ModelUrl: BUILT_IN_ODYSSEUS_V5_MODEL_URL,
       returningFromSubjectId,
+      initialOdieReturnMode: odieReturnMode === 'live-3d-vortex' ? 'live-3d-vortex' : null,
+      onLive3DReturnComplete: () => {
+        hudAwakeRef.current = true;
+        setHudAwake(true);
+        onOdieReturnCompleteRef.current?.();
+      },
       reducedMotion,
       onFrame: handleFrame,
       onContextLossChange: handleContextLossChange,
     });
     stageHandleRef.current = handle;
-    handle.setAvatarBusy(introStateRef.current !== 'done' || avatarCoverVisibleRef.current);
+    handle.setAvatarBusy(
+      introStateRef.current !== 'done' ||
+        returnVideoStageRef.current === 'playing' ||
+        avatarCoverVisibleRef.current
+    );
 
     return () => {
       stageHandleRef.current = null;
@@ -744,7 +1008,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       }
     ) => {
       if (introStateRef.current !== 'done' && introStateRef.current !== 'dissolving') return;
-      if (avatarCoverVisibleRef.current) return;
+      if (returnVideoStageRef.current === 'playing' || avatarCoverVisibleRef.current) return;
       wakeHud();
       unlockHallSoundscape();
       const prevCrossing = stageHandleRef.current?.getState().crossingSubjectId;
@@ -768,6 +1032,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     (moveRight: number, moveForward: number, dtSec: number, sprintHeld: boolean) => {
       if (
         (introStateRef.current !== 'done' && introStateRef.current !== 'dissolving') ||
+        returnVideoStageRef.current === 'playing' ||
         avatarCoverVisibleRef.current
       ) {
         return;
@@ -793,7 +1058,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
     const onNativeWheel = (e: WheelEvent) => {
       if (introStateRef.current !== 'done' && introStateRef.current !== 'dissolving') return;
-      if (avatarCoverVisibleRef.current) return;
+      if (returnVideoStageRef.current === 'playing' || avatarCoverVisibleRef.current) return;
       if ((e.target as HTMLElement | null)?.closest('[data-hall-hud="true"], header, footer, aside')) {
         return;
       }
@@ -843,6 +1108,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   }>({ pointerId: null, lastX: 0, lastY: 0, moved: false });
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (returnVideoStageRef.current === 'playing') {
+      unlockHallSoundscape();
+      revealReturnSkipTemporarily();
+      return;
+    }
     if (introStateRef.current === 'playing') {
       unlockHallSoundscape();
       revealSkipControlTemporarily();
@@ -866,6 +1136,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (returnVideoStageRef.current === 'playing') {
+      revealReturnSkipTemporarily();
+      return;
+    }
     if (introStateRef.current === 'playing') {
       revealSkipControlTemporarily();
       return;
@@ -1054,6 +1328,15 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         }
         return;
       }
+      if (returnVideoStageRef.current === 'playing') {
+        if (isTvBackKey(e.key) || e.key === 'Escape') {
+          e.preventDefault();
+          beginReturnVideoDissolve(true);
+        } else {
+          revealReturnSkipTemporarily();
+        }
+        return;
+      }
       if (introStateRef.current === 'playing') {
         if (isTvBackKey(e.key)) {
           e.preventDefault();
@@ -1130,10 +1413,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       document.removeEventListener('visibilitychange', clearKeys);
     };
   }, [
+    beginReturnVideoDissolve,
     finishIntro,
     handleBeginOdyssey,
     handleEnterSubject,
     handleScrollThrust,
+    revealReturnSkipTemporarily,
     revealSkipControlTemporarily,
     unlockHallSoundscape,
     wakeHud,
@@ -1170,6 +1455,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       if (introStateRef.current === 'curtain') {
         if (sample.justPressed.a || sample.justPressed.start) {
           handleBeginOdyssey();
+        }
+      } else if (returnVideoStageRef.current === 'playing') {
+        if (sample.justPressed.b) {
+          beginReturnVideoDissolve(true);
+        } else if (sample.justPressed.a || sample.justPressed.start) {
+          revealReturnSkipTemporarily();
         }
       } else if (introStateRef.current === 'playing') {
         if (sample.justPressed.b) {
@@ -1233,9 +1524,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       if (idleTimer) window.clearTimeout(idleTimer);
     };
   }, [
+    beginReturnVideoDissolve,
     finishIntro,
     handleBeginOdyssey,
     handleEnterSubject,
+    revealReturnSkipTemporarily,
     revealSkipControlTemporarily,
     unlockHallSoundscape,
     wakeHud,
@@ -1346,8 +1639,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     }
   }, []);
 
-  const showInteractiveHud = introState === 'done' || introState === 'dissolving';
-  const hudVisible = introState === 'done' && hudAwake;
+  const showInteractiveHud =
+    (introState === 'done' || introState === 'dissolving') &&
+    returnVideoStage !== 'playing';
+  const hudVisible =
+    introState === 'done' && returnVideoStage !== 'playing' && hudAwake;
 
   return (
     <div
@@ -1355,6 +1651,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       data-testid="great-hall-view"
       data-hall-stage={introState}
       data-intro-state={introState}
+      data-return-mode={odieReturnMode ?? 'none'}
+      data-return-video-stage={returnVideoStage}
       data-hud-awake={hudAwake ? 'true' : 'false'}
       data-active-bay={activeBayIndex}
       data-aimed-subject={aimedSubjectId ?? 'none'}
@@ -1904,6 +2202,104 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         visible={contextLossState.contextLost}
         exhaustedAutoRetries={contextLossState.exhaustedAutoRetries}
         onReload={handleManualReload}
+      />
+
+      {/* 1-in-5 Odie-Ring Return Film (`Odysseus-Return-to-Play.MP4`) Cross-Dissolving Mid-Stride into 3D Walk */}
+      {returnVideoStage !== 'done' && (
+        <div
+          data-testid="great-hall-return-video-overlay"
+          data-stage={returnVideoStage}
+          onClick={() => {
+            if (returnVideoStageRef.current === 'playing') {
+              revealReturnSkipTemporarily();
+            }
+          }}
+          onPointerMove={() => {
+            if (returnVideoStageRef.current === 'playing') {
+              revealReturnSkipTemporarily();
+            }
+          }}
+          style={{
+            opacity: returnVideoStage === 'dissolving' ? 0 : 1,
+            transition: `opacity ${RETURN_VIDEO_DISSOLVE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+            pointerEvents: returnVideoStage === 'dissolving' ? 'none' : 'auto',
+          }}
+          className="absolute inset-0 z-45 flex items-center justify-center bg-[radial-gradient(circle_at_50%_50%,#1F1811_0%,#090705_78%)]"
+        >
+          <video
+            ref={returnVideoRef}
+            data-testid="odyssey-return-to-play-video"
+            src={returnVideoSrc}
+            playsInline
+            preload="auto"
+            onTimeUpdate={(e) => {
+              const vid = e.currentTarget;
+              const evalRes = evaluateReturnVideoHandoff(vid.currentTime, vid.duration);
+              if (evalRes.shouldStart3DWalk) {
+                triggerReturn3DMomentumWalk();
+              }
+              if (evalRes.shouldStartDissolve || evalRes.shouldComplete) {
+                beginReturnVideoDissolve(false);
+              }
+            }}
+            onEnded={() => beginReturnVideoDissolve(true)}
+            onError={handleReturnVideoError}
+            className="max-h-full w-full object-contain object-center [@media(min-aspect-ratio:4/3)]:h-full [@media(min-aspect-ratio:4/3)]:object-cover"
+          />
+
+          {returnVideoStage === 'playing' && (
+            <div
+              data-testid="return-video-hover-controls"
+              data-visible={returnSkipVisible ? 'true' : 'false'}
+              onPointerEnter={() => {
+                returnSkipHoverPinnedRef.current = true;
+                setReturnSkipVisible(true);
+                if (returnSkipHideTimerRef.current) {
+                  window.clearTimeout(returnSkipHideTimerRef.current);
+                  returnSkipHideTimerRef.current = 0;
+                }
+              }}
+              onPointerLeave={() => {
+                returnSkipHoverPinnedRef.current = false;
+                revealReturnSkipTemporarily();
+              }}
+              style={{
+                opacity: returnSkipVisible ? 1 : 0,
+                pointerEvents: returnSkipVisible ? 'auto' : 'none',
+                transition: 'opacity 200ms cubic-bezier(0.16, 1, 0.3, 1)',
+              }}
+              className="absolute inset-x-0 top-0 z-30 flex items-center justify-end gap-2 px-safe-x pt-safe py-3 tv-safe-x"
+            >
+              <FlightSoundToggle
+                muted={soundMuted}
+                onToggle={onToggleSound}
+                tone="dark"
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-[#110D0A]/82"
+              />
+              <button
+                type="button"
+                data-testid="skip-return-video-btn"
+                onClick={() => beginReturnVideoDissolve(true)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#F3C979]/40 bg-[#110D0A]/82 px-3.5 text-xs font-medium whitespace-nowrap text-[#FBF6EA] shadow-[0_8px_20px_rgba(0,0,0,0.65)] transition-colors hover:border-[#F3C979] hover:bg-[#1C1510]"
+              >
+                <span>Skip</span>
+                <SkipForward className="h-3.5 w-3.5 text-[#F3C979]" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Warm Golden-Teal Portal Arrival Veil for 4-in-5 Real-Time 3D Odie Return */}
+      <div
+        ref={returnPortalVeilRef}
+        aria-hidden="true"
+        style={{
+          opacity: 0,
+          background:
+            'radial-gradient(circle at 46% 44%, rgba(255, 224, 152, 0.78) 0%, rgba(45, 212, 191, 0.24) 38%, rgba(20, 15, 11, 0.92) 78%)',
+        }}
+        className="pointer-events-none absolute inset-0 z-40"
       />
 
       {/* Full-Opacity Warm Obsidian-Gold Threshold Curtain for Glitch-Free Subject Room Handoff */}

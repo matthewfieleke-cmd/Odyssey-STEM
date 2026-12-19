@@ -27,7 +27,16 @@ import { getSpatialWarpState } from './engine/spatialWarpBridge';
 import { routeToHash, useHashRoute, type AppRoute } from './hooks/useHashRoute';
 import { useTheme } from './hooks/useTheme';
 import { GreatHallView } from './components/GreatHallView';
-import { BUILT_IN_ODYSSEUS_V5_MODEL_URL } from './components/spatialWorldAssets';
+import {
+  BUILT_IN_ODYSSEUS_V5_MODEL_URL,
+  BUILT_IN_RETURN_TO_PLAY_VIDEO_URL,
+} from './components/spatialWorldAssets';
+import {
+  consumeNextOdieReturnTrip,
+  isWingGagReturnTrip,
+  loadOdieReturnTripCount,
+  type OdieGreatHallReturnMode,
+} from './engine/odieReturnToHall';
 import { SubtopicGridView } from './components/SubtopicGridView';
 import { SubtopicLessonsView } from './components/SubtopicLessonsView';
 import { LessonPlayer } from './components/LessonPlayer';
@@ -128,6 +137,11 @@ function OdysseyGameApp({
   flightStateRef.current = flightState;
   const [returningFromSubtopicId, setReturningFromSubtopicId] = useState<string | null>(null);
   const [perchEmpty, setPerchEmpty] = useState(false);
+  const [hasVisitedWorldInSession, setHasVisitedWorldInSession] = useState<boolean>(
+    () => route.view !== 'home'
+  );
+  const [activeOdieReturnMode, setActiveOdieReturnMode] =
+    useState<OdieGreatHallReturnMode | null>(null);
   const [lastVisitedSubjectId, setLastVisitedSubjectId] =
     useState<SubjectId | null>(() =>
       route.view === 'subject' || route.view === 'subtopic'
@@ -176,8 +190,11 @@ function OdysseyGameApp({
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [resetStageStyles]);
 
-  // Remember which Subject Chamber Odysseus visited so Great Hall places him outside that archway on return
+  // Remember which Subject Chamber Odysseus visited so Great Hall places him outside that archway on `< Back`
   useEffect(() => {
+    if (route.view !== 'home') {
+      setHasVisitedWorldInSession(true);
+    }
     if (route.view === 'subject' || route.view === 'subtopic') {
       setLastVisitedSubjectId(route.subjectId);
     } else if (route.view === 'lesson') {
@@ -441,10 +458,64 @@ function OdysseyGameApp({
     [navigateWithSwoop]
   );
 
-  const handleReturnToGreatHall = useCallback(
-    () => navigateDirect({ view: 'home' }),
-    [navigateDirect]
-  );
+  // Preserve existing `< Back` behavior from a 3D Subject Chamber (spawns outside that subject's archway)
+  const handleBackFromChamberToGreatHall = useCallback(() => {
+    setActiveOdieReturnMode(null);
+    navigateDirect({ view: 'home' });
+  }, [navigateDirect]);
+
+  // Tapping Odie on the top-right O-ring perch (from Room of Lessons, within a Lesson, or Subject Chamber):
+  // Odie swoops off the ring into a golden portal (`mode: 'return-hall'`) and transports the player
+  // to the Great Hall center-aisle entrance (`1-in-5` wing-gag MP4 or `4-in-5` live 3D vortex -> walk).
+  const handleReturnToGreatHall = useCallback(() => {
+    const activeFlight = flightStateRef.current;
+    if (activeFlight?.request.mode === 'return-hall') {
+      return;
+    }
+
+    const { mode } = consumeNextOdieReturnTrip();
+    setHasVisitedWorldInSession(true);
+    setReturningFromSubtopicId(null);
+    setLastVisitedSubjectId(null);
+    setActiveOdieReturnMode(mode);
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      navigateDirect({ view: 'home' });
+      return;
+    }
+
+    if (!soundMuted) {
+      unlockFlightAudio();
+    }
+
+    const fromPerch = measureActivePerchRect('right');
+    const fromOrigin = readActivePerchOrigin();
+    const id = ++flightCounterRef.current;
+
+    setPerchEmpty(true);
+    setFlightState({
+      request: {
+        id,
+        mode: 'return-hall',
+        fromPerch,
+        fromSpot: fromOrigin.spot,
+        fromOrigin,
+        targetCard: fromPerch,
+        fallbackDestSide: 'center',
+        soundMuted,
+        sourceIsSpatialRoom: route.view === 'subtopic' || route.view === 'subject',
+        destIsSpatialRoom: true,
+      },
+      pendingRoute: { view: 'home' },
+    });
+  }, [navigateDirect, route.view, soundMuted]);
+
+  const handleOdieReturnComplete = useCallback(() => {
+    setActiveOdieReturnMode(null);
+  }, []);
 
   const overlay = (
     <BirdFlightOverlay
@@ -501,7 +572,7 @@ function OdysseyGameApp({
         key={`subtopics-${subject.id}`}
         subject={subject}
         progress={progress}
-        onBack={handleReturnToGreatHall}
+        onBack={handleBackFromChamberToGreatHall}
         onGoHome={handleReturnToGreatHall}
         onOpenSubtopic={(subtopicId) => handleOpenSubtopic(subject.id, subtopicId)}
         returningFromSubtopicId={returningFromSubtopicId}
@@ -518,12 +589,19 @@ function OdysseyGameApp({
       <GreatHallView
         progress={progress}
         returningFromSubjectId={lastVisitedSubjectId}
+        odieReturnMode={activeOdieReturnMode}
+        skipColdIntro={hasVisitedWorldInSession}
+        onOdieReturnComplete={handleOdieReturnComplete}
         onEnterSubjectChamber={handleEnterSubjectChamber}
         soundMuted={soundMuted}
         onToggleSound={handleToggleSound}
       />
     );
   }
+
+  const shouldPrewarmReturnFilm =
+    (route.view === 'subtopic' || route.view === 'lesson') &&
+    isWingGagReturnTrip(loadOdieReturnTripCount() + 1);
 
   const isDarkWorldStage =
     route.view === 'home' ||
@@ -545,6 +623,16 @@ function OdysseyGameApp({
         {screen}
       </div>
       {overlay}
+      {shouldPrewarmReturnFilm && (
+        <video
+          aria-hidden="true"
+          muted
+          playsInline
+          preload="auto"
+          src={BUILT_IN_RETURN_TO_PLAY_VIDEO_URL}
+          className="pointer-events-none fixed -left-[9999px] -top-[9999px] h-px w-px opacity-0"
+        />
+      )}
       <OfflineIndicator />
     </div>
   );

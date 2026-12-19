@@ -279,7 +279,7 @@ export interface SpeedStreakSpec {
   color: string;
 }
 
-export type FlightMode = 'portal' | 'swoop' | 'scout' | 'lesson-dive';
+export type FlightMode = 'portal' | 'swoop' | 'scout' | 'lesson-dive' | 'return-hall';
 
 /** Prolonged, deeply immersive cinematic warp flight duration (5.4 seconds). */
 export const FLIGHT_DURATION_MS = 5400;
@@ -292,6 +292,9 @@ export const LESSON_DIVE_DURATION_MS = 2650;
 
 /** Serene, unhurried Home Screen free-roaming scouting loop duration (~5.8s, matching video). */
 export const SCOUT_DURATION_MS = 5800;
+
+/** Crisp ~1.02s right-to-left swoop off the top-right O-ring into a golden Great Hall return portal. */
+export const RETURN_HALL_FLIGHT_DURATION_MS = 1020;
 
 /** Normalized 5-phase timeline boundaries across the 5.4-second warp journey. */
 export const ACT1_END = 0.20; // 0.00s - 1.08s: Push-off crouch, seamless wing-unfold & banked dive toward card
@@ -311,6 +314,9 @@ export const LESSON_DIVE_HANDOFF_T = 0.975;
 
 /** Normalized handover boundary for the Home scouting loop (after wings finish folding). */
 export const SCOUT_LAND_HANDOFF_T = 0.988;
+
+/** Normalized route-commit boundary when Odie plunges into the golden Great Hall return portal. */
+export const RETURN_HALL_SWAP_T = 0.80;
 
 export function clamp01(v: number): number {
   if (v <= 0) return 0;
@@ -1595,6 +1601,238 @@ export function sampleLessonDiveFlightFrame(
     sourcePerchEmpty,
     destPerchEmpty,
     destRevealProgress: smoothstep(LESSON_DIVE_SWAP_T, 0.88, t),
+    cardMorph,
+  };
+}
+
+/**
+ * Computes Odie's ~1.02s right-to-left swoop off the top-right O-ring perch (from either the
+ * 3D Room of Lessons or within a 2D Lesson) directly into a warm golden-turquoise Great Hall portal:
+ *   • 0.00–0.06: Push-off crouch & wing unfold from Odie's exact perched anchor on the top-right ring
+ *   • 0.06–0.78: Sweeping right-to-left banked Bezier arc into an expanding golden portal iris at `(36% vw, 44% vh)`
+ *   • 0.64–0.78: Odie plunges smoothly into the blazing portal core (`birdOpacity: 1 -> 0` before `RETURN_HALL_SWAP_T = 0.80`)
+ *   • 0.76–0.83: Warm cathedral golden-obsidian veil seals the silent route swap to The Great Hall (`#/`),
+ *                then parts smoothly across `0.83–1.00` over the live Great Hall return sequence!
+ */
+export function sampleReturnHallFlightFrame(
+  rawT: number,
+  viewport: { width: number; height: number },
+  fromPerch: RectBox,
+  fromSpot: PerchRingSpot = 'upper',
+  fromOrigin?: PerchOriginSnapshot
+): FlightFrameState {
+  const t = clamp01(rawT);
+  const vw = Math.max(320, viewport.width);
+  const vh = Math.max(480, viewport.height);
+  const minDim = Math.min(vw, vh);
+
+  const fromAnchor = perchAnchorPoint(fromPerch, fromSpot, fromOrigin);
+  const fromCenter = fromAnchor.bodyCenter;
+
+  // Golden portal opens left-of-center so Odie visibly arcs right-to-left across the screen
+  const portalCenter: Point2D = {
+    x: vw * 0.36,
+    y: vh * 0.44,
+  };
+
+  const phase: FlightPhase =
+    t < 0.24 ? 'departing' : t < RETURN_HALL_SWAP_T ? 'portal' : 'emerging';
+
+  // Keep underlying stage transform strictly identity (1.0x, 0deg) so 3D SpatialRoomStage never warps
+  let stage: StageCameraState;
+  if (t < 0.78) {
+    const fadeOut = smootherstep(clamp01((t - 0.54) / 0.23));
+    stage = {
+      mode: 'depart',
+      originX: portalCenter.x,
+      originY: portalCenter.y,
+      scale: 1,
+      rotateDeg: 0,
+      translateX: 0,
+      translateY: 0,
+      opacity: 1 - fadeOut,
+    };
+  } else if (t < 0.82) {
+    stage = {
+      mode: 'hidden',
+      originX: vw * 0.5,
+      originY: vh * 0.5,
+      scale: 1,
+      rotateDeg: 0,
+      translateX: 0,
+      translateY: 0,
+      opacity: 0,
+    };
+  } else {
+    stage = {
+      mode: 'settled',
+      originX: vw * 0.5,
+      originY: vh * 0.5,
+      scale: 1,
+      rotateDeg: 0,
+      translateX: 0,
+      translateY: 0,
+      opacity: 1,
+    };
+  }
+
+  // Push-off crouch & sweeping right-to-left downward Bezier arc into the golden portal
+  const crouchEnv =
+    Math.sin(clamp01(t / 0.07) * Math.PI) * (1 - smoothstep(0.05, 0.11, t));
+  const springHopEnv =
+    Math.sin(clamp01((t - 0.04) / 0.16) * Math.PI) * smoothstep(0.03, 0.09, t);
+
+  const airU = clamp01((t - 0.04) / 0.73);
+  const pathT = smootherstep(airU);
+
+  const c1: Point2D = {
+    x: lerp(fromCenter.x, portalCenter.x, 0.34),
+    y: fromCenter.y + Math.min(vh * 0.14, 108),
+  };
+  const c2: Point2D = {
+    x: portalCenter.x + Math.min(vw * 0.16, 165),
+    y: portalCenter.y - Math.min(vh * 0.09, 64),
+  };
+  const basePos = cubicBezier2D(fromCenter, c1, c2, portalCenter, pathT);
+  const birdPos: Point2D = {
+    x: basePos.x,
+    y: basePos.y + crouchEnv * 3.0 - springHopEnv * 9.5,
+  };
+
+  const startScale = fromAnchor.perchScale;
+  const midSwell = Math.sin(airU * Math.PI) * Math.min(minDim * 0.14, 78);
+  const diveShrink = 1 - 0.56 * smootherstep(clamp01((t - 0.58) / 0.21));
+  const birdScale =
+    (lerp(startScale, Math.min(minDim * 0.115, 72), easeInOutSine(airU)) + midSwell) *
+    (1 - crouchEnv * 0.05) *
+    diveShrink;
+
+  // 3 crisp sculptural wingbeats launching off the ring and banking into the portal
+  const wingPhase = t * Math.PI * 6.4;
+  const flapAmp =
+    0.66 * smoothstep(0.02, 0.09, t) * (1 - smoothstep(0.60, 0.78, t)) + 0.14;
+  const flapAngle = Math.sin(wingPhase) * flapAmp + crouchEnv * 0.26 + 0.06;
+  const midAngle = Math.sin(wingPhase - 0.48) * flapAmp * 0.46;
+  const tipAngle = Math.sin(wingPhase - 0.96) * flapAmp * 0.38;
+
+  const wingFold = 1 - smootherstep(clamp01((t - 0.01) / 0.10));
+  const legExtension = 1 - smoothstep(0.02, 0.10, t);
+
+  // Smoothly turn left (-1.28 rad) and pitch forward into the golden portal mouth
+  const launchBlend = smootherstep(clamp01((t - 0.03) / 0.16));
+  const diveIntoPortal = smootherstep(clamp01((t - 0.50) / 0.28));
+  const yaw = lerp(lerp(fromAnchor.defaultYaw, -1.28, launchBlend), -0.32, diveIntoPortal);
+  const pitch =
+    lerp(-0.08, -0.58, diveIntoPortal) + crouchEnv * 0.15 - springHopEnv * 0.14;
+  const roll = Math.sin(airU * Math.PI) * 0.46 * (1 - diveIntoPortal * 0.55);
+  const tailSpread = 0.08 + springHopEnv * 0.24 + Math.sin(airU * Math.PI) * 0.18;
+
+  // Plunge cleanly into the golden portal strictly before RETURN_HALL_SWAP_T (0.80)
+  const birdOpacity =
+    t >= 0.78 ? 0 : 1 - smootherstep(clamp01((t - 0.63) / 0.15));
+
+  const shadowWindow =
+    smoothstep(0.05, 0.18, t) * (1 - smoothstep(0.54, 0.70, t));
+  const shadowAlpha = 0.18 * shadowWindow;
+  const shadowOffsetY = lerp(5, 24, Math.sin(airU * Math.PI));
+  const shadowSpread = lerp(1.0, 1.18, Math.sin(airU * Math.PI));
+
+  const slipstreamAlpha =
+    smoothstep(0.14, 0.28, t) * (1 - smoothstep(0.58, 0.75, t)) * 0.46;
+
+  // Luminous golden-turquoise circular portal iris opening ahead of Odie
+  const portalIn = smootherstep(clamp01((t - 0.18) / 0.18));
+  const portalOut = 1 - smootherstep(clamp01((t - 0.73) / 0.13));
+  const portalExpand = smootherstep(clamp01((t - 0.18) / 0.62));
+  const ringDia = lerp(56, Math.min(minDim * 0.46, 320), portalExpand);
+  const cardMorph = {
+    alpha: portalIn * portalOut * 0.94,
+    cx: portalCenter.x,
+    cy: portalCenter.y,
+    width: ringDia,
+    height: ringDia,
+    radiusPx: ringDia * 0.5,
+    rotateDeg: -portalExpand * 108,
+    glow: portalIn * portalOut,
+  };
+
+  const bloomHaloIn = smootherstep(clamp01((t - 0.22) / 0.22));
+  const bloomHaloOut = 1 - smootherstep(clamp01((t - 0.74) / 0.14));
+  const bloomHaloAlpha = bloomHaloIn * bloomHaloOut * 0.92;
+  const bloomScale = lerp(0.24, 1.18, portalExpand);
+
+  // Warm golden cathedral veil sealing the route commit at t = 0.80 and parting over the Great Hall
+  const veilRise = smootherstep(clamp01((t - 0.52) / 0.24));
+  const veilPart = 1 - smootherstep(clamp01((t - 0.83) / 0.17));
+  const sunlitMistAlpha = veilRise * veilPart;
+
+  const zeroSleeve: GpuWarpSleeveState = { rotateRad: 0, scale: 1, alpha: 0 };
+  const vortexLayers: GpuVortexLayerState = {
+    bloomScale,
+    bloomHaloAlpha,
+    wallRotateRad: 0,
+    wallScale: 1,
+    sleeves: [zeroSleeve, zeroSleeve, zeroSleeve],
+  };
+
+  const shouldCommitRoute = t >= RETURN_HALL_SWAP_T;
+
+  return {
+    t,
+    phase,
+    stage,
+    birdPos,
+    birdScale,
+    birdOpacity,
+    pose: {
+      yaw,
+      pitch,
+      roll,
+      flapAngle,
+      midAngle,
+      tipAngle,
+      tailSpread,
+      wingFold,
+      legExtension,
+      headYaw: -0.08 * launchBlend,
+      headPitch: -0.04 * launchBlend,
+      headRoll: 0,
+      blink: 0,
+      breathe: 0,
+    },
+    fpWings: {
+      alpha: 0,
+      flap: 0,
+      bankRad: 0,
+      pullForward: 0,
+    },
+    shadowAlpha,
+    shadowOffsetY,
+    shadowSpread,
+    vortexAlpha: 0,
+    sunlitMistAlpha,
+    vortexLayers,
+    portalRect: {
+      left: portalCenter.x - ringDia * 0.5,
+      top: portalCenter.y - ringDia * 0.5,
+      width: ringDia,
+      height: ringDia,
+    },
+    portalCornerRadius: ringDia * 0.5,
+    portalClipActive: false,
+    portalRimAlpha: bloomHaloAlpha,
+    exitHoleProgress: 0,
+    vortexBankRad: 0,
+    speedStreakAlpha: 0,
+    slipstreamAlpha,
+    portalOrigin: portalCenter,
+    vanishingPoint: portalCenter,
+    vortexSpin: 0,
+    vortexTravel: 0,
+    shouldCommitRoute,
+    sourcePerchEmpty: true,
+    destPerchEmpty: true,
+    destRevealProgress: smoothstep(RETURN_HALL_SWAP_T, 1.0, t),
     cardMorph,
   };
 }
