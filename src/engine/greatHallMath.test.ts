@@ -12,6 +12,11 @@ import {
   HALL_PIER_X_ABS,
   HALL_PIER_Z_POSITIONS,
   PORTAL_GLIDE_DURATION_SEC,
+  PORTAL_VISTA_APEX_Y_M,
+  PORTAL_VISTA_ASPECT,
+  PORTAL_VISTA_CANVAS_H,
+  PORTAL_VISTA_CANVAS_W,
+  PORTAL_VISTA_HALF_W_M,
   TOTK_JOG_MPS,
   TOTK_SPRINT_MPS,
   applyGreatHallLookDelta,
@@ -21,6 +26,7 @@ import {
   clampToGreatHallFloor,
   computeDesktopCursorPitchTarget,
   computeDesktopCursorTurnRate,
+  computePortalVistaCoverCrop,
   computeTotkSphericalCamera,
   createGreatHallNavigationState,
   engageArchwayAutoGlide,
@@ -30,6 +36,11 @@ import {
   setGreatHallCursorSteer,
   stepGreatHallState,
 } from './greatHallMath';
+import {
+  CATHEDRAL_ARCH_APEX_Y,
+  CATHEDRAL_ARCH_HALF_W,
+  createPointedArchPortalVistaGeometry,
+} from './greatHallCathedralGeometry';
 
 test('Great Hall defines all 8 subjects in the exact 0:55 4-bay pairing with cyan holographic icon IDs', () => {
   assert.equal(GREAT_HALL_ARCHWAYS.length, 8);
@@ -427,5 +438,74 @@ test('Initial 0:55 spawn camera pose gives unobstructed 16:9 perspective sightli
   }
 });
 
+test('Portal archway vista canvas and computePortalVistaCoverCrop preserve exact 1:1 world-space proportions with zero vertical stretching', () => {
+  // 1. Canonical portal vista constants stay locked 1-to-1 with createPointedArchPortalVistaGeometry
+  assert.ok(Math.abs(PORTAL_VISTA_HALF_W_M - (CATHEDRAL_ARCH_HALF_W + 0.16)) < 1e-6);
+  assert.ok(Math.abs(PORTAL_VISTA_APEX_Y_M - (CATHEDRAL_ARCH_APEX_Y + 0.14)) < 1e-6);
 
+  const vistaGeo = createPointedArchPortalVistaGeometry();
+  vistaGeo.computeBoundingBox();
+  const bb = vistaGeo.boundingBox!;
+  const geoSpanW = bb.max.x - bb.min.x;
+  const geoSpanH = bb.max.y - bb.min.y;
+  const geoAspect = geoSpanW / geoSpanH;
+  vistaGeo.dispose();
 
+  const canvasAspect = PORTAL_VISTA_CANVAS_W / PORTAL_VISTA_CANVAS_H;
+  assert.ok(
+    Math.abs(geoAspect - PORTAL_VISTA_ASPECT) < 1e-4 &&
+      Math.abs(canvasAspect - geoAspect) < 1e-3,
+    `Portal canvas aspect (${canvasAspect.toFixed(4)}) must match 3D Gothic archway mesh aspect (${geoAspect.toFixed(4)})`
+  );
+
+  // 2. Every Great Hall subject crops isotropically (sw/sh === dstW/dstH) within source bounds
+  for (const arch of GREAT_HALL_ARCHWAYS) {
+    assert.ok(arch.vistaFocalX >= 0 && arch.vistaFocalX <= 1);
+    const srcW = arch.subjectId === 'math' ? 1200 : 1376;
+    const srcH = arch.subjectId === 'math' ? 896 : 768;
+    const crop = computePortalVistaCoverCrop(
+      srcW,
+      srcH,
+      PORTAL_VISTA_CANVAS_W,
+      PORTAL_VISTA_CANVAS_H,
+      arch.vistaFocalX
+    );
+    assert.ok(crop.sx >= 0 && crop.sy >= 0);
+    assert.ok(crop.sx + crop.sw <= srcW + 1e-6);
+    assert.ok(crop.sy + crop.sh <= srcH + 1e-6);
+    const cropAspect = crop.sw / crop.sh;
+    assert.ok(
+      Math.abs(cropAspect - canvasAspect) < 1e-6,
+      `Subject ${arch.subjectId} crop aspect (${cropAspect.toFixed(5)}) must equal portal canvas aspect (${canvasAspect.toFixed(5)})`
+    );
+  }
+
+  // 3. Big History frames the Great Pyramids (located around u = 0.17..0.48 in the 1376x768 vista) dead-center
+  const bigHistoryArch = GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === 'bighistory')!;
+  const pyramidCrop = computePortalVistaCoverCrop(
+    1376,
+    768,
+    PORTAL_VISTA_CANVAS_W,
+    PORTAL_VISTA_CANVAS_H,
+    bigHistoryArch.vistaFocalX
+  );
+  const uStart = pyramidCrop.sx / 1376;
+  const uEnd = (pyramidCrop.sx + pyramidCrop.sw) / 1376;
+  assert.ok(
+    uStart <= 0.18 && uEnd >= 0.48,
+    `Big History crop [${uStart.toFixed(3)}..${uEnd.toFixed(3)}] must frame all three Giza Pyramids`
+  );
+
+  // 4. Portrait source images taller than the archway also crop isotropically vertically without horizontal stretch
+  const tallPortraitCrop = computePortalVistaCoverCrop(
+    480,
+    1200,
+    PORTAL_VISTA_CANVAS_W,
+    PORTAL_VISTA_CANVAS_H,
+    0.5,
+    0.4
+  );
+  assert.equal(tallPortraitCrop.sw, 480);
+  assert.ok(Math.abs(tallPortraitCrop.sw / tallPortraitCrop.sh - canvasAspect) < 1e-6);
+  assert.ok(tallPortraitCrop.sy > 0 && tallPortraitCrop.sy + tallPortraitCrop.sh <= 1200);
+});

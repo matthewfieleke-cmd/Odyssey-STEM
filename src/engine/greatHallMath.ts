@@ -71,6 +71,8 @@ export interface GreatHallArchwaySpec {
   portalGlowHex: string;
   /** Holographic cyan emblem hex. */
   emblemHex: string;
+  /** Normalized horizontal focal center `[0..1]` in the 16:9 Subject World vista for unstretched `object-fit: cover` framing. */
+  vistaFocalX: number;
 }
 
 /**
@@ -93,6 +95,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     chamberSubtitle: 'Cosmic epochs, ancient monoliths & spiral galaxies',
     portalGlowHex: '#F59E0B',
     emblemHex: '#67E8F9',
+    vistaFocalX: 0.325,
   },
   {
     subjectId: 'biology',
@@ -106,6 +109,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     chamberSubtitle: 'Evolutionary ecosystems, emerald cascades & double helices',
     portalGlowHex: '#4ADE80',
     emblemHex: '#67E8F9',
+    vistaFocalX: 0.635,
   },
   {
     subjectId: 'chemistry',
@@ -119,6 +123,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     chamberSubtitle: 'Emerald crystal lattices, molecular bonds & mineral pools',
     portalGlowHex: '#2DD4BF',
     emblemHex: '#67E8F9',
+    vistaFocalX: 0.52,
   },
   {
     subjectId: 'physics',
@@ -132,6 +137,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     chamberSubtitle: 'Relativistic mechanics, planetary rings & deep-space galaxies',
     portalGlowHex: '#C084FC',
     emblemHex: '#67E8F9',
+    vistaFocalX: 0.64,
   },
   {
     subjectId: 'ee',
@@ -145,6 +151,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     chamberSubtitle: 'High-voltage arcs, electromagnetic fields & resonant coils',
     portalGlowHex: '#A855F7',
     emblemHex: '#67E8F9',
+    vistaFocalX: 0.58,
   },
   {
     subjectId: 'ce',
@@ -158,6 +165,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     chamberSubtitle: 'Microprocessor pathways, logic buses & luminous towers',
     portalGlowHex: '#FBBF24',
     emblemHex: '#67E8F9',
+    vistaFocalX: 0.53,
   },
   {
     subjectId: 'cs',
@@ -171,6 +179,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     chamberSubtitle: 'Distributed networks, algorithmic topology & data peaks',
     portalGlowHex: '#38BDF8',
     emblemHex: '#67E8F9',
+    vistaFocalX: 0.5,
   },
   {
     subjectId: 'math',
@@ -184,6 +193,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     chamberSubtitle: 'Curved manifolds, harmonic surfaces & pure proofs',
     portalGlowHex: '#60A5FA',
     emblemHex: '#67E8F9',
+    vistaFocalX: 0.5,
   },
 ] as const;
 
@@ -1676,3 +1686,58 @@ export function sampleTernToWizardFrame(
     ternPose: DEFAULT_TERN_POSE,
   };
 }
+
+/**
+ * Canonical 3D world-space dimensions of the Gothic Portal Vista mesh (`createPointedArchPortalVistaGeometry`),
+ * matching `halfWidth = CATHEDRAL_ARCH_HALF_W + 0.16` (`2.14m` -> `4.28m` wide) and
+ * `apexY = CATHEDRAL_ARCH_APEX_Y + 0.14` (`7.29m` tall) so portal canvas textures map 1:1 with zero vertical stretch.
+ */
+export const PORTAL_VISTA_HALF_W_M = 1.98 + 0.16;
+export const PORTAL_VISTA_APEX_Y_M = 7.15 + 0.14;
+export const PORTAL_VISTA_ASPECT = (PORTAL_VISTA_HALF_W_M * 2) / PORTAL_VISTA_APEX_Y_M;
+export const PORTAL_VISTA_CANVAS_W = 600;
+export const PORTAL_VISTA_CANVAS_H = Math.round(PORTAL_VISTA_CANVAS_W / PORTAL_VISTA_ASPECT);
+
+export interface PortalVistaCropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+/**
+ * Computes an isotropic (`object-fit: cover`) source crop rectangle from a Subject World image
+ * (`srcWidth × srcHeight`) into the tall Gothic archway portal canvas (`dstWidth × dstHeight`)
+ * centered on `(focalX, focalY)` in `[0..1]` so landscape 16:9 / 4:3 vistas never stretch vertically.
+ */
+export function computePortalVistaCoverCrop(
+  srcWidth: number,
+  srcHeight: number,
+  dstWidth = PORTAL_VISTA_CANVAS_W,
+  dstHeight = PORTAL_VISTA_CANVAS_H,
+  focalX = 0.5,
+  focalY = 0.5
+): PortalVistaCropRect {
+  const safeSrcW = Math.max(1, srcWidth);
+  const safeSrcH = Math.max(1, srcHeight);
+  const safeDstW = Math.max(1, dstWidth);
+  const safeDstH = Math.max(1, dstHeight);
+
+  const srcAspect = safeSrcW / safeSrcH;
+  const dstAspect = safeDstW / safeDstH;
+  const fx = clampHall(Number.isFinite(focalX) ? focalX : 0.5, 0, 1);
+  const fy = clampHall(Number.isFinite(focalY) ? focalY : 0.5, 0, 1);
+
+  if (srcAspect > dstAspect) {
+    const sh = safeSrcH;
+    const sw = Math.min(safeSrcW, sh * dstAspect);
+    const sx = clampHall(fx * safeSrcW - sw * 0.5, 0, Math.max(0, safeSrcW - sw));
+    return { sx, sy: 0, sw, sh };
+  }
+
+  const sw = safeSrcW;
+  const sh = Math.min(safeSrcH, sw / dstAspect);
+  const sy = clampHall(fy * safeSrcH - sh * 0.5, 0, Math.max(0, safeSrcH - sh));
+  return { sx: 0, sy, sw, sh };
+}
+

@@ -37,10 +37,13 @@ import {
   HALL_PIER_Z_POSITIONS,
   HALL_START_Z,
   TAKEOFF_FIRST_STEP_PHASE_FRAC,
+  PORTAL_VISTA_CANVAS_H,
+  PORTAL_VISTA_CANVAS_W,
   applyGreatHallLookDelta,
   applyGreatHallScrollThrust,
   applyGreatHallStickMove,
   clampHall,
+  computePortalVistaCoverCrop,
   createGreatHallNavigationState,
   engageArchwayAutoGlide,
   getArchwayBySubjectId,
@@ -1999,7 +2002,7 @@ export function mountGreatHallWebglStage(
     // Threshold-Plane Rounded-Arch 3D Subject World Vista (`x = sideSign * 0.14m`, cleanly `0.22m` behind the glowing icon!)
     const chamberTexUrl = chamberImageUrls[arch.subjectId];
     const mirror = chamberMirrorX?.[arch.subjectId] ?? 1;
-    const cacheKey = `${arch.subjectId}:${chamberTexUrl}:${mirror}`;
+    const cacheKey = `${arch.subjectId}:${chamberTexUrl}:${mirror}:${arch.vistaFocalX}`;
     const vistaMat = track(
       new THREE.MeshBasicMaterial({
         color: new THREE.Color(arch.portalGlowHex),
@@ -2017,19 +2020,31 @@ export function mountGreatHallWebglStage(
       img.crossOrigin = 'anonymous';
       img.onload = () => {
         if (disposed) return;
-        const potW = 1024;
-        const potH = 512;
+        const potW = PORTAL_VISTA_CANVAS_W;
+        const potH = PORTAL_VISTA_CANVAS_H;
         const c = document.createElement('canvas');
         c.width = potW;
         c.height = potH;
         const cx = c.getContext('2d');
         if (cx) {
+          const srcW = img.naturalWidth || img.width || potW;
+          const srcH = img.naturalHeight || img.height || potH;
+          const crop = computePortalVistaCoverCrop(
+            srcW,
+            srcH,
+            potW,
+            potH,
+            arch.vistaFocalX,
+            0.5
+          );
+          cx.imageSmoothingEnabled = true;
+          cx.imageSmoothingQuality = 'high';
           cx.save();
           if (mirror === -1) {
             cx.translate(potW, 0);
             cx.scale(-1, 1);
           }
-          cx.drawImage(img, 0, 0, potW, potH);
+          cx.drawImage(img, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, potW, potH);
           cx.restore();
           paintSubjectVistaOverlay(cx, arch.subjectId, potW, potH);
         }
