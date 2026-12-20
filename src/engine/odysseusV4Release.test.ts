@@ -312,11 +312,11 @@ test('runWithSingleSilentRetry retries once on transient timeout/network error a
   assert.equal(isTransientGlbLoadError(new Error('HTTP 404')), false);
 });
 
-test('public/sw.js refreshes cache key for v15 Fire TV Lite and bypasses Service Worker stream interception for .glb models, .mp4 videos, and Range requests', async () => {
+test('public/sw.js refreshes cache key for v16 Microsoft Store release and bypasses Service Worker stream interception for .glb models, .mp4 videos, and Range requests', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const swSource = fs.readFileSync(path.resolve(process.cwd(), 'public', 'sw.js'), 'utf8');
-  assert.match(swSource, /odyssey-pwa-v15-firetv-lite/);
+  assert.match(swSource, /odyssey-pwa-v16-msstore/);
   assert.match(swSource, /STREAM_BYPASS_EXT_RE/);
   assert.match(swSource, /glb/);
   assert.match(swSource, /mp4/);

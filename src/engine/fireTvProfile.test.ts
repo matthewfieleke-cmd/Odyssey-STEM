@@ -108,3 +108,185 @@ test('Explicit ?tv=1 / ?tv=std / ?tv=0 URL overrides work cleanly for desktop pr
   assert.equal(forcedOff.isFireTv, false);
   assert.equal(forcedOff.useTvSafeArea, false);
 });
+
+test('Windows 10/11 Microsoft Edge, WebView2, and Microsoft Store MSIX windows always unlock full desktop best-graphics profile', () => {
+  const win11EdgePwa = resolveFireTvProfile({
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36 Edg/132.0.0.0',
+    search: '?subject=chemistry',
+  });
+  assert.deepEqual(win11EdgePwa, DESKTOP_DEFAULT_PROFILE);
+  assert.equal(win11EdgePwa.isFireTv, false);
+  assert.equal(win11EdgePwa.tier, 'none');
+  assert.equal(win11EdgePwa.maxPixelRatio, 2);
+  assert.equal(win11EdgePwa.enableRealtimeShadows, true);
+  assert.equal(win11EdgePwa.enableAntialias, true);
+  assert.equal(win11EdgePwa.maxAnisotropy, 16);
+  assert.equal(win11EdgePwa.maxAvatarTexSize, 2048);
+  assert.equal(win11EdgePwa.maxAvatarColorTexSize, 2048);
+  assert.equal(win11EdgePwa.maxHallTexSize, 2048);
+  assert.equal(win11EdgePwa.deferStageDuringIntroVideo, false);
+  assert.equal(win11EdgePwa.useTvSafeArea, false);
+
+  const win11WebView2 = resolveFireTvProfile({
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36 Edg/132.0.2957.115',
+  });
+  assert.deepEqual(win11WebView2, DESKTOP_DEFAULT_PROFILE);
+});
+
+test('Windows 11 Taskbar Jump List shortcut URLs (?subject=...) route cleanly on launch and allow returning to Great Hall (#/)', async () => {
+  const { parseHashRoute } = await import('../hooks/useHashRoute');
+
+  assert.deepEqual(parseHashRoute('', '?subject=chemistry'), {
+    view: 'subject',
+    subjectId: 'chemistry',
+  });
+  assert.deepEqual(parseHashRoute('', '?subject=physics'), {
+    view: 'subject',
+    subjectId: 'physics',
+  });
+  assert.deepEqual(parseHashRoute('', '?subject=biology'), {
+    view: 'subject',
+    subjectId: 'biology',
+  });
+  // Clicking "< Great Hall" sets hash to "#/", which must return home even when search still has ?subject=chemistry
+  assert.deepEqual(parseHashRoute('#/', '?subject=chemistry'), {
+    view: 'home',
+  });
+});
+
+function readImageDimensions(buf: Buffer): { width: number; height: number } {
+  // PNG signature: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf.length >= 24 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47
+  ) {
+    return {
+      width: buf.readUInt32BE(16),
+      height: buf.readUInt32BE(20),
+    };
+  }
+  // JPEG SOF0/SOF1/SOF2 marker scan
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 9 < buf.length) {
+      if (buf[offset] !== 0xff) {
+        offset += 1;
+        continue;
+      }
+      const marker = buf[offset + 1];
+      if (marker === 0xff) {
+        offset += 1;
+        continue;
+      }
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        return {
+          height: buf.readUInt16BE(offset + 5),
+          width: buf.readUInt16BE(offset + 7),
+        };
+      }
+      if (marker === 0xd8 || marker === 0xd9) {
+        offset += 2;
+        continue;
+      }
+      const segLen = buf.readUInt16BE(offset + 2);
+      offset += 2 + segLen;
+    }
+  }
+  throw new Error('Unsupported image header');
+}
+
+test('public/manifest.webmanifest and microsoft-store/store-assets meet all PWABuilder & Microsoft Store dimension contracts', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  const manifestPath = path.resolve(process.cwd(), 'public', 'manifest.webmanifest');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+    id: string;
+    name: string;
+    short_name: string;
+    description: string;
+    lang: string;
+    dir: string;
+    start_url: string;
+    scope: string;
+    display: string;
+    display_override: string[];
+    prefer_related_applications: boolean;
+    launch_handler?: { client_mode?: string[] };
+    icons: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
+    screenshots: Array<{
+      src: string;
+      sizes: string;
+      type: string;
+      form_factor: string;
+      label: string;
+    }>;
+    shortcuts: Array<{
+      name: string;
+      url: string;
+      icons: Array<{ src: string; sizes: string; type: string }>;
+    }>;
+  };
+
+  assert.equal(manifest.name, 'Odyssey');
+  assert.ok(manifest.short_name.length <= 12, 'short_name must be <= 12 chars');
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.lang, 'en-US');
+  assert.equal(manifest.prefer_related_applications, false);
+  assert.ok(manifest.display_override.includes('standalone'));
+  assert.ok(manifest.launch_handler?.client_mode?.includes('focus-existing'));
+
+  for (const icon of manifest.icons) {
+    assert.equal(icon.src.includes('?'), false, `Manifest icon ${icon.src} should be query-free`);
+    const diskPath = path.resolve(process.cwd(), 'public', icon.src.replace(/^\.\//, ''));
+    assert.equal(fs.existsSync(diskPath), true, `Missing manifest icon ${diskPath}`);
+    const dims = readImageDimensions(fs.readFileSync(diskPath));
+    assert.equal(`${dims.width}x${dims.height}`, icon.sizes);
+  }
+
+  assert.ok(manifest.screenshots.some((s) => s.form_factor === 'wide'));
+  assert.ok(manifest.screenshots.some((s) => s.form_factor === 'narrow'));
+  for (const shot of manifest.screenshots) {
+    assert.ok(shot.label.length >= 10);
+    const diskPath = path.resolve(process.cwd(), 'public', shot.src.replace(/^\.\//, ''));
+    assert.equal(fs.existsSync(diskPath), true, `Missing manifest screenshot ${diskPath}`);
+    const dims = readImageDimensions(fs.readFileSync(diskPath));
+    assert.equal(`${dims.width}x${dims.height}`, shot.sizes);
+  }
+
+  assert.ok(manifest.shortcuts.length >= 3);
+  for (const sc of manifest.shortcuts) {
+    for (const scIcon of sc.icons) {
+      const diskPath = path.resolve(process.cwd(), 'public', scIcon.src.replace(/^\.\//, ''));
+      assert.equal(fs.existsSync(diskPath), true, `Missing shortcut icon ${diskPath}`);
+      const dims = readImageDimensions(fs.readFileSync(diskPath));
+      assert.equal(`${dims.width}x${dims.height}`, scIcon.sizes);
+    }
+  }
+
+  // Verify Microsoft Partner Center upload assets in microsoft-store/store-assets/
+  const requiredStoreAssets: Array<[string, number, number]> = [
+    ['store-logo-300x300.png', 300, 300],
+    ['app-icon-512x512.png', 512, 512],
+    ['square-art-1080x1080.png', 1080, 1080],
+    ['poster-box-art-1440x2160.png', 1440, 2160],
+    ['super-hero-art-1920x1080.png', 1920, 1080],
+    ['screenshots/01-great-hall-pc.png', 1920, 1080],
+    ['screenshots/02-chemistry-chamber-pc.png', 1920, 1080],
+    ['screenshots/03-biology-chamber-pc.png', 1920, 1080],
+    ['screenshots/04-physics-chamber-pc.png', 1920, 1080],
+    ['screenshots/05-matter-lessons-pc.png', 1920, 1080],
+    ['screenshots/06-interactive-workbench-pc.png', 1920, 1080],
+  ];
+  for (const [relFile, expectedW, expectedH] of requiredStoreAssets) {
+    const assetPath = path.resolve(process.cwd(), 'microsoft-store', 'store-assets', relFile);
+    assert.equal(fs.existsSync(assetPath), true, `Missing Microsoft Store asset ${relFile}`);
+    const dims = readImageDimensions(fs.readFileSync(assetPath));
+    assert.deepEqual(dims, { width: expectedW, height: expectedH }, `Wrong size on ${relFile}`);
+  }
+});

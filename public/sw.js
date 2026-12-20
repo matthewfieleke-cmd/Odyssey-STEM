@@ -1,14 +1,14 @@
-const CACHE_NAME = 'odyssey-pwa-v15-firetv-lite';
+const CACHE_NAME = 'odyssey-pwa-v16-msstore';
 const PRECACHE_URLS = [
   './',
   './index.html',
   './privacy.html',
-  './favicon.ico?v=4',
-  './manifest.webmanifest?v=4',
-  './pwa-192x192.png?v=4',
-  './pwa-512x512.png?v=4',
-  './pwa-maskable-512x512.png?v=4',
-  './apple-touch-icon.png?v=4',
+  './favicon.ico',
+  './manifest.webmanifest',
+  './pwa-192x192.png',
+  './pwa-512x512.png',
+  './pwa-maskable-512x512.png',
+  './apple-touch-icon.png',
 ];
 
 const DEV_BYPASS_PREFIXES = [

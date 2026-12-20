@@ -1,0 +1,60 @@
+name: Build Microsoft Store MSIX
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_id:
+        description: "Partner Center -> Product Identity -> Package/Identity/Name (e.g. 12345YourName.Odyssey)"
+        required: true
+      publisher_id:
+        description: "Partner Center -> Product Identity -> Package/Identity/Publisher (CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX)"
+        required: true
+      publisher_display_name:
+        description: "Partner Center -> Product Identity -> Package/Properties/PublisherDisplayName"
+        required: true
+      app_display_name:
+        description: "Reserved App Name in Partner Center (must match your reserved name exactly)"
+        required: false
+        default: "Odyssey"
+      app_version:
+        description: "4-part Windows Store version ending in .0 (e.g. 1.0.1.0; increment for updates)"
+        required: false
+        default: "1.0.1.0"
+      app_url:
+        description: "Hosted HTTPS URL loaded by the Windows 10/11 MSIX package"
+        required: false
+        default: "https://matthewfieleke-cmd.github.io/Odyssey-STEM/"
+
+jobs:
+  build-microsoft-store-msix:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Generate Microsoft Store MSIX bundles
+        env:
+          MS_PACKAGE_ID: ${{ github.event.inputs.package_id }}
+          MS_PUBLISHER_ID: ${{ github.event.inputs.publisher_id }}
+          MS_PUBLISHER_DISPLAY_NAME: ${{ github.event.inputs.publisher_display_name }}
+          MS_APP_DISPLAY_NAME: ${{ github.event.inputs.app_display_name || 'Odyssey' }}
+          MS_APP_VERSION: ${{ github.event.inputs.app_version || '1.0.1.0' }}
+          ODYSSEY_APP_URL: ${{ github.event.inputs.app_url || 'https://matthewfieleke-cmd.github.io/Odyssey-STEM/' }}
+        run: node microsoft-store/build-msix.mjs
+
+      - name: Upload Microsoft Store MSIX submission artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: odyssey-microsoft-store-msix
+          path: |
+            microsoft-store/output/*.msixbundle
+            microsoft-store/output/*.appxbundle
+            microsoft-store/output/*.msix
+            microsoft-store/output/install.ps1
+          if-no-files-found: error

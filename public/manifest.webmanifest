@@ -2,32 +2,133 @@
   "id": "./",
   "name": "Odyssey",
   "short_name": "Odyssey",
-  "description": "Explore mathematics, computer science, engineering, physics, chemistry, biology, and Big History through interactive no-scroll lessons.",
+  "description": "Explore Big History, Biology, Chemistry, Physics, Electrical Engineering, Computer Engineering, Computer Science, and Mathematics inside a real-time 3D cathedral of interactive simulations and scroll-free lessons.",
+  "lang": "en-US",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
   "background_color": "#F4ECE0",
   "theme_color": "#F4ECE0",
   "categories": ["education", "science"],
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": ["focus-existing", "auto"]
+  },
+  "edge_side_panel": {
+    "preferred_width": 480
+  },
   "icons": [
     {
-      "src": "./pwa-192x192.png?v=4",
+      "src": "./pwa-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./pwa-512x512.png?v=4",
+      "src": "./pwa-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./pwa-maskable-512x512.png?v=4",
+      "src": "./pwa-maskable-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "./screenshots/ms-01-great-hall.jpg",
+      "sizes": "1920x1080",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "The 3D Great Hall of Odyssey with portals into eight STEM and Big History worlds"
+    },
+    {
+      "src": "./screenshots/ms-02-chemistry-chamber.jpg",
+      "sizes": "1920x1080",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Chemistry Alchemical Glass Conservatory in 3D"
+    },
+    {
+      "src": "./screenshots/ms-03-physics-chamber.jpg",
+      "sizes": "1920x1080",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Physics Celestial Observatory and interactive topic sigils"
+    },
+    {
+      "src": "./screenshots/ms-04-interactive-workbench.jpg",
+      "sizes": "1920x1080",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Interactive Three-View Chemistry Workbench inside a scroll-free lesson"
+    },
+    {
+      "src": "./screenshots/ms-05-mobile-lesson.jpg",
+      "sizes": "750x1334",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Scroll-free interactive STEM lesson view on compact and split-screen layouts"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Explore Great Hall",
+      "short_name": "Great Hall",
+      "description": "Enter the 3D Great Hall and walk to any STEM or Big History world",
+      "url": "./",
+      "icons": [
+        {
+          "src": "./pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Chemistry Conservatory",
+      "short_name": "Chemistry",
+      "description": "Jump straight into the 3D Chemistry chamber and molecular labs",
+      "url": "./?subject=chemistry",
+      "icons": [
+        {
+          "src": "./pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Physics Observatory",
+      "short_name": "Physics",
+      "description": "Enter the 3D Physics observatory for mechanics, waves, and electromagnetism",
+      "url": "./?subject=physics",
+      "icons": [
+        {
+          "src": "./pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Biology Glasshouse",
+      "short_name": "Biology",
+      "description": "Explore cells, genetics, evolution, and ecology in the 3D Biology glasshouse",
+      "url": "./?subject=biology",
+      "icons": [
+        {
+          "src": "./pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

@@ -19,10 +19,19 @@ function isDevMode(): boolean {
 export function parseHashRoute(hash: string, search = ''): AppRoute {
   const cleaned = hash.replace(/^#\/?/, '').trim();
   if (!cleaned) {
-    if (isDevMode() && search) {
+    if (search) {
       const searchParams = new URLSearchParams(search);
-      if (searchParams.get('glbPreview') === '1') {
+      if (isDevMode() && searchParams.get('glbPreview') === '1') {
         return { view: 'dev-glb-preview' };
+      }
+      if (hash === '') {
+        const qSubj = searchParams.get('subject');
+        if (qSubj && isValidSubjectId(qSubj)) {
+          const qSubtopic = searchParams.get('subtopic');
+          return qSubtopic
+            ? { view: 'subtopic', subjectId: qSubj, subtopicId: qSubtopic }
+            : { view: 'subject', subjectId: qSubj };
+        }
       }
     }
     return { view: 'home' };
