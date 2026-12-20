@@ -981,6 +981,10 @@ export function mountGreatHallWebglStage(
 ): GreatHallWebglStageHandle {
   const { container, hallTextureUrls, chamberImageUrls, chamberMirrorX, onFrame } = options;
   const isSoftwareGl = detectSoftwareWebGl();
+  const forceDesktopHqVisuals =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search || '').get('hq') === '1';
+  const isSoftwareVisuals = isSoftwareGl && !forceDesktopHqVisuals;
   const fireTv = getFireTvProfile();
 
   let disposed = false;
@@ -996,7 +1000,7 @@ export function mountGreatHallWebglStage(
   const initH = Math.max(320, container.clientHeight || window.innerHeight);
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl && fireTv.enableAntialias,
+    antialias: !isSoftwareVisuals && fireTv.enableAntialias,
     powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
     alpha: false,
   });
@@ -1007,8 +1011,8 @@ export function mountGreatHallWebglStage(
   );
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = fireTv.isFireTv ? 1.16 : 0.94;
-  renderer.shadowMap.enabled = !isSoftwareGl && fireTv.enableRealtimeShadows;
+  renderer.toneMappingExposure = fireTv.isFireTv ? 1.16 : 1.15;
+  renderer.shadowMap.enabled = !isSoftwareVisuals && fireTv.enableRealtimeShadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setSize(initW, initH, false);
   renderer.domElement.style.width = '100%';
@@ -1031,12 +1035,12 @@ export function mountGreatHallWebglStage(
       envRT.dispose();
       envRT = null;
     }
-    if (!isSoftwareGl && !fireTv.isFireTv) {
+    if (!isSoftwareVisuals && !fireTv.isFireTv) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       envRT = pmrem.fromScene(roomEnv, 0.04);
       scene.environment = envRT.texture;
-      scene.environmentIntensity = 0.30;
+      scene.environmentIntensity = 0.44;
       roomEnv.dispose();
       pmrem.dispose();
     } else {
@@ -1047,7 +1051,7 @@ export function mountGreatHallWebglStage(
   rebuildEnvironment();
 
   const camera = new THREE.PerspectiveCamera(46, initW / initH, 0.15, 115);
-  const maxAniso = isSoftwareGl
+  const maxAniso = isSoftwareVisuals
     ? 1
     : Math.min(renderer.capabilities.getMaxAnisotropy(), fireTv.maxAnisotropy);
   const texLoader = new THREE.TextureLoader();
@@ -1058,7 +1062,7 @@ export function mountGreatHallWebglStage(
   track(floorMicro.bump);
   track(floorMicro.roughness);
 
-  const useMicroDetailMaps = !isSoftwareGl && !fireTv.isFireTv;
+  const useMicroDetailMaps = !isSoftwareVisuals && !fireTv.isFireTv;
 
   const makeHallSurfaceMat = (
     params: THREE.MeshStandardMaterialParameters & { fireTvColor?: THREE.ColorRepresentation }
@@ -1353,7 +1357,7 @@ export function mountGreatHallWebglStage(
       (tex, srcImg) => {
         track(tex);
         filigreeStoneMat.map = tex;
-        if (!isSoftwareGl && !fireTv.isFireTv && srcImg) {
+        if (!isSoftwareVisuals && !fireTv.isFireTv && srcImg) {
           const bTex = buildLuminanceBumpTexture(srcImg, 1, 1, THREE.ClampToEdgeWrapping);
           if (bTex) {
             track(bTex);
@@ -1375,7 +1379,7 @@ export function mountGreatHallWebglStage(
         tex.repeat.set(1.5, 2.6);
         track(tex);
         flutedPierMat.map = tex;
-        if (!isSoftwareGl && !fireTv.isFireTv && srcImg) {
+        if (!isSoftwareVisuals && !fireTv.isFireTv && srcImg) {
           const bTex = buildLuminanceBumpTexture(srcImg, 1.5, 2.6, THREE.RepeatWrapping);
           if (bTex) {
             track(bTex);
@@ -1458,7 +1462,7 @@ export function mountGreatHallWebglStage(
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.rotation.x = -Math.PI * 0.5;
   floorMesh.position.set(0, 0, -26);
-  floorMesh.receiveShadow = !isSoftwareGl;
+  floorMesh.receiveShadow = !isSoftwareVisuals;
   scene.add(floorMesh);
 
   const vaultShellGeo = track(createSoaringGothicVaultGeometry(62, fireTv.isFireTv));
@@ -1749,8 +1753,8 @@ export function mountGreatHallWebglStage(
       // Sleek fluted compound Gothic pier core & bundled respond shafts (`|x_inner| ≈ 6.92m`)
       const core = new THREE.Mesh(mainPierGeo, flutedPierMat);
       core.position.y = 6.85;
-      core.castShadow = !isSoftwareGl;
-      core.receiveShadow = !isSoftwareGl;
+      core.castShadow = !isSoftwareVisuals;
+      core.receiveShadow = !isSoftwareVisuals;
       pierGroup.add(core);
 
       const shaftOffsets: Array<[number, number]> = [
@@ -2224,7 +2228,7 @@ export function mountGreatHallWebglStage(
 
   // Collapse 500+ static cathedral architecture, tracery, vault rib, pier, and chandelier meshes
   // into ~10 static draw calls grouped by Material for silky-smooth 60-120fps & instant CPU rendering!
-  batchMergeStaticGroupByMaterial(staticArchGroup, track, isSoftwareGl);
+  batchMergeStaticGroupByMaterial(staticArchGroup, track, isSoftwareVisuals);
 
   const FLOATING_CANDLE_COUNT = fireTv.isFireTv ? 24 : 64;
   const floatBodyGeo = track(new THREE.CylinderGeometry(0.035, 0.038, 0.44, fireTv.isFireTv ? 6 : 8));
@@ -2322,17 +2326,17 @@ export function mountGreatHallWebglStage(
   const hemiLight = new THREE.HemisphereLight(
     0xdfd0b4,
     0x524536,
-    isSoftwareGl ? 1.18 : fireTv.isFireTv ? 1.52 : 0.90
+    isSoftwareVisuals ? 1.38 : fireTv.isFireTv ? 1.52 : 1.32
   );
   hemiLight.position.set(0, 19, -26);
   scene.add(hemiLight);
 
   // Upper-right clerestory golden sunbeam key light casting Odysseus's diagonal shadow toward `(-X, +Z)`
-  const sunKeyLight = new THREE.DirectionalLight(0xffd28a, fireTv.isFireTv ? 2.38 : 2.05);
+  const sunKeyLight = new THREE.DirectionalLight(0xffd28a, fireTv.isFireTv ? 2.38 : 2.34);
   sunKeyLight.position.set(9.5, 14.2, HALL_START_Z - 11.5);
   sunKeyLight.target.position.set(-2.2, 0, HALL_START_Z + 3.2);
   scene.add(sunKeyLight.target);
-  if (!isSoftwareGl && fireTv.enableRealtimeShadows) {
+  if (!isSoftwareVisuals && fireTv.enableRealtimeShadows) {
     const hallShadowMapSize = fireTv.isFireTv ? fireTv.shadowMapSize : 2048;
     sunKeyLight.castShadow = true;
     sunKeyLight.shadow.mapSize.width = hallShadowMapSize;
@@ -2350,7 +2354,7 @@ export function mountGreatHallWebglStage(
   scene.add(sunKeyLight);
 
   // Left-to-right warm sandstone cross-bounce so right-side piers, capitals, and Odysseus's back robe read cleanly
-  const coolFillLight = new THREE.DirectionalLight(0xd9c29c, fireTv.isFireTv ? 1.24 : 0.82);
+  const coolFillLight = new THREE.DirectionalLight(0xd9c29c, fireTv.isFireTv ? 1.24 : 1.18);
   if (fireTv.isFireTv) {
     coolFillLight.position.set(-9.5, 11.5, HALL_START_Z + 12);
     coolFillLight.target.position.set(4.5, 3.5, -24);
@@ -2361,7 +2365,7 @@ export function mountGreatHallWebglStage(
   scene.add(coolFillLight, coolFillLight.target);
 
   // Off-axis upper apse warm rim (angled away from `x = 0` so zero centerline floor hotspot appears between Odysseus's boots)
-  const altarRimLight = new THREE.DirectionalLight(0xffbe68, fireTv.isFireTv ? 0.38 : 0.28);
+  const altarRimLight = new THREE.DirectionalLight(0xffbe68, fireTv.isFireTv ? 0.38 : 0.36);
   altarRimLight.position.set(-5.2, 15.0, -51);
   altarRimLight.target.position.set(3.2, 6.5, -18);
   scene.add(altarRimLight, altarRimLight.target);
@@ -2369,7 +2373,7 @@ export function mountGreatHallWebglStage(
   // Warm candle/sun bounce sculpting the high pointed vault ribs while keeping hollow triforium recesses dark
   const vaultUplight = new THREE.DirectionalLight(
     0xe5be7d,
-    isSoftwareGl ? 0.56 : fireTv.isFireTv ? 0.76 : 0.44
+    isSoftwareVisuals ? 0.72 : fireTv.isFireTv ? 0.76 : 0.68
   );
   vaultUplight.position.set(0, 1.5, -20);
   vaultUplight.target.position.set(0, 18.5, -30);
@@ -2378,7 +2382,7 @@ export function mountGreatHallWebglStage(
   // Pre-registered Odysseus staff sun PointLight so `NUM_POINT_LIGHTS` is invariant from frame 0 (zero shader recompile!)
   const odysseusStaffSunLight = new THREE.PointLight(0xffd27d, 0, 9.5, 2.0);
   odysseusStaffSunLight.name = 'OdysseusV4SunCoreLight';
-  odysseusStaffSunLight.visible = !isSoftwareGl;
+  odysseusStaffSunLight.visible = !isSoftwareVisuals;
   scene.add(odysseusStaffSunLight);
 
   // Localized warm-gold rim & peacock-teal fill following Odysseus so his cloak folds & sun emblem match `0:55`
@@ -2397,7 +2401,7 @@ export function mountGreatHallWebglStage(
     new THREE.MeshBasicMaterial({
       map: odysseusShadowTex,
       transparent: true,
-      opacity: isSoftwareGl || !fireTv.enableRealtimeShadows ? 0.32 : 0.14,
+      opacity: isSoftwareVisuals || !fireTv.enableRealtimeShadows ? 0.32 : 0.14,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -2538,7 +2542,7 @@ export function mountGreatHallWebglStage(
     if (!devGlbRuntime) {
       devGlbRuntime = new GreatHallGlbCharacterRuntime(
         scene,
-        isSoftwareGl,
+        isSoftwareVisuals,
         () => {
           if (stageLoopReady) requestRender();
         },
