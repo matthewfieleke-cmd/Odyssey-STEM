@@ -622,6 +622,10 @@ export function mountSubjectChamberWebglStage(
     GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === subjectId) ?? GREAT_HALL_ARCHWAYS[0];
 
   const isSoftwareGl = detectSoftwareWebGl();
+  const forceDesktopHqVisuals =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search || '').get('hq') === '1';
+  const isSoftwareVisuals = isSoftwareGl && !forceDesktopHqVisuals;
   const fireTv = getFireTvProfile();
   const hasReturnCard =
     options.returningFromCardIndex !== undefined &&
@@ -681,7 +685,7 @@ export function mountSubjectChamberWebglStage(
   }
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl && fireTv.enableAntialias,
+    antialias: !isSoftwareVisuals && fireTv.enableAntialias,
     powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
     alpha: false,
   });
@@ -695,8 +699,8 @@ export function mountSubjectChamberWebglStage(
   renderer.setSize(initW, initH, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = fireTv.isFireTv ? 1.14 : 0.94;
-  renderer.shadowMap.enabled = !isSoftwareGl && fireTv.enableRealtimeShadows;
+  renderer.toneMappingExposure = fireTv.isFireTv ? 1.14 : 1.16;
+  renderer.shadowMap.enabled = !isSoftwareVisuals && fireTv.enableRealtimeShadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
@@ -704,7 +708,7 @@ export function mountSubjectChamberWebglStage(
   renderer.domElement.setAttribute('data-testid', 'subject-chamber-webgl-canvas');
   container.appendChild(renderer.domElement);
 
-  const maxAniso = isSoftwareGl
+  const maxAniso = isSoftwareVisuals
     ? 1
     : Math.min(renderer.capabilities.getMaxAnisotropy(), fireTv.maxAnisotropy);
 
@@ -718,12 +722,12 @@ export function mountSubjectChamberWebglStage(
       envRenderTarget.dispose();
       envRenderTarget = null;
     }
-    if (!isSoftwareGl && !fireTv.isFireTv) {
+    if (!isSoftwareVisuals && !fireTv.isFireTv) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
       scene.environment = envRenderTarget.texture;
-      scene.environmentIntensity = 0.30;
+      scene.environmentIntensity = 0.50;
       roomEnv.dispose();
       pmrem.dispose();
     } else {
@@ -838,12 +842,12 @@ export function mountSubjectChamberWebglStage(
       : new THREE.MeshStandardMaterial({
           color: 0xd8d2c7,
           map: floorMicro.fallbackAlbedo,
-          bumpMap: isSoftwareGl ? null : floorMicro.bump,
+          bumpMap: isSoftwareVisuals ? null : floorMicro.bump,
           bumpScale: 0.022,
-          roughnessMap: isSoftwareGl ? null : floorMicro.roughness,
+          roughnessMap: isSoftwareVisuals ? null : floorMicro.roughness,
           roughness: 0.38,
           metalness: 0.08,
-          envMapIntensity: 0.62,
+          envMapIntensity: 0.72,
         })
   );
 
@@ -901,7 +905,7 @@ export function mountSubjectChamberWebglStage(
     floorMat
   );
   floorMesh.rotation.x = -Math.PI * 0.5;
-  floorMesh.receiveShadow = !isSoftwareGl && fireTv.enableRealtimeShadows;
+  floorMesh.receiveShadow = !isSoftwareVisuals && fireTv.enableRealtimeShadows;
   scene.add(floorMesh);
 
   // True 3D Architectural Observatory Ribbed Dome Vault, Celestial Astrolabe Oculus Crown,
@@ -911,8 +915,8 @@ export function mountSubjectChamberWebglStage(
     palette,
     disposables,
     stoneAlbedoMap: floorMicro.fallbackAlbedo,
-    stoneBumpMap: isSoftwareGl || fireTv.isFireTv ? null : floorMicro.bump,
-    isSoftwareGl: isSoftwareGl || fireTv.isFireTv,
+    stoneBumpMap: isSoftwareVisuals || fireTv.isFireTv ? null : floorMicro.bump,
+    isSoftwareGl: isSoftwareVisuals || fireTv.isFireTv,
   });
   scene.add(observatoryVaultAndParapet);
 
@@ -961,9 +965,9 @@ export function mountSubjectChamberWebglStage(
     palette,
     disposables,
     stoneAlbedoMap: floorMicro.fallbackAlbedo,
-    stoneBumpMap: isSoftwareGl || fireTv.isFireTv ? null : floorMicro.bump,
+    stoneBumpMap: isSoftwareVisuals || fireTv.isFireTv ? null : floorMicro.bump,
     maxAnisotropy: maxAniso,
-    isSoftwareGl: isSoftwareGl || fireTv.isFireTv,
+    isSoftwareGl: isSoftwareVisuals || fireTv.isFireTv,
   });
   scene.add(landmarksGroup);
 
@@ -1143,7 +1147,7 @@ export function mountSubjectChamberWebglStage(
       : new THREE.MeshStandardMaterial({
           color: 0xb5a184,
           map: floorMicro.fallbackAlbedo,
-          bumpMap: isSoftwareGl ? null : floorMicro.bump,
+          bumpMap: isSoftwareVisuals ? null : floorMicro.bump,
           bumpScale: 0.024,
           roughness: 0.78,
           metalness: 0.06,
@@ -1174,8 +1178,8 @@ export function mountSubjectChamberWebglStage(
     );
     shaft.position.set(jx, 2.62, 0);
     shaft.rotation.y = Math.PI / 8;
-    shaft.castShadow = !isSoftwareGl;
-    shaft.receiveShadow = !isSoftwareGl;
+    shaft.castShadow = !isSoftwareVisuals;
+    shaft.receiveShadow = !isSoftwareVisuals;
 
     const capital = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(1.24, 0.36, 1.24)),
@@ -1259,14 +1263,14 @@ export function mountSubjectChamberWebglStage(
   // Pre-registered Odysseus staff sun PointLight so `NUM_POINT_LIGHTS` is fixed before `renderer.compile`
   const odysseusStaffSunLight = new THREE.PointLight(0xffd27d, 0, 9.5, 2.0);
   odysseusStaffSunLight.name = 'OdysseusV4SunCoreLight';
-  odysseusStaffSunLight.visible = !isSoftwareGl;
+  odysseusStaffSunLight.visible = !isSoftwareVisuals;
   scene.add(odysseusStaffSunLight);
 
-  const odieRig = createOdie3DRig(maxAniso, isSoftwareGl);
+  const odieRig = createOdie3DRig(maxAniso, isSoftwareVisuals);
   odieRig.group.visible = false;
   scene.add(odieRig.group);
 
-  const vortexVfx = createVolumetricVortex3DVfx(maxAniso, isSoftwareGl);
+  const vortexVfx = createVolumetricVortex3DVfx(maxAniso, isSoftwareVisuals);
   scene.add(vortexVfx.group);
   updateVolumetricVortex3DVfx(vortexVfx, {
     active: false,
@@ -1285,7 +1289,7 @@ export function mountSubjectChamberWebglStage(
   const createChamberCharacterRuntime = (): GreatHallGlbCharacterRuntime =>
     new GreatHallGlbCharacterRuntime(
       scene,
-      isSoftwareGl,
+      isSoftwareVisuals,
       () => {
         if (stageLoopReady) requestRender();
       },
@@ -1353,13 +1357,13 @@ export function mountSubjectChamberWebglStage(
   const hemiLight = new THREE.HemisphereLight(
     palette.hemiSkyHex,
     palette.hemiGroundHex,
-    fireTv.isFireTv ? 1.38 : 0.78
+    fireTv.isFireTv ? 1.38 : 1.28
   );
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight(palette.keyLightHex, fireTv.isFireTv ? 1.52 : 1.26);
+  const keyLight = new THREE.DirectionalLight(palette.keyLightHex, fireTv.isFireTv ? 1.52 : 1.68);
   keyLight.position.set(11.0, 18.5, 9.5);
-  if (!isSoftwareGl && fireTv.enableRealtimeShadows) {
+  if (!isSoftwareVisuals && fireTv.enableRealtimeShadows) {
     const chamberShadowMapSize = fireTv.isFireTv ? fireTv.shadowMapSize : 2048;
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(chamberShadowMapSize, chamberShadowMapSize);
@@ -1375,15 +1379,15 @@ export function mountSubjectChamberWebglStage(
   }
   scene.add(keyLight);
 
-  const shrineAccentLight = new THREE.PointLight(palette.accentHex, 1.65, 24, 1.5);
+  const shrineAccentLight = new THREE.PointLight(palette.accentHex, 2.25, 26, 1.45);
   shrineAccentLight.position.set(0, 3.0, shrineCenterZ + 1.6);
   scene.add(shrineAccentLight);
 
-  const sigilPointLight = new THREE.PointLight(0xfbbf24, 1.35, 11, 1.6);
+  const sigilPointLight = new THREE.PointLight(0xfbbf24, 1.85, 13, 1.5);
   sigilPointLight.position.set(CHAMBER_SIGIL_X, 1.15, CHAMBER_SIGIL_Z);
   scene.add(sigilPointLight);
 
-  const returnPortalLight = new THREE.PointLight(0xf59e0b, 1.55, 12, 1.6);
+  const returnPortalLight = new THREE.PointLight(0xf59e0b, 1.75, 13, 1.55);
   returnPortalLight.position.set(CHAMBER_RETURN_ARCH_X, 2.8, CHAMBER_RETURN_ARCH_Z);
   scene.add(returnPortalLight);
 
