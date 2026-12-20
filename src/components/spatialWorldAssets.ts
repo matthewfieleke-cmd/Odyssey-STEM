@@ -56,9 +56,25 @@ export function resolveBuiltInAssetUrl(relativeAssetPath: string): string {
 export const ODYSSEUS_V5_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v5-rev3.glb';
 export const BUILT_IN_ODYSSEUS_V5_MODEL_URL = resolveBuiltInAssetUrl(ODYSSEUS_V5_ASSET_REL_PATH);
 
+/** Lightweight morph-free 3D Odysseus model built specifically for Amazon Fire TV Sticks (`public/assets/models/Odysseus-FireTV-Lite.glb`). */
+export const ODYSSEUS_FIRE_TV_LITE_REL_PATH = 'assets/models/Odysseus-FireTV-Lite.glb';
+export const BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL = resolveBuiltInAssetUrl(
+  ODYSSEUS_FIRE_TV_LITE_REL_PATH
+);
+
 /** Verified fallback Odysseus v4 player model bundled in `public/assets/models/Odysseus-Explorer-v4.glb`. */
 export const ODYSSEUS_V4_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v4.glb';
 export const BUILT_IN_ODYSSEUS_V4_MODEL_URL = resolveBuiltInAssetUrl(ODYSSEUS_V4_ASSET_REL_PATH);
+
+/**
+ * Returns `BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL` strictly on Fire TV / Android TV devices
+ * and `BUILT_IN_ODYSSEUS_V5_MODEL_URL` untouched on Desktop and Mobile.
+ */
+export function getActiveBuiltInOdysseusModelUrl(): string {
+  return getFireTvProfile().isFireTv
+    ? BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL
+    : BUILT_IN_ODYSSEUS_V5_MODEL_URL;
+}
 
 /** Built-in 55-second Odyssey intro film bundled in `public/assets/odyssey_intro_55s.mp4`. */
 export const BUILT_IN_INTRO_VIDEO_URL = resolveBuiltInAssetUrl('assets/odyssey_intro_55s.mp4');

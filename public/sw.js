@@ -1,4 +1,4 @@
-const CACHE_NAME = 'odyssey-pwa-v14-odie-return-to-hall';
+const CACHE_NAME = 'odyssey-pwa-v15-firetv-lite';
 const PRECACHE_URLS = [
   './',
   './index.html',

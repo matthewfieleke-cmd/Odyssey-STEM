@@ -1148,11 +1148,6 @@ export function bindExplorerView(c: ViewConfig) {
       copies.set(key, mat);
       const pbr = mat as THREE.MeshStandardMaterial;
       if (native && pbr.isMeshStandardMaterial) c.patch!(pbr, mesh, staffBucket);
-      else {
-        // Fallback for a material without the shader. Keep this same geometry.
-        mat.transparent = true;
-        mat.depthWrite = false;
-      }
       mat.needsUpdate = true;
     }
     return mat;
@@ -1197,7 +1192,15 @@ export function bindExplorerView(c: ViewConfig) {
         const mat = mats[i]!;
         const src = origs[i] ?? origs[0]!;
         if (!native || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-          mat.opacity = src.opacity * (1 - meshCut);
+          const fading = meshCut > 1e-4;
+          const nextTransparent = fading ? true : Boolean(src.transparent);
+          const nextDepthWrite = fading ? false : src.depthWrite;
+          if (mat.transparent !== nextTransparent || mat.depthWrite !== nextDepthWrite) {
+            mat.transparent = nextTransparent;
+            mat.depthWrite = nextDepthWrite;
+            mat.needsUpdate = true;
+          }
+          mat.opacity = fading ? src.opacity * (1 - meshCut) : src.opacity;
         }
       }
     });

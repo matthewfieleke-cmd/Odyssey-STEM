@@ -97,6 +97,9 @@ import {
   type ReviewAction,
 } from './odysseusExplorerV4';
 import {
+  APPROVED_ODYSSEUS_FIRE_TV_LITE_BYTE_LENGTH,
+  APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME,
+  APPROVED_ODYSSEUS_FIRE_TV_LITE_SHA256,
   APPROVED_ODYSSEUS_V4_BYTE_LENGTH,
   APPROVED_ODYSSEUS_V4_FILE_NAME,
   APPROVED_ODYSSEUS_V4_SHA256,
@@ -665,49 +668,125 @@ const FIRE_TV_TEXTURE_SLOTS = [
 ] as const;
 
 /**
+ * For `Odysseus-FireTV-Lite.glb`, morph targets were baked into resting geometry and stripped
+ * from `geometry.morphAttributes` so Three.js WebGL2 allocates ZERO `RGBA32F` `morphTargetsTexture`s
+ * and runs ZERO per-vertex `texelFetch` calls. This helper attaches lightweight JS-only
+ * `morphTargetDictionary`/`morphTargetInfluences` properties and 2-keyframe stub tracks so
+ * `createExplorer` and `evaluateHallWalkGlbContract` run identically with zero GPU morph cost.
+ */
+function synthesizeFireTvLiteMorphStubs(gltf: GLTF): void {
+  const odysseusNode = gltf.scene.getObjectByName('Odysseus');
+  if (odysseusNode) {
+    odysseusNode.userData = { ...odysseusNode.userData, gestureRevision: 4 };
+  }
+  const skin = gltf.scene.getObjectByName(ODYSSEUS_EXPLORER_V4_SKIN_NAME) as THREE.SkinnedMesh | null;
+  if (!skin || !skin.isSkinnedMesh) return;
+  if (!skin.morphTargetDictionary || !skin.morphTargetInfluences) {
+    const dict: Record<string, number> = {};
+    ODYSSEUS_EXPLORER_V3_MORPH_NAMES.forEach((name, idx) => {
+      dict[name] = idx;
+    });
+    skin.morphTargetDictionary = dict;
+    skin.morphTargetInfluences = new Array(ODYSSEUS_EXPLORER_V3_MORPH_NAMES.length).fill(0);
+  }
+  const requiredFacialClips = new Set<string>([
+    ...ODYSSEUS_EXPLORER_V3_GESTURES,
+    ...ODYSSEUS_EXPLORER_V4_INTERACTION_CLIPS,
+  ]);
+  for (const clip of gltf.animations ?? []) {
+    if (
+      requiredFacialClips.has(clip.name) &&
+      !clip.tracks.some((t) => t.name.includes('morphTargetInfluences'))
+    ) {
+      clip.tracks.push(
+        new THREE.NumberKeyframeTrack(
+          `${ODYSSEUS_EXPLORER_V4_SKIN_NAME}.morphTargetInfluences`,
+          [0, Math.max(0.01, Number.isFinite(clip.duration) && clip.duration > 0 ? clip.duration : 1)],
+          new Float32Array(ODYSSEUS_EXPLORER_V3_MORPH_NAMES.length * 2)
+        )
+      );
+    }
+  }
+}
+
+/**
  * Strictly on Amazon Fire TV / Fire Stick (`isFireTv === true`), downscales embedded `2048x2048`+
- * GLB PBR textures to `fireTv.maxAvatarTexSize` (`512` on standard Stick, `1024` on 4K Max),
- * disables mipmap chains, and closes the original decoded `ImageBitmap`s so ~200+ MB of native
- * CPU/GPU texture memory is freed immediately. Complete no-op on Desktop and Mobile.
+ * GLB textures to `fireTv.maxAvatarColorTexSize`, closes the original decoded `ImageBitmap`s,
+ * and replaces heavy GGX `MeshStandardMaterial` shaders on Odysseus with bright, fast per-vertex
+ * `THREE.MeshLambertMaterial`s so streaming-stick GPUs render skeletal skinning at 30-60 FPS.
+ * Complete no-op on Desktop and Mobile.
  */
 function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
   const fireTv = getFireTvProfile();
   if (!fireTv.isFireTv || typeof document === 'undefined') return;
 
   const textureMaxCaps = new Map<THREE.Texture, number>();
-  const dropSecondaryPbrMaps = fireTv.tier === 'fire-tv-standard';
+  const convertedMaterials = new Map<THREE.Material, THREE.Material>();
 
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.material) return;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const mat of mats) {
-      const std = mat as THREE.MeshStandardMaterial;
-      if (std.isMeshStandardMaterial) {
-        std.metalness = Math.min(std.metalness, 0.22);
-        std.roughness = Math.max(std.roughness, 0.32);
-      }
+    const convertOne = (mat: THREE.Material): THREE.Material => {
+      const existing = convertedMaterials.get(mat);
+      if (existing) return existing;
+
       const rec = mat as unknown as Record<string, unknown>;
       for (const slot of FIRE_TV_TEXTURE_SLOTS) {
         const val = rec[slot];
         if (val && typeof val === 'object' && (val as THREE.Texture).isTexture) {
           const tex = val as THREE.Texture;
           const isPrimaryColorSlot = slot === 'map' || slot === 'emissiveMap';
-          if (dropSecondaryPbrMaps && !isPrimaryColorSlot) {
+          if (!isPrimaryColorSlot) {
             rec[slot] = null;
-            mat.needsUpdate = true;
             continue;
           }
-          const slotCap = isPrimaryColorSlot
-            ? fireTv.maxAvatarColorTexSize
-            : fireTv.maxAvatarTexSize;
+          const slotCap = fireTv.maxAvatarColorTexSize;
           const prevCap = textureMaxCaps.get(tex) ?? 0;
           if (slotCap > prevCap) {
             textureMaxCaps.set(tex, slotCap);
           }
         }
       }
-    }
+
+      const std = mat as THREE.MeshStandardMaterial;
+      if (std.isMeshStandardMaterial) {
+        const hasOwnEmissive =
+          Boolean(std.emissiveMap) ||
+          Boolean(
+            std.emissive &&
+              (std.emissive.r > 1e-3 || std.emissive.g > 1e-3 || std.emissive.b > 1e-3)
+          );
+        const lambert = new THREE.MeshLambertMaterial({
+          name: std.name,
+          color: std.color.clone(),
+          map: std.map ?? null,
+          emissive: hasOwnEmissive
+            ? std.emissive
+              ? std.emissive.clone()
+              : new THREE.Color(0x000000)
+            : std.map
+              ? new THREE.Color(0xffffff)
+              : std.color.clone().multiplyScalar(0.22),
+          emissiveMap: hasOwnEmissive ? (std.emissiveMap ?? null) : (std.map ?? null),
+          emissiveIntensity: hasOwnEmissive ? (std.emissiveIntensity ?? 1) : 0.28,
+          vertexColors: std.vertexColors,
+          side: std.side,
+          transparent: std.transparent,
+          opacity: std.opacity,
+          alphaTest: std.alphaTest,
+          depthWrite: std.depthWrite,
+        });
+        convertedMaterials.set(mat, lambert);
+        return lambert;
+      }
+
+      convertedMaterials.set(mat, mat);
+      return mat;
+    };
+
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(convertOne)
+      : convertOne(mesh.material);
   });
 
   textureMaxCaps.forEach((maxDim, tex) => {
@@ -1814,6 +1893,7 @@ export class GreatHallGlbCharacterRuntime {
       let standaloneStaffOriginals: Map<THREE.Mesh, THREE.Material | THREE.Material[]> | null = null;
       const standaloneStaffClones: THREE.Material[] = [];
 
+      const skipDissolveShadersOnFireTv = getFireTvProfile().isFireTv;
       if (this.options.birdRoot && this.options.setBirdCut) {
         const setBirdCut = this.options.setBirdCut;
         try {
@@ -1822,6 +1902,7 @@ export class GreatHallGlbCharacterRuntime {
             bird: this.options.birdRoot,
             legacy: legacyRoots,
             patch: (material, mesh, target) => {
+              if (skipDissolveShadersOnFireTv) return;
               const bag =
                 target === 'staff' || isMeshUnderSunStaff(mesh, sunStaffNode)
                   ? staffDissolveBag
@@ -1853,7 +1934,7 @@ export class GreatHallGlbCharacterRuntime {
           );
           return false;
         }
-      } else if (sunStaffNode) {
+      } else if (sunStaffNode && !skipDissolveShadersOnFireTv) {
         // Great Hall (no Odie birdRoot): bind dedicated staff-only magical dissolve shader on SunStaff + SunCore
         standaloneStaffOriginals = new Map();
         const staffCloneMap = new Map<string, THREE.Material>();
@@ -2837,7 +2918,7 @@ export class GreatHallGlbCharacterRuntime {
 }
 
 export interface BundledOdysseusReleaseReport {
-  activeRelease: 'v5-rev3' | 'v4-fallback' | null;
+  activeRelease: 'v5-rev3' | 'fire-tv-lite' | 'v4-fallback' | null;
   requestedV5Path: string | null;
   activeUrl: string | null;
   activeFileName: string | null;
@@ -2854,7 +2935,7 @@ export interface FetchedGlbHttpPayload {
   contentType: string | null;
 }
 
-async function parseBundledExplorerTemplateFromBuffer(
+export async function parseBundledExplorerTemplateFromBuffer(
   fileName: string,
   sourceBuffer: ArrayBuffer,
   expectedRevision: 4 | 5
@@ -2886,6 +2967,10 @@ async function parseBundledExplorerTemplateFromBuffer(
     };
     wrapped.details = blockedUrls;
     throw wrapped;
+  }
+
+  if (fileName === APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME) {
+    synthesizeFireTvLiteMorphStubs(gltf);
   }
 
   const inspected = inspectLoadedGltf(gltf);
@@ -2920,8 +3005,12 @@ async function parseBundledExplorerTemplateFromBuffer(
     throw err;
   }
 
-  // Keep embedded materials, tangents, and vertex colors pure on v5; run v4 seam sanitizer only on v4 fallback!
-  if (contract.isExplorerV4 && !contract.isExplorerV5) {
+  // Keep embedded materials, tangents, and vertex colors pure on v5 & Fire TV Lite; run v4 seam sanitizer only on v4 fallback!
+  if (
+    contract.isExplorerV4 &&
+    !contract.isExplorerV5 &&
+    fileName !== APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME
+  ) {
     sanitizeOdysseusV4TemplateScene(gltf.scene);
   }
   downscaleTemplateTexturesForFireTv(gltf.scene);
@@ -2954,6 +3043,12 @@ let cachedBundledReleaseReport: BundledOdysseusReleaseReport = {
 };
 
 function deriveV4FallbackUrl(primaryUrl: string): string {
+  if (primaryUrl.includes(APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME)) {
+    return primaryUrl.replace(
+      APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME,
+      APPROVED_ODYSSEUS_V4_FILE_NAME
+    );
+  }
   if (primaryUrl.includes(APPROVED_ODYSSEUS_V5_FILE_NAME)) {
     return primaryUrl.replace(APPROVED_ODYSSEUS_V5_FILE_NAME, APPROVED_ODYSSEUS_V4_FILE_NAME);
   }
@@ -3078,14 +3173,65 @@ export async function loadBundledOdysseusWithFallback<TTemplate>(params: {
 }): Promise<{ template: TTemplate; report: BundledOdysseusReleaseReport }> {
   const { v5Url, v4FallbackUrl, forceReload, fetcher, parser, onReportPathStopped } = params;
 
+  const isFireTvLiteRequest = v5Url.includes(APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME);
   const isDirectV4Request =
     v5Url.includes(APPROVED_ODYSSEUS_V4_FILE_NAME) &&
-    !v5Url.includes(APPROVED_ODYSSEUS_V5_FILE_NAME);
+    !v5Url.includes(APPROVED_ODYSSEUS_V5_FILE_NAME) &&
+    !isFireTvLiteRequest;
 
   let v5StoppedPath: string | null = null;
   let v5StopReason: string | null = null;
 
-  if (!isDirectV4Request) {
+  if (isFireTvLiteRequest) {
+    try {
+      const fetchedLite = forceReload
+        ? await fetcher(v5Url, APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME, true)
+        : await runWithSingleSilentRetry(({ isRetry }) =>
+            fetcher(v5Url, APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME, isRetry)
+          );
+
+      const verifiedLite = await verifyServedOdysseusReleasePayload(
+        fetchedLite.buffer,
+        {
+          status: fetchedLite.status,
+          ok: fetchedLite.ok,
+          contentType: fetchedLite.contentType,
+          url: v5Url,
+          fileName: APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME,
+        },
+        {
+          fileName: APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME,
+          byteLength: APPROVED_ODYSSEUS_FIRE_TV_LITE_BYTE_LENGTH,
+          sha256: APPROVED_ODYSSEUS_FIRE_TV_LITE_SHA256,
+        }
+      );
+
+      if (!verifiedLite.ok) {
+        const err = new Error(verifiedLite.message) as Error & { details?: string[] };
+        err.details = verifiedLite.details;
+        throw err;
+      }
+
+      const template = await parser(APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME, fetchedLite.buffer, 4);
+      return {
+        template,
+        report: {
+          activeRelease: 'fire-tv-lite',
+          requestedV5Path: v5Url,
+          activeUrl: v5Url,
+          activeFileName: APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME,
+          servedByteLength: verifiedLite.byteLength,
+          servedSha256: verifiedLite.sha256,
+          v5StoppedPath: null,
+          v5StopReason: null,
+        },
+      };
+    } catch (liteErr) {
+      v5StoppedPath = v5Url;
+      v5StopReason = liteErr instanceof Error ? liteErr.message : String(liteErr);
+      onReportPathStopped?.(v5StoppedPath, v5StopReason);
+    }
+  } else if (!isDirectV4Request) {
     try {
       const fetchedV5 = forceReload
         ? await fetcher(v5Url, APPROVED_ODYSSEUS_V5_FILE_NAME, true)

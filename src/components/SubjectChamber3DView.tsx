@@ -67,9 +67,9 @@ import { FlightSoundToggle } from './OdysseyBrand';
 import type { SpatialRoomItem } from './SpatialRoomStage';
 import type { ReviewAction } from '../engine/odysseusExplorerV4';
 import {
-  BUILT_IN_ODYSSEUS_V5_MODEL_URL,
   GREAT_HALL_TEXTURE_URLS,
   SUBJECT_WORLD_IMAGE_URLS,
+  getActiveBuiltInOdysseusModelUrl,
   loadSubjectWorldImage,
 } from './spatialWorldAssets';
 import { VirtualHapticScrollWheel } from './VirtualHapticScrollWheel';
@@ -223,7 +223,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   avatarCoverVisibleRef.current = avatarCoverVisible;
 
   const handleRetryBundledAvatar = useCallback(() => {
-    void retryBundledOdysseusV4Load(BUILT_IN_ODYSSEUS_V5_MODEL_URL).catch(() => {
+    void retryBundledOdysseusV4Load(getActiveBuiltInOdysseusModelUrl()).catch(() => {
       // Error message surfaced via bundledV4State subscription
     });
   }, []);
@@ -622,7 +622,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       worldVistaUrl: SUBJECT_WORLD_IMAGE_URLS[subjectId],
       preloadedVistaImage: preloadedVista,
       hallTextureUrls: GREAT_HALL_TEXTURE_URLS,
-      bundledV4ModelUrl: BUILT_IN_ODYSSEUS_V5_MODEL_URL,
+      bundledV4ModelUrl: getActiveBuiltInOdysseusModelUrl(),
       initiallyConjured: initiallyConjuredRef.current,
       returningFromCardIndex: initialReturnCardIdx >= 0 ? initialReturnCardIdx : null,
       onReturnTransfigurationStart: () => {

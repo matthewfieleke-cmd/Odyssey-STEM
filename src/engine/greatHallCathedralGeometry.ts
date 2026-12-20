@@ -260,12 +260,13 @@ export function batchMergeStaticGroupByMaterial<T extends THREE.BufferGeometry>(
 export function createPointedArchPortalVistaGeometry(
   halfWidth = CATHEDRAL_ARCH_HALF_W + 0.16,
   springY = CATHEDRAL_ARCH_SPRING_Y + 0.04,
-  apexY = CATHEDRAL_ARCH_APEX_Y + 0.14
+  apexY = CATHEDRAL_ARCH_APEX_Y + 0.14,
+  lowPoly = false
 ): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   traceRoundedGothicArchPath(shape, halfWidth, springY, apexY);
 
-  const geo = new THREE.ShapeGeometry(shape, 24);
+  const geo = new THREE.ShapeGeometry(shape, lowPoly ? 10 : 24);
   const pos = geo.attributes.position;
   const uv = geo.attributes.uv;
   const spanX = halfWidth * 2;
@@ -286,7 +287,8 @@ export function createPointedArchPortalVistaGeometry(
 export function createInnerPortalGoldRimGeometry(
   halfZ = CATHEDRAL_ARCH_HALF_W - 0.03,
   springY = CATHEDRAL_ARCH_SPRING_Y,
-  apexY = CATHEDRAL_ARCH_APEX_Y - 0.03
+  apexY = CATHEDRAL_ARCH_APEX_Y - 0.03,
+  lowPoly = false
 ): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const rise = apexY - springY;
@@ -295,7 +297,7 @@ export function createInnerPortalGoldRimGeometry(
   const ctrl2Y = springY + rise * 0.90;
 
   for (const sz of [-1, 1] as const) {
-    const jamb = new THREE.CylinderGeometry(0.072, 0.078, springY, 8);
+    const jamb = new THREE.CylinderGeometry(0.072, 0.078, springY, lowPoly ? 6 : 8);
     jamb.translate(0, springY * 0.5, sz * halfZ);
     parts.push(jamb);
 
@@ -305,7 +307,7 @@ export function createInnerPortalGoldRimGeometry(
       new THREE.Vector3(0, ctrl2Y, sz * ctrl2Z),
       new THREE.Vector3(0, apexY, 0)
     );
-    parts.push(new THREE.TubeGeometry(curve, 22, 0.076, 7, false));
+    parts.push(new THREE.TubeGeometry(curve, lowPoly ? 10 : 22, 0.076, lowPoly ? 5 : 7, false));
   }
 
   const sill = new THREE.BoxGeometry(0.11, 0.068, halfZ * 2 + 0.08);
@@ -321,9 +323,9 @@ export function createInnerPortalGoldRimGeometry(
  * Soaring High-Gothic pointed vault shell (`y = 13.15m` springline -> `y = 19.35m` pointed ridge apex)
  * matching the grand cathedral height and airy verticality of the `0:55` intro film finale.
  */
-export function createSoaringGothicVaultGeometry(lengthZ: number): THREE.BufferGeometry {
-  const archHalfSegs = 11;
-  const zSegs = 24;
+export function createSoaringGothicVaultGeometry(lengthZ: number, lowPoly = false): THREE.BufferGeometry {
+  const archHalfSegs = lowPoly ? 6 : 11;
+  const zSegs = lowPoly ? 10 : 24;
   const profile: Array<{ x: number; y: number; u: number }> = [];
 
   const leftCurve = new THREE.QuadraticBezierCurve(
@@ -428,7 +430,7 @@ function pushDelicateGothicTraceryRose(
  *     hugs the outer rounded archivolt, UV-mapped 1-to-1 onto the bespoke carved filigree limestone texture
  *   • `warmRecessGeo`: Subtle warm-limestone cavetto shadow grooves between nested archivolt mouldings
  */
-export function createOrnateGothicBayTraceryGeometries(): {
+export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
   stoneGeo: THREE.BufferGeometry;
   filigreePanelGeo: THREE.BufferGeometry;
   warmRecessGeo: THREE.BufferGeometry;
@@ -446,26 +448,30 @@ export function createOrnateGothicBayTraceryGeometries(): {
     { halfW: 2.47, springY: 4.78, apexY: 7.67, tubeR: 0.096, zOff: 0.234 },
   ];
 
+  const shaftRadialSegs = lowPoly ? 6 : 8;
   for (let oi = 0; oi < orders.length; oi++) {
+    if (lowPoly && oi !== 0 && oi !== 3) continue;
     const ord = orders[oi];
     for (const sx of [-1, 1] as const) {
       const shaftH = ord.springY - 0.34;
-      const shaft = new THREE.CylinderGeometry(ord.tubeR * 0.84, ord.tubeR * 0.92, shaftH, 8);
+      const shaft = new THREE.CylinderGeometry(ord.tubeR * 0.84, ord.tubeR * 0.92, shaftH, shaftRadialSegs);
       shaft.translate(sx * ord.halfW, 0.34 + shaftH * 0.5, ord.zOff);
       stoneParts.push(shaft);
 
-      const base = new THREE.CylinderGeometry(ord.tubeR * 1.18, ord.tubeR * 1.44, 0.36, 8);
+      const base = new THREE.CylinderGeometry(ord.tubeR * 1.18, ord.tubeR * 1.44, 0.36, shaftRadialSegs);
       base.translate(sx * ord.halfW, 0.18, ord.zOff);
       stoneParts.push(base);
 
-      for (const ay of [1.65, 3.12]) {
-        const annulet = new THREE.TorusGeometry(ord.tubeR * 1.05, 0.024, 5, 10);
-        annulet.rotateX(Math.PI * 0.5);
-        annulet.translate(sx * ord.halfW, ay, ord.zOff);
-        stoneParts.push(annulet);
+      if (!lowPoly) {
+        for (const ay of [1.65, 3.12]) {
+          const annulet = new THREE.TorusGeometry(ord.tubeR * 1.05, 0.024, 5, 10);
+          annulet.rotateX(Math.PI * 0.5);
+          annulet.translate(sx * ord.halfW, ay, ord.zOff);
+          stoneParts.push(annulet);
+        }
       }
 
-      const cap = new THREE.CylinderGeometry(ord.tubeR * 1.62, ord.tubeR * 0.88, 0.28, 8);
+      const cap = new THREE.CylinderGeometry(ord.tubeR * 1.62, ord.tubeR * 0.88, 0.28, shaftRadialSegs);
       cap.translate(sx * ord.halfW, ord.springY - 0.02, ord.zOff);
       stoneParts.push(cap);
 
@@ -474,9 +480,11 @@ export function createOrnateGothicBayTraceryGeometries(): {
       stoneParts.push(abacus);
 
       const archCurve = createRoundedGothicArchCurve3(sx, ord.halfW, ord.springY, ord.apexY, ord.zOff);
-      stoneParts.push(new THREE.TubeGeometry(archCurve, 22, ord.tubeR, 7, false));
+      stoneParts.push(
+        new THREE.TubeGeometry(archCurve, lowPoly ? 10 : 22, ord.tubeR, lowPoly ? 5 : 7, false)
+      );
 
-      if (oi === 3) {
+      if (!lowPoly && oi === 3) {
         for (let b = 1; b <= 8; b++) {
           const pt = archCurve.getPoint(b / 9);
           const boss = new THREE.OctahedronGeometry(0.056, 0);
@@ -487,7 +495,7 @@ export function createOrnateGothicBayTraceryGeometries(): {
       }
     }
 
-    if (oi === 0 || oi === 2) {
+    if (oi === 0 || (!lowPoly && oi === 2)) {
       for (const sx of [-1, 1] as const) {
         const grooveCurve = createRoundedGothicArchCurve3(
           sx,
@@ -496,7 +504,9 @@ export function createOrnateGothicBayTraceryGeometries(): {
           ord.apexY + 0.08,
           ord.zOff - 0.015
         );
-        warmRecessParts.push(new THREE.TubeGeometry(grooveCurve, 18, 0.048, 5, false));
+        warmRecessParts.push(
+          new THREE.TubeGeometry(grooveCurve, lowPoly ? 8 : 18, 0.048, lowPoly ? 4 : 5, false)
+        );
       }
     }
   }
@@ -539,7 +549,7 @@ export function createOrnateGothicBayTraceryGeometries(): {
     filigreeShape.holes.push(hole);
   }
 
-  const filigreePanelGeo = new THREE.ShapeGeometry(filigreeShape, 16);
+  const filigreePanelGeo = new THREE.ShapeGeometry(filigreeShape, lowPoly ? 7 : 16);
   const fPos = filigreePanelGeo.attributes.position;
   const fUv = filigreePanelGeo.attributes.uv;
   for (let i = 0; i < fPos.count; i++) {
@@ -571,13 +581,15 @@ export function createOrnateGothicBayTraceryGeometries(): {
 
     for (const side of [-1, 1] as const) {
       const colH = op.springY - op.baseY;
-      const col = new THREE.CylinderGeometry(0.056, 0.064, colH, 7);
+      const col = new THREE.CylinderGeometry(0.056, 0.064, colH, lowPoly ? 5 : 7);
       col.translate(op.cx + side * (op.halfW + 0.04), op.baseY + colH * 0.5, 0.13);
       stoneParts.push(col);
 
-      const cap = new THREE.CylinderGeometry(0.098, 0.058, 0.16, 7);
-      cap.translate(op.cx + side * (op.halfW + 0.04), op.springY, 0.13);
-      stoneParts.push(cap);
+      if (!lowPoly) {
+        const cap = new THREE.CylinderGeometry(0.098, 0.058, 0.16, 7);
+        cap.translate(op.cx + side * (op.halfW + 0.04), op.springY, 0.13);
+        stoneParts.push(cap);
+      }
 
       const hoodCurve = new THREE.QuadraticBezierCurve3(
         new THREE.Vector3(op.cx + side * (op.halfW + 0.04), op.springY, 0.15),
@@ -588,15 +600,19 @@ export function createOrnateGothicBayTraceryGeometries(): {
         ),
         new THREE.Vector3(op.cx, op.apexY + 0.06, 0.16)
       );
-      stoneParts.push(new THREE.TubeGeometry(hoodCurve, 9, 0.064, 6, false));
-
-      // Inner cusped sub-arch foil at the top of each triforium gallery opening for High-Gothic delicacy
-      const cuspCurve = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(op.cx + side * op.halfW, op.springY - 0.18, 0.07),
-        new THREE.Vector3(op.cx + side * op.halfW * 0.36, op.springY + 0.18, 0.07),
-        new THREE.Vector3(op.cx, op.apexY - 0.08, 0.07)
+      stoneParts.push(
+        new THREE.TubeGeometry(hoodCurve, lowPoly ? 5 : 9, 0.064, lowPoly ? 4 : 6, false)
       );
-      stoneParts.push(new THREE.TubeGeometry(cuspCurve, 7, 0.036, 5, false));
+
+      if (!lowPoly) {
+        // Inner cusped sub-arch foil at the top of each triforium gallery opening for High-Gothic delicacy
+        const cuspCurve = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(op.cx + side * op.halfW, op.springY - 0.18, 0.07),
+          new THREE.Vector3(op.cx + side * op.halfW * 0.36, op.springY + 0.18, 0.07),
+          new THREE.Vector3(op.cx, op.apexY - 0.08, 0.07)
+        );
+        stoneParts.push(new THREE.TubeGeometry(cuspCurve, 7, 0.036, 5, false));
+      }
     }
   }
 
@@ -606,7 +622,7 @@ export function createOrnateGothicBayTraceryGeometries(): {
     impostMain.translate(sx * 3.45, 4.72, 0.13);
     stoneParts.push(impostMain);
 
-    const outerFrame = new THREE.CylinderGeometry(0.074, 0.082, 5.88, 7);
+    const outerFrame = new THREE.CylinderGeometry(0.074, 0.082, 5.88, lowPoly ? 5 : 7);
     outerFrame.translate(sx * 4.44, 4.74 + 2.94, 0.13);
     stoneParts.push(outerFrame);
   }
@@ -616,8 +632,10 @@ export function createOrnateGothicBayTraceryGeometries(): {
   stoneParts.push(triforiumCornice);
 
   // Subtle carved stone quatrefoils in the lower spandrel corners below the outer gallery lancets
-  for (const sx of [-1, 1] as const) {
-    pushDelicateGothicTraceryRose(stoneParts, sx * 3.35, 5.46, 0.07, 0.34, 4);
+  if (!lowPoly) {
+    for (const sx of [-1, 1] as const) {
+      pushDelicateGothicTraceryRose(stoneParts, sx * 3.35, 5.46, 0.07, 0.34, 4);
+    }
   }
 
   // 4. Sweeping Pointed Gothic Wall-Arch (`Formeret`, `±4.82m` for `10.8m` bay) & Upper Clerestory Lancets
@@ -627,14 +645,16 @@ export function createOrnateGothicBayTraceryGeometries(): {
       new THREE.Vector3(sx * 2.68, 12.88, 0.21),
       new THREE.Vector3(0, 13.62, 0.21)
     );
-    stoneParts.push(new THREE.TubeGeometry(formeret, 14, 0.115, 7, false));
+    stoneParts.push(new THREE.TubeGeometry(formeret, lowPoly ? 8 : 14, 0.115, lowPoly ? 5 : 7, false));
 
-    const innerFormeret = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(sx * 4.52, 9.65, 0.13),
-      new THREE.Vector3(sx * 2.48, 12.58, 0.13),
-      new THREE.Vector3(0, 13.28, 0.13)
-    );
-    stoneParts.push(new THREE.TubeGeometry(innerFormeret, 12, 0.070, 6, false));
+    if (!lowPoly) {
+      const innerFormeret = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(sx * 4.52, 9.65, 0.13),
+        new THREE.Vector3(sx * 2.48, 12.58, 0.13),
+        new THREE.Vector3(0, 13.28, 0.13)
+      );
+      stoneParts.push(new THREE.TubeGeometry(innerFormeret, 12, 0.070, 6, false));
+    }
   }
 
   // Clerestory Twin-Light Pointed Lancet Mullions nestled high above the triforium cornice
@@ -648,7 +668,7 @@ export function createOrnateGothicBayTraceryGeometries(): {
     const springY = ls.baseY + ls.h * 0.62;
     const peakY = ls.baseY + ls.h;
     for (const side of [-1, 1] as const) {
-      const jamb = new THREE.CylinderGeometry(0.062, 0.068, springY - ls.baseY, 6);
+      const jamb = new THREE.CylinderGeometry(0.062, 0.068, springY - ls.baseY, lowPoly ? 5 : 6);
       jamb.translate(ls.x + side * hw, (ls.baseY + springY) * 0.5, 0.12);
       stoneParts.push(jamb);
 
@@ -657,7 +677,7 @@ export function createOrnateGothicBayTraceryGeometries(): {
         new THREE.Vector3(ls.x + side * hw * 0.52, springY + (peakY - springY) * 0.74, 0.13),
         new THREE.Vector3(ls.x, peakY, 0.13)
       );
-      stoneParts.push(new THREE.TubeGeometry(hood, 7, 0.066, 5, false));
+      stoneParts.push(new THREE.TubeGeometry(hood, lowPoly ? 5 : 7, 0.066, lowPoly ? 4 : 5, false));
     }
     const centerMul = new THREE.BoxGeometry(0.058, ls.h * 0.85, 0.08);
     centerMul.translate(ls.x, ls.baseY + ls.h * 0.425, 0.09);
@@ -678,7 +698,7 @@ export function createOrnateGothicBayTraceryGeometries(): {
  * Builds an ornate multi-tiered carved Gothic Corinthian/Foliate Capital (`y = 0 .. 1.32m` local)
  * for the grand clustered fluted nave piers separating each archway (`0:55` match).
  */
-export function createOrnateGothicPierCapitalGeometry(): THREE.BufferGeometry {
+export function createOrnateGothicPierCapitalGeometry(lowPoly = false): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
 
   // Moulded necking astragal ring + sculpted flared Corinthian bell core
@@ -694,25 +714,27 @@ export function createOrnateGothicPierCapitalGeometry(): THREE.BufferGeometry {
     new THREE.Vector2(0.94, 1.24),
     new THREE.Vector2(0.94, 1.32),
   ];
-  parts.push(new THREE.LatheGeometry(bellProfile, 12));
+  parts.push(new THREE.LatheGeometry(bellProfile, lowPoly ? 8 : 12));
 
-  // Two staggered rings of sculpted curling acanthus leaves wrapping the flared capital bell
-  for (let tier = 0; tier < 2; tier++) {
-    const count = 8;
-    const rBase = tier === 0 ? 0.56 : 0.70;
-    const yBase = tier === 0 ? 0.36 : 0.72;
-    const phase = tier === 0 ? 0 : Math.PI / count;
-    for (let k = 0; k < count; k++) {
-      const a = (k / count) * Math.PI * 2 + phase;
-      const leaf = new THREE.ConeGeometry(0.115, 0.42, 6);
-      leaf.rotateX(0.38);
-      leaf.rotateY(-a + Math.PI * 0.5);
-      leaf.translate(Math.cos(a) * rBase, yBase, Math.sin(a) * rBase);
-      parts.push(leaf);
+  if (!lowPoly) {
+    // Two staggered rings of sculpted curling acanthus leaves wrapping the flared capital bell
+    for (let tier = 0; tier < 2; tier++) {
+      const count = 8;
+      const rBase = tier === 0 ? 0.56 : 0.70;
+      const yBase = tier === 0 ? 0.36 : 0.72;
+      const phase = tier === 0 ? 0 : Math.PI / count;
+      for (let k = 0; k < count; k++) {
+        const a = (k / count) * Math.PI * 2 + phase;
+        const leaf = new THREE.ConeGeometry(0.115, 0.42, 6);
+        leaf.rotateX(0.38);
+        leaf.rotateY(-a + Math.PI * 0.5);
+        leaf.translate(Math.cos(a) * rBase, yBase, Math.sin(a) * rBase);
+        parts.push(leaf);
 
-      const curl = new THREE.SphereGeometry(0.072, 6, 6);
-      curl.translate(Math.cos(a) * (rBase + 0.09), yBase + 0.16, Math.sin(a) * (rBase + 0.09));
-      parts.push(curl);
+        const curl = new THREE.SphereGeometry(0.072, 6, 6);
+        curl.translate(Math.cos(a) * (rBase + 0.09), yBase + 0.16, Math.sin(a) * (rBase + 0.09));
+        parts.push(curl);
+      }
     }
   }
 
@@ -732,7 +754,7 @@ export function createOrnateGothicPierCapitalGeometry(): THREE.BufferGeometry {
  * S-scrolled wrought-iron arms, turned multi-knop central baluster spindle, diagonal chain
  * stays, and 24 sculpted brass bobeche drip-pans & beeswax candles).
  */
-export function createFilmMatchedChandelierGeometries(): {
+export function createFilmMatchedChandelierGeometries(lowPoly = false): {
   ironGeo: THREE.BufferGeometry;
   brassGeo: THREE.BufferGeometry;
   waxGeo: THREE.BufferGeometry;
@@ -748,31 +770,33 @@ export function createFilmMatchedChandelierGeometries(): {
   const lowerR = 1.02;
   const upperR = 0.58;
   const upperY = 0.50;
+  const lowerSegs = lowPoly ? 14 : 30;
+  const upperSegs = lowPoly ? 12 : 24;
 
   for (const ry of [-0.062, 0.062]) {
-    const rim = new THREE.TorusGeometry(lowerR, 0.025, 7, 30);
+    const rim = new THREE.TorusGeometry(lowerR, 0.025, lowPoly ? 5 : 7, lowerSegs);
     rim.rotateX(Math.PI * 0.5);
     rim.translate(0, ry, 0);
     ironParts.push(rim);
   }
-  const lowerBand = new THREE.CylinderGeometry(lowerR, lowerR, 0.115, 30, 1, true);
+  const lowerBand = new THREE.CylinderGeometry(lowerR, lowerR, 0.115, lowerSegs, 1, true);
   ironParts.push(lowerBand);
 
-  const lowerOuterBrassBand = new THREE.TorusGeometry(lowerR + 0.008, 0.014, 6, 30);
+  const lowerOuterBrassBand = new THREE.TorusGeometry(lowerR + 0.008, 0.014, lowPoly ? 4 : 6, lowerSegs);
   lowerOuterBrassBand.rotateX(Math.PI * 0.5);
   brassParts.push(lowerOuterBrassBand);
 
   for (const ry of [upperY - 0.048, upperY + 0.048]) {
-    const rim = new THREE.TorusGeometry(upperR, 0.020, 6, 24);
+    const rim = new THREE.TorusGeometry(upperR, 0.020, lowPoly ? 4 : 6, upperSegs);
     rim.rotateX(Math.PI * 0.5);
     rim.translate(0, ry, 0);
     ironParts.push(rim);
   }
-  const upperBand = new THREE.CylinderGeometry(upperR, upperR, 0.092, 24, 1, true);
+  const upperBand = new THREE.CylinderGeometry(upperR, upperR, 0.092, upperSegs, 1, true);
   upperBand.translate(0, upperY, 0);
   ironParts.push(upperBand);
 
-  const upperBrassTrim = new THREE.TorusGeometry(upperR + 0.008, 0.012, 6, 24);
+  const upperBrassTrim = new THREE.TorusGeometry(upperR + 0.008, 0.012, lowPoly ? 4 : 6, upperSegs);
   upperBrassTrim.rotateX(Math.PI * 0.5);
   upperBrassTrim.translate(0, upperY, 0);
   brassParts.push(upperBrassTrim);
@@ -794,20 +818,23 @@ export function createFilmMatchedChandelierGeometries(): {
     new THREE.Vector2(0.118, 1.78),
     new THREE.Vector2(0.042, 1.92),
   ];
-  brassParts.push(new THREE.LatheGeometry(balusterProfile, 12));
+  brassParts.push(new THREE.LatheGeometry(balusterProfile, lowPoly ? 7 : 12));
 
-  const suspensionRod = new THREE.CylinderGeometry(0.022, 0.022, 14.2, 6);
+  const suspensionRod = new THREE.CylinderGeometry(0.022, 0.022, 14.2, lowPoly ? 5 : 6);
   suspensionRod.translate(0, 1.9 + 7.1, 0);
   ironParts.push(suspensionRod);
 
-  for (let cy = 2.25; cy <= 11.25; cy += 1.15) {
-    const linkRing = new THREE.TorusGeometry(0.052, 0.015, 5, 10);
-    if (Math.round(cy * 10) % 2 === 0) linkRing.rotateY(Math.PI * 0.5);
-    linkRing.translate(0, cy, 0);
-    ironParts.push(linkRing);
+  if (!lowPoly) {
+    for (let cy = 2.25; cy <= 11.25; cy += 1.15) {
+      const linkRing = new THREE.TorusGeometry(0.052, 0.015, 5, 10);
+      if (Math.round(cy * 10) % 2 === 0) linkRing.rotateY(Math.PI * 0.5);
+      linkRing.translate(0, cy, 0);
+      ironParts.push(linkRing);
+    }
   }
 
-  for (let s = 0; s < 8; s++) {
+  const armStep = lowPoly ? 2 : 1;
+  for (let s = 0; s < 8; s += armStep) {
     const ang = (s / 8) * Math.PI * 2;
     const cosA = Math.cos(ang);
     const sinA = Math.sin(ang);
@@ -819,30 +846,38 @@ export function createFilmMatchedChandelierGeometries(): {
       new THREE.Vector3(cosA * 0.87, -0.05, sinA * 0.87),
       new THREE.Vector3(cosA * (lowerR - 0.02), 0.0, sinA * (lowerR - 0.02)),
     ]);
-    ironParts.push(new THREE.TubeGeometry(lowerArmCurve, 12, 0.020, 6, false));
+    ironParts.push(
+      new THREE.TubeGeometry(lowerArmCurve, lowPoly ? 6 : 12, 0.020, lowPoly ? 4 : 6, false)
+    );
 
-    const volute = new THREE.TorusGeometry(0.095, 0.014, 5, 11);
-    volute.rotateY(-ang + Math.PI * 0.5);
-    volute.translate(cosA * 0.48, -0.09, sinA * 0.48);
-    ironParts.push(volute);
+    if (!lowPoly) {
+      const volute = new THREE.TorusGeometry(0.095, 0.014, 5, 11);
+      volute.rotateY(-ang + Math.PI * 0.5);
+      volute.translate(cosA * 0.48, -0.09, sinA * 0.48);
+      ironParts.push(volute);
+    }
 
     const upperArmCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(cosA * 0.10, 0.30, sinA * 0.10),
       new THREE.Vector3(cosA * 0.32, 0.26, sinA * 0.32),
       new THREE.Vector3(cosA * (upperR - 0.02), upperY, sinA * (upperR - 0.02)),
     ]);
-    ironParts.push(new THREE.TubeGeometry(upperArmCurve, 8, 0.016, 5, false));
+    ironParts.push(
+      new THREE.TubeGeometry(upperArmCurve, lowPoly ? 5 : 8, 0.016, lowPoly ? 4 : 5, false)
+    );
 
     const stayCurve = new THREE.LineCurve3(
       new THREE.Vector3(cosA * (lowerR - 0.03), 0.06, sinA * (lowerR - 0.03)),
       new THREE.Vector3(cosA * 0.10, 1.78, sinA * 0.10)
     );
-    ironParts.push(new THREE.TubeGeometry(stayCurve, 2, 0.012, 5, false));
+    ironParts.push(new THREE.TubeGeometry(stayCurve, 2, 0.012, lowPoly ? 4 : 5, false));
 
-    const dropFinial = new THREE.ConeGeometry(0.032, 0.13, 6);
-    dropFinial.rotateX(Math.PI);
-    dropFinial.translate(cosA * lowerR, -0.13, sinA * lowerR);
-    brassParts.push(dropFinial);
+    if (!lowPoly) {
+      const dropFinial = new THREE.ConeGeometry(0.032, 0.13, 6);
+      dropFinial.rotateX(Math.PI);
+      dropFinial.translate(cosA * lowerR, -0.13, sinA * lowerR);
+      brassParts.push(dropFinial);
+    }
   }
 
   const addCandleAssembly = (
@@ -852,20 +887,20 @@ export function createFilmMatchedChandelierGeometries(): {
     candleH: number,
     addHalo: boolean
   ) => {
-    const saucer = new THREE.CylinderGeometry(0.062, 0.028, 0.024, 8);
+    const saucer = new THREE.CylinderGeometry(0.062, 0.028, 0.024, lowPoly ? 5 : 8);
     saucer.translate(cx, baseY + 0.014, cz);
     brassParts.push(saucer);
 
-    const cup = new THREE.CylinderGeometry(0.028, 0.022, 0.050, 7);
+    const cup = new THREE.CylinderGeometry(0.028, 0.022, 0.050, lowPoly ? 5 : 7);
     cup.translate(cx, baseY + 0.044, cz);
     brassParts.push(cup);
 
-    const wax = new THREE.CylinderGeometry(0.020, 0.023, candleH, 7);
+    const wax = new THREE.CylinderGeometry(0.020, 0.023, candleH, lowPoly ? 5 : 7);
     wax.translate(cx, baseY + 0.060 + candleH * 0.5, cz);
     waxParts.push(wax);
 
     const flameY = baseY + 0.060 + candleH + 0.045;
-    const flame = new THREE.ConeGeometry(0.024, 0.090, 6);
+    const flame = new THREE.ConeGeometry(0.024, 0.090, lowPoly ? 5 : 6);
     flame.translate(cx, flameY, cz);
     flameParts.push(flame);
 
@@ -874,35 +909,41 @@ export function createFilmMatchedChandelierGeometries(): {
     }
   };
 
-  for (let k = 0; k < 16; k++) {
+  const lowCandleStep = lowPoly ? 2 : 1;
+  for (let k = 0; k < 16; k += lowCandleStep) {
     const a = (k / 16) * Math.PI * 2;
     const rx = Math.cos(a) * lowerR;
     const rz = Math.sin(a) * lowerR;
     const candleH = 0.21 + (k % 3) * 0.020;
-    addCandleAssembly(rx, 0.065, rz, candleH, k % 2 === 0);
+    addCandleAssembly(rx, 0.065, rz, candleH, lowPoly ? k % 4 === 0 : k % 2 === 0);
 
-    const boss = new THREE.SphereGeometry(0.028, 5, 5);
-    boss.translate(Math.cos(a) * (lowerR + 0.014), 0, Math.sin(a) * (lowerR + 0.014));
-    brassParts.push(boss);
+    if (!lowPoly) {
+      const boss = new THREE.SphereGeometry(0.028, 5, 5);
+      boss.translate(Math.cos(a) * (lowerR + 0.014), 0, Math.sin(a) * (lowerR + 0.014));
+      brassParts.push(boss);
 
-    const midA = a + Math.PI / 16;
-    const crest = new THREE.OctahedronGeometry(0.038, 0);
-    crest.scale(0.7, 1.6, 0.7);
-    crest.translate(Math.cos(midA) * lowerR, 0.102, Math.sin(midA) * lowerR);
-    brassParts.push(crest);
+      const midA = a + Math.PI / 16;
+      const crest = new THREE.OctahedronGeometry(0.038, 0);
+      crest.scale(0.7, 1.6, 0.7);
+      crest.translate(Math.cos(midA) * lowerR, 0.102, Math.sin(midA) * lowerR);
+      brassParts.push(crest);
+    }
   }
 
-  for (let k = 0; k < 8; k++) {
+  const upCandleStep = lowPoly ? 2 : 1;
+  for (let k = 0; k < 8; k += upCandleStep) {
     const a = (k / 8) * Math.PI * 2 + Math.PI / 16;
     const rx = Math.cos(a) * upperR;
     const rz = Math.sin(a) * upperR;
-    addCandleAssembly(rx, upperY + 0.048, rz, 0.19 + (k % 2) * 0.022, k % 2 === 0);
+    addCandleAssembly(rx, upperY + 0.048, rz, 0.19 + (k % 2) * 0.022, lowPoly ? k % 4 === 0 : k % 2 === 0);
 
-    const midA = a + Math.PI / 8;
-    const crest = new THREE.OctahedronGeometry(0.032, 0);
-    crest.scale(0.7, 1.5, 0.7);
-    crest.translate(Math.cos(midA) * upperR, upperY + 0.082, Math.sin(midA) * upperR);
-    brassParts.push(crest);
+    if (!lowPoly) {
+      const midA = a + Math.PI / 8;
+      const crest = new THREE.OctahedronGeometry(0.032, 0);
+      crest.scale(0.7, 1.5, 0.7);
+      crest.translate(Math.cos(midA) * upperR, upperY + 0.082, Math.sin(midA) * upperR);
+      brassParts.push(crest);
+    }
   }
 
   candleHaloOffsets.push({ x: 0, y: 0.28, z: 0, sx: 2.15, sy: 1.35 });

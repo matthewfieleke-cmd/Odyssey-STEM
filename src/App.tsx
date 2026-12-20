@@ -28,8 +28,8 @@ import { routeToHash, useHashRoute, type AppRoute } from './hooks/useHashRoute';
 import { useTheme } from './hooks/useTheme';
 import { GreatHallView } from './components/GreatHallView';
 import {
-  BUILT_IN_ODYSSEUS_V5_MODEL_URL,
   BUILT_IN_RETURN_TO_PLAY_VIDEO_URL,
+  getActiveBuiltInOdysseusModelUrl,
 } from './components/spatialWorldAssets';
 import {
   consumeNextOdieReturnTrip,
@@ -147,7 +147,7 @@ function OdysseyGameApp({
         return;
       }
     }
-    void ensureBundledOdysseusV4Loaded(BUILT_IN_ODYSSEUS_V5_MODEL_URL).catch(() => {
+    void ensureBundledOdysseusV4Loaded(getActiveBuiltInOdysseusModelUrl()).catch(() => {
       // Handled by GreatHallView / SubjectChamber3DView transition cover + Retry UI
     });
   }, [route.view, hasVisitedWorldInSession]);

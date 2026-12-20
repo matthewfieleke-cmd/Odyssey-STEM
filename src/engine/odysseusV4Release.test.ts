@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  APPROVED_ODYSSEUS_FIRE_TV_LITE_BYTE_LENGTH,
+  APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME,
+  APPROVED_ODYSSEUS_FIRE_TV_LITE_SHA256,
   APPROVED_ODYSSEUS_V4_BYTE_LENGTH,
   APPROVED_ODYSSEUS_V4_FILE_NAME,
   APPROVED_ODYSSEUS_V4_SHA256,
@@ -8,6 +11,7 @@ import {
   APPROVED_ODYSSEUS_V5_FILE_NAME,
   APPROVED_ODYSSEUS_V5_SHA256,
   BundledGlbTimeoutError,
+  ODYSSEUS_FIRE_TV_LITE_REL_PATH,
   ODYSSEUS_V4_ASSET_REL_PATH,
   ODYSSEUS_V5_ASSET_REL_PATH,
   createSingleFlightAssetController,
@@ -17,7 +21,13 @@ import {
   verifyServedOdysseusReleasePayload,
   withTimeout,
 } from './odysseusV4Release';
-import { ODYSSEUS_EXPLORER_V5_ROBE_MORPH_NAMES } from './odysseusExplorerV4';
+import {
+  ODYSSEUS_EXPLORER_V3_MORPH_NAMES,
+} from './odysseusExplorerV3';
+import {
+  ODYSSEUS_EXPLORER_V5_ROBE_MORPH_NAMES,
+} from './odysseusExplorerV4';
+import { evaluateHallWalkGlbContract } from './greatHallGlbWalkTest';
 import { loadBundledOdysseusWithFallback } from './greatHallGlbCharacterRuntime';
 
 function encodeUtf8Buffer(text: string): ArrayBuffer {
@@ -302,11 +312,11 @@ test('runWithSingleSilentRetry retries once on transient timeout/network error a
   assert.equal(isTransientGlbLoadError(new Error('HTTP 404')), false);
 });
 
-test('public/sw.js refreshes cache key for v5-rev3 and bypasses Service Worker stream interception for .glb models, .mp4 videos, and Range requests', async () => {
+test('public/sw.js refreshes cache key for v15 Fire TV Lite and bypasses Service Worker stream interception for .glb models, .mp4 videos, and Range requests', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const swSource = fs.readFileSync(path.resolve(process.cwd(), 'public', 'sw.js'), 'utf8');
-  assert.match(swSource, /odyssey-pwa-v13-odysseus-v5-rev3/);
+  assert.match(swSource, /odyssey-pwa-v15-firetv-lite/);
   assert.match(swSource, /STREAM_BYPASS_EXT_RE/);
   assert.match(swSource, /glb/);
   assert.match(swSource, /mp4/);
@@ -501,4 +511,129 @@ test('verifyServedOdysseusReleasePayload rejects byte-length and SHA-256 mismatc
     fileName: APPROVED_ODYSSEUS_V4_FILE_NAME,
     rev: 4,
   });
+});
+
+test('approved Odysseus Fire TV Lite release constants and public/assets/models/Odysseus-FireTV-Lite.glb match exact byte length, SHA-256, zero GPU morph targets, and 9 essential clips', async () => {
+  assert.equal(ODYSSEUS_FIRE_TV_LITE_REL_PATH, 'assets/models/Odysseus-FireTV-Lite.glb');
+  assert.equal(APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME, 'Odysseus-FireTV-Lite.glb');
+
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const modelPath = path.resolve(process.cwd(), 'public', ODYSSEUS_FIRE_TV_LITE_REL_PATH);
+  assert.equal(fs.existsSync(modelPath), true, 'Expected Odysseus-FireTV-Lite.glb on disk');
+
+  const buf = fs.readFileSync(modelPath);
+  assert.equal(buf.byteLength, APPROVED_ODYSSEUS_FIRE_TV_LITE_BYTE_LENGTH);
+  assert.ok(buf.byteLength < 6 * 1024 * 1024, 'Fire TV Lite GLB must stay under 6 MiB');
+
+  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  const verified = await verifyServedOdysseusReleasePayload(
+    ab,
+    {
+      status: 200,
+      ok: true,
+      contentType: 'model/gltf-binary',
+      url: `./${ODYSSEUS_FIRE_TV_LITE_REL_PATH}`,
+      fileName: APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME,
+    },
+    {
+      fileName: APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME,
+      byteLength: APPROVED_ODYSSEUS_FIRE_TV_LITE_BYTE_LENGTH,
+      sha256: APPROVED_ODYSSEUS_FIRE_TV_LITE_SHA256,
+    }
+  );
+  assert.equal(verified.ok, true);
+
+  const jsonChunkLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.toString('utf8', 20, 20 + jsonChunkLen)) as {
+    animations?: Array<{ name?: string }>;
+    meshes?: Array<{ name?: string; primitives?: Array<{ targets?: unknown[] }> }>;
+    skins?: Array<{ name?: string; joints?: number[] }>;
+  };
+  const clipNames = (gltf.animations ?? []).map((a) => a.name ?? '');
+  assert.equal(clipNames.length, 9);
+  for (const m of gltf.meshes ?? []) {
+    for (const prim of m.primitives ?? []) {
+      assert.equal(prim.targets, undefined, `Expected 0 GPU morph targets on ${m.name}`);
+    }
+  }
+
+  const skins = (gltf.skins ?? []).map((s, idx) => ({
+    skinIndex: idx,
+    jointCount: s.joints?.length ?? 0,
+    meshNames: s.name === 'OdysseusRig' ? ['OdysseusSkin'] : ['OdysseusOuterTunic'],
+    jointNames: (s.joints ?? []).map((j) => `joint_${j}`),
+  }));
+  assert.deepEqual(
+    skins.map((s) => s.jointCount),
+    [61, 49]
+  );
+
+  const contract = evaluateHallWalkGlbContract(
+    {
+      min: { x: -0.4, y: 0, z: -0.3 },
+      max: { x: 0.4, y: 1.903, z: 0.3 },
+      size: { x: 0.8, y: 1.903, z: 0.6 },
+      center: { x: 0, y: 0.95, z: 0 },
+      isEmpty: false,
+    },
+    skins,
+    [
+      { name: 'OdysseusSkin', jointCount: 61, vertexCount: 15000, triangleCount: 12000 },
+      { name: 'OdysseusOuterTunic', jointCount: 49, vertexCount: 7400, triangleCount: 6900 },
+    ],
+    clipNames.map((name, index) => ({
+      index,
+      name,
+      durationSec: name === 'Idle' ? 4.35 : name === 'Walk' ? 1.4 : 0.9,
+      trackCount: 40,
+    })),
+    {
+      present: true,
+      nodeName: 'RightHandSocket',
+      parentName: 'RightHand',
+      worldPosition: { x: 0.3, y: 1.0, z: 0.1 },
+    },
+    {
+      fileName: APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME,
+      explorerV3: {
+        gestureRevision: 4,
+        gestureRevisionNodeName: 'Odysseus',
+        odysseusNodePresent: true,
+        odysseusSkinPresent: true,
+        odysseusOuterTunicPresent: true,
+        bodySkinJointCount: 61,
+        headNodePresent: true,
+        sunStaffPresent: true,
+        sunStaffParentName: 'Odysseus',
+        sunCorePresent: true,
+        sunCoreEmissive: true,
+        morphTargetNames: [...ODYSSEUS_EXPLORER_V3_MORPH_NAMES],
+        missingMorphTargetNames: [],
+        gestureClipsMissingFacialTracks: [],
+        interactionClipsMissingFacialTracks: [],
+      },
+    }
+  );
+  assert.equal(contract.compatible, true, contract.blockingError ?? '');
+  assert.equal(contract.isExplorerV4, true);
+  assert.equal(contract.isExplorerV5, false);
+  assert.equal(contract.jointsMatchExpected, true);
+  assert.equal(contract.skinnedMeshCountMatchesExpected, true);
+
+  const liteLoad = await loadBundledOdysseusWithFallback({
+    v5Url: `./${ODYSSEUS_FIRE_TV_LITE_REL_PATH}`,
+    v4FallbackUrl: `./${ODYSSEUS_V4_ASSET_REL_PATH}`,
+    forceReload: false,
+    fetcher: async () => ({
+      buffer: ab,
+      status: 200,
+      ok: true,
+      contentType: 'model/gltf-binary',
+    }),
+    parser: async (fileName, _b, rev) => ({ fileName, rev }),
+  });
+  assert.equal(liteLoad.report.activeRelease, 'fire-tv-lite');
+  assert.equal(liteLoad.report.activeFileName, APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME);
+  assert.equal(liteLoad.report.v5StoppedPath, null);
 });

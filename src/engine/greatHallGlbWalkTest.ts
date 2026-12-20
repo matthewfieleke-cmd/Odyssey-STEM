@@ -65,7 +65,15 @@ export interface KnownWalkModelProfile {
   defaultMeasuredPace: boolean;
 }
 
+export const HALL_FIRE_TV_LITE_FILENAME = 'Odysseus-FireTV-Lite.glb';
+
 export const KNOWN_HALL_WALK_PROFILES: Readonly<Record<string, KnownWalkModelProfile>> = {
+  'odysseus-firetv-lite.glb': {
+    fileName: HALL_FIRE_TV_LITE_FILENAME,
+    walkCycleMeters: 1.4,
+    expectedWalkDurationSec: 1.4,
+    defaultMeasuredPace: false,
+  },
   'odysseus-explorer-v5-rev3.glb': {
     fileName: HALL_EXPLORER_V5_FILENAME,
     walkCycleMeters: 1.4,
@@ -573,6 +581,10 @@ export function evaluateHallWalkGlbContract(
   const isExplorerV3 = gestureRevision === ODYSSEUS_EXPLORER_V3_REVISION;
   const isExplorerAny = isExplorerV5 || isExplorerV4 || isExplorerV3;
 
+  const isFireTvLite =
+    (options?.fileName ?? '').trim().toLowerCase() ===
+    HALL_FIRE_TV_LITE_FILENAME.toLowerCase();
+
   const expectedJointCount = isExplorerV5
     ? ODYSSEUS_EXPLORER_V5_EXPECTED_BODY_JOINT_COUNT
     : isExplorerV4
@@ -580,13 +592,14 @@ export function evaluateHallWalkGlbContract(
       : isExplorerV3
         ? ODYSSEUS_EXPLORER_V3_EXPECTED_JOINT_COUNT
         : HALL_WALK_EXPECTED_JOINT_COUNT;
-  const expectedSkinnedMeshCount = isExplorerV5
-    ? 2
-    : isExplorerV4
-      ? ODYSSEUS_EXPLORER_V4_EXPECTED_SKINNED_MESH_COUNT
-      : isExplorerV3
-        ? ODYSSEUS_EXPLORER_V3_EXPECTED_SKINNED_MESH_COUNT
-        : HALL_WALK_EXPECTED_SKINNED_MESH_COUNT;
+  const expectedSkinnedMeshCount =
+    isExplorerV5 || (isExplorerV4 && isFireTvLite)
+      ? 2
+      : isExplorerV4
+        ? ODYSSEUS_EXPLORER_V4_EXPECTED_SKINNED_MESH_COUNT
+        : isExplorerV3
+          ? ODYSSEUS_EXPLORER_V3_EXPECTED_SKINNED_MESH_COUNT
+          : HALL_WALK_EXPECTED_SKINNED_MESH_COUNT;
 
   const actualJointCounts = skins.map((s) => s.jointCount);
   const bodySkinJointCount =
@@ -595,9 +608,10 @@ export function evaluateHallWalkGlbContract(
     skinnedMeshes.find((sm) => sm.name === ODYSSEUS_EXPLORER_V4_SKIN_NAME)?.jointCount ??
     actualJointCounts[0] ??
     0;
-  const jointsMatchExpected = isExplorerV5
-    ? bodySkinJointCount === expectedJointCount
-    : actualJointCounts.length > 0 && actualJointCounts.every((c) => c === expectedJointCount);
+  const jointsMatchExpected =
+    isExplorerV5 || (isExplorerV4 && isFireTvLite)
+      ? bodySkinJointCount === expectedJointCount
+      : actualJointCounts.length > 0 && actualJointCounts.every((c) => c === expectedJointCount);
 
   const actualSkinnedMeshCount = skinnedMeshes.length;
   const skinnedMeshCountMatchesExpected = actualSkinnedMeshCount === expectedSkinnedMeshCount;

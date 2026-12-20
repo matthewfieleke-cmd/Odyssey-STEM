@@ -12,6 +12,12 @@ export const APPROVED_ODYSSEUS_V5_BYTE_LENGTH = 17913464;
 export const APPROVED_ODYSSEUS_V5_SHA256 =
   '75ea77e830289bab43e489d5be97a5170a613d100f49900337f6de5716392b54';
 
+export const ODYSSEUS_FIRE_TV_LITE_REL_PATH = 'assets/models/Odysseus-FireTV-Lite.glb';
+export const APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME = 'Odysseus-FireTV-Lite.glb';
+export const APPROVED_ODYSSEUS_FIRE_TV_LITE_BYTE_LENGTH = 4860380;
+export const APPROVED_ODYSSEUS_FIRE_TV_LITE_SHA256 =
+  'b7cbdcfff92fde34ed72975c5efb058e7c3d0329f1f3bcb025821fa3e3f8a469';
+
 export const ODYSSEUS_V4_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v4.glb';
 export const APPROVED_ODYSSEUS_V4_FILE_NAME = 'Odysseus-Explorer-v4.glb';
 export const APPROVED_ODYSSEUS_V4_BYTE_LENGTH = 14_375_112;

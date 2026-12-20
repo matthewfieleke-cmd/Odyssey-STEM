@@ -1007,7 +1007,7 @@ export function mountGreatHallWebglStage(
   );
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.94;
+  renderer.toneMappingExposure = fireTv.isFireTv ? 1.16 : 0.94;
   renderer.shadowMap.enabled = !isSoftwareGl && fireTv.enableRealtimeShadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setSize(initW, initH, false);
@@ -1060,9 +1060,28 @@ export function mountGreatHallWebglStage(
 
   const useMicroDetailMaps = !isSoftwareGl && !fireTv.isFireTv;
 
+  const makeHallSurfaceMat = (
+    params: THREE.MeshStandardMaterialParameters & { fireTvColor?: THREE.ColorRepresentation }
+  ): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial => {
+    if (fireTv.isFireTv) {
+      const { fireTvColor, color, map, emissive, emissiveMap, emissiveIntensity, side } = params;
+      return new THREE.MeshLambertMaterial({
+        color: fireTvColor ?? color ?? 0xffffff,
+        map: map ?? null,
+        emissive: emissive ?? 0x000000,
+        emissiveMap: emissiveMap ?? null,
+        emissiveIntensity: emissiveIntensity ?? 1,
+        side: side ?? THREE.FrontSide,
+      });
+    }
+    const { fireTvColor: _unused, ...stdParams } = params;
+    return new THREE.MeshStandardMaterial(stdParams);
+  };
+
   const floorMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0xa49989,
+      fireTvColor: 0xb4a998,
       map: floorMicro.fallbackAlbedo,
       bumpMap: useMicroDetailMaps ? floorMicro.bump : null,
       bumpScale: 0.044,
@@ -1079,8 +1098,9 @@ export function mountGreatHallWebglStage(
   track(stoneMicro.roughness);
 
   const pierStoneMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0xa89d8e,
+      fireTvColor: 0xb6ab9b,
       map: stoneMicro.fallbackAlbedo,
       bumpMap: useMicroDetailMaps ? stoneMicro.bump : null,
       bumpScale: 0.046,
@@ -1096,8 +1116,9 @@ export function mountGreatHallWebglStage(
   track(vaultMicro.roughness);
 
   const vaultStoneMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0x8d8374,
+      fireTvColor: 0x9c9181,
       map: vaultMicro.fallbackAlbedo,
       bumpMap: useMicroDetailMaps ? vaultMicro.bump : null,
       bumpScale: 0.042,
@@ -1111,8 +1132,9 @@ export function mountGreatHallWebglStage(
   );
 
   const trimStoneMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0xbcb09e,
+      fireTvColor: 0xc8bcab,
       map: stoneMicro.fallbackAlbedo,
       bumpMap: useMicroDetailMaps ? stoneMicro.bump : null,
       bumpScale: 0.04,
@@ -1126,7 +1148,7 @@ export function mountGreatHallWebglStage(
 
   // Deep weathered stone cavetto shadow between nested Gothic archivolts
   const warmTraceryRecessMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0x453d34,
       emissive: 0x060503,
       emissiveIntensity: 0.03,
@@ -1138,7 +1160,7 @@ export function mountGreatHallWebglStage(
 
   // Pitch-shadowed hollow interior behind the 5 open Gothic triforium gallery arches above each portal
   const darkGalleryRecessMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0x090706,
       roughness: 0.98,
       metalness: 0.01,
@@ -1148,8 +1170,9 @@ export function mountGreatHallWebglStage(
 
   // Weathered Gothic spandrel & triforium arcade stonework
   const filigreeStoneMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0xb2a695,
+      fireTvColor: 0xbeb2a1,
       map: stoneMicro.fallbackAlbedo,
       bumpMap: useMicroDetailMaps ? stoneMicro.bump : null,
       bumpScale: 0.065,
@@ -1163,8 +1186,9 @@ export function mountGreatHallWebglStage(
 
   // Weathered fluted Gothic compound-pier stonework catching warm sunbeams & candle pools
   const flutedPierMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0xb6aa98,
+      fireTvColor: 0xc2b6a4,
       map: stoneMicro.fallbackAlbedo,
       bumpMap: useMicroDetailMaps ? stoneMicro.bump : null,
       bumpScale: 0.055,
@@ -1181,7 +1205,7 @@ export function mountGreatHallWebglStage(
   track(oakMicro.bump);
 
   const englishOakMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0xffffff,
       map: oakMicro.fallbackAlbedo,
       bumpMap: useMicroDetailMaps ? oakMicro.bump : null,
@@ -1366,8 +1390,9 @@ export function mountGreatHallWebglStage(
   }
 
   const wroughtIronMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0x1a1612,
+      fireTvColor: 0x322b24,
       emissive: 0x070503,
       emissiveIntensity: 0.05,
       roughness: 0.44,
@@ -1377,8 +1402,9 @@ export function mountGreatHallWebglStage(
   );
 
   const antiqueBrassMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0xa87e39,
+      fireTvColor: 0xd4a44e,
       emissive: 0x261705,
       emissiveIntensity: 0.12,
       roughness: 0.30,
@@ -1388,7 +1414,7 @@ export function mountGreatHallWebglStage(
   );
 
   const beeswaxMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0xfbf1d8,
       emissive: 0x855618,
       emissiveIntensity: 0.58,
@@ -1405,7 +1431,7 @@ export function mountGreatHallWebglStage(
 
   const clerestoryGlassTex = track(createClerestoryLancetTexture(maxAniso));
   const rightClerestoryMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0xffffff,
       map: clerestoryGlassTex,
       emissive: 0xffe4a0,
@@ -1416,7 +1442,7 @@ export function mountGreatHallWebglStage(
     })
   );
   const leftClerestoryMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0xd8e2ec,
       map: clerestoryGlassTex,
       emissive: 0xb9cce0,
@@ -1435,7 +1461,7 @@ export function mountGreatHallWebglStage(
   floorMesh.receiveShadow = !isSoftwareGl;
   scene.add(floorMesh);
 
-  const vaultShellGeo = track(createSoaringGothicVaultGeometry(62));
+  const vaultShellGeo = track(createSoaringGothicVaultGeometry(62, fireTv.isFireTv));
   const vaultShellMesh = new THREE.Mesh(vaultShellGeo, vaultStoneMat);
   vaultShellMesh.position.set(0, 0, -25.5);
   scene.add(vaultShellMesh);
@@ -1614,8 +1640,9 @@ export function mountGreatHallWebglStage(
 
   // Grand Carved English-Oak Double Cathedral Entrance Doors (`z = +3.2m`) for 360° spawn turnaround!
   const cathedralOakMat = track(
-    new THREE.MeshStandardMaterial({
+    makeHallSurfaceMat({
       color: 0x3b2415,
+      fireTvColor: 0x4c301d,
       roughness: 0.58,
       metalness: 0.08,
     })
@@ -1682,14 +1709,14 @@ export function mountGreatHallWebglStage(
   const plinthLowerGeo = track(new THREE.CylinderGeometry(0.68, 0.82, 0.44, 8));
   const plinthUpperGeo = track(new THREE.CylinderGeometry(0.46, 0.62, 0.42, 8));
   const mainPierGeo = track(new THREE.BoxGeometry(0.54, 12.15, 0.96));
-  const colonnetteGeo = track(new THREE.CylinderGeometry(0.11, 0.12, 12.1, 8));
-  const vaultShaftGeo = track(new THREE.CylinderGeometry(0.115, 0.125, 12.35, 8));
+  const colonnetteGeo = track(new THREE.CylinderGeometry(0.11, 0.12, 12.1, fireTv.isFireTv ? 6 : 8));
+  const vaultShaftGeo = track(new THREE.CylinderGeometry(0.115, 0.125, 12.35, fireTv.isFireTv ? 6 : 8));
   const annuletBandGeo = track(new THREE.BoxGeometry(0.68, 0.14, 1.16));
-  const ornateCapGeo = track(createOrnateGothicPierCapitalGeometry());
+  const ornateCapGeo = track(createOrnateGothicPierCapitalGeometry(fireTv.isFireTv));
   const sconceBracketGeo = track(new THREE.BoxGeometry(0.32, 0.06, 0.06));
-  const sconceBraceGeo = track(new THREE.TorusGeometry(0.13, 0.022, 6, 12, Math.PI));
-  const sconceCupGeo = track(new THREE.CylinderGeometry(0.11, 0.048, 0.19, 8));
-  const sconceFlameGeo = track(new THREE.ConeGeometry(0.068, 0.22, 7));
+  const sconceBraceGeo = track(new THREE.TorusGeometry(0.13, 0.022, fireTv.isFireTv ? 4 : 6, fireTv.isFireTv ? 8 : 12, Math.PI));
+  const sconceCupGeo = track(new THREE.CylinderGeometry(0.11, 0.048, 0.19, fireTv.isFireTv ? 6 : 8));
+  const sconceFlameGeo = track(new THREE.ConeGeometry(0.068, 0.22, fireTv.isFireTv ? 5 : 7));
 
   const ribCurveLeft = new THREE.QuadraticBezierCurve3(
     new THREE.Vector3(-7.02, 13.15, 0),
@@ -1701,8 +1728,8 @@ export function mountGreatHallWebglStage(
     new THREE.Vector3(4.15, 17.72, 0),
     new THREE.Vector3(0, 19.29, 0)
   );
-  const ribLeftGeo = track(new THREE.TubeGeometry(ribCurveLeft, 16, 0.19, 7, false));
-  const ribRightGeo = track(new THREE.TubeGeometry(ribCurveRight, 16, 0.19, 7, false));
+  const ribLeftGeo = track(new THREE.TubeGeometry(ribCurveLeft, fireTv.isFireTv ? 9 : 16, 0.19, fireTv.isFireTv ? 5 : 7, false));
+  const ribRightGeo = track(new THREE.TubeGeometry(ribCurveRight, fireTv.isFireTv ? 9 : 16, 0.19, fireTv.isFireTv ? 5 : 7, false));
   const bossGeo = track(new THREE.CylinderGeometry(0.34, 0.34, 0.18, 10));
 
   const PIER_ARCADE_X = 7.20;
@@ -1799,6 +1826,9 @@ export function mountGreatHallWebglStage(
         new THREE.Vector3(sx * 3.7, 17.68, sz * 2.7),
         new THREE.Vector3(0, 19.27, 0)
       );
+      if (fireTv.isFireTv) {
+        return [track(new THREE.TubeGeometry(mainDiag, 8, 0.145, 5, false))];
+      }
       const tierceron = new THREE.QuadraticBezierCurve3(
         new THREE.Vector3(sx * 7.02, 13.15, sz * 5.4),
         new THREE.Vector3(sx * 3.85, 17.52, sz * 3.7),
@@ -1937,12 +1967,12 @@ export function mountGreatHallWebglStage(
   const bayWallExtrudeGeo = track(
     new THREE.ExtrudeGeometry(bayWallShape, {
       depth: 0.48,
-      bevelEnabled: true,
+      bevelEnabled: !fireTv.isFireTv,
       bevelSegments: 1,
       steps: 1,
       bevelSize: 0.032,
       bevelThickness: 0.032,
-      curveSegments: 22,
+      curveSegments: fireTv.isFireTv ? 9 : 22,
     })
   );
   const uvAttr = bayWallExtrudeGeo.attributes.uv;
@@ -1951,16 +1981,20 @@ export function mountGreatHallWebglStage(
   }
   uvAttr.needsUpdate = true;
 
-  const bayTraceryGeos = createOrnateGothicBayTraceryGeometries();
+  const bayTraceryGeos = createOrnateGothicBayTraceryGeometries(fireTv.isFireTv);
   track(bayTraceryGeos.stoneGeo);
   track(bayTraceryGeos.filigreePanelGeo);
   track(bayTraceryGeos.warmRecessGeo);
   track(bayTraceryGeos.darkGalleryBackGeo);
 
   const thresholdStepGeo = track(new THREE.BoxGeometry(0.92, 0.055, 4.12));
-  const innerPortalGoldRimGeo = track(createInnerPortalGoldRimGeometry());
+  const innerPortalGoldRimGeo = track(
+    createInnerPortalGoldRimGeometry(undefined, undefined, undefined, fireTv.isFireTv)
+  );
   const neonIconPlaneGeo = track(new THREE.PlaneGeometry(1.56, 1.56));
-  const pointedVistaGeo = track(createPointedArchPortalVistaGeometry());
+  const pointedVistaGeo = track(
+    createPointedArchPortalVistaGeometry(undefined, undefined, undefined, fireTv.isFireTv)
+  );
   const floorReflectionPoolGeo = track(new THREE.PlaneGeometry(3.8, 3.4));
 
   const goldenRimMats = new Map<SubjectId, THREE.MeshStandardMaterial>();
@@ -2150,7 +2184,7 @@ export function mountGreatHallWebglStage(
   }
 
   // ── 5. Film-Matched Ornate Two-Tier Wrought-Iron & Brass Cathedral Chandeliers + 64 Floating Candles ─
-  const chandGeos = createFilmMatchedChandelierGeometries();
+  const chandGeos = createFilmMatchedChandelierGeometries(fireTv.isFireTv);
   track(chandGeos.ironGeo);
   track(chandGeos.brassGeo);
   track(chandGeos.waxGeo);
@@ -2192,9 +2226,9 @@ export function mountGreatHallWebglStage(
   // into ~10 static draw calls grouped by Material for silky-smooth 60-120fps & instant CPU rendering!
   batchMergeStaticGroupByMaterial(staticArchGroup, track, isSoftwareGl);
 
-  const FLOATING_CANDLE_COUNT = 64;
-  const floatBodyGeo = track(new THREE.CylinderGeometry(0.035, 0.038, 0.44, 8));
-  const floatFlameGeo = track(new THREE.ConeGeometry(0.046, 0.14, 7));
+  const FLOATING_CANDLE_COUNT = fireTv.isFireTv ? 24 : 64;
+  const floatBodyGeo = track(new THREE.CylinderGeometry(0.035, 0.038, 0.44, fireTv.isFireTv ? 6 : 8));
+  const floatFlameGeo = track(new THREE.ConeGeometry(0.046, 0.14, fireTv.isFireTv ? 5 : 7));
   const candleHaloMat = track(
     new THREE.MeshBasicMaterial({
       map: candleHaloTex,
@@ -2288,13 +2322,13 @@ export function mountGreatHallWebglStage(
   const hemiLight = new THREE.HemisphereLight(
     0xdfd0b4,
     0x524536,
-    isSoftwareGl ? 1.18 : fireTv.isFireTv ? 1.28 : 0.90
+    isSoftwareGl ? 1.18 : fireTv.isFireTv ? 1.52 : 0.90
   );
   hemiLight.position.set(0, 19, -26);
   scene.add(hemiLight);
 
   // Upper-right clerestory golden sunbeam key light casting Odysseus's diagonal shadow toward `(-X, +Z)`
-  const sunKeyLight = new THREE.DirectionalLight(0xffd28a, 2.05);
+  const sunKeyLight = new THREE.DirectionalLight(0xffd28a, fireTv.isFireTv ? 2.38 : 2.05);
   sunKeyLight.position.set(9.5, 14.2, HALL_START_Z - 11.5);
   sunKeyLight.target.position.set(-2.2, 0, HALL_START_Z + 3.2);
   scene.add(sunKeyLight.target);
@@ -2315,20 +2349,28 @@ export function mountGreatHallWebglStage(
   }
   scene.add(sunKeyLight);
 
-  // Left-to-right warm sandstone cross-bounce so right-side piers, capitals, and triforium frames read cleanly
-  const coolFillLight = new THREE.DirectionalLight(0xd9c29c, 0.82);
-  coolFillLight.position.set(-12, 13, -16);
-  coolFillLight.target.position.set(6, 5.5, -24);
+  // Left-to-right warm sandstone cross-bounce so right-side piers, capitals, and Odysseus's back robe read cleanly
+  const coolFillLight = new THREE.DirectionalLight(0xd9c29c, fireTv.isFireTv ? 1.24 : 0.82);
+  if (fireTv.isFireTv) {
+    coolFillLight.position.set(-9.5, 11.5, HALL_START_Z + 12);
+    coolFillLight.target.position.set(4.5, 3.5, -24);
+  } else {
+    coolFillLight.position.set(-12, 13, -16);
+    coolFillLight.target.position.set(6, 5.5, -24);
+  }
   scene.add(coolFillLight, coolFillLight.target);
 
   // Off-axis upper apse warm rim (angled away from `x = 0` so zero centerline floor hotspot appears between Odysseus's boots)
-  const altarRimLight = new THREE.DirectionalLight(0xffbe68, 0.28);
+  const altarRimLight = new THREE.DirectionalLight(0xffbe68, fireTv.isFireTv ? 0.38 : 0.28);
   altarRimLight.position.set(-5.2, 15.0, -51);
   altarRimLight.target.position.set(3.2, 6.5, -18);
   scene.add(altarRimLight, altarRimLight.target);
 
   // Warm candle/sun bounce sculpting the high pointed vault ribs while keeping hollow triforium recesses dark
-  const vaultUplight = new THREE.DirectionalLight(0xe5be7d, isSoftwareGl ? 0.56 : 0.44);
+  const vaultUplight = new THREE.DirectionalLight(
+    0xe5be7d,
+    isSoftwareGl ? 0.56 : fireTv.isFireTv ? 0.76 : 0.44
+  );
   vaultUplight.position.set(0, 1.5, -20);
   vaultUplight.target.position.set(0, 18.5, -30);
   scene.add(vaultUplight, vaultUplight.target);

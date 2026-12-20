@@ -68,12 +68,12 @@ import { FlightSoundToggle } from './OdysseyBrand';
 import {
   BUILT_IN_INTRO_POSTER_URL,
   BUILT_IN_INTRO_VIDEO_URL,
-  BUILT_IN_ODYSSEUS_V5_MODEL_URL,
   BUILT_IN_RETURN_TO_PLAY_VIDEO_URL,
   CLOUD_FALLBACK_INTRO_VIDEO_URL,
   CLOUD_FALLBACK_RETURN_TO_PLAY_VIDEO_URL,
   GREAT_HALL_TEXTURE_URLS,
   SUBJECT_WORLD_IMAGE_URLS,
+  getActiveBuiltInOdysseusModelUrl,
   getSpatialWorldMirrorX,
   loadSubjectWorldImage,
 } from './spatialWorldAssets';
@@ -303,7 +303,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   avatarCoverVisibleRef.current = avatarCoverVisible;
 
   const handleRetryBundledAvatar = useCallback(() => {
-    void retryBundledOdysseusV4Load(BUILT_IN_ODYSSEUS_V5_MODEL_URL).catch(() => {
+    void retryBundledOdysseusV4Load(getActiveBuiltInOdysseusModelUrl()).catch(() => {
       // Error message is surfaced via bundledV4State subscription
     });
   }, []);
@@ -316,7 +316,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       (introState === 'dissolving' || introState === 'done') &&
       bundledV4State.status === 'idle'
     ) {
-      void ensureBundledOdysseusV4Loaded(BUILT_IN_ODYSSEUS_V5_MODEL_URL).catch(() => {
+      void ensureBundledOdysseusV4Loaded(getActiveBuiltInOdysseusModelUrl()).catch(() => {
         // Error surfaced via bundledV4State subscription
       });
     }
@@ -390,9 +390,20 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const releaseVideoHardwareDecoderOnFireTv = useCallback((vid: HTMLVideoElement | null) => {
     if (!vid || !getFireTvProfile().isFireTv) return;
     try {
+      // Immediately hide and clear `poster` BEFORE calling `load()` without a `src`,
+      // otherwise HTML5 <video> flashes frame 1 (`odyssey_intro_poster.jpg`) on screen!
       vid.pause();
-      vid.removeAttribute('src');
-      vid.load();
+      vid.style.opacity = '0';
+      vid.style.visibility = 'hidden';
+      vid.removeAttribute('poster');
+      window.setTimeout(() => {
+        try {
+          vid.removeAttribute('src');
+          vid.load();
+        } catch {
+          // Ignore delayed media teardown errors after unmount
+        }
+      }, 60);
     } catch {
       // Ignore media teardown errors
     }
@@ -1082,7 +1093,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         hallTextureUrls: GREAT_HALL_TEXTURE_URLS,
         chamberImageUrls: SUBJECT_WORLD_IMAGE_URLS,
         chamberMirrorX: mirrorMap,
-        bundledV4ModelUrl: BUILT_IN_ODYSSEUS_V5_MODEL_URL,
+        bundledV4ModelUrl: getActiveBuiltInOdysseusModelUrl(),
         returningFromSubjectId,
         initialOdieReturnMode: odieReturnMode === 'live-3d-vortex' ? 'live-3d-vortex' : null,
         onLive3DReturnComplete: () => {
@@ -2204,7 +2215,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 e.currentTarget.currentTime >= 12
               ) {
                 prefetchedGlbBytesRef.current = true;
-                prefetchBundledOdysseusBytes(BUILT_IN_ODYSSEUS_V5_MODEL_URL);
+                prefetchBundledOdysseusBytes(getActiveBuiltInOdysseusModelUrl());
               }
             }}
             onEnded={finishIntro}

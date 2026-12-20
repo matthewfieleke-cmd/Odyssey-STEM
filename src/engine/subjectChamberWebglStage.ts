@@ -695,7 +695,7 @@ export function mountSubjectChamberWebglStage(
   renderer.setSize(initW, initH, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.94;
+  renderer.toneMappingExposure = fireTv.isFireTv ? 1.14 : 0.94;
   renderer.shadowMap.enabled = !isSoftwareGl && fireTv.enableRealtimeShadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.style.width = '100%';
@@ -790,7 +790,13 @@ export function mountSubjectChamberWebglStage(
     })
   );
   const domeSphere = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(49.0, isSoftwareGl ? 40 : 64, isSoftwareGl ? 28 : 44)),
+    trackGeo(
+      new THREE.SphereGeometry(
+        49.0,
+        isSoftwareGl || fireTv.isFireTv ? 32 : 64,
+        isSoftwareGl || fireTv.isFireTv ? 20 : 44
+      )
+    ),
     domeMat
   );
   domeSphere.position.y = 3.5;
@@ -823,17 +829,22 @@ export function mountSubjectChamberWebglStage(
   trackTex(floorMicro.bump);
   trackTex(floorMicro.roughness);
 
-  const floorMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xd8d2c7,
-      map: floorMicro.fallbackAlbedo,
-      bumpMap: isSoftwareGl || fireTv.isFireTv ? null : floorMicro.bump,
-      bumpScale: 0.022,
-      roughnessMap: isSoftwareGl || fireTv.isFireTv ? null : floorMicro.roughness,
-      roughness: 0.38,
-      metalness: 0.08,
-      envMapIntensity: 0.62,
-    })
+  const floorMat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial = trackMat(
+    fireTv.isFireTv
+      ? new THREE.MeshLambertMaterial({
+          color: 0xd8d2c7,
+          map: floorMicro.fallbackAlbedo,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: 0xd8d2c7,
+          map: floorMicro.fallbackAlbedo,
+          bumpMap: isSoftwareGl ? null : floorMicro.bump,
+          bumpScale: 0.022,
+          roughnessMap: isSoftwareGl ? null : floorMicro.roughness,
+          roughness: 0.38,
+          metalness: 0.08,
+          envMapIntensity: 0.62,
+        })
   );
 
   const texLoader = new THREE.TextureLoader();
@@ -885,7 +896,10 @@ export function mountSubjectChamberWebglStage(
     });
   }
 
-  const floorMesh = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(39.5, 64)), floorMat);
+  const floorMesh = new THREE.Mesh(
+    trackGeo(new THREE.CircleGeometry(39.5, fireTv.isFireTv ? 36 : 64)),
+    floorMat
+  );
   floorMesh.rotation.x = -Math.PI * 0.5;
   floorMesh.receiveShadow = !isSoftwareGl && fireTv.enableRealtimeShadows;
   scene.add(floorMesh);
@@ -898,7 +912,7 @@ export function mountSubjectChamberWebglStage(
     disposables,
     stoneAlbedoMap: floorMicro.fallbackAlbedo,
     stoneBumpMap: isSoftwareGl || fireTv.isFireTv ? null : floorMicro.bump,
-    isSoftwareGl,
+    isSoftwareGl: isSoftwareGl || fireTv.isFireTv,
   });
   scene.add(observatoryVaultAndParapet);
 
@@ -921,7 +935,7 @@ export function mountSubjectChamberWebglStage(
   );
   for (const r of [5.2, 10.6, 16.8, 23.45]) {
     const ring = new THREE.Mesh(
-      trackGeo(new THREE.RingGeometry(r - 0.055, r + 0.055, 72)),
+      trackGeo(new THREE.RingGeometry(r - 0.055, r + 0.055, fireTv.isFireTv ? 36 : 72)),
       inlayBrassMat
     );
     ring.rotation.x = -Math.PI * 0.5;
@@ -949,7 +963,7 @@ export function mountSubjectChamberWebglStage(
     stoneAlbedoMap: floorMicro.fallbackAlbedo,
     stoneBumpMap: isSoftwareGl || fireTv.isFireTv ? null : floorMicro.bump,
     maxAnisotropy: maxAniso,
-    isSoftwareGl,
+    isSoftwareGl: isSoftwareGl || fireTv.isFireTv,
   });
   scene.add(landmarksGroup);
 
@@ -1121,14 +1135,19 @@ export function mountSubjectChamberWebglStage(
   scene.add(returnArchGroup);
 
   const ashlarWallMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xb5a184,
-      map: floorMicro.fallbackAlbedo,
-      bumpMap: isSoftwareGl ? null : floorMicro.bump,
-      bumpScale: 0.024,
-      roughness: 0.78,
-      metalness: 0.06,
-    })
+    fireTv.isFireTv
+      ? new THREE.MeshLambertMaterial({
+          color: 0xc0ac8f,
+          map: floorMicro.fallbackAlbedo,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: 0xb5a184,
+          map: floorMicro.fallbackAlbedo,
+          bumpMap: isSoftwareGl ? null : floorMicro.bump,
+          bumpScale: 0.024,
+          roughness: 0.78,
+          metalness: 0.06,
+        })
   );
   const moltenGoldRimMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1334,11 +1353,11 @@ export function mountSubjectChamberWebglStage(
   const hemiLight = new THREE.HemisphereLight(
     palette.hemiSkyHex,
     palette.hemiGroundHex,
-    fireTv.isFireTv ? 1.12 : 0.78
+    fireTv.isFireTv ? 1.38 : 0.78
   );
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight(palette.keyLightHex, 1.26);
+  const keyLight = new THREE.DirectionalLight(palette.keyLightHex, fireTv.isFireTv ? 1.52 : 1.26);
   keyLight.position.set(11.0, 18.5, 9.5);
   if (!isSoftwareGl && fireTv.enableRealtimeShadows) {
     const chamberShadowMapSize = fireTv.isFireTv ? fireTv.shadowMapSize : 2048;
