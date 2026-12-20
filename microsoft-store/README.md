@@ -38,10 +38,12 @@ On Windows 10 and Windows 11 PCs, Odyssey automatically runs in its highest visu
    - **`publisher_id`** → `Package/Identity/Publisher` (`CN=...`)
    - **`publisher_display_name`** → `Package/Properties/PublisherDisplayName`
    - **`app_display_name`** → exact app name you reserved in Step 2 (default `Odyssey`)
-3. Click **Run workflow**. In ~30 seconds, download the **`odyssey-microsoft-store-msix`** artifact ZIP and unzip it on your PC.
-   - Inside you will see:
-     - **`Odyssey.msixbundle`** — **upload this file to Partner Center** (modern Windows 10/11 Edge WebView/PWA package).
-     - *(Optional)* **`Odyssey.classic.appxbundle`** — backward-compatible fallback for older Windows 10 releases (you can upload both or just `Odyssey.msixbundle`).
+3. Click **Run workflow**.
+   - By default (`build_mode: auto`), the workflow waits up to 4 minutes for **PWABuilder** to warm up—and if PWABuilder’s cloud container is stuck warming up or offline, it **automatically falls back** to building **`Odyssey.msixbundle`** directly with Microsoft’s official **Windows SDK (`makeappx.exe` + `makepri.exe`)** on a Windows runner!
+   - You can also choose `build_mode: native-windows` to skip PWABuilder completely for a fast, deterministic build.
+   - Download the **`odyssey-microsoft-store-msix`** artifact ZIP and unzip it on your PC:
+     - **`Odyssey.msixbundle`** — **upload this file to Partner Center** (modern Windows 10/11 Edge Hosted App/PWA package).
+     - *(Optional, when built via PWABuilder)* **`Odyssey.classic.appxbundle`** — backward-compatible fallback for older Windows 10 releases.
      - *(Optional local test)* **`Odyssey.sideload.msix`** + **`install.ps1`** — lets you test locally on Windows 11 before submitting.
 
 *(Alternative: You can also paste `https://matthewfieleke-cmd.github.io/Odyssey-STEM/` directly into **[PWABuilder.com](https://www.pwabuilder.com/)**, click **Package for stores → Windows → Generate Package**, and paste the exact same 3 Product Identity fields.)*
