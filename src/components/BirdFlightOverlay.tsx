@@ -35,6 +35,7 @@ import {
   type SpatialWarpTargetVariant,
 } from '../engine/spatialWarpBridge';
 import { SUBJECT_ROOM_THEMES } from '../engine/subjectRoomThemes';
+import { getFireTvProfile } from '../engine/fireTvProfile';
 import { isSoftwareRenderer } from '../engine/softwareRendererDetect';
 import type { SubjectId } from '../types/curriculum';
 
@@ -115,8 +116,8 @@ function applyStageCamera(
 
   el.style.visibility = '';
   // Never apply CSS filter:blur or ancestor 2D/3D transforms over a 63-layer preserve-3d SpatialRoomStage
-  // (which forces software compositors to flatten & re-rasterize every 3D card slice at huge CPU cost)
-  if (el.querySelector('[data-spatial-variant]')) {
+  // or on Fire TV (forces compositors to flatten & re-rasterize full-screen layers at huge memory/CPU cost)
+  if (getFireTvProfile().isFireTv || el.querySelector('[data-spatial-variant]')) {
     el.style.transformOrigin = '';
     el.style.transform = '';
     el.style.filter = '';
@@ -774,8 +775,9 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
     measureDestPerch,
   };
 
-  // Pre-bake default parchment-to-cosmic hollow warp tunnel ONCE during idle mount
+  // Pre-bake default parchment-to-cosmic hollow warp tunnel ONCE during idle mount (skip on Fire TV to save ~9.5 MB RAM)
   useEffect(() => {
+    if (getFireTvProfile().isFireTv) return;
     const runBake = () => {
       if (bakedKeyRef.current) return;
       ensureOffscreenTunnelTextures();
@@ -821,6 +823,10 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
       if (vortexCanvas) {
         const vCtx = vortexCanvas.getContext('2d');
         vCtx?.clearRect(0, 0, vortexCanvas.width, vortexCanvas.height);
+        if (getFireTvProfile().isFireTv && (vortexCanvas.width > 1 || vortexCanvas.height > 1)) {
+          vortexCanvas.width = 1;
+          vortexCanvas.height = 1;
+        }
         vortexCanvas.style.visibility = 'hidden';
         vortexCanvas.style.opacity = '0';
       }
@@ -839,6 +845,10 @@ export const BirdFlightOverlay: React.FC<BirdFlightOverlayProps> = ({
       if (fgCanvas) {
         const fgCtx = fgCanvas.getContext('2d');
         fgCtx?.clearRect(0, 0, fgCanvas.width, fgCanvas.height);
+        if (getFireTvProfile().isFireTv && (fgCanvas.width > 1 || fgCanvas.height > 1)) {
+          fgCanvas.width = 1;
+          fgCanvas.height = 1;
+        }
       }
     };
 

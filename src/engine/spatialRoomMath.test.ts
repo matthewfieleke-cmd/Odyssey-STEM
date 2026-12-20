@@ -13,10 +13,12 @@ import {
   findNearestCardIndex,
   focusSpatialCard,
   getSpatialCardDimensions,
+  getSpatialGridColumns,
   projectWorldPoint,
   sampleCatmullRomSpline,
   startCardDiveTransition,
   stepSpatialCamera,
+  stepSpatialGridFocus,
   toggleSpatialOverview,
 } from './spatialRoomMath';
 import { sampleFlightFrame, type RectBox } from './birdFlightMath';
@@ -482,4 +484,80 @@ test('compact horizontal phone landscape fits ALL 8 lesson cards inside safe fra
       }
     }
   }
+});
+
+test('Fire TV 960x540 viewport fits ALL 8 lesson cards strictly inside TV overscan safe margins with zero overlap', () => {
+  const vw = 960;
+  const vh = 540;
+  const layout = buildSpatialArcLayout(8, {
+    viewportWidth: vw,
+    viewportHeight: vh,
+    variant: 'lessons',
+  });
+  const dims = getSpatialCardDimensions(vw, vh, 'lessons');
+  const cam = createSpatialCameraState(layout, 0, true);
+  cam.mode = 'exploring';
+  cam.dollyZ = CLOSE_DOLLY_Z;
+  cam.targetDollyZ = CLOSE_DOLLY_Z;
+  cam.arcAngle = 0;
+  cam.targetArcAngle = 0;
+  cam.lookPitch = 0;
+  const basis = buildCameraViewBasis(cam, layout, vw, vh);
+
+  const boxes = layout.cards.map((card) => {
+    const proj = projectWorldPoint(card, basis, 48);
+    assert.equal(proj.visible, true);
+    const w = dims.width * proj.scale;
+    const h = dims.height * proj.scale;
+    return {
+      index: card.index,
+      left: proj.sx - w * 0.5,
+      right: proj.sx + w * 0.5,
+      top: proj.sy - h * 0.5,
+      bottom: proj.sy + h * 0.5,
+    };
+  });
+
+  for (const b of boxes) {
+    assert.ok(b.left >= 44, `960x540 card ${b.index} clipped left overscan (${b.left.toFixed(1)})`);
+    assert.ok(b.right <= vw - 44, `960x540 card ${b.index} clipped right overscan (${b.right.toFixed(1)})`);
+    assert.ok(b.top >= 52, `960x540 card ${b.index} collided with top header (${b.top.toFixed(1)})`);
+    assert.ok(b.bottom <= vh - 60, `960x540 card ${b.index} collided with bottom dock (${b.bottom.toFixed(1)})`);
+  }
+
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      assert.ok(
+        !(overlapX > 2 && overlapY > 2),
+        `960x540 cards ${a.index} & ${b.index} overlap by ${overlapX.toFixed(1)}x${overlapY.toFixed(1)}`
+      );
+    }
+  }
+});
+
+test('stepSpatialGridFocus navigates 4-way D-pad cleanly across 8-card 2x4 grid and 10-card overflow room', () => {
+  const cols8 = getSpatialGridColumns(8, false);
+  assert.equal(cols8, 4);
+
+  // Top row: 0 -> 1 -> 2 -> 3, then right wraps to row 1 (card 4), and clamps at ends 0 & 7
+  assert.deepEqual(stepSpatialGridFocus(0, 8, cols8, 'right'), { nextIndex: 1, boundary: null });
+  assert.deepEqual(stepSpatialGridFocus(3, 8, cols8, 'right'), { nextIndex: 4, boundary: null });
+  assert.deepEqual(stepSpatialGridFocus(7, 8, cols8, 'right'), { nextIndex: 7, boundary: null });
+  assert.deepEqual(stepSpatialGridFocus(0, 8, cols8, 'left'), { nextIndex: 0, boundary: null });
+
+  // Vertical row jumps: 0 <-> 4, 2 <-> 6, Up from top row exits to 'top', Down from bottom row exits to 'bottom'
+  assert.deepEqual(stepSpatialGridFocus(0, 8, cols8, 'down'), { nextIndex: 4, boundary: null });
+  assert.deepEqual(stepSpatialGridFocus(6, 8, cols8, 'up'), { nextIndex: 2, boundary: null });
+  assert.deepEqual(stepSpatialGridFocus(1, 8, cols8, 'up'), { nextIndex: 1, boundary: 'top' });
+  assert.deepEqual(stepSpatialGridFocus(5, 8, cols8, 'down'), { nextIndex: 5, boundary: 'bottom' });
+
+  // 10-card overflow room (cards 8 & 9 sit to the right of top/bottom rows)
+  assert.deepEqual(stepSpatialGridFocus(3, 10, 4, 'right'), { nextIndex: 8, boundary: null });
+  assert.deepEqual(stepSpatialGridFocus(7, 10, 4, 'right'), { nextIndex: 9, boundary: null });
+  assert.deepEqual(stepSpatialGridFocus(8, 10, 4, 'down'), { nextIndex: 9, boundary: null });
+  assert.deepEqual(stepSpatialGridFocus(9, 10, 4, 'left'), { nextIndex: 7, boundary: null });
 });

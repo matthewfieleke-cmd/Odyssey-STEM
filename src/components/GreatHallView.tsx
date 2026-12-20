@@ -37,6 +37,7 @@ import {
   ensureBundledOdysseusV4Loaded,
   getBundledOdysseusV4State,
   getBundledOdysseusV4TemplateSync,
+  prefetchBundledOdysseusBytes,
   retryBundledOdysseusV4Load,
   subscribeBundledOdysseusV4,
   type HallGlbRuntimeSnapshot,
@@ -243,6 +244,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const [posterLoadFailed, setPosterLoadFailed] = useState(false);
   const [introVideoSrc, setIntroVideoSrc] = useState<string>(BUILT_IN_INTRO_VIDEO_URL);
   const triedCloudFallbackRef = useRef(false);
+  const prefetchedGlbBytesRef = useRef(false);
 
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const { isMobilePortrait, isMobileLandscape, showLandscapeThumbstick } = useMobileViewport();
@@ -1061,33 +1063,55 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       }
     };
 
-    const handle = mountGreatHallWebglStage({
-      container: mountEl,
-      hallTextureUrls: GREAT_HALL_TEXTURE_URLS,
-      chamberImageUrls: SUBJECT_WORLD_IMAGE_URLS,
-      chamberMirrorX: mirrorMap,
-      bundledV4ModelUrl: BUILT_IN_ODYSSEUS_V5_MODEL_URL,
-      returningFromSubjectId,
-      initialOdieReturnMode: odieReturnMode === 'live-3d-vortex' ? 'live-3d-vortex' : null,
-      onLive3DReturnComplete: () => {
-        hudAwakeRef.current = true;
-        setHudAwake(true);
-        onOdieReturnCompleteRef.current?.();
-      },
-      reducedMotion,
-      onFrame: handleFrame,
-      onContextLossChange: handleContextLossChange,
-    });
-    stageHandleRef.current = handle;
-    handle.setAvatarBusy(
-      introStateRef.current !== 'done' ||
-        returnVideoStageRef.current === 'playing' ||
-        avatarCoverVisibleRef.current
-    );
+    let cancelled = false;
+    let mountRaf1 = 0;
+    let mountRaf2 = 0;
+    let mountedHandle: GreatHallWebglStageHandle | null = null;
+
+    const startStageMount = () => {
+      if (cancelled) return;
+      const handle = mountGreatHallWebglStage({
+        container: mountEl,
+        hallTextureUrls: GREAT_HALL_TEXTURE_URLS,
+        chamberImageUrls: SUBJECT_WORLD_IMAGE_URLS,
+        chamberMirrorX: mirrorMap,
+        bundledV4ModelUrl: BUILT_IN_ODYSSEUS_V5_MODEL_URL,
+        returningFromSubjectId,
+        initialOdieReturnMode: odieReturnMode === 'live-3d-vortex' ? 'live-3d-vortex' : null,
+        onLive3DReturnComplete: () => {
+          hudAwakeRef.current = true;
+          setHudAwake(true);
+          onOdieReturnCompleteRef.current?.();
+        },
+        reducedMotion,
+        onFrame: handleFrame,
+        onContextLossChange: handleContextLossChange,
+      });
+      mountedHandle = handle;
+      stageHandleRef.current = handle;
+      handle.setAvatarBusy(
+        introStateRef.current !== 'done' ||
+          returnVideoStageRef.current === 'playing' ||
+          avatarCoverVisibleRef.current
+      );
+    };
+
+    if (fireTvProfile.isFireTv) {
+      // Yield 2 paint frames on Fire TV so <OdysseusAvatarCover> paints immediately
+      // after the intro film dissolves instead of freezing on a black frame during WebGL init!
+      mountRaf1 = window.requestAnimationFrame(() => {
+        mountRaf2 = window.requestAnimationFrame(startStageMount);
+      });
+    } else {
+      startStageMount();
+    }
 
     return () => {
+      cancelled = true;
+      if (mountRaf1) window.cancelAnimationFrame(mountRaf1);
+      if (mountRaf2) window.cancelAnimationFrame(mountRaf2);
       stageHandleRef.current = null;
-      handle.dispose();
+      mountedHandle?.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stageRemountKey, deferWebglForIntro]);
@@ -2142,6 +2166,16 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             poster={BUILT_IN_INTRO_POSTER_URL}
             playsInline
             preload={fireTvProfile.isFireTv && introState === 'curtain' ? 'metadata' : 'auto'}
+            onTimeUpdate={(e) => {
+              if (
+                fireTvProfile.isFireTv &&
+                !prefetchedGlbBytesRef.current &&
+                e.currentTarget.currentTime >= 12
+              ) {
+                prefetchedGlbBytesRef.current = true;
+                prefetchBundledOdysseusBytes(BUILT_IN_ODYSSEUS_V5_MODEL_URL);
+              }
+            }}
             onEnded={finishIntro}
             onError={handleIntroVideoError}
             className={`max-h-full w-full object-contain object-center transition-opacity duration-300 [@media(min-aspect-ratio:4/3)]:h-full [@media(min-aspect-ratio:4/3)]:object-cover ${

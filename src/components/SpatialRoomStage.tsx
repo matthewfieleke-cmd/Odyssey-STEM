@@ -22,10 +22,12 @@ import {
   damp,
   focusSpatialCard,
   getSpatialCardDimensions,
+  getSpatialGridColumns,
   lerp,
   projectWorldPoint,
   startCardDiveTransition,
   stepSpatialCamera,
+  stepSpatialGridFocus,
   toggleSpatialOverview,
   type SpatialCameraState,
 } from '../engine/spatialRoomMath';
@@ -68,6 +70,7 @@ import {
   createDirectionalRepeatState,
   isTvBackKey,
   isTvSelectKey,
+  mapKeyToSpatialDirection,
   stepDirectionalRepeat,
   type SpatialDirection,
 } from '../engine/spatialFocusNav';
@@ -167,6 +170,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
 }) => {
   const theme = SUBJECT_ROOM_THEMES[subjectId];
   const { isMobileLandscape } = useMobileViewport();
+  const isFireTv = getFireTvProfile().isFireTv;
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -220,6 +224,9 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
   );
   const activeIndexRef = useRef<number>(activeIndex);
   activeIndexRef.current = activeIndex;
+  const dpadSelectedIndexRef = useRef<number | null>(null);
+  const hudZoneFocusRef = useRef<'cards' | 'header' | 'footer'>('cards');
+  const wakeLoopRef = useRef<(() => void) | null>(null);
   const [isOverview, setIsOverview] = useState<boolean>(false);
   const [isDiving, setIsDiving] = useState<boolean>(false);
   const hasUserNavigatedRef = useRef<boolean>(false);
@@ -319,15 +326,24 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       odieSpinObsRef.current.angularSpeed = 0;
       odieSpinObsRef.current.overdrive = 0;
       tactileRef.current?.silenceAll();
-      setActiveIndex(clamp(initialFocusIndex, 0, Math.max(0, items.length - 1)));
+      const clampedInit = clamp(initialFocusIndex, 0, Math.max(0, items.length - 1));
+      dpadSelectedIndexRef.current = null;
+      hudZoneFocusRef.current = 'cards';
+      activeIndexRef.current = clampedInit;
+      setActiveIndex(clampedInit);
       hasUserNavigatedRef.current = false;
       setIsOverview(false);
       setIsDiving(false);
       if (portalDissolveRef.current) {
         portalDissolveRef.current.style.opacity = '0';
       }
+      wakeLoopRef.current?.();
     }
   }, [roomKey, initialFocusIndex, items]);
+
+  useEffect(() => {
+    wakeLoopRef.current?.();
+  }, [launchingItemId]);
 
   useEffect(() => {
     if (soundMuted) {
@@ -375,6 +391,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       const h = el ? el.clientHeight : window.innerHeight;
       if (w > 0 && h > 0) {
         setViewport((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+        wakeLoopRef.current?.();
       }
     };
     syncViewport();
@@ -449,41 +466,148 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
     [useCardDiveOnSelect, cardWidth, cardHeight]
   );
 
-  // Keyboard & Fire TV Remote navigation (Left/Right cycles floating cards, Enter/Select opens active card, Back exits)
+  // Shared 4-way D-pad / Arrow / Gamepad spatial navigation across the 2-row constellation, top header, and bottom dock
+  const stepTvSpatialFocus = useCallback((dir: SpatialDirection) => {
+    const cam = cameraRef.current;
+    if (!cam || cam.mode === 'diving') return;
+    const lay = layoutRef.current;
+    if (lay.cards.length === 0) return;
+
+    setTvNavModeActive(true);
+    if (cam.mode === 'emerging') cam.mode = 'exploring';
+    hasUserNavigatedRef.current = true;
+
+    const getHudButtons = (root: HTMLElement | null): HTMLButtonElement[] => {
+      if (!root) return [];
+      return Array.from(root.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')).filter(
+        (b) => b.offsetParent !== null
+      );
+    };
+
+    const activeEl =
+      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    if (activeEl && headerRef.current?.contains(activeEl)) {
+      hudZoneFocusRef.current = 'header';
+    } else if (activeEl && footerRef.current?.contains(activeEl)) {
+      hudZoneFocusRef.current = 'footer';
+    } else if (hudZoneFocusRef.current !== 'cards') {
+      hudZoneFocusRef.current = 'cards';
+    }
+
+    if (hudZoneFocusRef.current === 'header') {
+      const btns = getHudButtons(headerRef.current);
+      if (dir === 'down' || btns.length === 0) {
+        activeEl?.blur?.();
+        hudZoneFocusRef.current = 'cards';
+        if (dpadSelectedIndexRef.current === null) {
+          dpadSelectedIndexRef.current = activeIndexRef.current;
+        }
+        wakeLoopRef.current?.();
+      } else if (dir === 'left' || dir === 'right') {
+        const curPos = Math.max(0, btns.indexOf(activeEl as HTMLButtonElement));
+        const nextPos = clamp(curPos + (dir === 'right' ? 1 : -1), 0, btns.length - 1);
+        btns[nextPos]?.focus();
+      }
+      return;
+    }
+
+    if (hudZoneFocusRef.current === 'footer') {
+      const btns = getHudButtons(footerRef.current);
+      if (dir === 'up' || btns.length === 0) {
+        activeEl?.blur?.();
+        hudZoneFocusRef.current = 'cards';
+        if (dpadSelectedIndexRef.current === null) {
+          dpadSelectedIndexRef.current = activeIndexRef.current;
+        }
+        wakeLoopRef.current?.();
+      } else if (dir === 'left' || dir === 'right') {
+        const curPos = Math.max(0, btns.indexOf(activeEl as HTMLButtonElement));
+        const nextPos = clamp(curPos + (dir === 'right' ? 1 : -1), 0, btns.length - 1);
+        btns[nextPos]?.focus();
+      }
+      return;
+    }
+
+    const liveWidth = stageRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 960);
+    const cols = getSpatialGridColumns(lay.cards.length, liveWidth <= 520);
+    const currIdx = clamp(
+      dpadSelectedIndexRef.current ?? activeIndexRef.current,
+      0,
+      Math.max(0, lay.cards.length - 1)
+    );
+    const { nextIndex, boundary } = stepSpatialGridFocus(currIdx, lay.cards.length, cols, dir);
+
+    if (boundary === 'top') {
+      const btns = getHudButtons(headerRef.current);
+      if (btns.length > 0) {
+        hudZoneFocusRef.current = 'header';
+        btns[0].focus();
+        return;
+      }
+    } else if (boundary === 'bottom') {
+      const btns = getHudButtons(footerRef.current);
+      if (btns.length > 0) {
+        hudZoneFocusRef.current = 'footer';
+        const cta =
+          footerRef.current?.querySelector<HTMLButtonElement>(
+            '[data-testid="spatial-primary-cta"]:not(:disabled)'
+          ) ?? btns[btns.length - 1];
+        cta?.focus();
+        return;
+      }
+    }
+
+    activeEl?.blur?.();
+    hudZoneFocusRef.current = 'cards';
+    dpadSelectedIndexRef.current = nextIndex;
+    activeIndexRef.current = nextIndex;
+    setActiveIndex(nextIndex);
+
+    // Keep all 1..8 cards rock-steady and centered on TV without swinging half the grid off-screen;
+    // only pan the camera right when stepping into overflow cards (9..11).
+    if (lay.cards.length <= 8 && !cam.isOverview) {
+      cam.targetArcAngle = 0;
+      cam.targetLookPitch = 0;
+    } else if (nextIndex < 8 && !cam.isOverview) {
+      cam.targetArcAngle = 0;
+      cam.targetLookPitch = 0;
+    } else {
+      focusSpatialCard(cam, lay, nextIndex, !cam.isOverview);
+    }
+    wakeLoopRef.current?.();
+  }, []);
+
+  // Keyboard & Fire TV Remote navigation (4-way D-pad across 2-row cards + header/footer HUD, Select opens active card, Back exits)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const cam = cameraRef.current;
       if (!cam || cam.mode === 'diving') return;
       const lay = layoutRef.current;
-      if (e.key === 'ArrowRight' || e.key === 'DPadRight') {
+      const dir = mapKeyToSpatialDirection(e.key);
+      if (dir) {
         e.preventDefault();
-        setTvNavModeActive(true);
-        if (cam.mode === 'emerging') cam.mode = 'exploring';
-        hasUserNavigatedRef.current = true;
-        const nextIdx = clamp(activeIndex + 1, 0, Math.max(0, lay.cards.length - 1));
-        focusSpatialCard(cam, lay, nextIdx, !cam.isOverview);
-      } else if (e.key === 'ArrowLeft' || e.key === 'DPadLeft') {
-        e.preventDefault();
-        setTvNavModeActive(true);
-        if (cam.mode === 'emerging') cam.mode = 'exploring';
-        hasUserNavigatedRef.current = true;
-        const prevIdx = clamp(activeIndex - 1, 0, Math.max(0, lay.cards.length - 1));
-        focusSpatialCard(cam, lay, prevIdx, !cam.isOverview);
+        stepTvSpatialFocus(dir);
       } else if (isTvSelectKey(e.key) || e.key === ' ') {
         const activeEl = document.activeElement as HTMLElement | null;
         // Let focused header/footer buttons (Back, Overview, etc.) handle their own native Enter/Space click
         if (activeEl && activeEl.tagName === 'BUTTON' && activeEl.closest('[data-spatial-hud="true"]')) {
           return;
         }
-        const currItem = itemsRef.current[activeIndex];
+        const targetIdx = clamp(
+          dpadSelectedIndexRef.current ?? activeIndexRef.current,
+          0,
+          Math.max(0, itemsRef.current.length - 1)
+        );
+        const currItem = itemsRef.current[targetIdx];
         if (currItem) {
           e.preventDefault();
-          triggerItemSelection(currItem, activeIndex, cardRefs.current[activeIndex]);
+          triggerItemSelection(currItem, targetIdx, cardRefs.current[targetIdx]);
         }
       } else if (isTvBackKey(e.key)) {
         e.preventDefault();
         if (cam.isOverview) {
           toggleSpatialOverview(cam, lay);
+          wakeLoopRef.current?.();
         } else {
           onBack();
         }
@@ -491,7 +615,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, onBack, triggerItemSelection]);
+  }, [onBack, stepTvSpatialFocus, triggerItemSelection]);
 
   // Luna / Xbox / Fire TV Gamepad navigation for the Subtopic Lessons 3D Room
   useEffect(() => {
@@ -528,45 +652,49 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
         let dir: SpatialDirection | null = null;
         if (tracker.dpadRight || sample.moveRight > 0.45) dir = 'right';
         else if (tracker.dpadLeft || sample.moveRight < -0.45) dir = 'left';
+        else if (tracker.dpadUp || sample.moveForward > 0.45) dir = 'up';
+        else if (tracker.dpadDown || sample.moveForward < -0.45) dir = 'down';
 
         const rep = stepDirectionalRepeat(repeatState, dir, dtMs);
         repeatState = rep.nextState;
 
-        if (rep.firedDir === 'right' || rep.firedDir === 'left') {
-          setTvNavModeActive(true);
-          if (cam.mode === 'emerging') cam.mode = 'exploring';
-          hasUserNavigatedRef.current = true;
-          const delta = rep.firedDir === 'right' ? 1 : -1;
-          const nextIdx = clamp(
-            activeIndexRef.current + delta,
-            0,
-            Math.max(0, lay.cards.length - 1)
-          );
-          activeIndexRef.current = nextIdx;
-          focusSpatialCard(cam, lay, nextIdx, !cam.isOverview);
+        if (rep.firedDir) {
+          stepTvSpatialFocus(rep.firedDir);
         }
 
         if (sample.justPressed.a) {
           setTvNavModeActive(true);
-          const idx = clamp(
-            activeIndexRef.current,
-            0,
-            Math.max(0, itemsRef.current.length - 1)
-          );
-          const currItem = itemsRef.current[idx];
-          if (currItem) {
-            triggerItemSelection(currItem, idx, cardRefs.current[idx]);
+          const activeEl =
+            typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+          if (
+            activeEl &&
+            activeEl.tagName === 'BUTTON' &&
+            activeEl.closest('[data-spatial-hud="true"]')
+          ) {
+            activeEl.click();
+          } else {
+            const idx = clamp(
+              dpadSelectedIndexRef.current ?? activeIndexRef.current,
+              0,
+              Math.max(0, itemsRef.current.length - 1)
+            );
+            const currItem = itemsRef.current[idx];
+            if (currItem) {
+              triggerItemSelection(currItem, idx, cardRefs.current[idx]);
+            }
           }
         } else if (sample.justPressed.b) {
           setTvNavModeActive(true);
           if (cam.isOverview) {
             toggleSpatialOverview(cam, lay);
+            wakeLoopRef.current?.();
           } else {
             onBack();
           }
         } else if (sample.justPressed.y) {
           setTvNavModeActive(true);
           toggleSpatialOverview(cam, lay);
+          wakeLoopRef.current?.();
         }
       }
 
@@ -579,7 +707,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       if (rafId) window.cancelAnimationFrame(rafId);
       if (idleTimer) window.clearTimeout(idleTimer);
     };
-  }, [onBack, triggerItemSelection]);
+  }, [onBack, stepTvSpatialFocus, triggerItemSelection]);
 
   // Unified 60fps RAF loop driving volumetric 3D room canvas, sculptural 3D cards & warp emergence
   useEffect(() => {
@@ -598,7 +726,9 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
     let disposed = false;
     let lastReportedIdx = -1;
     let lastReportedOverview = false;
-    const fireTvMaxDpr = Math.min(1.5, getFireTvProfile().maxPixelRatio);
+    const fireTvProfile = getFireTvProfile();
+    const fireTvMode = fireTvProfile.isFireTv;
+    const fireTvMaxDpr = fireTvMode ? 1 : Math.min(1.5, fireTvProfile.maxPixelRatio);
 
     const renderFrame = (dtMs: number) => {
       const cam = cameraRef.current;
@@ -716,79 +846,88 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       let mostActiveSpinIdx = -1;
       let mostActiveScore = 0;
 
-      for (let i = 0; i < currItems.length; i++) {
-        const body = spinBodies[i];
-        stepCardSpinPhysics(body, dtSec, { reducedMotion });
+      if (!fireTvMode) {
+        for (let i = 0; i < currItems.length; i++) {
+          const body = spinBodies[i];
+          stepCardSpinPhysics(body, dtSec, { reducedMotion });
 
-        const speed = getAngularSpeed(body);
-        spinEnergies[i] = body.spinEnergy;
-        if (speed > maxSpinSpeed) maxSpinSpeed = speed;
-        if (body.slipIntensity > maxSlipIntensity) maxSlipIntensity = body.slipIntensity;
+          const speed = getAngularSpeed(body);
+          spinEnergies[i] = body.spinEnergy;
+          if (speed > maxSpinSpeed) maxSpinSpeed = speed;
+          if (body.slipIntensity > maxSlipIntensity) maxSlipIntensity = body.slipIntensity;
 
-        const activityScore = speed + (body.isGrabbed ? 2.5 : 0);
-        if (activityScore > mostActiveScore && (speed > 0.25 || body.isGrabbed)) {
-          mostActiveScore = activityScore;
-          mostActiveSpinIdx = i;
+          const activityScore = speed + (body.isGrabbed ? 2.5 : 0);
+          if (activityScore > mostActiveScore && (speed > 0.25 || body.isGrabbed)) {
+            mostActiveScore = activityScore;
+            mostActiveSpinIdx = i;
+          }
+
+          if (body.isGrabbed && body.slipIntensity >= 0.22) {
+            tactileRef.current?.onMomentumSlipFrame(body.slipIntensity, nowPerfMs);
+          }
+
+          if (body.crossedZeroOnClash) {
+            tactileRef.current?.onMomentumTurnaround(soundMutedRef.current);
+            odieSpinObsRef.current.clashNonce += 1;
+            const dir: 1 | -1 = body.omega.y >= 0 ? 1 : -1;
+            pushRibbonPulse(i, 0.86, dir);
+            lastCardPulseSec[i] = cam.timeSec;
+          }
+
+          if (body.enteredOverdrive) {
+            tactileRef.current?.onEnterOverdrive(soundMutedRef.current);
+            odieSpinObsRef.current.overdriveNonce += 1;
+            const dir: 1 | -1 = body.omega.y >= 0 ? 1 : -1;
+            pushRibbonPulse(i, 1.0, dir);
+            lastCardPulseSec[i] = cam.timeSec;
+          } else if (speed > 4.2 && cam.timeSec - lastCardPulseSec[i] > 0.32) {
+            const dir: 1 | -1 =
+              Math.abs(body.omega.y) >= Math.abs(body.omega.x)
+                ? body.omega.y >= 0
+                  ? 1
+                  : -1
+                : body.omega.x >= 0
+                  ? 1
+                  : -1;
+            pushRibbonPulse(i, clamp(speed / 13.5, 0.28, 0.92), dir);
+            lastCardPulseSec[i] = cam.timeSec;
+          }
+
+          if (body.settledDetent) {
+            tactileRef.current?.onSettleDetent(soundMutedRef.current);
+            odieSpinObsRef.current.settleNonce += 1;
+          }
         }
 
-        if (body.isGrabbed && body.slipIntensity >= 0.22) {
-          tactileRef.current?.onMomentumSlipFrame(body.slipIntensity, nowPerfMs);
+        // Prune finished golden ribbon pulses
+        if (ribbonPulsesRef.current.length > 0) {
+          ribbonPulsesRef.current = ribbonPulsesRef.current.filter(
+            (p) => cam.timeSec - p.emittedAtSec <= 1.9
+          );
         }
 
-        if (body.crossedZeroOnClash) {
-          tactileRef.current?.onMomentumTurnaround(soundMutedRef.current);
-          odieSpinObsRef.current.clashNonce += 1;
-          const dir: 1 | -1 = body.omega.y >= 0 ? 1 : -1;
-          pushRibbonPulse(i, 0.86, dir);
-          lastCardPulseSec[i] = cam.timeSec;
-        }
-
-        if (body.enteredOverdrive) {
-          tactileRef.current?.onEnterOverdrive(soundMutedRef.current);
-          odieSpinObsRef.current.overdriveNonce += 1;
-          const dir: 1 | -1 = body.omega.y >= 0 ? 1 : -1;
-          pushRibbonPulse(i, 1.0, dir);
-          lastCardPulseSec[i] = cam.timeSec;
-        } else if (speed > 4.2 && cam.timeSec - lastCardPulseSec[i] > 0.32) {
-          const dir: 1 | -1 =
-            Math.abs(body.omega.y) >= Math.abs(body.omega.x)
-              ? body.omega.y >= 0
-                ? 1
-                : -1
-              : body.omega.x >= 0
-                ? 1
-                : -1;
-          pushRibbonPulse(i, clamp(speed / 13.5, 0.28, 0.92), dir);
-          lastCardPulseSec[i] = cam.timeSec;
-        }
-
-        if (body.settledDetent) {
-          tactileRef.current?.onSettleDetent(soundMutedRef.current);
-          odieSpinObsRef.current.settleNonce += 1;
-        }
-      }
-
-      // Prune finished golden ribbon pulses
-      if (ribbonPulsesRef.current.length > 0) {
-        ribbonPulsesRef.current = ribbonPulsesRef.current.filter(
-          (p) => cam.timeSec - p.emittedAtSec <= 1.9
+        // Modulate continuous hydrostatic water-glide & stone-shear audio
+        tactileRef.current?.syncContinuousHydrostaticAudio(
+          maxSpinSpeed,
+          maxSlipIntensity,
+          soundMutedRef.current
         );
       }
 
-      // Modulate continuous hydrostatic water-glide & stone-shear audio
-      tactileRef.current?.syncContinuousHydrostaticAudio(
-        maxSpinSpeed,
-        maxSlipIntensity,
-        soundMutedRef.current
+      const effectiveActiveIdx = clamp(
+        dpadSelectedIndexRef.current ??
+          (hasUserNavigatedRef.current ? stepRes.activeCardIndex : initialFocusIndexRef.current),
+        0,
+        Math.max(0, currItems.length - 1)
       );
 
       // 1B. Render lightweight transparent canvas overlay (volumetric light shafts + warp beacon + 3D motes + golden ribbon + spin pulses)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       renderSpatialRoomCanvas(ctx, vw, vh, subjectId, basis, lay, {
         timeSec: cam.timeSec,
-        activeCardIndex: stepRes.activeCardIndex,
+        activeCardIndex: effectiveActiveIdx,
         completedIndices: completedIndicesRef.current,
-        reducedMotion,
+        reducedMotion: reducedMotion || fireTvMode,
         emergeProgress: cam.emergeProgress,
         isWarping: warpApplies,
         worldReveal,
@@ -834,18 +973,21 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
         const isLaunchTarget = activeLaunchId !== null && currItems[i].id === activeLaunchId;
         const isLaunchSibling = activeLaunchId !== null && currItems[i].id !== activeLaunchId;
 
-        const isGrabbed = inter.grabbedCardIdx === i || spinBody.isGrabbed;
+        const isGrabbed = !fireTvMode && (inter.grabbedCardIdx === i || spinBody.isGrabbed);
         const targetGrab = isGrabbed ? 1 : 0;
-        grabAmounts[i] = damp(grabAmounts[i], targetGrab, 15, dtSec);
+        grabAmounts[i] = fireTvMode ? 0 : damp(grabAmounts[i], targetGrab, 15, dtSec);
         const grabAmt = grabAmounts[i];
 
-        const floatY = reducedMotion
-          ? 0
-          : Math.sin(cam.timeSec * 1.15 + placement.floatPhase) * 4.2;
+        const floatY =
+          reducedMotion || fireTvMode
+            ? 0
+            : Math.sin(cam.timeSec * 1.15 + placement.floatPhase) * 4.2;
 
         // Pure sightline clearance lift (mathematically preserves exact proj.sx & proj.sy — ZERO X/Y translation!)
         const launchZPull = isLaunchTarget ? launchDimAmt * 26 : isLaunchSibling ? -launchDimAmt * 42 : 0;
-        const pullDist = grabAmt * 22 + spinBody.grabLift * 14 + spinBody.spinEnergy * 10 + launchZPull;
+        const pullDist = fireTvMode
+          ? launchZPull
+          : grabAmt * 22 + spinBody.grabLift * 14 + spinBody.spinEnergy * 10 + launchZPull;
         const baseCardY = placement.y + floatY;
         const dirX = basis.eye.x - placement.x;
         const dirY = basis.eye.y - baseCardY;
@@ -881,6 +1023,50 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
         projBounds[i].cy = proj.sy;
         projBounds[i].scale = scale;
         projBounds[i].visible = true;
+
+        let btnOpacity = 1;
+        if (cam.mode === 'diving' && !isDiveTarget) {
+          btnOpacity = clamp(1 - cam.diveProgress * 2.2, 0, 1);
+        } else if (isLaunchSibling) {
+          btnOpacity = 1 - launchDimAmt * 0.84;
+        }
+
+        const tx = proj.sx - cardWidth * 0.5;
+        const ty = proj.sy - cardHeight * 0.5;
+        const isFocused = i === effectiveActiveIdx;
+
+        if (fireTvMode) {
+          const nextTransform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
+          if (btn.style.transform !== nextTransform) {
+            btn.style.transform = nextTransform;
+          }
+          const opStr = btnOpacity === 1 ? '1' : btnOpacity.toFixed(3);
+          if (btn.style.opacity !== opStr) {
+            btn.style.opacity = opStr;
+          }
+          const nextZ = String(
+            isLaunchTarget
+              ? 4200
+              : isFocused
+                ? 3500
+                : Math.max(10, Math.round(3200 - proj.cz))
+          );
+          if (btn.style.zIndex !== nextZ) {
+            btn.style.zIndex = nextZ;
+          }
+          btn.style.pointerEvents =
+            warpApplies || cam.mode === 'diving' || activeLaunchId !== null || btnOpacity < 0.25
+              ? 'none'
+              : 'auto';
+          if (btn.dataset.focused !== (isFocused ? 'true' : 'false')) {
+            btn.dataset.focused = isFocused ? 'true' : 'false';
+          }
+          const launchState = isLaunchTarget ? 'target' : isLaunchSibling ? 'dimmed' : 'none';
+          if (btn.dataset.launchState !== launchState) {
+            btn.dataset.launchState = launchState;
+          }
+          continue;
+        }
 
         // Compute resting inward gallery cant relative to viewer look direction
         let rotYDeg = ((placement.rotY + basis.yaw) * 180) / Math.PI;
@@ -921,17 +1107,6 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
           ? clamp(angleDist * 0.14 - 0.06, 0, 0.22)
           : clamp(angleDist * 0.28 - 0.14, 0, 0.32);
 
-        // Keep button opacity strictly 1 during normal 3D room viewing so W3C `transform-style: preserve-3d`
-        // NEVER flattens! Only fade button opacity when exiting during dive/launch transitions.
-        let btnOpacity = 1;
-        if (cam.mode === 'diving' && !isDiveTarget) {
-          btnOpacity = clamp(1 - cam.diveProgress * 2.2, 0, 1);
-        } else if (isLaunchSibling) {
-          btnOpacity = 1 - launchDimAmt * 0.84;
-        }
-
-        const tx = proj.sx - cardWidth * 0.5;
-        const ty = proj.sy - cardHeight * 0.5;
         btn.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale3d(${scale.toFixed(4)}, ${scale.toFixed(4)}, ${scale.toFixed(4)}) ${quatToCssMatrix3d(qTotal)}`;
         const opStr = btnOpacity === 1 ? '1' : btnOpacity.toFixed(3);
         if (btn.style.opacity !== opStr) {
@@ -1024,7 +1199,6 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
             ? 'none'
             : 'auto';
 
-        const isFocused = i === stepRes.activeCardIndex;
         if (btn.dataset.focused !== (isFocused ? 'true' : 'false')) {
           btn.dataset.focused = isFocused ? 'true' : 'false';
         }
@@ -1114,11 +1288,10 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       }
 
       // 4. Sync lightweight HUD state only on discrete changes (keep arrival on Up Next until user navigates)
-      const reportedIdx = hasUserNavigatedRef.current
-        ? stepRes.activeCardIndex
-        : initialFocusIndexRef.current;
+      const reportedIdx = effectiveActiveIdx;
       if (reportedIdx !== lastReportedIdx) {
         lastReportedIdx = reportedIdx;
+        activeIndexRef.current = reportedIdx;
         setActiveIndex(reportedIdx);
       }
       if (cam.isOverview !== lastReportedOverview) {
@@ -1129,11 +1302,29 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
 
     let paceTimerId = 0;
     let wasOverlaySuspended = false;
+    let isLoopSleeping = false;
     const softwareCpu = isSoftwareRenderer();
 
     const isOverlaySuspended = () =>
       (variantRef.current === 'subtopics' && !wizardPresenceVisibleRef.current) ||
       launchingItemIdRef.current !== null;
+
+    const isFireTvSettled = () => {
+      if (!fireTvMode) return false;
+      const cam = cameraRef.current;
+      if (!cam) return false;
+      const extWarp = getSpatialWarpState();
+      if (isSpatialWarpActiveForVariant(extWarp, variantRef.current)) return false;
+      if (cam.mode !== 'exploring' || cam.isDragging) return false;
+      if (launchingItemIdRef.current !== null) return false;
+      return (
+        Math.abs(cam.arcAngle - cam.targetArcAngle) < 0.0015 &&
+        Math.abs(cam.lookPitch - cam.targetLookPitch) < 0.0015 &&
+        Math.abs(cam.dollyZ - cam.targetDollyZ) < 0.8 &&
+        Math.abs(cam.arcVelocity) < 0.002 &&
+        Math.abs(cam.pitchVelocity) < 0.002
+      );
+    };
 
     const scheduleNextTick = (frameCostMs: number) => {
       if (disposed) return;
@@ -1141,6 +1332,11 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
         paceTimerId = window.setTimeout(() => {
           if (!disposed) tick(typeof performance !== 'undefined' ? performance.now() : Date.now());
         }, 150);
+        return;
+      }
+      if (isFireTvSettled()) {
+        isLoopSleeping = true;
+        rafId = 0;
         return;
       }
       if (softwareCpu || frameCostMs > 10) {
@@ -1154,6 +1350,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
 
     const tick = (now: number) => {
       if (disposed) return;
+      isLoopSleeping = false;
       if (document.hidden) {
         lastTs = now;
         paceTimerId = window.setTimeout(() => {
@@ -1195,6 +1392,18 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       scheduleNextTick(costMs);
     };
 
+    wakeLoopRef.current = () => {
+      if (disposed) return;
+      if (isLoopSleeping) {
+        isLoopSleeping = false;
+        lastTs = 0;
+        window.clearTimeout(paceTimerId);
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        renderFrame(0);
+      }
+    };
+
     renderFrame(0);
     scheduleNextTick(16);
 
@@ -1205,16 +1414,27 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
     });
 
     const onVisibility = () => {
-      if (!document.hidden) lastTs = 0;
+      if (!document.hidden) {
+        lastTs = 0;
+        wakeLoopRef.current?.();
+      }
     };
     document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       disposed = true;
+      wakeLoopRef.current = null;
       unsubscribeAtlas();
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(paceTimerId);
       document.removeEventListener('visibilitychange', onVisibility);
+      // Synchronously release 2D canvas backing stores on unmount before WebGL allocates
+      canvas.width = 1;
+      canvas.height = 1;
+      if (wizardCanvasRef.current) {
+        wizardCanvasRef.current.width = 1;
+        wizardCanvasRef.current.height = 1;
+      }
     };
   }, [subjectId, cardWidth, cardHeight]);
 
@@ -1451,11 +1671,13 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
     if (!inter.hasDragged && totalDist > 8) {
       inter.hasDragged = true;
       inter.grabbedCardIdx = -1;
+      dpadSelectedIndexRef.current = null;
       hasUserNavigatedRef.current = true;
       cam.isDragging = true;
       if (cam.mode === 'emerging') {
         cam.mode = 'exploring';
       }
+      wakeLoopRef.current?.();
     }
 
     if (inter.hasDragged && inter.gestureMode === 'room-pan') {
@@ -1561,6 +1783,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       return;
     }
     if (cam.mode === 'emerging') cam.mode = 'exploring';
+    dpadSelectedIndexRef.current = null;
     hasUserNavigatedRef.current = true;
     const lay = layoutRef.current;
 
@@ -1570,6 +1793,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
         MIN_DOLLY_Z,
         MAX_DOLLY_Z
       );
+      wakeLoopRef.current?.();
       return;
     }
 
@@ -1580,6 +1804,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       lay.minArcAngle - 0.1,
       lay.maxArcAngle + 0.1
     );
+    wakeLoopRef.current?.();
   };
 
   const handleVirtualWheelThrust = useCallback((thrustUnits: number) => {
@@ -1593,6 +1818,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       return;
     }
     if (cam.mode === 'emerging') cam.mode = 'exploring';
+    dpadSelectedIndexRef.current = null;
     hasUserNavigatedRef.current = true;
     const lay = layoutRef.current;
     cam.targetArcAngle = clamp(
@@ -1600,6 +1826,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       lay.minArcAngle - 0.1,
       lay.maxArcAngle + 0.1
     );
+    wakeLoopRef.current?.();
   }, []);
 
   // Single tap/click or keyboard Enter/Space on ANY visible floating card launches it cleanly!
@@ -1621,6 +1848,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
     if (!cam || cam.mode === 'diving') return;
     if (cam.mode === 'emerging') cam.mode = 'exploring';
     toggleSpatialOverview(cam, layoutRef.current);
+    wakeLoopRef.current?.();
   };
 
   const handleStepCard = (delta: -1 | 1) => {
@@ -1629,15 +1857,26 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
     if (cam.mode === 'emerging') cam.mode = 'exploring';
     hasUserNavigatedRef.current = true;
     const nextIdx = clamp(activeIndex + delta, 0, Math.max(0, items.length - 1));
-    focusSpatialCard(cam, layoutRef.current, nextIdx, !cam.isOverview);
+    dpadSelectedIndexRef.current = nextIdx;
+    activeIndexRef.current = nextIdx;
+    setActiveIndex(nextIdx);
+    if (layoutRef.current.cards.length <= 8 && !cam.isOverview) {
+      cam.targetArcAngle = 0;
+      cam.targetLookPitch = 0;
+    } else {
+      focusSpatialCard(cam, layoutRef.current, nextIdx, !cam.isOverview);
+    }
+    wakeLoopRef.current?.();
   };
 
   const handleRecenter = () => {
     const cam = cameraRef.current;
     if (!cam || cam.mode === 'diving') return;
     if (cam.mode === 'emerging') cam.mode = 'exploring';
+    dpadSelectedIndexRef.current = null;
     hasUserNavigatedRef.current = false;
     focusSpatialCard(cam, layoutRef.current, initialFocusIndex, true);
+    wakeLoopRef.current?.();
   };
 
   const activeItem = items[activeIndex] ?? items[0];
@@ -1653,6 +1892,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
     <div
       ref={stageRef}
       data-testid={testId}
+      data-fire-tv={isFireTv ? 'true' : undefined}
       data-spatial-variant={variant}
       data-room-subject={subjectId}
       data-room-mode={isDiving ? 'diving' : isOverview ? 'overview' : 'exploring'}
@@ -1798,93 +2038,98 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
               }}
               className="odyssey-spatial-card-btn group absolute rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
             >
-              {/* Prismatic High-Speed Overdrive Halo (blooms when pumped to multi-revolution speed) */}
-              <span aria-hidden="true" className="odyssey-monolith-overdrive-halo" />
+              {/* Multi-slice 3D glass monolith layers (skipped on Fire TV so each card renders as 1 crisp flat GPU quad) */}
+              {!isFireTv && (
+                <>
+                  {/* Prismatic High-Speed Overdrive Halo (blooms when pumped to multi-revolution speed) */}
+                  <span aria-hidden="true" className="odyssey-monolith-overdrive-halo" />
 
-              {/* 7 Strictly Parallel 2px-Pitch Laminated Volumetric Slices (-6px..+6px): Gold=Done, Coral=Up next, Teal=Active */}
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-n6"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-n4 odyssey-monolith-spin-detail"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-core odyssey-monolith-slice-z-n2 odyssey-monolith-spin-detail"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-core odyssey-monolith-slice-z-0"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-core odyssey-monolith-slice-z-p2 odyssey-monolith-spin-detail"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-p4 odyssey-monolith-spin-detail"
-              />
-              <span
-                aria-hidden="true"
-                className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-p6 odyssey-monolith-spin-detail"
-              />
-
-              {/* Z = -8px (rotated 180°): Non-Mirrored Engraved Odyssey Rear Monument Face (100% Unclipped) */}
-              {(() => {
-                const rearSummary = stripCardBackMarkup(item.summary);
-                const rearTextClass = getCardBackTypographyClass(rearSummary.length);
-                return (
-                  <div
+                  {/* 7 Strictly Parallel 2px-Pitch Laminated Volumetric Slices (-6px..+6px): Gold=Done, Coral=Up next, Teal=Active */}
+                  <span
                     aria-hidden="true"
-                    className="odyssey-monolith-rear flex flex-col justify-between px-2.5 py-1.5"
-                  >
-                    <span className="pointer-events-none absolute top-1.5 left-1.5 h-2 w-2 rounded-tl-[3px] border-t-[1.5px] border-l-[1.5px] border-[#F3C979]/55" />
-                    <span className="pointer-events-none absolute top-1.5 right-1.5 h-2 w-2 rounded-tr-[3px] border-t-[1.5px] border-r-[1.5px] border-[#F3C979]/55" />
-                    <span className="pointer-events-none absolute bottom-1.5 left-1.5 h-2 w-2 rounded-bl-[3px] border-b-[1.5px] border-l-[1.5px] border-[#2DD4BF]/50" />
-                    <span className="pointer-events-none absolute right-1.5 bottom-1.5 h-2 w-2 rounded-br-[3px] border-r-[1.5px] border-b-[1.5px] border-[#2DD4BF]/50" />
+                    className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-n6"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-n4 odyssey-monolith-spin-detail"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="odyssey-monolith-slice odyssey-monolith-slice-core odyssey-monolith-slice-z-n2 odyssey-monolith-spin-detail"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="odyssey-monolith-slice odyssey-monolith-slice-core odyssey-monolith-slice-z-0"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="odyssey-monolith-slice odyssey-monolith-slice-core odyssey-monolith-slice-z-p2 odyssey-monolith-spin-detail"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-p4 odyssey-monolith-spin-detail"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="odyssey-monolith-slice odyssey-monolith-slice-outer odyssey-monolith-slice-z-p6 odyssey-monolith-spin-detail"
+                  />
 
-                    <div className="flex shrink-0 items-center justify-between gap-1 text-[9.5px] font-mono tabular-nums text-[#94A3B8]">
-                      <span className="inline-flex min-w-0 items-center gap-1">
-                        <AmbientPhenomenonGlyph
-                          spec={item.preview}
-                          className="h-3.5 w-3.5 shrink-0"
-                        />
-                        <span className="truncate font-semibold text-[#2DD4BF]/90">
-                          {item.indexLabel}
-                        </span>
-                      </span>
-                      <span
-                        className={`shrink-0 ${
-                          item.isCompleted
-                            ? 'font-sans font-semibold text-[#F3C979]'
-                            : item.isUpNext
-                              ? 'font-sans font-semibold text-[#F07143]'
-                              : 'font-mono text-[9px] text-[#94A3B8]'
-                        }`}
+                  {/* Z = -8px (rotated 180°): Non-Mirrored Engraved Odyssey Rear Monument Face (100% Unclipped) */}
+                  {(() => {
+                    const rearSummary = stripCardBackMarkup(item.summary);
+                    const rearTextClass = getCardBackTypographyClass(rearSummary.length);
+                    return (
+                      <div
+                        aria-hidden="true"
+                        className="odyssey-monolith-rear flex flex-col justify-between px-2.5 py-1.5"
                       >
-                        {item.isCompleted
-                          ? 'Done'
-                          : item.isUpNext
-                            ? 'Up next'
-                            : item.metaLeft}
-                      </span>
-                    </div>
+                        <span className="pointer-events-none absolute top-1.5 left-1.5 h-2 w-2 rounded-tl-[3px] border-t-[1.5px] border-l-[1.5px] border-[#F3C979]/55" />
+                        <span className="pointer-events-none absolute top-1.5 right-1.5 h-2 w-2 rounded-tr-[3px] border-t-[1.5px] border-r-[1.5px] border-[#F3C979]/55" />
+                        <span className="pointer-events-none absolute bottom-1.5 left-1.5 h-2 w-2 rounded-bl-[3px] border-b-[1.5px] border-l-[1.5px] border-[#2DD4BF]/50" />
+                        <span className="pointer-events-none absolute right-1.5 bottom-1.5 h-2 w-2 rounded-br-[3px] border-r-[1.5px] border-b-[1.5px] border-[#2DD4BF]/50" />
 
-                    <div className="my-0.5 flex flex-1 items-center justify-center px-0.5 text-center">
-                      <p
-                        data-card-rear-copy="true"
-                        className={`text-balance text-[#E2E8F0]/95 ${rearTextClass}`}
-                      >
-                        {renderScientificText(rearSummary, `rear-${item.id}`)}
-                      </p>
-                    </div>
+                        <div className="flex shrink-0 items-center justify-between gap-1 text-[9.5px] font-mono tabular-nums text-[#94A3B8]">
+                          <span className="inline-flex min-w-0 items-center gap-1">
+                            <AmbientPhenomenonGlyph
+                              spec={item.preview}
+                              className="h-3.5 w-3.5 shrink-0"
+                            />
+                            <span className="truncate font-semibold text-[#2DD4BF]/90">
+                              {item.indexLabel}
+                            </span>
+                          </span>
+                          <span
+                            className={`shrink-0 ${
+                              item.isCompleted
+                                ? 'font-sans font-semibold text-[#F3C979]'
+                                : item.isUpNext
+                                  ? 'font-sans font-semibold text-[#F07143]'
+                                  : 'font-mono text-[9px] text-[#94A3B8]'
+                            }`}
+                          >
+                            {item.isCompleted
+                              ? 'Done'
+                              : item.isUpNext
+                                ? 'Up next'
+                                : item.metaLeft}
+                          </span>
+                        </div>
 
-                    <div className="h-[1.5px] w-full shrink-0 rounded-full bg-gradient-to-r from-transparent via-[#F3C979]/45 to-transparent" />
-                  </div>
-                );
-              })()}
+                        <div className="my-0.5 flex flex-1 items-center justify-center px-0.5 text-center">
+                          <p
+                            data-card-rear-copy="true"
+                            className={`text-balance text-[#E2E8F0]/95 ${rearTextClass}`}
+                          >
+                            {renderScientificText(rearSummary, `rear-${item.id}`)}
+                          </p>
+                        </div>
+
+                        <div className="h-[1.5px] w-full shrink-0 rounded-full bg-gradient-to-r from-transparent via-[#F3C979]/45 to-transparent" />
+                      </div>
+                    );
+                  })()}
+                </>
+              )}
 
               {/* Z = +8px: Translucent Smoked Spatial Glass Front Face (100% Unclipped Title-First) */}
               <div

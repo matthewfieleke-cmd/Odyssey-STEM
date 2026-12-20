@@ -166,10 +166,18 @@ function isCompactLandscapeViewport(viewportWidth: number, viewportHeight: numbe
   return viewportWidth > viewportHeight && viewportHeight <= 500 && viewportWidth <= 1024;
 }
 
+function isMediumLandscapeViewport(viewportWidth: number, viewportHeight: number): boolean {
+  return (
+    viewportWidth > viewportHeight &&
+    !isCompactLandscapeViewport(viewportWidth, viewportHeight) &&
+    (viewportHeight <= 660 || viewportWidth <= 1180)
+  );
+}
+
 /**
  * Title-first thick sculptural 3D glass tablet dimensions calibrated so ALL cards up to 8
  * sit comfortably on portrait phones (390x660 / 390x844), horizontal phones (844x390 / 932x430),
- * and desktop viewports with 100% unclipped titles and generous surrounding room air.
+ * 16:9 TV / medium landscape viewports (960x540 Fire TV), and desktop viewports with 100% unclipped titles.
  */
 export function getSpatialCardDimensions(
   viewportWidth: number,
@@ -185,6 +193,11 @@ export function getSpatialCardDimensions(
   if (isCompactLandscapeViewport(viewportWidth, viewportHeight)) {
     const width = clamp(Math.round(viewportWidth * 0.192), 156, 180);
     const height = clamp(Math.round(viewportHeight * 0.272), 100, 118);
+    return { width, height };
+  }
+  if (isMediumLandscapeViewport(viewportWidth, viewportHeight)) {
+    const width = clamp(Math.round(viewportWidth * 0.172), 156, 174);
+    const height = clamp(Math.round(viewportHeight * 0.215), 104, 122);
     return { width, height };
   }
   const width = clamp(Math.round(viewportWidth * 0.175), 186, 224);
@@ -269,23 +282,35 @@ export function buildSpatialArcLayout(
   const variant = options.variant ?? 'subtopics';
   const isCompactPortrait = vw <= 520;
   const isCompactLandscape = !isCompactPortrait && isCompactLandscapeViewport(vw, vh);
+  const isMediumLandscape =
+    !isCompactPortrait && !isCompactLandscape && isMediumLandscapeViewport(vw, vh);
   const cardDims = getSpatialCardDimensions(vw, vh, variant);
 
   const radius = isCompactPortrait
     ? Math.max(660, vw * 1.72)
     : isCompactLandscape
       ? clamp(Math.round(vw * 0.88), 720, 820)
-      : Math.min(880, Math.max(700, vw * 0.64));
+      : isMediumLandscape
+        ? clamp(Math.round(vw * 0.84), 760, 860)
+        : Math.min(880, Math.max(700, vw * 0.64));
   const fovPx = isCompactPortrait
     ? Math.max(590, vw * 1.62)
     : isCompactLandscape
       ? clamp(Math.round(Math.min(vw * 0.78, vh * 1.68)), 600, 720)
-      : Math.max(760, Math.min(vw, vh) * 1.15);
+      : isMediumLandscape
+        ? clamp(Math.round(Math.min(vw * 0.76, vh * 1.35)), 640, 740)
+        : Math.max(760, Math.min(vw, vh) * 1.15);
   const baseScale = fovPx / (radius - CLOSE_DOLLY_Z);
 
   const primaryCount = Math.min(safeCount, 8);
   const overflowCount = Math.max(0, safeCount - 8);
-  const radialDepthAmp = isCompactPortrait ? 52 : isCompactLandscape ? 30 : 70;
+  const radialDepthAmp = isCompactPortrait
+    ? 52
+    : isCompactLandscape
+      ? 30
+      : isMediumLandscape
+        ? 34
+        : 70;
 
   const cards: SpatialCardPlacement[] = [];
   const ribbonAnchors: Vec3[] = [];
@@ -386,20 +411,40 @@ export function buildSpatialArcLayout(
       cardRibbonTs.push(safeCount > 1 ? i / (safeCount - 1) : 0.5);
     }
   } else {
-    // Wide desktop / tablet & compact landscape phone: sweeping 2-row × (3..4)-column organic constellation
+    // Wide desktop / tablet, 16:9 TV (960x540), & compact landscape phone: sweeping 2-row × (3..4)-column organic constellation
     const cols = primaryCount <= 3 ? primaryCount : primaryCount <= 6 ? 3 : 4;
     const rows = Math.max(1, Math.ceil(primaryCount / cols));
-    const colAngleStep = isCompactLandscape
+    const rowDriftAmp = isCompactLandscape ? 5 : isMediumLandscape ? 4 : 12;
+    const rowAngleShift = isCompactLandscape || isMediumLandscape ? 0.012 : 0.03;
+
+    const rawColAngleStep = isCompactLandscape
       ? clamp((cardDims.width * 1.12) / radius, 0.215, 0.246)
-      : clamp((cardDims.width * 1.18) / radius, 0.26, 0.34);
+      : isMediumLandscape
+        ? clamp((cardDims.width * 1.28) / radius, 0.245, 0.272)
+        : clamp((cardDims.width * 1.18) / radius, 0.26, 0.34);
+
+    let colAngleStep = rawColAngleStep;
+    if (!isCompactLandscape && cols > 1) {
+      // Guarantee outer foreground cards (at rMin = radius - radialDepthAmp) project strictly inside TV overscan safe margins
+      const safeMarginX = Math.max(44, Math.round(vw * 0.048));
+      const maxHalfScreenPx = Math.max(160, vw * 0.5 - safeMarginX);
+      const rNear = Math.max(420, radius - radialDepthAmp);
+      const scaleNear = fovPx / Math.max(240, rNear * 0.91 - CLOSE_DOLLY_Z);
+      const maxSinOuter = (maxHalfScreenPx / scaleNear - cardDims.width * 0.5) / rNear;
+      const maxOuterAngle = Math.asin(clamp(maxSinOuter, 0.16, 0.78));
+      const halfColSpan = Math.max(0.5, (cols - 1) * 0.5);
+      const maxSafeStep = Math.max(0.18, (maxOuterAngle - rowAngleShift) / halfColSpan);
+      colAngleStep = Math.min(rawColAngleStep, maxSafeStep);
+    }
+
     const rowStepY =
       rows === 1
         ? 0
         : isCompactLandscape
           ? clamp(cardDims.height * 1.24, 122, 146)
-          : clamp(cardDims.height * 1.32, 168, 210);
-    const rowDriftAmp = isCompactLandscape ? 5 : 12;
-    const rowAngleShift = isCompactLandscape ? 0.012 : 0.03;
+          : isMediumLandscape
+            ? clamp(cardDims.height * 1.26, 136, 156)
+            : clamp(cardDims.height * 1.32, 168, 210);
 
     for (let i = 0; i < safeCount; i++) {
       const depthTier = ORGANIC_DEPTH_PATTERN[i % ORGANIC_DEPTH_PATTERN.length];
@@ -864,13 +909,19 @@ export function buildCameraViewBasis(
 
   const isCompactLandscape =
     viewportWidth > 520 && isCompactLandscapeViewport(viewportWidth, viewportHeight);
+  const isMediumLandscape =
+    viewportWidth > 520 &&
+    !isCompactLandscape &&
+    isMediumLandscapeViewport(viewportWidth, viewportHeight);
 
   const fovPx =
     viewportWidth <= 520
       ? Math.max(590, viewportWidth * 1.62)
       : isCompactLandscape
         ? clamp(Math.round(Math.min(viewportWidth * 0.78, viewportHeight * 1.68)), 600, 720)
-        : Math.max(760, Math.min(viewportWidth, viewportHeight) * 1.15);
+        : isMediumLandscape
+          ? clamp(Math.round(Math.min(viewportWidth * 0.76, viewportHeight * 1.35)), 640, 740)
+          : Math.max(760, Math.min(viewportWidth, viewportHeight) * 1.15);
 
   return {
     eye,
@@ -960,4 +1011,122 @@ export function countVisibleCardsInViewport(
     }
   }
   return count;
+}
+
+export interface SpatialGridStepResult {
+  nextIndex: number;
+  boundary: 'top' | 'bottom' | null;
+}
+
+/**
+ * Returns the primary grid column count used by `buildSpatialArcLayout`.
+ */
+export function getSpatialGridColumns(count: number, isCompactPortrait = false): number {
+  const primaryCount = Math.min(Math.max(1, Math.floor(count)), 8);
+  if (isCompactPortrait) return primaryCount <= 1 ? 1 : 2;
+  return primaryCount <= 3 ? primaryCount : primaryCount <= 6 ? 3 : 4;
+}
+
+/**
+ * Deterministic 4-way D-pad / keyboard focus stepping across the 2-row floating constellation
+ * (including 9–11 overflow clusters, top HUD boundary exit on Up, and bottom dock exit on Down).
+ */
+export function stepSpatialGridFocus(
+  currentIndex: number,
+  count: number,
+  cols: number,
+  direction: 'left' | 'right' | 'up' | 'down'
+): SpatialGridStepResult {
+  const safeCount = Math.max(1, Math.floor(count));
+  const safeCols = Math.max(1, Math.floor(cols));
+  const curIdx = clamp(Math.floor(currentIndex), 0, safeCount - 1);
+
+  const coords: Array<{ index: number; row: number; col: number }> = [];
+  for (let i = 0; i < safeCount; i++) {
+    if (i < 8) {
+      coords.push({
+        index: i,
+        row: Math.floor(i / safeCols),
+        col: i % safeCols,
+      });
+    } else {
+      const extIdx = i - 8;
+      if (safeCols <= 2) {
+        coords.push({ index: i, row: extIdx, col: safeCols });
+      } else {
+        coords.push({
+          index: i,
+          row: extIdx % 2,
+          col: safeCols + Math.floor(extIdx / 2),
+        });
+      }
+    }
+  }
+
+  const cur = coords[curIdx];
+
+  if (direction === 'right') {
+    const sameRowRight = coords
+      .filter((c) => c.row === cur.row && c.col > cur.col)
+      .sort((a, b) => a.col - b.col);
+    if (sameRowRight.length > 0) {
+      return { nextIndex: sameRowRight[0].index, boundary: null };
+    }
+    const overflowRight = coords
+      .filter((c) => c.col > cur.col)
+      .sort((a, b) => a.col - b.col || Math.abs(a.row - cur.row) - Math.abs(b.row - cur.row));
+    if (overflowRight.length > 0) {
+      return { nextIndex: overflowRight[0].index, boundary: null };
+    }
+    if (curIdx + 1 < safeCount) {
+      return { nextIndex: curIdx + 1, boundary: null };
+    }
+    return { nextIndex: curIdx, boundary: null };
+  }
+
+  if (direction === 'left') {
+    const sameRowLeft = coords
+      .filter((c) => c.row === cur.row && c.col < cur.col)
+      .sort((a, b) => b.col - a.col);
+    if (sameRowLeft.length > 0) {
+      return { nextIndex: sameRowLeft[0].index, boundary: null };
+    }
+    const anyLeft = coords
+      .filter((c) => c.col < cur.col && cur.col >= safeCols)
+      .sort((a, b) => b.col - a.col || Math.abs(a.row - cur.row) - Math.abs(b.row - cur.row));
+    if (anyLeft.length > 0) {
+      return { nextIndex: anyLeft[0].index, boundary: null };
+    }
+    if (curIdx - 1 >= 0) {
+      return { nextIndex: curIdx - 1, boundary: null };
+    }
+    return { nextIndex: curIdx, boundary: null };
+  }
+
+  if (direction === 'down') {
+    const below = coords
+      .filter((c) => c.row > cur.row)
+      .sort((a, b) => a.row - b.row || Math.abs(a.col - cur.col) - Math.abs(b.col - cur.col));
+    if (below.length > 0) {
+      const targetRow = below[0].row;
+      const bestInRow = below
+        .filter((c) => c.row === targetRow)
+        .sort((a, b) => Math.abs(a.col - cur.col) - Math.abs(b.col - cur.col))[0];
+      return { nextIndex: bestInRow.index, boundary: null };
+    }
+    return { nextIndex: curIdx, boundary: 'bottom' };
+  }
+
+  // direction === 'up'
+  const above = coords
+    .filter((c) => c.row < cur.row)
+    .sort((a, b) => b.row - a.row || Math.abs(a.col - cur.col) - Math.abs(b.col - cur.col));
+  if (above.length > 0) {
+    const targetRow = above[0].row;
+    const bestInRow = above
+      .filter((c) => c.row === targetRow)
+      .sort((a, b) => Math.abs(a.col - cur.col) - Math.abs(b.col - cur.col))[0];
+    return { nextIndex: bestInRow.index, boundary: null };
+  }
+  return { nextIndex: curIdx, boundary: 'top' };
 }

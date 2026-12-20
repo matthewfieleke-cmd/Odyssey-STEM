@@ -17,7 +17,10 @@
 
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { getFireTvProfile } from './fireTvProfile';
+import {
+  computeFireTvRendererPixelRatio,
+  getFireTvProfile,
+} from './fireTvProfile';
 import type { SubjectId } from '../types/curriculum';
 import {
   createChamber3DMonolithDeck,
@@ -661,13 +664,15 @@ export function mountSubjectChamberWebglStage(
   const initW = Math.max(320, container.clientWidth || window.innerWidth || 1280);
   const initH = Math.max(240, container.clientHeight || window.innerHeight || 800);
   renderer.setPixelRatio(
-    isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, fireTv.maxPixelRatio)
+    isSoftwareGl
+      ? 1
+      : computeFireTvRendererPixelRatio(initW, initH, window.devicePixelRatio || 1, fireTv)
   );
   renderer.setSize(initW, initH, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.94;
-  renderer.shadowMap.enabled = !isSoftwareGl;
+  renderer.shadowMap.enabled = !isSoftwareGl && fireTv.enableRealtimeShadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
@@ -827,8 +832,9 @@ export function mountSubjectChamberWebglStage(
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(18, 18);
-      tex.generateMipmaps = false;
-      tex.minFilter = THREE.LinearFilter;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
       tex.anisotropy = maxAniso;
       floorMat.map = tex;
       floorMat.color.setHex(0xd4cec2);
@@ -857,7 +863,7 @@ export function mountSubjectChamberWebglStage(
 
   const floorMesh = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(39.5, 64)), floorMat);
   floorMesh.rotation.x = -Math.PI * 0.5;
-  floorMesh.receiveShadow = !isSoftwareGl;
+  floorMesh.receiveShadow = !isSoftwareGl && fireTv.enableRealtimeShadows;
   scene.add(floorMesh);
 
   // True 3D Architectural Observatory Ribbed Dome Vault, Celestial Astrolabe Oculus Crown,
@@ -1298,7 +1304,7 @@ export function mountSubjectChamberWebglStage(
 
   const keyLight = new THREE.DirectionalLight(palette.keyLightHex, 1.26);
   keyLight.position.set(11.0, 18.5, 9.5);
-  if (!isSoftwareGl) {
+  if (!isSoftwareGl && fireTv.enableRealtimeShadows) {
     const chamberShadowMapSize = fireTv.isFireTv ? fireTv.shadowMapSize : 2048;
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(chamberShadowMapSize, chamberShadowMapSize);
@@ -1326,7 +1332,7 @@ export function mountSubjectChamberWebglStage(
   returnPortalLight.position.set(CHAMBER_RETURN_ARCH_X, 2.8, CHAMBER_RETURN_ARCH_Z);
   scene.add(returnPortalLight);
 
-  if (!isSoftwareGl) {
+  if (!isSoftwareGl && !fireTv.isFireTv) {
     // Pre-compile & GPU-upload hidden Odie, Volumetric Vortex, shockwave, and mid-dissolve shaders/textures
     // offscreen on mount so the VERY FIRST Odysseus <-> Odie transformation per session runs completely glitch-free!
     camera.position.set(0, 1.45, 4.6);
@@ -1449,7 +1455,7 @@ export function mountSubjectChamberWebglStage(
     }
     if (devGlbRuntime.isExplorerV4Active()) return;
     if (devGlbRuntime.mountFromBundledTemplateIfAvailable()) {
-      if (!isSoftwareGl && !contextRecovery.isLost()) {
+      if (!isSoftwareGl && !fireTv.isFireTv && !contextRecovery.isLost()) {
         devGlbRuntime.prewarmV4DissolveShader(renderer, camera);
       }
       clearV4ManualInput();
@@ -2632,6 +2638,11 @@ export function mountSubjectChamberWebglStage(
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     if (!contextRecovery.isLost()) {
+      if (!isSoftwareGl) {
+        renderer.setPixelRatio(
+          computeFireTvRendererPixelRatio(w, h, window.devicePixelRatio || 1, fireTv)
+        );
+      }
       renderer.setSize(w, h, false);
       requestRender();
     }
@@ -2652,15 +2663,19 @@ export function mountSubjectChamberWebglStage(
       viewportW = w;
       viewportH = h;
       renderer.setPixelRatio(
-        isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, fireTv.maxPixelRatio)
+        isSoftwareGl
+          ? 1
+          : computeFireTvRendererPixelRatio(w, h, window.devicePixelRatio || 1, fireTv)
       );
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       rebuildEnvironment();
       markSceneGpuResourcesNeedsUpdate(scene);
-      renderer.shadowMap.needsUpdate = true;
-      if (!isSoftwareGl) {
+      if (fireTv.enableRealtimeShadows) {
+        renderer.shadowMap.needsUpdate = true;
+      }
+      if (!isSoftwareGl && !fireTv.isFireTv) {
         try {
           renderer.compile(scene, camera);
           if (devGlbRuntime?.isExplorerV4Active()) {

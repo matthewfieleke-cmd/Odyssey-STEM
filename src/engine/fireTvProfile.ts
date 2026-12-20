@@ -17,17 +17,21 @@ export interface FireTvProfile {
   isFireTv: boolean;
   /** Detected hardware tier (`none` on desktop/mobile). */
   tier: FireTvTier;
-  /** Maximum WebGL / Canvas devicePixelRatio (`2` on desktop, `1` on Fire TV). */
+  /** Maximum WebGL / Canvas devicePixelRatio (`2` on desktop, `2` on 960x540 Fire TV capped to 1920x1080 physical via `computeFireTvRendererPixelRatio`). */
   maxPixelRatio: number;
   /** Directional shadow map width/height in pixels (`1024` desktop, `512` Fire TV). */
   shadowMapSize: number;
+  /** Whether real-time directional PCF shadow maps are active (`true` desktop/mobile, `false` Fire TV where grounding contact-shadow discs replace full-scene skinned shadow passes for 2-3x faster FPS). */
+  enableRealtimeShadows: boolean;
   /** Whether WebGL MSAA antialiasing is requested (`true` desktop/mobile, `false` Fire TV sticks to save ~66 MB 1080p MSAA FBO RAM). */
   enableAntialias: boolean;
-  /** Maximum texture anisotropy (`16` desktop, `2` Fire TV). */
+  /** Maximum texture anisotropy (`16` desktop, `4` Fire TV). */
   maxAnisotropy: number;
   /** Maximum dynamic canvas texture dimension (`1024` desktop, `1024` 4K Max, `512` base Fire Stick). */
   maxDynamicTexSize: number;
-  /** Maximum Odysseus GLB embedded PBR texture dimension (`2048` desktop/mobile untouched, `1024` 4K Max, `512` standard Fire Stick). */
+  /** Maximum Odysseus GLB primary color (`map` / `emissiveMap`) texture dimension (`2048` desktop/mobile untouched, `1024` Fire TV so Odysseus's face, beard, and gold emblem render razor-sharp at 1080p). */
+  maxAvatarColorTexSize: number;
+  /** Maximum Odysseus GLB secondary PBR (`normalMap`/`roughnessMap`/`metalnessMap`) texture dimension (`2048` desktop/mobile untouched, `1024` 4K Max, `512` standard Fire Stick). */
   maxAvatarTexSize: number;
   /** Maximum Great Hall / Chamber tiling masonry & wood texture dimension (`2048` desktop/mobile untouched, `512` Fire TV). */
   maxHallTexSize: number;
@@ -84,9 +88,11 @@ export const DESKTOP_DEFAULT_PROFILE: Readonly<FireTvProfile> = Object.freeze({
   tier: 'none',
   maxPixelRatio: 2,
   shadowMapSize: 1024,
+  enableRealtimeShadows: true,
   enableAntialias: true,
   maxAnisotropy: 16,
   maxDynamicTexSize: 1024,
+  maxAvatarColorTexSize: 2048,
   maxAvatarTexSize: 2048,
   maxHallTexSize: 2048,
   deferStageDuringIntroVideo: false,
@@ -96,11 +102,13 @@ export const DESKTOP_DEFAULT_PROFILE: Readonly<FireTvProfile> = Object.freeze({
 export const FIRE_TV_4K_MAX_PROFILE: Readonly<FireTvProfile> = Object.freeze({
   isFireTv: true,
   tier: 'fire-tv-4k-max',
-  maxPixelRatio: 1,
+  maxPixelRatio: 2,
   shadowMapSize: 512,
+  enableRealtimeShadows: false,
   enableAntialias: false,
-  maxAnisotropy: 2,
+  maxAnisotropy: 4,
   maxDynamicTexSize: 1024,
+  maxAvatarColorTexSize: 1024,
   maxAvatarTexSize: 1024,
   maxHallTexSize: 512,
   deferStageDuringIntroVideo: true,
@@ -110,16 +118,44 @@ export const FIRE_TV_4K_MAX_PROFILE: Readonly<FireTvProfile> = Object.freeze({
 export const FIRE_TV_STANDARD_PROFILE: Readonly<FireTvProfile> = Object.freeze({
   isFireTv: true,
   tier: 'fire-tv-standard',
-  maxPixelRatio: 1,
+  maxPixelRatio: 2,
   shadowMapSize: 512,
+  enableRealtimeShadows: false,
   enableAntialias: false,
-  maxAnisotropy: 2,
+  maxAnisotropy: 4,
   maxDynamicTexSize: 512,
+  maxAvatarColorTexSize: 1024,
   maxAvatarTexSize: 512,
   maxHallTexSize: 512,
   deferStageDuringIntroVideo: true,
   useTvSafeArea: true,
 });
+
+/**
+ * Computes the WebGL renderer pixelRatio:
+ *   • Desktop / Mobile (`!profile.isFireTv`): exact `Math.min(devicePixelRatio || 1, profile.maxPixelRatio)`.
+ *   • Fire TV / Android TV (`profile.isFireTv`): Android TV / Fire OS reports a `960×540` CSS viewport
+ *     with `devicePixelRatio = 2.0` on a 1080p TV (`1920×1080` physical pixels). Clamping `dpr` to `1`
+ *     rendered 3D scenes at blurry quarter-HD `540p`! Instead, we target crisp native `1920×1080`
+ *     physical pixels (`dpr = 2.0` on `960×540`, `dpr = 1.5` on `1280×720`, `dpr = 1.0` on `1920×1080`)
+ *     while never exceeding `1920×1080` (`~8.3 MB` color buffer, never 4K `3840×2160`).
+ */
+export function computeFireTvRendererPixelRatio(
+  viewportWidth: number,
+  viewportHeight: number,
+  devicePixelRatio: number,
+  profile: FireTvProfile
+): number {
+  const safeDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  if (!profile.isFireTv) {
+    return Math.min(safeDpr, profile.maxPixelRatio);
+  }
+  const safeW = Math.max(480, Number.isFinite(viewportWidth) ? viewportWidth : 960);
+  const safeH = Math.max(270, Number.isFinite(viewportHeight) ? viewportHeight : 540);
+  const maxFor1080p = Math.min(1920 / safeW, 1080 / safeH);
+  const target = Math.min(Math.max(1, safeDpr), profile.maxPixelRatio, Math.max(1, maxFor1080p));
+  return Math.round(target * 100) / 100;
+}
 
 /**
  * Pure classifier resolving the exact Fire TV performance & safe-area profile.

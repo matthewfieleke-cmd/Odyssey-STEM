@@ -286,7 +286,7 @@ function OdysseyGameApp({
       const prefersReduced =
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (prefersReduced) {
+      if (prefersReduced || getFireTvProfile().isFireTv) {
         navigateDirect(next);
         return;
       }
@@ -404,7 +404,7 @@ function OdysseyGameApp({
       const prefersReduced =
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (prefersReduced) {
+      if (prefersReduced || getFireTvProfile().isFireTv) {
         navigateDirect({ view: 'lesson', lessonId });
         return;
       }
@@ -493,7 +493,7 @@ function OdysseyGameApp({
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) {
+    if (prefersReduced || getFireTvProfile().isFireTv) {
       navigateDirect({ view: 'home' });
       return;
     }

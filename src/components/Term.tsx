@@ -158,7 +158,7 @@ export const Term: React.FC<TermProps> = ({ id, children }) => {
           e.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        className="inline cursor-pointer rounded-xs py-0.5 font-medium text-[#10253A] underline decoration-dotted decoration-[#0F766E] decoration-[1.5px] underline-offset-[4px] transition-colors hover:bg-[#EFE9DC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C47A14] dark:text-[#F3EFE6] dark:decoration-[#2DD4BF] dark:hover:bg-[#182C42] dark:focus-visible:outline-[#F59E0B]"
+        className="inline cursor-pointer rounded-xs py-0.5 font-medium text-[#10253A] underline decoration-dotted decoration-[#0F766E] decoration-[1.5px] underline-offset-[4px] transition-colors hover:bg-[#EFE9DC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C47A14]"
       >
         {children ?? entry.term}
       </button>
@@ -183,16 +183,16 @@ export const Term: React.FC<TermProps> = ({ id, children }) => {
               overflowY: 'auto',
               zIndex: 60,
             }}
-            className={`rounded-xl border border-[#DDD5C5] bg-[#FCFBF7] text-left shadow-lg dark:border-[#243A52] dark:bg-[#122234] ${
+            className={`rounded-xl border border-[#DDD5C5] bg-[#FCFBF7] text-left shadow-lg ${
               compactLandscape ? 'p-3.5' : 'p-4'
             }`}
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="font-mono text-[11px] font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
+                <div className="font-mono text-[11px] font-semibold text-[#0F766E]">
                   {subject?.name ?? 'Glossary'} · Definition
                 </div>
-                <div className="mt-0.5 font-display text-sm font-bold text-[#10253A] dark:text-[#F3EFE6]">
+                <div className="mt-0.5 font-display text-sm font-bold text-[#10253A]">
                   {entry.term}
                 </div>
               </div>
@@ -200,19 +200,19 @@ export const Term: React.FC<TermProps> = ({ id, children }) => {
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label={`Close ${entry.term} definition`}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[#42586E] transition-colors hover:bg-[#EFE9DC] hover:text-[#10253A] dark:text-[#A5B8CB] dark:hover:bg-[#182C42] dark:hover:text-[#F3EFE6]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[#42586E] transition-colors hover:bg-[#EFE9DC] hover:text-[#10253A]"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            <p className="mt-1.5 text-xs leading-relaxed text-[#42586E] dark:text-[#CBD5E1]">
+            <p className="mt-1.5 text-xs leading-relaxed text-[#42586E]">
               {entry.definition}
             </p>
 
             {entry.analogy && (
-              <p className="mt-2 border-t border-[#E5DFD2] pt-2 text-xs leading-relaxed text-[#42586E] dark:border-[#1D3045] dark:text-[#A5B8CB]">
-                <strong className="font-semibold text-[#10253A] dark:text-[#F3EFE6]">
+              <p className="mt-2 border-t border-[#E5DFD2] pt-2 text-xs leading-relaxed text-[#42586E]">
+                <strong className="font-semibold text-[#10253A]">
                   Everyday picture:{' '}
                 </strong>
                 {entry.analogy}
@@ -395,7 +395,7 @@ export const MathText: React.FC<{ text: string }> = ({ text }) => {
     nodes.push(
       <code
         key={`mc-${i++}`}
-        className={`rounded bg-[#E9E0CF]/85 px-1 py-0.5 font-mono text-[0.94em] font-semibold text-[#10253A] dark:bg-[#182C42] dark:text-[#F3EFE6]${noWrapClass}`}
+        className={`rounded bg-[#E9E0CF]/85 px-1 py-0.5 font-mono text-[0.94em] font-semibold text-[#10253A]${noWrapClass}`}
       >
         {renderInlineCodeContent(codeBody, `mcc-${i}`)}
       </code>
@@ -450,7 +450,7 @@ function renderInlineCodeOnly(text: string, keyPrefix: string): React.ReactNode[
     nodes.push(
       <code
         key={`${keyPrefix}-bc-${i++}`}
-        className={`rounded bg-[#EFE9DC] px-1.5 py-0.5 font-mono text-[0.88em] font-semibold text-[#10253A] dark:bg-[#182C42] dark:text-[#F3EFE6]${noWrapClass}`}
+        className={`rounded bg-[#EFE9DC] px-1.5 py-0.5 font-mono text-[0.88em] font-semibold text-[#10253A]${noWrapClass}`}
       >
         {renderInlineCodeContent(codeBody, `${keyPrefix}-bcc-${i}`)}
       </code>
@@ -489,7 +489,7 @@ function renderInlineMarkdown(text: string, keyPrefix: string): React.ReactNode[
       nodes.push(
         <strong
           key={`${keyPrefix}-b-${i++}`}
-          className="font-semibold text-[#10253A] dark:text-[#F3EFE6]"
+          className="font-semibold text-[#10253A]"
         >
           {inner.includes('`')
             ? renderInlineCodeOnly(inner, `${keyPrefix}-b-${i}`)
@@ -502,7 +502,7 @@ function renderInlineMarkdown(text: string, keyPrefix: string): React.ReactNode[
       nodes.push(
         <code
           key={`${keyPrefix}-c-${i++}`}
-          className={`rounded bg-[#EFE9DC] px-1.5 py-0.5 font-mono text-[0.88em] font-medium text-[#10253A] dark:bg-[#182C42] dark:text-[#F3EFE6]${noWrapClass}`}
+          className={`rounded bg-[#EFE9DC] px-1.5 py-0.5 font-mono text-[0.88em] font-medium text-[#10253A]${noWrapClass}`}
         >
           {renderInlineCodeContent(codeBody, `${keyPrefix}-cc-${i}`)}
         </code>

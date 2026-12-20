@@ -674,8 +674,7 @@ function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
   const fireTv = getFireTvProfile();
   if (!fireTv.isFireTv || typeof document === 'undefined') return;
 
-  const maxDim = fireTv.maxAvatarTexSize;
-  const seenTextures = new Set<THREE.Texture>();
+  const textureMaxCaps = new Map<THREE.Texture, number>();
 
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -686,13 +685,21 @@ function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
       for (const slot of FIRE_TV_TEXTURE_SLOTS) {
         const val = rec[slot];
         if (val && typeof val === 'object' && (val as THREE.Texture).isTexture) {
-          seenTextures.add(val as THREE.Texture);
+          const tex = val as THREE.Texture;
+          const slotCap =
+            slot === 'map' || slot === 'emissiveMap'
+              ? fireTv.maxAvatarColorTexSize
+              : fireTv.maxAvatarTexSize;
+          const prevCap = textureMaxCaps.get(tex) ?? 0;
+          if (slotCap > prevCap) {
+            textureMaxCaps.set(tex, slotCap);
+          }
         }
       }
     }
   });
 
-  seenTextures.forEach((tex) => {
+  textureMaxCaps.forEach((maxDim, tex) => {
     tex.generateMipmaps = false;
     tex.minFilter = THREE.LinearFilter;
     tex.magFilter = THREE.LinearFilter;
@@ -721,7 +728,7 @@ function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'medium';
+          ctx.imageSmoothingQuality = 'high';
           ctx.drawImage(src, 0, 0, dstW, dstH);
           tex.image = canvas;
           try {
@@ -2947,6 +2954,14 @@ async function fetchBundledGlbArrayBufferWithTimeout(
   fileLabel: string,
   bypassHttpCache: boolean
 ): Promise<FetchedGlbHttpPayload> {
+  if (!bypassHttpCache) {
+    const cachedPrefetch = prefetchedGlbPayloadByUrl.get(url);
+    if (cachedPrefetch) {
+      prefetchedGlbPayloadByUrl.delete(url);
+      return cachedPrefetch;
+    }
+  }
+
   const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const fetchInit: RequestInit = {
     ...(bypassHttpCache ? { cache: 'no-store' } : {}),
@@ -2992,6 +3007,41 @@ async function fetchBundledGlbArrayBufferWithTimeout(
     `Connection timed out while loading ${fileLabel}. Check your signal and tap Retry.`,
     () => abortController?.abort()
   );
+}
+
+const prefetchedGlbPayloadByUrl = new Map<string, Promise<FetchedGlbHttpPayload>>();
+
+/**
+ * Background HTTP raw-bytes prefetch (`~17.9 MB ArrayBuffer` only — ZERO WebGL context,
+ * ZERO GLTFLoader parse, ZERO ImageBitmap texture decode!) so the 55-second intro film on Fire TV
+ * downloads Odysseus over Wi-Fi while playing without touching GPU/MediaCodec memory.
+ */
+export function prefetchBundledOdysseusBytes(url: string): void {
+  if (!url || typeof fetch === 'undefined') return;
+  if (bundledOdysseusV4Controller.getReadyValueSync()) return;
+  if (prefetchedGlbPayloadByUrl.has(url)) return;
+
+  const p = fetch(url)
+    .then(async (response) => {
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const buffer = await response.arrayBuffer();
+      return {
+        buffer,
+        status: response.status,
+        ok: response.ok,
+        contentType: response.headers.get('content-type'),
+      };
+    })
+    .catch((err) => {
+      prefetchedGlbPayloadByUrl.delete(url);
+      throw err;
+    });
+
+  // Attach quiet rejection handler so background network hiccups never emit unhandledrejection
+  void p.catch(() => {});
+  prefetchedGlbPayloadByUrl.set(url, p);
 }
 
 /**

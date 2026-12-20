@@ -18,6 +18,7 @@ import {
   playTernToWizardAudioSequence,
   playWizardToTernAudioSequence,
 } from '../engine/greatHallAudio';
+import { getFireTvProfile } from '../engine/fireTvProfile';
 import {
   getBundledOdysseusV4State,
   getBundledOdysseusV4TemplateSync,
@@ -600,7 +601,16 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
 
     const preloadedVista = loadSubjectWorldImage(subjectId, 'subtopics');
 
-    const handle = mountSubjectChamberWebglStage({
+    let cancelled = false;
+    let mountRaf1 = 0;
+    let mountRaf2 = 0;
+    let arrivalRaf1 = 0;
+    let arrivalRaf2 = 0;
+    let mountedHandle: SubjectChamberWebglStageHandle | null = null;
+
+    const startStageMount = () => {
+      if (cancelled) return;
+      const handle = mountSubjectChamberWebglStage({
       container: mountEl,
       subjectId,
       cardCount: items.length,
@@ -775,25 +785,38 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       },
     });
 
-    stageHandleRef.current = handle;
-    pushCardStateToWebgl();
+      mountedHandle = handle;
+      stageHandleRef.current = handle;
+      pushCardStateToWebgl();
 
-    let arrivalRaf1 = 0;
-    let arrivalRaf2 = 0;
-    if (initialReturnCardIdx >= 0 || prefersReduced) {
-      setArrivalVeilOpacity(0);
-    } else {
-      arrivalRaf1 = window.requestAnimationFrame(() => {
-        arrivalRaf2 = window.requestAnimationFrame(() => {
-          setArrivalVeilOpacity(0);
+      if (initialReturnCardIdx >= 0 || prefersReduced) {
+        setArrivalVeilOpacity(0);
+      } else {
+        arrivalRaf1 = window.requestAnimationFrame(() => {
+          arrivalRaf2 = window.requestAnimationFrame(() => {
+            setArrivalVeilOpacity(0);
+          });
         });
+      }
+    };
+
+    if (getFireTvProfile().isFireTv) {
+      // Yield 2 paint frames on Fire TV so the warm arrival curtain renders immediately
+      // and the outgoing room releases GPU/canvas memory before WebGL initializes!
+      mountRaf1 = window.requestAnimationFrame(() => {
+        mountRaf2 = window.requestAnimationFrame(startStageMount);
       });
+    } else {
+      startStageMount();
     }
 
     return () => {
+      cancelled = true;
+      if (mountRaf1) window.cancelAnimationFrame(mountRaf1);
+      if (mountRaf2) window.cancelAnimationFrame(mountRaf2);
       if (arrivalRaf1) window.cancelAnimationFrame(arrivalRaf1);
       if (arrivalRaf2) window.cancelAnimationFrame(arrivalRaf2);
-      handle.dispose();
+      mountedHandle?.dispose();
       stageHandleRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

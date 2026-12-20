@@ -83,7 +83,10 @@ import {
   attachWebglContextRecovery,
   markSceneGpuResourcesNeedsUpdate,
 } from './webglContextRecovery';
-import { getFireTvProfile } from './fireTvProfile';
+import {
+  computeFireTvRendererPixelRatio,
+  getFireTvProfile,
+} from './fireTvProfile';
 import {
   createOdie3DRig,
   createVolumetricVortex3DVfx,
@@ -989,22 +992,24 @@ export function mountGreatHallWebglStage(
     return res;
   };
 
+  const initW = Math.max(320, container.clientWidth || window.innerWidth);
+  const initH = Math.max(320, container.clientHeight || window.innerHeight);
+
   const renderer = new THREE.WebGLRenderer({
     antialias: !isSoftwareGl && fireTv.enableAntialias,
     powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
     alpha: false,
   });
   renderer.setPixelRatio(
-    isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, fireTv.maxPixelRatio)
+    isSoftwareGl
+      ? 1
+      : computeFireTvRendererPixelRatio(initW, initH, window.devicePixelRatio || 1, fireTv)
   );
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.94;
-  renderer.shadowMap.enabled = !isSoftwareGl;
+  renderer.shadowMap.enabled = !isSoftwareGl && fireTv.enableRealtimeShadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-  const initW = Math.max(320, container.clientWidth || window.innerWidth);
-  const initH = Math.max(320, container.clientHeight || window.innerHeight);
   renderer.setSize(initW, initH, false);
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
@@ -1224,8 +1229,9 @@ export function mountGreatHallWebglStage(
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = wrapMode;
       tex.wrapT = wrapMode;
-      tex.generateMipmaps = false;
-      tex.minFilter = THREE.LinearFilter;
+      const useMips = wrapMode === THREE.RepeatWrapping;
+      tex.generateMipmaps = useMips;
+      tex.minFilter = useMips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.anisotropy = maxAniso;
       onLoaded(tex);
@@ -2274,7 +2280,11 @@ export function mountGreatHallWebglStage(
   // ── 6. Odysseus Explorer v4 Avatar Mount (permanent default; zero legacy procedural rig allocated) ─
 
   // ── 7. Dramatic Cathedral Chiaroscuro Lighting Rig + Odysseus's Long Diagonal Floor Shadow (`0:55`) ─
-  const hemiLight = new THREE.HemisphereLight(0xdfd0b4, 0x524536, isSoftwareGl ? 1.18 : 0.90);
+  const hemiLight = new THREE.HemisphereLight(
+    0xdfd0b4,
+    0x524536,
+    isSoftwareGl ? 1.18 : fireTv.isFireTv ? 1.08 : 0.90
+  );
   hemiLight.position.set(0, 19, -26);
   scene.add(hemiLight);
 
@@ -2283,7 +2293,7 @@ export function mountGreatHallWebglStage(
   sunKeyLight.position.set(9.5, 14.2, HALL_START_Z - 11.5);
   sunKeyLight.target.position.set(-2.2, 0, HALL_START_Z + 3.2);
   scene.add(sunKeyLight.target);
-  if (!isSoftwareGl) {
+  if (!isSoftwareGl && fireTv.enableRealtimeShadows) {
     const hallShadowMapSize = fireTv.isFireTv ? fireTv.shadowMapSize : 2048;
     sunKeyLight.castShadow = true;
     sunKeyLight.shadow.mapSize.width = hallShadowMapSize;
@@ -2329,7 +2339,9 @@ export function mountGreatHallWebglStage(
   odysseusBackRimLight.position.set(1.5, 2.55, HALL_START_Z + 2.1);
   const odysseusTealFillLight = new THREE.PointLight(0x3a96b4, 1.35, 7.8, 1.75);
   odysseusTealFillLight.position.set(-1.5, 1.85, HALL_START_Z + 2.0);
-  scene.add(odysseusBackRimLight, odysseusTealFillLight);
+  if (!fireTv.isFireTv) {
+    scene.add(odysseusBackRimLight, odysseusTealFillLight);
+  }
 
   // Subtle symmetric boot-contact AO grounding disc under Odysseus's feet (real-time GLB meshes cast his animated 3D shadow)
   const odysseusShadowTex = track(createOdysseusContactShadowTexture());
@@ -2338,7 +2350,7 @@ export function mountGreatHallWebglStage(
     new THREE.MeshBasicMaterial({
       map: odysseusShadowTex,
       transparent: true,
-      opacity: isSoftwareGl ? 0.36 : 0.14,
+      opacity: isSoftwareGl || !fireTv.enableRealtimeShadows ? 0.32 : 0.14,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -2382,7 +2394,9 @@ export function mountGreatHallWebglStage(
   bayLights[1].position.set(1.8, 7.4, -23.2);
   bayLights[2].position.set(-1.8, 7.4, -34.0);
   bayLights[3].position.set(1.8, 7.3, -44.8);
-  bayLights.forEach((l) => scene.add(l));
+  if (!fireTv.isFireTv) {
+    bayLights.forEach((l) => scene.add(l));
+  }
 
   const odieRig = createOdie3DRig(maxAniso, isSoftwareGl);
   odieRig.group.visible = false;
@@ -2526,7 +2540,7 @@ export function mountGreatHallWebglStage(
     const rt = ensureCharacterRuntimeSync();
     if (!rt || rt.isExplorerV4Active()) return;
     if (rt.mountFromBundledTemplateIfAvailable()) {
-      if (!isSoftwareGl && !contextRecovery.isLost()) {
+      if (!isSoftwareGl && !fireTv.isFireTv && !contextRecovery.isLost()) {
         rt.prewarmV4DissolveShader(renderer, camera);
       }
       const pendingGoalDist = Math.hypot(
@@ -2543,7 +2557,7 @@ export function mountGreatHallWebglStage(
     }
   });
 
-  if (!isSoftwareGl) {
+  if (!isSoftwareGl && !fireTv.isFireTv) {
     renderer.compile(scene, camera);
     const initialRt = devGlbRuntime as GreatHallGlbCharacterRuntime | null;
     if (initialRt?.isExplorerV4Active()) {
@@ -2573,6 +2587,11 @@ export function mountGreatHallWebglStage(
     const h = Math.max(320, container.clientHeight || window.innerHeight);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    if (!isSoftwareGl) {
+      renderer.setPixelRatio(
+        computeFireTvRendererPixelRatio(w, h, window.devicePixelRatio || 1, fireTv)
+      );
+    }
     renderer.setSize(w, h, false);
     requestRender();
   };
@@ -3613,14 +3632,18 @@ export function mountGreatHallWebglStage(
       const w = Math.max(320, container.clientWidth || window.innerWidth);
       const h = Math.max(320, container.clientHeight || window.innerHeight);
       renderer.setPixelRatio(
-        isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, fireTv.maxPixelRatio)
+        isSoftwareGl
+          ? 1
+          : computeFireTvRendererPixelRatio(w, h, window.devicePixelRatio || 1, fireTv)
       );
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       rebuildEnvironment();
       markSceneGpuResourcesNeedsUpdate(scene);
-      renderer.shadowMap.needsUpdate = true;
+      if (fireTv.enableRealtimeShadows) {
+        renderer.shadowMap.needsUpdate = true;
+      }
       if (!isSoftwareGl) {
         try {
           renderer.compile(scene, camera);
