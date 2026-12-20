@@ -135,10 +135,10 @@ export const FIRE_TV_STANDARD_PROFILE: Readonly<FireTvProfile> = Object.freeze({
  * Computes the WebGL renderer pixelRatio:
  *   • Desktop / Mobile (`!profile.isFireTv`): exact `Math.min(devicePixelRatio || 1, profile.maxPixelRatio)`.
  *   • Fire TV / Android TV (`profile.isFireTv`): Android TV / Fire OS reports a `960×540` CSS viewport
- *     with `devicePixelRatio = 2.0` on a 1080p TV (`1920×1080` physical pixels). Clamping `dpr` to `1`
- *     rendered 3D scenes at blurry quarter-HD `540p`! Instead, we target crisp native `1920×1080`
- *     physical pixels (`dpr = 2.0` on `960×540`, `dpr = 1.5` on `1280×720`, `dpr = 1.0` on `1920×1080`)
- *     while never exceeding `1920×1080` (`~8.3 MB` color buffer, never 4K `3840×2160`).
+ *     with `devicePixelRatio = 2.0` on a 1080p TV (`1920×1080` physical pixels). Rendering full 1080p 3D
+ *     (`2.07M` fragments/frame) overwhelms entry-level Fire Stick GPUs, while `1.0` (`540p`) looks soft.
+ *     We target `1280×720` (`dpr = 1.33`, 56% fewer fragments than 1080p, 78% sharper than 540p) on standard
+ *     Fire TV Sticks and `1440×810` (`dpr = 1.5`) on 4K Max while HTML/SVG HUD text stays native 1080p!
  */
 export function computeFireTvRendererPixelRatio(
   viewportWidth: number,
@@ -152,8 +152,10 @@ export function computeFireTvRendererPixelRatio(
   }
   const safeW = Math.max(480, Number.isFinite(viewportWidth) ? viewportWidth : 960);
   const safeH = Math.max(270, Number.isFinite(viewportHeight) ? viewportHeight : 540);
-  const maxFor1080p = Math.min(1920 / safeW, 1080 / safeH);
-  const target = Math.min(Math.max(1, safeDpr), profile.maxPixelRatio, Math.max(1, maxFor1080p));
+  const maxPhysW = profile.tier === 'fire-tv-4k-max' ? 1440 : 1280;
+  const maxPhysH = profile.tier === 'fire-tv-4k-max' ? 810 : 720;
+  const maxForTier = Math.min(maxPhysW / safeW, maxPhysH / safeH);
+  const target = Math.min(Math.max(1, safeDpr), profile.maxPixelRatio, Math.max(1, maxForTier));
   return Math.round(target * 100) / 100;
 }
 

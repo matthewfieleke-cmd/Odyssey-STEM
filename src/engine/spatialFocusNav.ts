@@ -169,16 +169,93 @@ export function mapKeyToSpatialDirection(key: string): SpatialDirection | null {
   switch (key) {
     case 'ArrowUp':
     case 'DPadUp':
+    case 'Up':
       return 'up';
     case 'ArrowDown':
     case 'DPadDown':
+    case 'Down':
       return 'down';
     case 'ArrowLeft':
     case 'DPadLeft':
+    case 'Left':
       return 'left';
     case 'ArrowRight':
     case 'DPadRight':
+    case 'Right':
       return 'right';
+    default:
+      return null;
+  }
+}
+
+const KNOWN_3D_MOVEMENT_CODES = new Set([
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'KeyQ',
+  'KeyE',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'PageUp',
+  'PageDown',
+  'ShiftLeft',
+  'ShiftRight',
+]);
+
+/**
+ * Normalizes a DOM KeyboardEvent `(key, code)` pair into a canonical movement code.
+ * Crucial on Amazon Fire TV / Android TV WebViews where Bluetooth/IR/CEC remote D-pad
+ * KeyEvents often carry `scanCode == 0`, producing `e.code === ""` or `"Unidentified"`
+ * while `e.key` is `"ArrowUp"`, `"DPadUp"`, or `"Up"`.
+ */
+export function resolve3dMovementKeyCode(key: string, code: string): string | null {
+  if (code && KNOWN_3D_MOVEMENT_CODES.has(code)) {
+    return code;
+  }
+  switch (key) {
+    case 'ArrowUp':
+    case 'DPadUp':
+    case 'Up':
+      return 'ArrowUp';
+    case 'ArrowDown':
+    case 'DPadDown':
+    case 'Down':
+      return 'ArrowDown';
+    case 'ArrowLeft':
+    case 'DPadLeft':
+    case 'Left':
+      return 'ArrowLeft';
+    case 'ArrowRight':
+    case 'DPadRight':
+    case 'Right':
+      return 'ArrowRight';
+    case 'w':
+    case 'W':
+      return 'KeyW';
+    case 'a':
+    case 'A':
+      return 'KeyA';
+    case 's':
+    case 'S':
+      return 'KeyS';
+    case 'd':
+    case 'D':
+      return 'KeyD';
+    case 'q':
+    case 'Q':
+      return 'KeyQ';
+    case 'e':
+    case 'E':
+      return 'KeyE';
+    case 'PageUp':
+      return 'PageUp';
+    case 'PageDown':
+      return 'PageDown';
+    case 'Shift':
+      return 'ShiftLeft';
     default:
       return null;
   }

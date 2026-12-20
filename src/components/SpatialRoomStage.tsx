@@ -425,7 +425,7 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
         const reducedMotion =
           typeof window !== 'undefined' &&
           window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-        if (reducedMotion) {
+        if (reducedMotion || getFireTvProfile().isFireTv) {
           onSelectItemRef.current(item);
           return;
         }
@@ -618,13 +618,13 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
   }, [onBack, stepTvSpatialFocus, triggerItemSelection]);
 
   // Luna / Xbox / Fire TV Gamepad navigation for the Subtopic Lessons 3D Room
+  // Sleeps with zero background timers until a controller is connected.
   useEffect(() => {
     if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
       return;
     }
     let cancelled = false;
     let rafId = 0;
-    let idleTimer = 0;
     let lastMs = performance.now();
     let tracker = createOdysseyGamepadTracker();
     let repeatState = createDirectionalRepeatState();
@@ -639,10 +639,6 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
 
       if (!sample.connected) {
         rafId = 0;
-        idleTimer = window.setTimeout(() => {
-          lastMs = performance.now();
-          rafId = window.requestAnimationFrame(poll);
-        }, 260);
         return;
       }
 
@@ -701,11 +697,23 @@ export const SpatialRoomStage: React.FC<SpatialRoomStageProps> = ({
       rafId = window.requestAnimationFrame(poll);
     };
 
-    rafId = window.requestAnimationFrame(poll);
+    const startIfConnected = () => {
+      if (cancelled || rafId) return;
+      const pads = navigator.getGamepads?.();
+      const hasConnected = Array.from(pads ?? []).some((p) => Boolean(p && p.connected !== false));
+      if (hasConnected) {
+        lastMs = performance.now();
+        rafId = window.requestAnimationFrame(poll);
+      }
+    };
+
+    startIfConnected();
+    window.addEventListener('gamepadconnected', startIfConnected);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('gamepadconnected', startIfConnected);
       if (rafId) window.cancelAnimationFrame(rafId);
-      if (idleTimer) window.clearTimeout(idleTimer);
     };
   }, [onBack, stepTvSpatialFocus, triggerItemSelection]);
 

@@ -12,6 +12,7 @@ import {
   getPerchedFootOffsetY,
   renderNaturalisticTern,
 } from '../engine/odieTernRig';
+import { getFireTvProfile } from '../engine/fireTvProfile';
 
 interface OdysseyMascotProps {
   className?: string;
@@ -190,7 +191,7 @@ export const OdysseyMascot: React.FC<OdysseyMascotProps> = ({
       return;
     }
 
-    if (reducedMotion) {
+    if (reducedMotion || getFireTvProfile().isFireTv) {
       drawFrame(0);
       return;
     }

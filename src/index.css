@@ -189,6 +189,21 @@ html[data-fire-tv="true"] .tv-safe-frame {
   padding: var(--tv-safe-y) var(--tv-safe-x) !important;
 }
 
+/* Fire TV Stick WebView performance: stop 30+ simultaneous infinite SVG/CSS keyframe
+   animations from forcing continuous 1080p CPU rasterization across Lessons & Spatial Rooms */
+html[data-fire-tv="true"] .odyssey-rotate-phone-glyph,
+html[data-fire-tv="true"] .odie-emblem *,
+html[data-fire-tv="true"] .odyssey-phenom-well *,
+html[data-fire-tv="true"] .odyssey-living-plate *,
+html[data-fire-tv="true"] .odyssey-vr-float-layer {
+  animation: none !important;
+  will-change: auto !important;
+}
+
+html[data-fire-tv="true"] .odyssey-spatial-glass {
+  box-shadow: 0 8px 18px -6px rgba(2, 8, 18, 0.72) !important;
+}
+
 /* Crisp 10-foot TV / Controller focus halo — activates ONLY during D-Pad / Gamepad navigation
    (automatically hidden on mouse/touch so desktop pointer experience is untouched) */
 html[data-tv-nav="true"] :is(a, button, input, select, textarea, summary, [role="button"], [role="slider"], [tabindex]):focus {

@@ -1031,7 +1031,7 @@ export function mountGreatHallWebglStage(
       envRT.dispose();
       envRT = null;
     }
-    if (!isSoftwareGl) {
+    if (!isSoftwareGl && !fireTv.isFireTv) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       envRT = pmrem.fromScene(roomEnv, 0.04);
@@ -1039,6 +1039,9 @@ export function mountGreatHallWebglStage(
       scene.environmentIntensity = 0.30;
       roomEnv.dispose();
       pmrem.dispose();
+    } else {
+      scene.environment = null;
+      scene.environmentIntensity = 0;
     }
   };
   rebuildEnvironment();
@@ -1055,13 +1058,15 @@ export function mountGreatHallWebglStage(
   track(floorMicro.bump);
   track(floorMicro.roughness);
 
+  const useMicroDetailMaps = !isSoftwareGl && !fireTv.isFireTv;
+
   const floorMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xa49989,
       map: floorMicro.fallbackAlbedo,
-      bumpMap: floorMicro.bump,
+      bumpMap: useMicroDetailMaps ? floorMicro.bump : null,
       bumpScale: 0.044,
-      roughnessMap: floorMicro.roughness,
+      roughnessMap: useMicroDetailMaps ? floorMicro.roughness : null,
       roughness: 0.26,
       metalness: 0.10,
       envMapIntensity: 1.18,
@@ -1077,7 +1082,7 @@ export function mountGreatHallWebglStage(
     new THREE.MeshStandardMaterial({
       color: 0xa89d8e,
       map: stoneMicro.fallbackAlbedo,
-      bumpMap: isSoftwareGl ? null : stoneMicro.bump,
+      bumpMap: useMicroDetailMaps ? stoneMicro.bump : null,
       bumpScale: 0.046,
       roughness: 0.74,
       metalness: 0.04,
@@ -1094,7 +1099,7 @@ export function mountGreatHallWebglStage(
     new THREE.MeshStandardMaterial({
       color: 0x8d8374,
       map: vaultMicro.fallbackAlbedo,
-      bumpMap: isSoftwareGl ? null : vaultMicro.bump,
+      bumpMap: useMicroDetailMaps ? vaultMicro.bump : null,
       bumpScale: 0.042,
       emissive: 0x120e09,
       emissiveIntensity: 0.08,
@@ -1109,7 +1114,7 @@ export function mountGreatHallWebglStage(
     new THREE.MeshStandardMaterial({
       color: 0xbcb09e,
       map: stoneMicro.fallbackAlbedo,
-      bumpMap: isSoftwareGl ? null : stoneMicro.bump,
+      bumpMap: useMicroDetailMaps ? stoneMicro.bump : null,
       bumpScale: 0.04,
       emissive: 0x130e08,
       emissiveIntensity: 0.06,
@@ -1146,7 +1151,7 @@ export function mountGreatHallWebglStage(
     new THREE.MeshStandardMaterial({
       color: 0xb2a695,
       map: stoneMicro.fallbackAlbedo,
-      bumpMap: isSoftwareGl ? null : stoneMicro.bump,
+      bumpMap: useMicroDetailMaps ? stoneMicro.bump : null,
       bumpScale: 0.065,
       emissive: 0x110d08,
       emissiveIntensity: 0.05,
@@ -1161,7 +1166,7 @@ export function mountGreatHallWebglStage(
     new THREE.MeshStandardMaterial({
       color: 0xb6aa98,
       map: stoneMicro.fallbackAlbedo,
-      bumpMap: isSoftwareGl ? null : stoneMicro.bump,
+      bumpMap: useMicroDetailMaps ? stoneMicro.bump : null,
       bumpScale: 0.055,
       emissive: 0x110d08,
       emissiveIntensity: 0.05,
@@ -1179,7 +1184,7 @@ export function mountGreatHallWebglStage(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: oakMicro.fallbackAlbedo,
-      bumpMap: isSoftwareGl ? null : oakMicro.bump,
+      bumpMap: useMicroDetailMaps ? oakMicro.bump : null,
       bumpScale: 0.032,
       roughness: 0.54,
       metalness: 0.05,
@@ -2283,7 +2288,7 @@ export function mountGreatHallWebglStage(
   const hemiLight = new THREE.HemisphereLight(
     0xdfd0b4,
     0x524536,
-    isSoftwareGl ? 1.18 : fireTv.isFireTv ? 1.08 : 0.90
+    isSoftwareGl ? 1.18 : fireTv.isFireTv ? 1.28 : 0.90
   );
   hemiLight.position.set(0, 19, -26);
   scene.add(hemiLight);
@@ -2607,13 +2612,15 @@ export function mountGreatHallWebglStage(
     return yawActive || pitchActive;
   };
 
-  const isNavMotionActive = () =>
+  let fireTvIdleWakeUntilMs = 0;
+
+  const isCoreHallLocomotionOrCameraActive = () =>
     live3DReturnActive ||
     returnAutoWalkActive ||
     v4TouchRoute.active ||
     (v4Mode === 'goal' && v4GoalTarget !== null) ||
     v4Mode === 'drive' ||
-    Boolean(devGlbRuntime?.isContinuousAnimationActive()) ||
+    v4Mode === 'wheel' ||
     navState.crossingSubjectId !== null ||
     navState.autoGlideSubjectId !== null ||
     canCursorSteerFurther() ||
@@ -2624,6 +2631,15 @@ export function mountGreatHallWebglStage(
     ) > 0.006 ||
     Math.abs(navState.targetGazeYaw - navState.gazeYaw) > 0.004 ||
     Math.abs(navState.targetGazePitch - navState.gazePitch) > 0.004;
+
+  const isNavMotionActive = () =>
+    Boolean(devGlbRuntime?.isContinuousAnimationActive()) ||
+    isCoreHallLocomotionOrCameraActive();
+
+  const isFireTvHallMotionActive = (nowMs: number) =>
+    nowMs < fireTvIdleWakeUntilMs ||
+    Boolean(devGlbRuntime?.isReviewActionActive()) ||
+    isCoreHallLocomotionOrCameraActive();
 
   const resetCenterAisleEntranceState = () => {
     devGlbRuntime?.cancelReviewAction();
@@ -3464,7 +3480,7 @@ export function mountGreatHallWebglStage(
     bayLights[1].position.z = clampHall(baseBayZ - 14, -47, -17);
     bayLights[2].position.z = clampHall(baseBayZ - 25, -49, -28);
 
-    if (!reduced) {
+    if (!reduced && !fireTv.isFireTv) {
       updateFloatingCandles(navState.timeSec, false, navState.gazeYaw);
     }
 
@@ -3574,6 +3590,18 @@ export function mountGreatHallWebglStage(
     renderQueued = false;
   }
 
+  function wakeFireTvLoop() {
+    if (!fireTv.isFireTv || !stageLoopReady || disposed || contextRecovery.isLost()) return;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    fireTvIdleWakeUntilMs = nowMs + 900;
+    if (isSoftwareTimer && frameId !== 0 && !renderInFlight) {
+      window.clearTimeout(frameId);
+      isSoftwareTimer = false;
+      lastTickMs = Math.max(lastTickMs, nowMs - 32);
+      frameId = window.requestAnimationFrame(tick);
+    }
+  }
+
   function tick() {
     if (disposed || contextRecovery.isLost()) return;
     renderQueued = false;
@@ -3588,6 +3616,15 @@ export function mountGreatHallWebglStage(
       } else {
         softwareLoopRunning = false;
       }
+    } else if (fireTv.isFireTv) {
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (isFireTvHallMotionActive(nowMs) || renderQueued) {
+        isSoftwareTimer = false;
+        frameId = window.requestAnimationFrame(tick);
+      } else {
+        isSoftwareTimer = true;
+        frameId = window.setTimeout(tick, 80);
+      }
     } else {
       isSoftwareTimer = false;
       frameId = window.requestAnimationFrame(tick);
@@ -3595,6 +3632,9 @@ export function mountGreatHallWebglStage(
   }
 
   function ensureMotionLoop() {
+    if (fireTv.isFireTv) {
+      wakeFireTvLoop();
+    }
     if (
       !stageLoopReady ||
       disposed ||
@@ -3612,6 +3652,9 @@ export function mountGreatHallWebglStage(
   }
 
   function requestRender() {
+    if (fireTv.isFireTv) {
+      wakeFireTvLoop();
+    }
     if (!stageLoopReady || disposed || contextRecovery.isLost() || !isSoftwareGl) return;
     renderQueued = true;
     if (!softwareLoopRunning && !renderInFlight) {
@@ -3667,6 +3710,20 @@ export function mountGreatHallWebglStage(
 
   if (options.initialOdieReturnMode === 'live-3d-vortex') {
     startLive3DHallReturn();
+  }
+
+  if (fireTv.isFireTv) {
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (std.isMeshStandardMaterial) {
+          std.metalness = Math.min(std.metalness, 0.24);
+        }
+      }
+    });
   }
 
   stageLoopReady = true;

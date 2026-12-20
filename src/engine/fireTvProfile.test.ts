@@ -53,10 +53,10 @@ test('Amazon Fire TV Stick 4K Max (AFTKA / AFTKRT) activates 4K Max TV profile w
   assert.equal(maxGen1.deferStageDuringIntroVideo, true);
   assert.equal(maxGen1.useTvSafeArea, true);
 
-  // 1920x1080 CSS viewport (4K UI) stays capped at dpr=1 (1920x1080 physical pixels, never 4K)
+  // 1920x1080 CSS viewport (4K UI) stays capped at dpr=1 (never 4K)
   assert.equal(computeFireTvRendererPixelRatio(1920, 1080, 2, maxGen1), 1);
-  // 960x540 CSS viewport (standard Fire OS 1080p WebView) renders at crisp native 1080p (dpr=2)
-  assert.equal(computeFireTvRendererPixelRatio(960, 540, 2, maxGen1), 2);
+  // 960x540 CSS viewport on 4K Max renders at crisp 1440x810 (dpr=1.5)
+  assert.equal(computeFireTvRendererPixelRatio(960, 540, 2, maxGen1), 1.5);
 
   const maxGen2 = resolveFireTvProfile({
     userAgent:
@@ -67,7 +67,7 @@ test('Amazon Fire TV Stick 4K Max (AFTKA / AFTKRT) activates 4K Max TV profile w
   assert.equal(maxGen2.useTvSafeArea, true);
 });
 
-test('Standard Fire TV Stick (AFTMM / AFTSS) activates lean 1080p TV profile', () => {
+test('Standard Fire TV Stick (AFTMM / AFTSS) activates lean 720p WebGL TV profile', () => {
   const stick4kGen1 = resolveFireTvProfile({
     userAgent:
       'Mozilla/5.0 (Linux; Android 7.1.2; AFTMM Build/NS6294) AppleWebKit/537.36 (KHTML, like Gecko) Silk/116.1.0 like Chrome/116.0.0.0 Safari/537.36',
@@ -82,7 +82,7 @@ test('Standard Fire TV Stick (AFTMM / AFTSS) activates lean 1080p TV profile', (
   assert.equal(stick4kGen1.maxAvatarColorTexSize, 1024);
   assert.equal(stick4kGen1.maxHallTexSize, 512);
   assert.equal(stick4kGen1.deferStageDuringIntroVideo, true);
-  assert.equal(computeFireTvRendererPixelRatio(960, 540, 2, stick4kGen1), 2);
+  assert.equal(computeFireTvRendererPixelRatio(960, 540, 2, stick4kGen1), 1.33);
 });
 
 test('Explicit ?tv=1 / ?tv=std / ?tv=0 URL overrides work cleanly for desktop preview testing', () => {

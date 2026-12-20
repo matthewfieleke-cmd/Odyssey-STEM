@@ -30,7 +30,11 @@ import {
   createOdysseyGamepadTracker,
   sampleOdysseyGamepad,
 } from '../engine/odysseyGamepad';
-import { isTvBackKey, isTvSelectKey } from '../engine/spatialFocusNav';
+import {
+  isTvBackKey,
+  isTvSelectKey,
+  resolve3dMovementKeyCode,
+} from '../engine/spatialFocusNav';
 import type { Gesture } from '../engine/odysseusExplorerV3';
 import {
   applyCardPointerDrag,
@@ -134,7 +138,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
   }, [items, returningFromSubtopicId]);
 
   const initiallyConjuredRef = useRef<boolean>(
-    !wizardPresenceVisible || initialReturnCardIdx >= 0
+    !wizardPresenceVisible || initialReturnCardIdx >= 0 || getFireTvProfile().isFireTv
   );
   // Capture mount-time arrival veil visibility in state so clearing `returningFromSubtopicId`
   // after Odie -> Odysseus return transformation NEVER flips inline `style.opacity` back to 1!
@@ -562,7 +566,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       if (!item) return;
 
       const handle = stageHandleRef.current;
-      if (!handle) {
+      if (!handle || getFireTvProfile().isFireTv) {
         onOpenSubtopicRef.current(item.id);
         return;
       }
@@ -870,6 +874,8 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       }
     };
 
+    const keyPressAtMs = new Map<string, number>();
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || diveInProgressRef.current) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -884,26 +890,35 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
 
       unlockAudioAndStartScore();
 
-      if (
-        e.code === 'ArrowUp' ||
-        e.code === 'ArrowDown' ||
-        e.code === 'ArrowLeft' ||
-        e.code === 'ArrowRight' ||
-        e.code === 'KeyW' ||
-        e.code === 'KeyS' ||
-        e.code === 'KeyA' ||
-        e.code === 'KeyD' ||
-        e.code === 'KeyQ' ||
-        e.code === 'KeyE' ||
-        e.code === 'PageUp' ||
-        e.code === 'PageDown' ||
-        e.code === 'ShiftLeft' ||
-        e.code === 'ShiftRight'
-      ) {
-        if (e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') {
+      const moveCode = resolve3dMovementKeyCode(e.key, e.code);
+      if (moveCode) {
+        if (moveCode !== 'ShiftLeft' && moveCode !== 'ShiftRight') {
           e.preventDefault();
         }
-        keysDown.add(e.code);
+        const isFireTv = getFireTvProfile().isFireTv;
+        if (isFireTv && (moveCode === 'ArrowLeft' || moveCode === 'ArrowRight')) {
+          if (conjureStateRef.current === 'glimmer') {
+            stageHandleRef.current?.triggerConjureNow();
+            stageHandleRef.current?.walkTowardCard(activeIndexRef.current);
+          } else if (items.length > 0) {
+            const delta = moveCode === 'ArrowRight' ? 1 : -1;
+            setActiveIndex((prev) => {
+              const next = (prev + delta + items.length) % items.length;
+              stageHandleRef.current?.walkTowardCard(next);
+              return next;
+            });
+          }
+          return;
+        }
+        if (isFireTv && moveCode === 'ArrowUp' && conjureStateRef.current === 'glimmer') {
+          stageHandleRef.current?.triggerConjureNow();
+          stageHandleRef.current?.walkTowardCard(activeIndexRef.current);
+          return;
+        }
+        if (!keysDown.has(moveCode)) {
+          keyPressAtMs.set(moveCode, performance.now());
+        }
+        keysDown.add(moveCode);
         if (!keyRaf) {
           lastTs = performance.now();
           keyRaf = window.requestAnimationFrame(stepHeldKeys);
@@ -911,7 +926,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
         return;
       }
 
-      if (e.code === 'KeyH') {
+      if (e.code === 'KeyH' || e.key === 'h' || e.key === 'H') {
         setHudCollapsed((prev) => !prev);
         return;
       }
@@ -948,20 +963,35 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      keysDown.delete(e.code);
+      const moveCode = resolve3dMovementKeyCode(e.key, e.code) ?? e.code;
+      const startedAt = keyPressAtMs.get(moveCode);
+      keyPressAtMs.delete(moveCode);
+      keysDown.delete(moveCode);
       const handle = stageHandleRef.current;
-      if (handle?.isV4Active()) {
-        const stickX = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
-        const stickY =
-          (keysDown.has('KeyW') || keysDown.has('ArrowUp') ? 1 : 0) -
-          (keysDown.has('KeyS') || keysDown.has('ArrowDown') ? 1 : 0);
-        if (stickX === 0 && stickY === 0) {
-          handle.setV4Drive(0, 0, false);
-        }
+      const stickX = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
+      const stickY =
+        (keysDown.has('KeyW') || keysDown.has('ArrowUp') ? 1 : 0) -
+        (keysDown.has('KeyS') || keysDown.has('ArrowDown') ? 1 : 0);
+      if (handle?.isV4Active() && stickX === 0 && stickY === 0) {
+        handle.setV4Drive(0, 0, false);
+      }
+      if (
+        getFireTvProfile().isFireTv &&
+        handle &&
+        stickX === 0 &&
+        stickY === 0 &&
+        (moveCode === 'ArrowUp' || moveCode === 'ArrowDown') &&
+        startedAt !== undefined &&
+        performance.now() - startedAt < 230
+      ) {
+        handle.applyScrollThrust(moveCode === 'ArrowUp' ? 1.15 : -1.05, {
+          isDesktopWheel: true,
+        });
       }
     };
 
     const clearKeys = () => {
+      keyPressAtMs.clear();
       keysDown.clear();
       const handle = stageHandleRef.current;
       if (handle?.isV4Active()) {
@@ -998,7 +1028,6 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
 
     let tracker = createOdysseyGamepadTracker();
     let padRaf = 0;
-    let idleCheckTimer = 0;
     let lastTs = performance.now();
 
     const stepGamepadFrame = (now: number) => {
@@ -1112,12 +1141,10 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
     };
 
     startPollingIfConnected();
-    idleCheckTimer = window.setInterval(startPollingIfConnected, 600);
     window.addEventListener('gamepadconnected', startPollingIfConnected);
 
     return () => {
       window.removeEventListener('gamepadconnected', startPollingIfConnected);
-      window.clearInterval(idleCheckTimer);
       if (padRaf) window.cancelAnimationFrame(padRaf);
     };
   }, [ensureCardSpinLoop, triggerInWorld3DSubtopicDive, unlockAudioAndStartScore]);

@@ -7,6 +7,7 @@ import {
   isTvBackKey,
   isTvSelectKey,
   mapKeyToSpatialDirection,
+  resolve3dMovementKeyCode,
   stepDirectionalRepeat,
   type SpatialCandidate,
   type SpatialRect,
@@ -79,7 +80,17 @@ test('Fire TV Remote Back, Select, and D-Pad keys map reliably without breaking 
   assert.equal(isTvSelectKey('DPadCenter'), true);
   assert.equal(mapKeyToSpatialDirection('ArrowUp'), 'up');
   assert.equal(mapKeyToSpatialDirection('DPadRight'), 'right');
+  assert.equal(mapKeyToSpatialDirection('Up'), 'up');
+  assert.equal(mapKeyToSpatialDirection('Left'), 'left');
   assert.equal(mapKeyToSpatialDirection('KeyA'), null);
+
+  // Android TV / Fire TV Remote KeyEvents often arrive with scanCode=0 -> e.code === '' or 'Unidentified'
+  assert.equal(resolve3dMovementKeyCode('ArrowUp', ''), 'ArrowUp');
+  assert.equal(resolve3dMovementKeyCode('ArrowDown', 'Unidentified'), 'ArrowDown');
+  assert.equal(resolve3dMovementKeyCode('DPadLeft', ''), 'ArrowLeft');
+  assert.equal(resolve3dMovementKeyCode('Right', ''), 'ArrowRight');
+  assert.equal(resolve3dMovementKeyCode('w', 'KeyW'), 'KeyW');
+  assert.equal(resolve3dMovementKeyCode('Enter', 'Enter'), null);
 });
 
 test('stepDirectionalRepeat fires immediately on press, waits initial delay, then repeats steadily', () => {

@@ -67,16 +67,23 @@ function setNativeRangeValue(slider: HTMLInputElement, nextValue: number): void 
   slider.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-function isElementVisible(el: HTMLElement): boolean {
-  if (el.offsetParent === null && window.getComputedStyle(el).position !== 'fixed') {
-    return false;
+function getVisibleElementRect(el: HTMLElement): DOMRect | null {
+  if (el.hidden || el.getAttribute('aria-hidden') === 'true') {
+    return null;
+  }
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 4 || rect.height <= 4) {
+    return null;
   }
   const style = window.getComputedStyle(el);
   if (style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') {
-    return false;
+    return null;
   }
-  const rect = el.getBoundingClientRect();
-  return rect.width > 4 && rect.height > 4;
+  return rect;
+}
+
+function isElementVisible(el: HTMLElement): boolean {
+  return getVisibleElementRect(el) !== null;
 }
 
 function collectSpatialCandidates(root: ParentNode): SpatialCandidate<HTMLElement>[] {
@@ -90,8 +97,8 @@ function collectSpatialCandidates(root: ParentNode): SpatialCandidate<HTMLElemen
 
   for (let i = 0; i < nodes.length; i++) {
     const el = nodes[i];
-    if (!isElementVisible(el)) continue;
-    const r = el.getBoundingClientRect();
+    const r = getVisibleElementRect(el);
+    if (!r) continue;
     out.push({
       id: el,
       rect: {
@@ -283,7 +290,7 @@ export function useTvSpatialNavigation(options: UseTvSpatialNavigationOptions): 
         return;
       }
 
-      const dir = mapKeyToSpatialDirection(e.key);
+      const dir = mapKeyToSpatialDirection(e.key) ?? mapKeyToSpatialDirection(e.code);
       if (dir) {
         // Inside standard text input, let Left/Right move cursor; Up/Down exits cleanly
         if (inTextEntry && (dir === 'left' || dir === 'right')) {
@@ -325,10 +332,10 @@ export function useTvSpatialNavigation(options: UseTvSpatialNavigationOptions): 
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('mousemove', onMouseMove, { passive: true });
 
-    // Gamepad polling loop for Luna / Xbox / Standard W3C controllers inside 2D Lessons & Modals
+    // Gamepad polling loop for Luna / Xbox / Standard W3C controllers inside 2D Lessons & Modals.
+    // Sleeps with ZERO background timers when no gamepad is connected (wakes on `gamepadconnected`).
     let cancelled = false;
     let rafId = 0;
-    let idleTimer = 0;
     let lastMs = performance.now();
     let tracker = createOdysseyGamepadTracker();
     let repeatState = createDirectionalRepeatState();
@@ -346,10 +353,6 @@ export function useTvSpatialNavigation(options: UseTvSpatialNavigationOptions): 
 
       if (!sample.connected) {
         rafId = 0;
-        idleTimer = window.setTimeout(() => {
-          lastMs = performance.now();
-          rafId = window.requestAnimationFrame(pollGamepad);
-        }, 260);
         return;
       }
 
@@ -406,16 +409,26 @@ export function useTvSpatialNavigation(options: UseTvSpatialNavigationOptions): 
       rafId = window.requestAnimationFrame(pollGamepad);
     };
 
-    if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
-      rafId = window.requestAnimationFrame(pollGamepad);
-    }
+    const startGamepadIfConnected = () => {
+      if (cancelled || rafId) return;
+      if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+      const pads = navigator.getGamepads();
+      const hasConnected = Array.from(pads ?? []).some((p) => Boolean(p && p.connected !== false));
+      if (hasConnected) {
+        lastMs = performance.now();
+        rafId = window.requestAnimationFrame(pollGamepad);
+      }
+    };
+
+    startGamepadIfConnected();
+    window.addEventListener('gamepadconnected', startGamepadIfConnected);
 
     return () => {
       cancelled = true;
       const idx = activeNavStack.lastIndexOf(ownerToken);
       if (idx >= 0) activeNavStack.splice(idx, 1);
       if (rafId) window.cancelAnimationFrame(rafId);
-      if (idleTimer) window.clearTimeout(idleTimer);
+      window.removeEventListener('gamepadconnected', startGamepadIfConnected);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('mousemove', onMouseMove);

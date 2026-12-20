@@ -54,7 +54,11 @@ import {
   createOdysseyGamepadTracker,
   sampleOdysseyGamepad,
 } from '../engine/odysseyGamepad';
-import { isTvBackKey, isTvSelectKey } from '../engine/spatialFocusNav';
+import {
+  isTvBackKey,
+  isTvSelectKey,
+  resolve3dMovementKeyCode,
+} from '../engine/spatialFocusNav';
 import { SpatialCardTactileController } from '../engine/spatialCardHaptics';
 import type { SubjectId, UserProgress } from '../types/curriculum';
 import { MobileLandscapePrompt } from './MobileLandscapePrompt';
@@ -221,7 +225,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   // "Film goes quiet, then you take control": keep 100% zero-HUD chrome after the 0:55 film
   // dissolves into the live 3D Great Hall (and during Odie-ring return swoop) until Odysseus walks / player takes control.
   const [hudAwake, setHudAwake] = useState<boolean>(
-    () => autoSkippedColdIntro && !odieReturnMode
+    () => (autoSkippedColdIntro && !odieReturnMode) || getFireTvProfile().isFireTv
   );
   const hudAwakeRef = useRef<boolean>(hudAwake);
   hudAwakeRef.current = hudAwake;
@@ -259,6 +263,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const [activeBayIndex, setActiveBayIndex] = useState<0 | 1 | 2 | 3>(() =>
     returningFromSubjectId ? getArchwayBySubjectId(returningFromSubjectId).bayIndex : 0
   );
+  const focusedSubjectIdRef = useRef<SubjectId>(returningFromSubjectId ?? 'bighistory');
   const wheelSliderRef = useRef<HTMLDivElement | null>(null);
   const lastWheelPctRef = useRef<number>(-1);
 
@@ -420,6 +425,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       // On Fire TV sticks, free the ~55 MB 1080p hardware MediaCodec H.264 decoder BEFORE
       // mounting Three.js WebGL + Odysseus GLB so video and 3D never overlap in RAM.
       releaseVideoHardwareDecoderOnFireTv(introVideoRef.current);
+      hudAwakeRef.current = true;
+      setHudAwake(true);
       introStateRef.current = 'done';
       setIntroState('done');
       if (!soundMutedRef.current) {
@@ -1125,7 +1132,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       const prefersReduced =
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (prefersReduced || !stageHandleRef.current) {
+      if (prefersReduced || getFireTvProfile().isFireTv || !stageHandleRef.current) {
         entryDispatchedRef.current = true;
         onEnterChamberRef.current(subjectId);
         return;
@@ -1457,6 +1464,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       lastKeyMs = 0;
     };
 
+    const keyPressAtMs = new Map<string, number>();
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
@@ -1488,28 +1497,26 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       }
       if (avatarCoverVisibleRef.current) return;
 
-      const moveCodes = [
-        'KeyW',
-        'KeyS',
-        'KeyA',
-        'KeyD',
-        'KeyQ',
-        'KeyE',
-        'ArrowUp',
-        'ArrowDown',
-        'ArrowLeft',
-        'ArrowRight',
-        'PageUp',
-        'PageDown',
-        'ShiftLeft',
-        'ShiftRight',
-      ];
-      if (moveCodes.includes(e.code)) {
+      const moveCode = resolve3dMovementKeyCode(e.key, e.code);
+      if (moveCode) {
         e.preventDefault();
         wakeHud();
         stageHandleRef.current?.cancelReturnAutoWalk();
         unlockHallSoundscape();
-        keysDown.add(e.code);
+        if (!keysDown.has(moveCode)) {
+          keyPressAtMs.set(moveCode, performance.now());
+          if (
+            getFireTvProfile().isFireTv &&
+            (moveCode === 'ArrowLeft' || moveCode === 'ArrowRight')
+          ) {
+            stageHandleRef.current?.setCursorSteer(null, null);
+            stageHandleRef.current?.applyLookDelta(
+              moveCode === 'ArrowLeft' ? 0.34 : -0.34,
+              0
+            );
+          }
+        }
+        keysDown.add(moveCode);
         if (!keyRafId) {
           lastKeyMs = performance.now();
           keyRafId = window.requestAnimationFrame(stepHeldKeys);
@@ -1520,25 +1527,41 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       if (e.key === 'h' || e.key === 'H') {
         wakeHud();
         setDockCollapsed((prev) => !prev);
-      } else if (isTvSelectKey(e.key) && aimedSubjectIdRef.current) {
+      } else if (isTvSelectKey(e.key)) {
         wakeHud();
         if (!(document.activeElement instanceof HTMLButtonElement)) {
-          e.preventDefault();
-          handleEnterSubject(aimedSubjectIdRef.current);
+          if (aimedSubjectIdRef.current) {
+            e.preventDefault();
+            handleEnterSubject(aimedSubjectIdRef.current);
+          } else if (getFireTvProfile().isFireTv) {
+            e.preventDefault();
+            handleEnterSubject(focusedSubjectIdRef.current);
+          }
         }
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      keysDown.delete(e.code);
-      if (stageHandleRef.current?.isV4Active()) {
-        const stickX = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
-        const stickY =
-          (keysDown.has('KeyW') || keysDown.has('ArrowUp') ? 1 : 0) -
-          (keysDown.has('KeyS') || keysDown.has('ArrowDown') ? 1 : 0);
-        if (stickX === 0 && stickY === 0) {
-          stageHandleRef.current.setV4Drive(0, 0, false);
-        }
+      const moveCode = resolve3dMovementKeyCode(e.key, e.code) ?? e.code;
+      const startedAt = keyPressAtMs.get(moveCode);
+      keyPressAtMs.delete(moveCode);
+      keysDown.delete(moveCode);
+      const stickX = (keysDown.has('KeyD') ? 1 : 0) - (keysDown.has('KeyA') ? 1 : 0);
+      const stickY =
+        (keysDown.has('KeyW') || keysDown.has('ArrowUp') ? 1 : 0) -
+        (keysDown.has('KeyS') || keysDown.has('ArrowDown') ? 1 : 0);
+      if (stageHandleRef.current?.isV4Active() && stickX === 0 && stickY === 0) {
+        stageHandleRef.current.setV4Drive(0, 0, false);
+      }
+      if (
+        getFireTvProfile().isFireTv &&
+        stickX === 0 &&
+        stickY === 0 &&
+        (moveCode === 'ArrowUp' || moveCode === 'ArrowDown') &&
+        startedAt !== undefined &&
+        performance.now() - startedAt < 230
+      ) {
+        handleScrollThrust(moveCode === 'ArrowUp' ? 1.2 : -1.1, { isDesktopWheel: true });
       }
     };
 
@@ -1572,7 +1595,6 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     }
     let tracker = createOdysseyGamepadTracker();
     let rafId = 0;
-    let idleTimer = 0;
     let lastMs = performance.now();
     let cancelled = false;
 
@@ -1586,10 +1608,6 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
       if (!sample.connected) {
         rafId = 0;
-        idleTimer = window.setTimeout(() => {
-          lastMs = performance.now();
-          rafId = window.requestAnimationFrame(stepGamepad);
-        }, 220);
         return;
       }
 
@@ -1658,11 +1676,23 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       rafId = window.requestAnimationFrame(stepGamepad);
     };
 
-    rafId = window.requestAnimationFrame(stepGamepad);
+    const startGamepadIfConnected = () => {
+      if (cancelled || rafId) return;
+      const pads = navigator.getGamepads?.();
+      const hasConnected = Array.from(pads ?? []).some((p) => Boolean(p && p.connected !== false));
+      if (hasConnected) {
+        lastMs = performance.now();
+        rafId = window.requestAnimationFrame(stepGamepad);
+      }
+    };
+
+    startGamepadIfConnected();
+    window.addEventListener('gamepadconnected', startGamepadIfConnected);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('gamepadconnected', startGamepadIfConnected);
       if (rafId) window.cancelAnimationFrame(rafId);
-      if (idleTimer) window.clearTimeout(idleTimer);
     };
   }, [
     beginReturnVideoDissolve,
@@ -1693,6 +1723,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     const pair = bayPairs[activeBayIndex] ?? bayPairs[0];
     return portalStats.find((s) => s.subjectId === pair.leftId) ?? portalStats[0];
   }, [aimedSubjectId, activeBayIndex, bayPairs, portalStats]);
+  focusedSubjectIdRef.current = focusedStats.subjectId;
 
   const handleJumpToBay = (bayIndex: 0 | 1 | 2 | 3) => {
     unlockHallSoundscape();

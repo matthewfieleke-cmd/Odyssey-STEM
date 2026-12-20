@@ -675,21 +675,32 @@ function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
   if (!fireTv.isFireTv || typeof document === 'undefined') return;
 
   const textureMaxCaps = new Map<THREE.Texture, number>();
+  const dropSecondaryPbrMaps = fireTv.tier === 'fire-tv-standard';
 
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.material) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
+      const std = mat as THREE.MeshStandardMaterial;
+      if (std.isMeshStandardMaterial) {
+        std.metalness = Math.min(std.metalness, 0.22);
+        std.roughness = Math.max(std.roughness, 0.32);
+      }
       const rec = mat as unknown as Record<string, unknown>;
       for (const slot of FIRE_TV_TEXTURE_SLOTS) {
         const val = rec[slot];
         if (val && typeof val === 'object' && (val as THREE.Texture).isTexture) {
           const tex = val as THREE.Texture;
-          const slotCap =
-            slot === 'map' || slot === 'emissiveMap'
-              ? fireTv.maxAvatarColorTexSize
-              : fireTv.maxAvatarTexSize;
+          const isPrimaryColorSlot = slot === 'map' || slot === 'emissiveMap';
+          if (dropSecondaryPbrMaps && !isPrimaryColorSlot) {
+            rec[slot] = null;
+            mat.needsUpdate = true;
+            continue;
+          }
+          const slotCap = isPrimaryColorSlot
+            ? fireTv.maxAvatarColorTexSize
+            : fireTv.maxAvatarTexSize;
           const prevCap = textureMaxCaps.get(tex) ?? 0;
           if (slotCap > prevCap) {
             textureMaxCaps.set(tex, slotCap);

@@ -622,6 +622,7 @@ export function mountSubjectChamberWebglStage(
     GREAT_HALL_ARCHWAYS.find((a) => a.subjectId === subjectId) ?? GREAT_HALL_ARCHWAYS[0];
 
   const isSoftwareGl = detectSoftwareWebGl();
+  const fireTv = getFireTvProfile();
   const hasReturnCard =
     options.returningFromCardIndex !== undefined &&
     options.returningFromCardIndex !== null &&
@@ -632,7 +633,8 @@ export function mountSubjectChamberWebglStage(
   });
   const cardWorldNodes: ChamberCardWorldNode[] = buildChamberCardArcLayout(cardCount);
 
-  // If returning from a Subtopic's Lessons room, position Odysseus comfortably facing that 3D monolith!
+  // If returning from a Subtopic's Lessons room (or entering pre-conjured on Fire TV),
+  // position Odysseus comfortably facing the focused 3D monolith card!
   const initialReturnIdx = hasReturnCard
     ? clampHall(options.returningFromCardIndex!, 0, Math.max(0, cardWorldNodes.length - 1))
     : null;
@@ -650,12 +652,34 @@ export function mountSubjectChamberWebglStage(
     const faceYaw = Math.atan2(-lookDx, -lookDz);
     navState.headingYaw = faceYaw;
     navState.targetHeadingYaw = faceYaw;
-    // Odie flies OUT of the monolith card toward the camera, so Odysseus materializes facing toward us
-    // matching Odie's outbound flight direction (while the camera stays framed on the card arc behind him).
-    navState.wizardBodyYaw = shortestAngleDelta(0, faceYaw + Math.PI);
+    if (fireTv.isFireTv || options.reducedMotion) {
+      navState.wizardBodyYaw = faceYaw;
+      navState.gazePitch = 0.19;
+      navState.targetGazePitch = 0.19;
+    } else {
+      // Odie flies OUT of the monolith card toward the camera, so Odysseus materializes facing toward us
+      // matching Odie's outbound flight direction (while the camera stays framed on the card arc behind him).
+      navState.wizardBodyYaw = shortestAngleDelta(0, faceYaw + Math.PI);
+    }
+  } else if (fireTv.isFireTv && navState.conjureState === 'conjured' && cardWorldNodes[0]) {
+    const firstNode = cardWorldNodes[0];
+    const dirX = CHAMBER_CARD_ARC_CENTER_X - firstNode.worldX;
+    const dirZ = CHAMBER_CARD_ARC_CENTER_Z - firstNode.worldZ;
+    const len = Math.max(0.001, Math.hypot(dirX, dirZ));
+    navState.wizardX = firstNode.worldX + (dirX / len) * 3.85;
+    navState.wizardZ = firstNode.worldZ + (dirZ / len) * 3.85;
+    navState.targetWizardX = navState.wizardX;
+    navState.targetWizardZ = navState.wizardZ;
+    const lookDx = firstNode.worldX - navState.wizardX;
+    const lookDz = firstNode.worldZ - navState.wizardZ;
+    const faceYaw = Math.atan2(-lookDx, -lookDz);
+    navState.headingYaw = faceYaw;
+    navState.targetHeadingYaw = faceYaw;
+    navState.wizardBodyYaw = faceYaw;
+    navState.gazePitch = 0.19;
+    navState.targetGazePitch = 0.19;
   }
 
-  const fireTv = getFireTvProfile();
   const renderer = new THREE.WebGLRenderer({
     antialias: !isSoftwareGl && fireTv.enableAntialias,
     powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
@@ -694,7 +718,7 @@ export function mountSubjectChamberWebglStage(
       envRenderTarget.dispose();
       envRenderTarget = null;
     }
-    if (!isSoftwareGl) {
+    if (!isSoftwareGl && !fireTv.isFireTv) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
@@ -803,9 +827,9 @@ export function mountSubjectChamberWebglStage(
     new THREE.MeshStandardMaterial({
       color: 0xd8d2c7,
       map: floorMicro.fallbackAlbedo,
-      bumpMap: isSoftwareGl ? null : floorMicro.bump,
+      bumpMap: isSoftwareGl || fireTv.isFireTv ? null : floorMicro.bump,
       bumpScale: 0.022,
-      roughnessMap: isSoftwareGl ? null : floorMicro.roughness,
+      roughnessMap: isSoftwareGl || fireTv.isFireTv ? null : floorMicro.roughness,
       roughness: 0.38,
       metalness: 0.08,
       envMapIntensity: 0.62,
@@ -873,7 +897,7 @@ export function mountSubjectChamberWebglStage(
     palette,
     disposables,
     stoneAlbedoMap: floorMicro.fallbackAlbedo,
-    stoneBumpMap: isSoftwareGl ? null : floorMicro.bump,
+    stoneBumpMap: isSoftwareGl || fireTv.isFireTv ? null : floorMicro.bump,
     isSoftwareGl,
   });
   scene.add(observatoryVaultAndParapet);
@@ -923,7 +947,7 @@ export function mountSubjectChamberWebglStage(
     palette,
     disposables,
     stoneAlbedoMap: floorMicro.fallbackAlbedo,
-    stoneBumpMap: isSoftwareGl ? null : floorMicro.bump,
+    stoneBumpMap: isSoftwareGl || fireTv.isFireTv ? null : floorMicro.bump,
     maxAnisotropy: maxAniso,
     isSoftwareGl,
   });
@@ -1272,7 +1296,7 @@ export function mountSubjectChamberWebglStage(
   }
 
   let transfigMode: ChamberTransfigurationMode =
-    initialReturnIdx !== null && !options.reducedMotion ? 'return' : 'idle';
+    initialReturnIdx !== null && !options.reducedMotion && !fireTv.isFireTv ? 'return' : 'idle';
   let transfigCardIdx: number | null = initialReturnIdx;
   let transfigElapsedSec = 0;
   let transfigLastFrameMs: number | null = null;
@@ -1280,6 +1304,14 @@ export function mountSubjectChamberWebglStage(
   let diveCompleted = false;
   let returnStarted = false;
   let returnCompleted = false;
+  if (initialReturnIdx !== null && (options.reducedMotion || fireTv.isFireTv)) {
+    returnCompleted = true;
+    queueMicrotask(() => {
+      if (!disposed) {
+        options.onReturnTransfigurationComplete?.();
+      }
+    });
+  }
   let lastCameraPose: SubjectChamberCameraPose = {
     camX: navState.wizardX,
     camY: 1.65,
@@ -1299,7 +1331,11 @@ export function mountSubjectChamberWebglStage(
   // ============================================================================
   // 8. CALIBRATED ZERO-GLARE 3-POINT STUDIO & WORLD LIGHTING RIG
   // ============================================================================
-  const hemiLight = new THREE.HemisphereLight(palette.hemiSkyHex, palette.hemiGroundHex, 0.78);
+  const hemiLight = new THREE.HemisphereLight(
+    palette.hemiSkyHex,
+    palette.hemiGroundHex,
+    fireTv.isFireTv ? 1.12 : 0.78
+  );
   scene.add(hemiLight);
 
   const keyLight = new THREE.DirectionalLight(palette.keyLightHex, 1.26);
@@ -1503,9 +1539,10 @@ export function mountSubjectChamberWebglStage(
     return Math.abs(navState.targetGazePitch - navState.gazePitch) > 0.004;
   };
 
-  const isMotionActive = (): boolean => {
+  let fireTvIdleWakeUntilMs = 0;
+
+  const isCoreLocomotionOrCameraActive = (): boolean => {
     if (v4TouchRoute.active) return true;
-    if (devGlbRuntime?.isContinuousAnimationActive()) return true;
     if (v4Mode === 'drive' || v4Mode === 'goal' || v4Mode === 'wheel') return true;
     if (transfigMode === 'dive' && !diveCompleted) return true;
     if (transfigMode === 'return' && !returnCompleted) return true;
@@ -1531,6 +1568,14 @@ export function mountSubjectChamberWebglStage(
       isConjuring
     );
   };
+
+  const isMotionActive = (): boolean =>
+    Boolean(devGlbRuntime?.isContinuousAnimationActive()) || isCoreLocomotionOrCameraActive();
+
+  const isFireTvMotionActive = (nowMs: number): boolean =>
+    nowMs < fireTvIdleWakeUntilMs ||
+    Boolean(devGlbRuntime?.isReviewActionActive()) ||
+    isCoreLocomotionOrCameraActive();
 
   function afterDraw(cb: () => void) {
     const gl = renderer.getContext() as WebGL2RenderingContext | null;
@@ -2615,6 +2660,12 @@ export function mountSubjectChamberWebglStage(
       } else {
         loopRunning = false;
       }
+    } else if (fireTv.isFireTv) {
+      if (isFireTvMotionActive(now)) {
+        frameHandle = window.requestAnimationFrame(tick);
+      } else {
+        timeoutHandle = window.setTimeout(tick, 80);
+      }
     } else {
       frameHandle = window.requestAnimationFrame(tick);
     }
@@ -2622,6 +2673,17 @@ export function mountSubjectChamberWebglStage(
 
   function requestRender() {
     if (!stageLoopReady || disposed || contextRecovery.isLost()) return;
+    if (fireTv.isFireTv) {
+      const nowMs = performance.now();
+      fireTvIdleWakeUntilMs = nowMs + 900;
+      if (timeoutHandle !== 0) {
+        window.clearTimeout(timeoutHandle);
+        timeoutHandle = 0;
+        lastTickMs = Math.max(lastTickMs, nowMs - 32);
+        frameHandle = window.requestAnimationFrame(tick);
+        return;
+      }
+    }
     if (!loopRunning) {
       loopRunning = true;
       lastTickMs = performance.now() - 16;
@@ -2697,6 +2759,20 @@ export function mountSubjectChamberWebglStage(
   window.addEventListener('resize', handleResize);
 
   void archSpec;
+
+  if (fireTv.isFireTv) {
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (std.isMeshStandardMaterial) {
+          std.metalness = Math.min(std.metalness, 0.24);
+        }
+      }
+    });
+  }
 
   stageLoopReady = true;
   requestRender();

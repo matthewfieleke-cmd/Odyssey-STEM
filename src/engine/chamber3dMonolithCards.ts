@@ -15,6 +15,7 @@
 
 import * as THREE from 'three';
 import { stripCardBackMarkup } from './cardBackCopy';
+import { getFireTvProfile } from './fireTvProfile';
 import type { PhenomenonPreviewSpec } from './phenomenonPreviews';
 import type { Quat } from './spatialCardSpinPhysics';
 import type { ChamberCardWorldNode } from './subjectChamberMath';
@@ -831,11 +832,36 @@ export function createChamber3DMonolithDeck(
     })
   );
 
+  const fireTv = getFireTvProfile();
   const isCompactMobile =
     typeof window !== 'undefined' &&
     Math.min(window.innerWidth || 1280, window.innerHeight || 800) < 620;
-  const texW = isSoftwareGl ? 320 : isCompactMobile ? 512 : 768;
-  const texH = isSoftwareGl ? 416 : isCompactMobile ? 660 : 992;
+  const texW = isSoftwareGl ? 320 : fireTv.isFireTv ? 384 : isCompactMobile ? 512 : 768;
+  const texH = isSoftwareGl ? 416 : fireTv.isFireTv ? 496 : isCompactMobile ? 660 : 992;
+
+  let sharedFireTvRearMat: THREE.MeshBasicMaterial | null = null;
+  let sharedFireTvRearCanvas: HTMLCanvasElement | null = null;
+  let sharedFireTvRearTex: THREE.CanvasTexture | null = null;
+  if (fireTv.isFireTv && typeof document !== 'undefined') {
+    sharedFireTvRearCanvas = document.createElement('canvas');
+    sharedFireTvRearCanvas.width = 32;
+    sharedFireTvRearCanvas.height = 32;
+    const rCtx = sharedFireTvRearCanvas.getContext('2d');
+    if (rCtx) {
+      rCtx.fillStyle = '#151e2e';
+      rCtx.fillRect(0, 0, 32, 32);
+    }
+    sharedFireTvRearTex = trackTex(new THREE.CanvasTexture(sharedFireTvRearCanvas));
+    sharedFireTvRearTex.colorSpace = THREE.SRGBColorSpace;
+    sharedFireTvRearTex.generateMipmaps = false;
+    sharedFireTvRearTex.minFilter = THREE.LinearFilter;
+    sharedFireTvRearMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: sharedFireTvRearTex,
+        transparent: false,
+      })
+    );
+  }
 
   interface CardSlotRuntime {
     index: number;
@@ -935,6 +961,11 @@ export function createChamber3DMonolithDeck(
     frontTex.colorSpace = THREE.SRGBColorSpace;
     frontTex.anisotropy = maxAnisotropy;
 
+    if (fireTv.isFireTv) {
+      frontTex.generateMipmaps = false;
+      frontTex.minFilter = THREE.LinearFilter;
+    }
+
     const frontMat = trackMat(
       new THREE.MeshBasicMaterial({
         map: frontTex,
@@ -947,23 +978,31 @@ export function createChamber3DMonolithDeck(
     pivotGroup.add(frontMesh);
 
     // Engraved rear monument face (`z = -0.041m`, rotated `Math.PI` around Y so readable when flipped 180° or viewed from behind!)
-    const rearCanvas = document.createElement('canvas');
-    rearCanvas.width = texW;
-    rearCanvas.height = texH;
-    if (item) {
-      renderRearCardFaceCanvas(rearCanvas, item);
+    let rearCanvas: HTMLCanvasElement;
+    let rearTex: THREE.CanvasTexture;
+    let rearMat: THREE.MeshBasicMaterial;
+    if (fireTv.isFireTv && sharedFireTvRearCanvas && sharedFireTvRearTex && sharedFireTvRearMat) {
+      rearCanvas = sharedFireTvRearCanvas;
+      rearTex = sharedFireTvRearTex;
+      rearMat = sharedFireTvRearMat;
+    } else {
+      rearCanvas = document.createElement('canvas');
+      rearCanvas.width = texW;
+      rearCanvas.height = texH;
+      if (item) {
+        renderRearCardFaceCanvas(rearCanvas, item);
+      }
+      rearTex = trackTex(new THREE.CanvasTexture(rearCanvas));
+      rearTex.colorSpace = THREE.SRGBColorSpace;
+      rearTex.anisotropy = maxAnisotropy;
+      rearMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: rearTex,
+          transparent: true,
+          opacity: 1,
+        })
+      );
     }
-    const rearTex = trackTex(new THREE.CanvasTexture(rearCanvas));
-    rearTex.colorSpace = THREE.SRGBColorSpace;
-    rearTex.anisotropy = maxAnisotropy;
-
-    const rearMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        map: rearTex,
-        transparent: true,
-        opacity: 1,
-      })
-    );
     const rearMesh = new THREE.Mesh(facePlaneGeo, rearMat);
     rearMesh.position.z = -(MONOLITH_DEPTH_M * 0.5 + 0.0135);
     rearMesh.rotation.y = Math.PI;
@@ -1028,8 +1067,10 @@ export function createChamber3DMonolithDeck(
         if (!item) continue;
         renderFrontCardFaceCanvas(slot.frontCanvas, item, slot.renderedFocused);
         slot.frontTex.needsUpdate = true;
-        renderRearCardFaceCanvas(slot.rearCanvas, item);
-        slot.rearTex.needsUpdate = true;
+        if (!fireTv.isFireTv) {
+          renderRearCardFaceCanvas(slot.rearCanvas, item);
+          slot.rearTex.needsUpdate = true;
+        }
       }
     },
     syncFrame: (sync: Chamber3DMonolithFrameSync) => {
