@@ -57,10 +57,10 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
         },
         {
           id: 'fuller-rachis-curve',
-          label: 'AMS ¹⁴C Time-Series of Jagged vs. Smooth Rachis Scars Across 40+ Sites (Fuller et al. 2014)',
+          label: 'Radiocarbon (¹⁴C) Time-Series of Jagged vs. Smooth Rachis Scars Across 40+ Sites (Fuller et al. 2014)',
           sourceType: 'direct-measurement',
-          datingMethod: 'AMS ¹⁴C on charred cereal chaff calibrated with IntCal20 (~11,500–8,000 cal BP)',
-          summary: 'Across Southwest Asia (and independently in Yangtze rice!), jagged non-shattering scars rise slowly from ~5% at 10,500 BP to ~50% at 9,500 BP and >90% only after 8,500 BP—taking 2,000–3,000 years!',
+          datingMethod: 'Accelerator mass spectrometry radiocarbon (¹⁴C) on charred cereal chaff (~11,500–8,000 years ago)',
+          summary: 'Across Southwest Asia (and independently in Yangtze rice!), jagged non-shattering scars rise slowly from ~5% at 10,500 years ago to ~50% at 9,500 years ago and >90% only after 8,500 years ago—taking 2,000–3,000 years!',
           finding: 'Decisive! Domestication was a slow, largely unconscious ecological partnership unfolding across roughly 100 human generations.',
           discriminates: true,
           supportsHypothesisId: 'protracted-coevolution',
@@ -118,15 +118,16 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
         label: 'The seeds must have been imported from a modern 20th-century supermarket',
         isCorrect: false,
         feedback:
-          'Modern supermarket barley is ~100% non-shattering and would radiocarbon-date to the present, not 9,800 cal BP.',
+          'Modern supermarket barley is ~100% non-shattering and would radiocarbon-date to the present, not 9,800 years ago.',
       },
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Flotation Archaeobotany, SEM Microscopy & AMS ¹⁴C Chronology',
+      dataLabel: 'Charred Plant Archaeology, Electron Microscopy & Radiocarbon Dating',
       whatItEstablishes:
-        'Morphological domestication of cereals (loss of seed shattering, larger grains) unfolded gradually over 2,000–3,000 years in multiple independent regions.',
-      datingMethod: 'Direct AMS radiocarbon dating of charred cereal grains and spikelet bases calibrated via IntCal20.',
+        'Physical domestication of cereals (loss of seed shattering, larger grains) unfolded gradually over 2,000–3,000 years in multiple independent regions.',
+      datingMethod:
+        'Direct {{term:radiometric-dating|radiocarbon (¹⁴C) dating}} of charred cereal grains and spikelet bases calibrated against tree-ring records.',
       whatRemainsUncertain:
         'Exact social triggers motivating initial pre-domestication cultivation (Younger Dryas climate stress vs. Holocene abundance and feasting rituals) remain actively debated.',
       sources: [
@@ -168,9 +169,9 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
     prerequisiteIds: ['bh-c-6-1'],
     prerequisites: ['BH6.1 Microscopic Scars on Charred Grass'],
     learningObjectives: [
-      'Place Fertile Crescent wheat (~11.5 ka) and independent Yangtze rice & Mesoamerican maize (~9 ka) on the 12 kyr timeline.',
+      'Place Fertile Crescent wheat (~11.5 kyr ago) and independent Yangtze rice & Mesoamerican maize (~9 kyr ago) on the 12 kyr timeline.',
       'Explain why genetically unrelated wild local species (teosinte, wild rice, wild tubers, sorghum) prove independent invention.',
-      'Recognize New Guinea Highlands taro/banana farming (~7–9 ka) and Sahelian sorghum alongside classic river valleys.',
+      'Recognize New Guinea Highlands taro/banana farming (~7–9 kyr ago) and Sahelian sorghum alongside classic river valleys.',
     ],
     investigateTitle: 'Map Independent Agricultural Starts Across the Last 12,000 Years',
     investigatePrompt:
@@ -186,27 +187,27 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
     explainTitle: 'One Stable Climate Window, Ten Regional Paths',
     explainPrompt:
       'Before 11,700 years ago, wild Ice-Age climate whiplash made multi-century farming nearly impossible. Once Earth entered the unusually warm, steady Holocene epoch, societies on five continents independently began domesticating whatever useful wild plants and animals lived around them: wheat/barley/sheep in Southwest Asia; rice/millet/pigs in China; maize/squash/beans in Mesoamerica; potatoes/quinoa/llamas in the Andes; sorghum/yams/millet in Africa; taro/bananas in New Guinea.',
-    formulaEquation: 'Holocene Climate Stability (~11.7 ka)  +  Local Wild Species  +  Human Choice  →  10+ Distinct Farm Systems',
+    formulaEquation: 'Holocene Climate Stability (~11.7 kyr ago)  +  Local Wild Species  +  Human Choice  →  10+ Distinct Farm Systems',
     formulaCaption: 'Agriculture was not a single blueprint—wet-paddy rice, highland potato terraces, and rain-fed milpa maize created vastly different ecologies and societies.',
     workedExample: {
       title: 'Worked Example: How Genomics Proves Maize Was Domesticated Locally in Mexico',
-      problem: 'Wild teosinte has tiny 6–12-kernel hard-cased spikes that look almost nothing like modern corn on the cob. How did geneticists prove maize came from Balsas River Valley teosinte (~9 ka)?',
+      problem: 'Wild teosinte has tiny 6–12-kernel hard-cased spikes that look almost nothing like modern corn on the cob. How did geneticists prove maize came from Balsas River Valley teosinte (~9 kyr ago)?',
       steps: [
         {
           expression: 'DNA microsatellite & genome comparison across >1,000 wild grass populations',
           explanation: 'Every maize variety worldwide branches directly out of one wild lowland teosinte population (Zea mays ssp. parviglumis) in southwestern Mexico.',
         },
         {
-          expression: 'Starch grains & phytoliths on Xihuatoxtla grinding stones dated ~8,700 cal BP (Piperno et al. 2009)',
+          expression: 'Starch grains & phytoliths on Xihuatoxtla grinding stones dated ~8,700 years ago (Piperno et al. 2009)',
           explanation: 'Microscopic archaeological residue matches the exact geographic cradle predicted by plant DNA!',
         },
       ],
       takeaway: 'When independent botany, genomics, and dated archaeology point to the same valley, regional origin becomes rock solid.',
     },
-    professorNoteTitle: 'Why Did Multiple Unconnected Regions Shift After ~11.7 ka?',
-    professorNoteFormula: 'Pleistocene δ¹⁸O Variance (High, abrupt swings)  →  Holocene Plateau (~11.7 ka–Present, Low Variance)',
+    professorNoteTitle: 'Why Did Multiple Unconnected Regions Shift After ~11.7 kyr ago?',
+    professorNoteFormula: 'Pleistocene Oxygen-Isotope Swings (Abrupt)  →  Holocene Plateau (~11.7 kyr ago–Present, Stable)',
     professorNoteBody:
-      'Peter Richerson, Robert Boyd, and Robert Bettinger (2001) famously argued that agriculture was "impossible during the Pleistocene and mandatory in the Holocene"—because glacial CO₂ (~190 ppm) starved C3 plant productivity and rapid millennial Dansgaard–Oeschger cold snaps disrupted nascent cultivation. Yet archaeologists also emphasize wide timing lags (~11.5 ka in Southwest Asia vs. ~5–4 ka in Eastern North America and West Africa), showing local ecology and cultural choices mattered just as much as global climate.',
+      'Peter Richerson, Robert Boyd, and Robert Bettinger (2001) famously argued that agriculture was "impossible during the Pleistocene and mandatory in the Holocene"—because glacial CO₂ (~190 parts per million) starved C3 plant productivity and rapid millennial cold snaps disrupted nascent cultivation. Yet archaeologists also emphasize wide timing lags (~11.5 kyr ago in Southwest Asia vs. ~5–4 kyr ago in Eastern North America and West Africa), showing local ecology and cultural choices mattered just as much as global climate.',
     professorNoteValidity:
       'Terminology note: Researchers today count 10–14 independent centers of domestication (including Eastern North America’s squash/sunflower/goosefoot complex and Amazonian manioc/peach palm) rather than only 3 or 4.',
     quizTitle: 'Check Your Global Agriculture Evidence',
@@ -237,10 +238,11 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Crop Genomics, Phytolith/Starch Microscopy & AMS ¹⁴C',
+      dataLabel: 'Crop Genomics, Plant-Residue Microscopy & Radiocarbon Dating',
       whatItEstablishes:
         'At least ten independent geographic centers domesticated local plants and animals across Asia, the Americas, Africa, and New Guinea during the Holocene.',
-      datingMethod: 'AMS ¹⁴C on macrobotanicals + starch/phytolith residue chronology + molecular domestication bottlenecks.',
+      datingMethod:
+        '{{term:radiometric-dating|Radiocarbon (¹⁴C) dating}} on charred plant remains plus starch/silica-body residue dating and plant-DNA bottleneck modeling.',
       whatRemainsUncertain:
         'Exact early dates for tropical root-crop and tree-crop cultivation (Amazonia, New Guinea, West Africa) where humid soils rapidly destroy charred seeds.',
       sources: [
@@ -477,9 +479,9 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
       evidenceRecords: [
         {
           id: 'pottery-presence',
-          label: 'Note that Jōmon communities invented some of the world’s earliest ceramic pottery (~16,000 BP)',
+          label: 'Note that Jōmon communities invented some of the world’s earliest ceramic pottery (~16,000 years ago)',
           sourceType: 'direct-measurement',
-          summary: 'Proves sedentary storage and complex craft technology existed thousands of years before wet-rice farming reached Japan (~3,000 BP).',
+          summary: 'Proves sedentary storage and complex craft technology existed thousands of years before wet-rice farming reached Japan (~3,000 years ago).',
           finding: 'Refutes the myth that pottery and permanent villages only appear AFTER farming—and invites us to check skeletal health!',
           discriminates: false,
         },
@@ -487,7 +489,7 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
           id: 'bioarchaeology-skeletal',
           label: 'Bioarchaeological Stature, Dental Caries & Enamel Stress + Managed Groves/Clam Gardens',
           sourceType: 'direct-measurement',
-          datingMethod: 'Osteological pathology & stable isotope (δ¹³C, δ¹⁵N) diet reconstruction across global transitions',
+          datingMethod: 'Skeletal health records & carbon/nitrogen stable isotope (δ¹³C, δ¹⁵N) diet reconstruction across global transitions',
           summary: 'Across early Neolithic Europe, the Levant, and Mesoamerica, switching to starchy cereals coincided with a ~5–10 cm drop in average adult height, sharp spikes in dental cavities, anemia, and knee/spine wear. Meanwhile, Jōmon communities actively managed chestnut orchards and Pacific Northwest nations engineered intertidal clam gardens—high return for less drudgery!',
           finding: 'Decisive! People understood plant and marine management deeply; delaying full-time grain farming in salmon- and nut-rich environments was a sensible ecological choice, not ignorance.',
           discriminates: true,
@@ -504,7 +506,7 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
     formulaCaption: 'Population density skyrocketed with farming, reshaping demography, property, and eventually cities—even though early farmers paid real health and labor costs.',
     workedExample: {
       title: 'Worked Example: Reading Tooth Cavities & Stature as Economic Evidence',
-      problem: 'A skeletal collection from 10,000 BP (foragers) shows 1% tooth cavities and 172 cm mean male height; a collection from 7,000 BP in the same valley (wheat farmers) shows 12% cavities and 164 cm height. What happened?',
+      problem: 'A skeletal collection from 10,000 years ago (foragers) shows 1% tooth cavities and 172 cm mean male height; a collection from 7,000 years ago in the same valley (wheat farmers) shows 12% cavities and 164 cm height. What happened?',
       steps: [
         {
           expression: 'Cavity jump (1% → 12%) + high starch wear → Diet shifted heavily to sticky carbohydrate grains',
@@ -518,7 +520,7 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
       takeaway: 'Historical transitions are almost always trade-offs, never simple one-way "progress" arrows.',
     },
     professorNoteTitle: 'The Osteological Paradox & Regional Variation in Agricultural Health',
-    professorNoteFormula: 'δ¹⁵N (Trophic Protein Level)  +  δ¹³C (C₃ vs. C₄ Plants)  +  Linear Enamel Hypoplasia (LEH)',
+    professorNoteFormula: 'Nitrogen Isotopes (δ¹⁵N, Protein Level)  +  Carbon Isotopes (δ¹³C, Plant Type)  +  Tooth Enamel Stress Lines',
     professorNoteBody:
       'Bioarchaeologists (Larsen 2014; Cohen & Armelagos) documented widespread health declines at many agricultural transitions, yet caution against the "Osteological Paradox" (Wood et al. 1992): skeletons showing healed stress lesions belonged to people who SURVIVED childhood illness, whereas acute epidemics kill without marking bone. Moreover, in some regions (like wet-rice Southeast Asia), early health impacts were milder than in maize-monoculture zones—underscoring regional diversity.',
     professorNoteValidity:
@@ -554,7 +556,8 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
       dataLabel: 'Bioarchaeology, Stable Isotope Diet Analysis & Ethnoecology',
       whatItEstablishes:
         'Rich coastal/forest societies (Jōmon, Pacific Northwest) maintained sedentary communities without full grain farming, and early agricultural transitions frequently traded higher carrying capacity against narrower diets and crowd stress.',
-      datingMethod: 'Direct bone collagen AMS ¹⁴C + δ¹³C / δ¹⁵N stable isotope paleodiet reconstruction.',
+      datingMethod:
+        'Direct bone-collagen {{term:radiometric-dating|radiocarbon (¹⁴C) dating}} plus carbon and nitrogen {{term:stable-isotopes|stable isotope diet analysis}}.',
       whatRemainsUncertain:
         'Interpreting lesion frequencies across the Osteological Paradox and reconstructing exact mortality rates among prehistoric populations.',
       sources: [
@@ -620,7 +623,7 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
           label: 'Spongy Air Pockets (Yeast CO₂ + Gluten Network)',
           xPct: 62,
           yPct: 72,
-          timescale: '~8.5 ka wheat hybrid + ancient Egyptian/Levantine baking',
+          timescale: '~8.5 kyr-ago wheat hybrid + ancient Egyptian/Levantine baking',
           detail: 'Hexaploid bread wheat carries the D-genome from wild goatgrass, producing elastic glutenin proteins that trap yeast CO₂ bubbles instead of collapsing into flat crackers.',
           evidenceToLookFor: 'Pull apart a warm slice—stretchy strands show gluten elasticity, while tart flavor comes from Lactobacillus bacteria.',
         },
@@ -629,8 +632,8 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
           label: 'Caramelized Golden Crust (Maillard Chemistry & Hearth Fire)',
           xPct: 67,
           yPct: 48,
-          timescale: '>400 ka controlled fire + ~14 ka earliest flatbreads',
-          detail: 'Above ~140 °C, wheat sugars and amino acids undergo Maillard browning—making grain calories easier to digest and tastier. Charred flatbread crumbs at Shubayqa 1 (Jordan) actually predate farming at ~14,400 BP!',
+          timescale: '>400 kyr-ago controlled fire + ~14 kyr-ago earliest flatbreads',
+          detail: 'Above ~140 °C, wheat sugars and amino acids undergo Maillard browning—making grain calories easier to digest and tastier. Charred flatbread crumbs at Shubayqa 1 (Jordan) actually predate farming at ~14,400 years ago!',
           evidenceToLookFor: 'Notice how dark-amber crust tastes dramatically richer than pale uncooked dough—heat unlocks hundreds of flavor molecules.',
         },
         {
@@ -638,7 +641,7 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
           label: 'Plump, Non-Shattering Wheat Ears',
           xPct: 29,
           yPct: 64,
-          timescale: '~11.5–8.5 ka Fertile Crescent domestication',
+          timescale: '~11.5–8.5 kyr-ago Fertile Crescent domestication',
           detail: 'Packed tightly with large starch-rich grains that cling firmly to the stalk until threshed—completely dependent on human farmers to sow them.',
           evidenceToLookFor: 'Compare a plump golden wheat head to thin wild roadside grass—10,000 years of selection multiplied grain mass dramatically.',
         },
@@ -647,7 +650,7 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
           label: 'Slender Wild Grass Spikelets',
           xPct: 22,
           yPct: 80,
-          timescale: 'Miocene grass evolution (~20 Ma)',
+          timescale: 'Miocene grass evolution (~20 Myr ago)',
           detail: 'Small seeds, brittle shattering stems, and long awns built to drill seeds into wild soil without human help—the starting material foragers first gathered.',
           evidenceToLookFor: 'Rub a ripe wild roadside grass head in late summer—watch how effortlessly it shatters apart in your fingers!',
         },
@@ -667,7 +670,7 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
           explanation: 'Every starch and gluten molecule reuses stellar nuclei assembled before Earth existed.',
         },
         {
-          expression: 'Botanical/Agri (~11.5–8.5 ka): Domesticated emmer × goatgrass hybridization + wild yeast fermentation',
+          expression: 'Botanical/Agri (~11.5–8.5 kyr ago): Domesticated emmer × goatgrass hybridization + wild yeast fermentation',
           explanation: 'Verified by charred rachis scars, Shubayqa 1 bread crumbs, and hexaploid wheat genomics.',
         },
         {
@@ -678,7 +681,7 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
       takeaway: 'Once you know what clues to look for, breakfast becomes a museum exhibit spanning 13.8 billion years.',
     },
     professorNoteTitle: 'Shubayqa 1 Natufian Bread & Hexaploid Wheat Phylogenomics',
-    professorNoteFormula: 'Triticum turgidum (4x = 28) + Aegilops tauschii (2x = 14) → T. aestivum (6x = 42, ~8.5–9 ka)',
+    professorNoteFormula: 'Triticum turgidum (4x = 28) + Aegilops tauschii (2x = 14) → T. aestivum (6x = 42, ~8.5–9 kyr ago)',
     professorNoteBody:
       'Arranz-Otaegui et al. (2018) used scanning electron microscopy (SEM) on charred amorphous food matrices from a 14,400-year-old Natufian hunter-gatherer fireplace at Shubayqa 1 to identify milled wild cereal starch cell walls and fermentation-like air voids—pushing breadmaking millennia prior to agriculture. Genomic sequencing of bread wheat’s D-subgenome traces its critical elasticity genes to a narrow hybridization bottleneck near the southern Caspian coast.',
     professorNoteValidity:
@@ -711,10 +714,11 @@ export const BH_MODULE_6_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'SEM Archaeobotany, Hexaploid Wheat Genomics & AMS ¹⁴C',
+      dataLabel: 'Electron-Microscopy Plant Archaeology, Wheat Genomics & Radiocarbon',
       whatItEstablishes:
         'Wild-grain breadmaking dates back at least 14,400 years (Shubayqa 1), and modern bread wheat arose from natural hybridization between domesticated emmer and wild goatgrass ~8,500–9,000 years ago.',
-      datingMethod: 'Direct AMS ¹⁴C on Shubayqa 1 charred food remains & plant phylogenomic dating.',
+      datingMethod:
+        'Direct {{term:radiometric-dating|radiocarbon (¹⁴C) dating}} on Shubayqa 1 charred food remains plus plant-genome family-tree dating.',
       whatRemainsUncertain:
         'Whether the 14,400-year-old Shubayqa flatbread was an everyday staple or a labor-intensive special feasting food remains open.',
       sources: [

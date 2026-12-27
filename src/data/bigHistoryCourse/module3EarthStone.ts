@@ -13,7 +13,7 @@ const MODEL_LESSON_BH32: Lesson = {
   interactionSummary:
     'Inspect a weathered limestone step photo with clickable fossil & tool-mark hotspots, propose a hypothesis, request Atlanta bedrock & Bedford 1884–1889 quarry records, separate two nested histories, and choose how to test whether the city’s own ground was ever a sea.',
   observableOutcome:
-    'Separate where a rock formed (~335 Ma Mississippian Indiana sea) from how human transport brought it to an inland city (1884–1889 rail masonry), and identify in-place bedrock as the true test of local paleogeography.',
+    'Separate where a rock formed (~335 Myr ago Mississippian Indiana sea) from how human transport brought it to an inland city (1884–1889 rail masonry), and identify in-place bedrock as the true test of local paleogeography.',
   prerequisiteIds: ['bh-c-3-1'],
   prerequisites: ['BH3.1 Meteorites & Zircons'],
   title: 'Do the Seashells in These City Steps Mean the City Was Once Underwater?',
@@ -62,7 +62,7 @@ const MODEL_LESSON_BH32: Lesson = {
       prompt:
         'Every quarried building stone combines at least two independent timelines: its geological formation in deep time and its human extraction, transport, and construction in recent centuries. Confusing the two turns real fossils into a false conclusion about local geography.',
       formulaReveal: {
-        equation: 'Object History = Formation Provenance (~335 Ma Indiana Sea)  +  Transport Provenance (1884–1889 Rail to Atlanta)',
+        equation: 'Object History = Formation Provenance (~335 Myr ago, Indiana Sea)  +  Transport Provenance (1884–1889 Rail to Atlanta)',
         caption: 'Marine fossils tell you the rock’s ancient environment; local bedrock maps and shipping ledgers tell you whether the rock formed in place or traveled.',
       },
       workedExample: {
@@ -75,7 +75,7 @@ const MODEL_LESSON_BH32: Lesson = {
           },
           {
             expression: 'History 2 (Human): 1884–1889 CE — quarried near Bedford, IN & shipped ~650 km by rail',
-            explanation: 'Steam channeling machines and 19th-century railroads moved ~335 Ma marine strata onto Atlanta’s ~450–500 Ma metamorphic Piedmont gneiss bedrock.',
+            explanation: 'Steam channeling machines and 19th-century railroads moved ~335 Myr-old marine strata onto Atlanta’s ~450–500 Myr-old metamorphic Piedmont gneiss bedrock.',
           },
           {
             expression: 'Scale Ratio: 335,000,000 / 137 ≈ 2.45 million× longer in the ground than on the stairway',
@@ -87,17 +87,17 @@ const MODEL_LESSON_BH32: Lesson = {
       professorNote: {
         title: 'Stratigraphic Context (In Situ vs. Ex Situ) Across Geology & Archaeology',
         formula: 'Local Paleogeography Test  ⇔  In-Situ Bedrock Outcrop / Deep Drill Core (Not Veneer Masonry)',
-        body: 'In both field geology and archaeology, provenance is meaningless without stratigraphic context. Salem ("Indiana") Limestone—a remarkably uniform, freestone-working Mississippian calcarenite—was shipped by rail to build the Georgia State Capitol (1884–1889), the Empire State Building, and the Pentagon. Atlanta itself rests on the Piedmont Province (Atlanta Group biotite gneiss, schist, and amphibolite metamorphosed during Appalachian mountain building ~450–300 Ma), whereas Georgia’s Coastal Plain marine sediments begin ~150 km southeast below the Fall Line.',
+        body: 'In both field geology and archaeology, provenance is meaningless without stratigraphic context. Salem ("Indiana") Limestone—a remarkably uniform, freestone-working Mississippian calcarenite—was shipped by rail to build the Georgia State Capitol (1884–1889), the Empire State Building, and the Pentagon. Atlanta itself rests on the Piedmont Province (Atlanta Group biotite gneiss, schist, and amphibolite metamorphosed during Appalachian mountain building ~450–300 Myr ago), whereas Georgia’s Coastal Plain marine sediments begin ~150 km southeast below the Fall Line.',
         dimensionalOrEngineeringNote:
-          'Nuance check: The Piedmont’s metamorphic protoliths DID originally include ancient marine sediments >450 Ma before deep burial and recrystallization destroyed any shells—so testing Atlanta’s deep ocean history requires studying metamorphic geochemistry in local bedrock, NOT Mississippian fossils in imported Indiana steps!',
+          'Nuance check: The Piedmont’s metamorphic protoliths DID originally include ancient marine sediments >450 Myr ago before deep burial and recrystallization destroyed any shells—so testing Atlanta’s deep ocean history requires studying metamorphic geochemistry in local bedrock, NOT Mississippian fossils in imported Indiana steps!',
       },
       howWeKnow: {
         dataKind: 'archival-record',
         dataLabel: 'Geological Bedrock Mapping + 1884–1889 Capitol & Quarry Archives',
         whatItEstablishes:
-          'The Georgia State Capitol’s exterior masonry and steps are Mississippian Salem Limestone (~335 Ma) quarried near Bedford, Indiana and shipped by rail in 1884–1889 onto Atlanta’s fossil-free metamorphic Piedmont bedrock.',
+          'The Georgia State Capitol’s exterior masonry and steps are Mississippian Salem Limestone (~335 million years old) quarried near Bedford, Indiana and shipped by rail in 1884–1889 onto Atlanta’s fossil-free metamorphic Piedmont bedrock.',
         datingMethod:
-          'Mississippian biostratigraphy (conodonts/foraminifera) tied to U–Pb Carboniferous ash beds (~335 Ma) + dated Georgia State Capitol Commission contracts (1884–1889 CE).',
+          'Mississippian index-fossil dating tied to {{term:radiometric-dating|uranium–lead (U–Pb) volcanic ash beds}} (~335 million years ago) plus dated Georgia State Capitol Commission contracts (1884–1889 CE).',
         whatRemainsUncertain:
           'Without an incised quarry-bench mark on an individual replaced or weathered tread, pinpointing the exact Bedford quarry pit for one specific step requires petrographic micro-facies matching against archived bench samples.',
         competingInterpretations: [
@@ -193,9 +193,9 @@ const MODEL_LESSON_BH32: Lesson = {
     dataKind: 'archival-record',
     dataLabel: 'Geological Bedrock Mapping + 1884–1889 Capitol & Quarry Archives',
     whatItEstablishes:
-      'The Georgia State Capitol’s exterior masonry and steps are Mississippian Salem Limestone (~335 Ma) quarried near Bedford, Indiana and shipped by rail in 1884–1889 onto Atlanta’s fossil-free metamorphic Piedmont bedrock.',
+      'The Georgia State Capitol’s exterior masonry and steps are Mississippian Salem Limestone (~335 million years old) quarried near Bedford, Indiana and shipped by rail in 1884–1889 onto Atlanta’s fossil-free metamorphic Piedmont bedrock.',
     datingMethod:
-      'Mississippian biostratigraphy tied to U–Pb Carboniferous ash beds (~335 Ma) + dated Capitol Commission contracts (1884–1889 CE).',
+      'Mississippian index-fossil dating tied to {{term:radiometric-dating|uranium–lead (U–Pb) volcanic ash beds}} (~335 million years ago) plus dated Capitol Commission contracts (1884–1889 CE).',
     whatRemainsUncertain:
       'Pinpointing the exact individual Bedford quarry bench for one unmarked step tread without micro-facies matching.',
     sources: [
@@ -224,14 +224,14 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
     difficulty: 'Intermediate',
     standardsTag: 'Big History · Unit 3 · Radiometric Chronology',
     centralQuestion: 'If Earth’s oldest rocks have been melted and recycled, how can anyone know Earth is 4.54 billion years old?',
-    interactionSummary: 'Inspect Clair Patterson’s Pb–Pb meteorite isochron and 4.404 Ga Jack Hills zircons to separate rock recycling from planetary formation age.',
-    observableOutcome: 'Explain why primitive meteorites and U–Pb zircon crystals provide independent, tamper-resistant planetary clocks.',
+    interactionSummary: 'Inspect Clair Patterson’s lead–lead (Pb–Pb) meteorite isochron and 4.404 Gyr-old Jack Hills zircons to separate rock recycling from planetary formation age.',
+    observableOutcome: 'Explain why primitive meteorites and uranium–lead (U–Pb) zircon crystals provide independent, tamper-resistant planetary clocks.',
     prerequisiteIds: ['bh-c-2-5'],
-    prerequisites: ['BH2.5 Stainless-Steel Spoon & Gold Ring'],
+    prerequisites: ['BH2.6 Stainless-Steel Spoon & Gold Ring'],
     learningObjectives: [
-      'Explain why U–Pb dating inside zircon crystals resists resetting and self-checks for lead loss.',
-      'Understand why primitive meteorites preserve Earth’s Solar System starting clock (4.567 Ga).',
-      'Read δ¹⁸O oxygen isotope signatures in 4.404 Ga Jack Hills zircons as evidence for early liquid water.',
+      'Explain why uranium–lead (U–Pb) dating inside zircon crystals resists resetting and self-checks for lead loss.',
+      'Understand why primitive meteorites preserve Earth’s Solar System starting clock (4.567 Gyr ago).',
+      'Read oxygen isotope ratios (δ¹⁸O) in 4.404 Gyr-old Jack Hills zircons as evidence for early liquid water.',
     ],
     investigateTitle: 'Investigate the Missing First Half-Billion Years',
     investigatePrompt:
@@ -241,9 +241,9 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
     investigateWidget: {
       type: 'bh-evidence-lab',
       specimenKind: 'zircon-isochron',
-      specimenLabel: 'Patterson Pb–Pb Meteorite Isochron & Jack Hills Zircon Clock',
+      specimenLabel: 'Patterson Lead–Lead (Pb–Pb) Meteorite Isochron & Jack Hills Zircon Clock',
       dataKind: 'direct-measurement',
-      visualCaption: 'Iron meteorites, stony chondrites, and modern Earth ocean sediments all fall on a single 4.55 Ga straight isochron line.',
+      visualCaption: 'Iron meteorites, stony chondrites, and modern Earth ocean sediments all fall on a single 4.55 Gyr straight isochron line.',
       initialObservation:
         'No intact continental rock slab older than ~4.03 billion years has been found on Earth’s dynamic surface.',
       hypotheses: [
@@ -255,7 +255,7 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
         {
           id: 'older-recycled',
           label: 'Hypothesis B: Earth Is ~4.54 Gyr Old & Recycled Earlier Crust',
-          summary: 'Earth formed alongside primitive meteorites (~4.567 Ga), and plate tectonics destroyed most Hadean crust except tough zircon grains.',
+          summary: 'Earth formed alongside primitive meteorites (~4.567 Gyr ago), and plate tectonics destroyed most Hadean crust except tough zircon grains.',
         },
       ],
       evidenceRecords: [
@@ -269,11 +269,11 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
         },
         {
           id: 'patterson-isochron-zircons',
-          label: 'Patterson (1956) Meteorite Pb–Pb Isochron + Jack Hills 4.404 Ga Zircons',
+          label: 'Patterson (1956) Meteorite Pb–Pb Isochron + Jack Hills 4.404 Gyr Zircons',
           sourceType: 'direct-measurement',
-          datingMethod: '²³⁸U→²⁰⁶Pb (4.468 Gyr) & ²³⁵U→²⁰⁷Pb (0.704 Gyr) dual concordia mass spectrometry',
-          summary: 'Canyon Diablo iron meteorite sets initial Solar System lead ratios; chondrites and Earth ocean sediments align along a 4.55 ± 0.05 Ga isochron, and microscopic Jack Hills zircons in Western Australia clock 4.404 Ga with elevated δ¹⁸O showing cool liquid water.',
-          finding: 'Decisive! Earth’s lead isotopes lie directly on the 4.55 Ga Solar System meteorite isochron, and 4.404 Ga zircons prove solid crust and liquid water existed 370 Myr BEFORE the oldest surviving intact rock slab.',
+          datingMethod: '²³⁸U→²⁰⁶Pb (4.468 Gyr half-life) & ²³⁵U→²⁰⁷Pb (0.704 Gyr half-life) dual mass spectrometry',
+          summary: 'Canyon Diablo iron meteorite sets initial Solar System lead ratios; chondrites and Earth ocean sediments align along a 4.55 ± 0.05 Gyr isochron, and microscopic Jack Hills zircons in Western Australia clock 4.404 Gyr ago with elevated oxygen-18 ratios (δ¹⁸O) showing cool liquid water.',
+          finding: 'Decisive! Earth’s lead isotopes lie directly on the 4.55 Gyr Solar System meteorite isochron, and 4.404 Gyr zircons prove solid crust and liquid water existed 370 Myr BEFORE the oldest surviving intact rock slab.',
           discriminates: true,
           supportsHypothesisId: 'older-recycled',
           refutesHypothesisId: 'earth-is-4-0',
@@ -283,9 +283,9 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
     },
     explainTitle: 'Two Independent Uranium Clocks Inside One Grain of Sand',
     explainPrompt:
-      'Uranium-238 decays to Lead-206 with a half-life of 4.468 billion years, while Uranium-235 decays to Lead-207 in 0.704 billion years. Because both clocks tick inside the exact same zircon crystal, if any lead ever leaked out during reheating, the two clocks immediately disagree—alerting geologists instead of fooling them!',
+      'Uranium-238 decays to Lead-206 with a half-life of 4.468 billion years, while Uranium-235 decays to Lead-207 in 0.704 billion years. Because both clocks tick inside the exact same zircon crystal, if any lead ever leaked out during reheating, the two clocks immediately disagree—alerting geologists instead of fooling them! (Reminder: in Unit 3–8 we use standard {{term:deep-time-units|Gyr, Myr, and kyr}} shorthand.)',
     formulaEquation: 'N_daughter / N_parent = exp(λ · t) − 1   (Checked simultaneously by ²³⁸U/²⁰⁶Pb & ²³⁵U/²⁰⁷Pb)',
-    formulaCaption: 'Concordant dual U–Pb ages self-verify closed-system integrity across billions of years.',
+    formulaCaption: 'Concordant dual {{term:radiometric-dating|uranium–lead (U–Pb)}} ages self-verify closed-system integrity across billions of years.',
     workedExample: {
       title: 'Worked Example: Reading One Half-Life of Uranium-238',
       problem: 'A tiny Jack Hills zircon crystal contains roughly equal numbers of remaining ²³⁸U atoms and radiogenic ²⁰⁶Pb atoms (ratio 1 : 1). What is its age?',
@@ -302,18 +302,18 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
       takeaway: 'Radioactive decay ticks at a quantum nuclear rate unaffected by heat, pressure, or weathering—and dual U–Pb clocks catch any leakage.',
     },
     professorNoteTitle: 'Why Clair Patterson Also Discovered Global Lead Pollution',
-    professorNoteFormula: 't_CAI = 4.5673 ± 0.00016 Ga  |  t_Earth ≈ 4.54 ± 0.05 Ga  |  t_JackHills = 4.404 ± 0.008 Ga',
+    professorNoteFormula: 'Oldest Meteorite Solids = 4.5673 ± 0.00016 Gyr ago  |  Earth ≈ 4.54 ± 0.05 Gyr ago  |  Jack Hills Zircons = 4.404 ± 0.008 Gyr ago',
     professorNoteBody:
       'When Clair Patterson built the first ultra-clean laboratory at Caltech in the early 1950s to measure sub-microgram lead in meteorites, every ordinary lab sample came back contaminated with modern lead! Tracking down that contamination led him to prove leaded gasoline had raised atmospheric lead orders of magnitude above pre-industrial Greenland ice cores—a classic example of deep-time precision uncovering a present-day public-health crisis.',
     professorNoteValidity:
-      'Method boundary: U–Pb dating measures the crystallization age of an igneous mineral (like zircon), NOT the younger age when erosion later buried that recycled zircon grain inside a sedimentary sandstone.',
+      'Method boundary: Uranium–lead (U–Pb) dating measures the crystallization age of an igneous mineral (like zircon), NOT the younger age when erosion later buried that recycled zircon grain inside a sedimentary sandstone.',
     quizTitle: 'Check Your Radiometric Clock Reasoning',
     quizPrompt: 'A geologist finds a 4.4-billion-year-old zircon crystal embedded inside a 3.0-billion-year-old Australian sandstone conglomerate.',
     quizQuestion: 'What does that pairing tell you about the history of the zircon and the sandstone?',
     quizOptions: [
       {
         id: 'a',
-        label: 'The zircon crystallized in 4.4 Ga magma, eroded out of its parent rock, and was later buried in 3.0 Ga river sand—proving crust existed by 4.4 Ga',
+        label: 'The zircon crystallized in 4.4 Gyr-old magma, eroded out of its parent rock, and was later buried in 3.0 Gyr-old river sand—proving crust existed by 4.4 Gyr ago',
         isCorrect: true,
         feedback:
           'Sharp geological thinking! A detrital mineral grain is always older than (or equal in age to) the sedimentary rock that later trapped it.',
@@ -330,17 +330,18 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
         label: 'Earth must be only 3.0 billion years old',
         isCorrect: false,
         feedback:
-          'You cannot recycle a 4.4-billion-year-old crystal unless the planet and its solid crust already existed at 4.4 Ga!',
+          'You cannot recycle a 4.4-billion-year-old crystal unless the planet and its solid crust already existed 4.4 Gyr ago!',
       },
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Thermal Ionization & Ion-Microprobe Mass Spectrometry',
+      dataLabel: 'Meteorite & Microscopic Zircon Mass Spectrometry',
       whatItEstablishes:
-        'Solar System solids condensed at 4.567 Ga, Earth accreted by ~4.54 Ga, and liquid water interacted with solid crust by at least 4.404 Ga.',
-      datingMethod: 'Pb–Pb meteorite isochron (Patterson 1956) and SHRIMP U–Pb + δ¹⁸O on Jack Hills zircons (Wilde et al. 2001).',
+        'Solar System solids condensed 4.567 billion years ago, Earth accreted by ~4.54 billion years ago, and liquid water interacted with solid crust by at least 4.404 billion years ago.',
+      datingMethod:
+        '{{term:radiometric-dating|Lead–lead (Pb–Pb) meteorite isochron}} (Patterson 1956) and ion-microprobe {{term:radiometric-dating|uranium–lead (U–Pb) dating}} plus {{term:stable-isotopes|oxygen isotope ratios (δ¹⁸O)}} on Jack Hills zircons (Wilde et al. 2001).',
       whatRemainsUncertain:
-        'Whether Hadean Earth had global oceans with isolated volcanic islands or extensive granitic continents at 4.4 Ga remains actively debated.',
+        'Whether Hadean Earth had global oceans with isolated volcanic islands or extensive granitic continents 4.4 billion years ago remains actively debated.',
       sources: [
         {
           citation: 'Wilde, S. A., Valley, J. W., Peck, W. H. & Graham, C. M. (2001), Evidence from detrital zircons for the existence of continental crust and oceans on the Earth 4.4 Gyr ago',
@@ -398,7 +399,7 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
       dataKind: 'direct-measurement',
       visualCaption: 'Symmetric alternating dark (normal) and pale (reversed) magnetic basalt bands mirror one another across the central spreading ridge.',
       initialObservation:
-        'South America and Africa fit like puzzle pieces and share identical 250 Ma land reptile fossils (Mesosaurus), yet oceanic bedrock is dense solid basalt.',
+        'South America and Africa fit like puzzle pieces and share identical 250 Myr-old land reptile fossils (Mesosaurus), yet oceanic bedrock is dense solid basalt.',
       hypotheses: [
         {
           id: 'sunken-land-bridges',
@@ -435,9 +436,9 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
           id: 'vine-matthews-glomar',
           label: 'Vine–Matthews–Morley Magnetic Stripes + Glomar Challenger Deep-Sea Drill Cores (1968)',
           sourceType: 'direct-measurement',
-          datingMethod: 'Ship-towed magnetometry + K–Ar radiometric dating & microfossil ages of drilled seafloor basalts',
-          summary: 'Symmetric magnetic stripes match the dated terrestrial reversal timescale, and Glomar Challenger drill cores proved ocean crust is 0 Ma at the ridge crest and grows symmetrically older with distance—never exceeding ~180–200 Ma anywhere on Earth!',
-          finding: 'Decisive! Fixed sunken continents would have ancient 2–4 Ga ocean floors; instead, ocean floors are conveyor belts born at ridges and recycled at subduction trenches.',
+          datingMethod: 'Ship-towed magnetometry + potassium–argon (K–Ar) radiometric dating & microfossil ages of drilled seafloor basalts',
+          summary: 'Symmetric magnetic stripes match the dated terrestrial reversal timescale, and Glomar Challenger drill cores proved ocean crust is 0 Myr old at the ridge crest and grows symmetrically older with distance—never exceeding ~180–200 Myr anywhere on Earth!',
+          finding: 'Decisive! Fixed sunken continents would have ancient 2–4 Gyr ocean floors; instead, ocean floors are conveyor belts born at ridges and recycled at subduction trenches.',
           discriminates: true,
           supportsHypothesisId: 'seafloor-spreading',
           refutesHypothesisId: 'sunken-land-bridges',
@@ -470,7 +471,7 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
     professorNoteBody:
       'Why did Wegener’s 1912 continental drift wait 50 years for vindication? Only Cold War submarine warfare drove navies to fund sonar bathymetry and seafloor magnetometers—and even then, cartographer Marie Tharp (barred from ships until 1968) had to hand-draft six Atlantic echo-sounder transects in 1952–1953 to uncover the V-shaped Mid-Atlantic Rift Valley before Bruce Heezen and Howard Foster’s earthquake epicenter map proved the rift was alive! Plate tectonics also stabilizes Earth’s climate: subduction volcanoes return CO₂ to the atmosphere while mountain uplift weathers silicate rock, keeping liquid oceans habitable over billions of years.',
     professorNoteValidity:
-      'Active research frontier: Geologists actively debate when modern subduction-driven plate tectonics began—estimates range from ~3.8 Ga to ~1.0 Ga, with strong evidence for mobile-lid tectonics by at least ~3.0–2.5 Ga.',
+      'Active research frontier: Geologists actively debate when modern subduction-driven plate tectonics began—estimates range from ~3.8 Gyr ago to ~1.0 Gyr ago, with strong evidence for mobile-lid tectonics by at least ~3.0–2.5 Gyr ago.',
     quizTitle: 'Check Your Plate-Tectonic Evidence',
     quizPrompt: 'Oceanographers drill basalt bedrock from the floor of the Atlantic and Pacific Oceans.',
     quizQuestion: 'Why is the oldest intact oceanic crust on Earth only ~200 million years old, whereas continental crust reaches ~4.0 billion years?',
@@ -487,7 +488,7 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
         label: 'Earth’s oceans did not contain any liquid water until 200 million years ago',
         isCorrect: false,
         feedback:
-          'Jack Hills zircons prove liquid oceans existed by ~4.4 Ga—the WATER is ancient, while the oceanic basalt FLOOR beneath it gets recycled!',
+          'Jack Hills zircons prove liquid oceans existed by ~4.4 Gyr ago—the WATER is ancient, while the oceanic basalt FLOOR beneath it gets recycled!',
       },
       {
         id: 'c',
@@ -499,15 +500,16 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Marine Magnetometry, Deep-Sea Drilling & GPS Geodesy',
+      dataLabel: 'Marine Magnetometry, Deep-Sea Drilling & GPS Tracking',
       whatItEstablishes:
-        'Oceanic lithosphere forms at spreading ridges, records geomagnetic polarity reversals symmetrically, and moves continents at measurable cm/yr GPS velocities.',
-      datingMethod: 'K–Ar / ⁴⁰Ar–³⁹Ar basalt ages, pelagic microfossil biostratigraphy, and continuous GPS geodesy.',
+        'Oceanic crust forms at spreading ridges, records geomagnetic polarity reversals symmetrically, and moves continents at measurable cm/yr GPS velocities.',
+      datingMethod:
+        '{{term:radiometric-dating|Potassium–argon and argon–argon volcanic rock dating}}, ocean microfossil layers, and continuous satellite GPS tracking.',
       whatRemainsUncertain:
-        'Exact onset timing of global modern-style plate tectonics (Archean ~3.2 Ga vs. Neoproterozoic transition) remains actively investigated.',
+        'Exact onset timing of global modern-style plate tectonics (~3.2 billion years ago vs. a later transition) remains actively investigated.',
       competingInterpretations: [
         {
-          claim: 'Mobile-lid plate tectonics operating by ~3.0–3.2 Ga',
+          claim: 'Mobile-lid plate tectonics operating by ~3.0–3.2 billion years ago',
           supportLevel: 'Substantial evidence',
           evidenceSummary: 'Supported by paired metamorphic belts, diamond inclusion geochemistry, and paleomagnetic drift rates.',
         },
@@ -576,7 +578,7 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
       specimenKind: 'zircon-isochron',
       specimenLabel: 'Midwestern Glacial Erratic · Bedrock & Zircon Provenance Test',
       dataKind: 'direct-measurement',
-      visualCaption: 'U–Pb zircon ages inside the pink granite boulder clock 1.1–2.7 Ga—matching the Canadian Shield 600 km north, not the local 350 Ma limestone beneath the field.',
+      visualCaption: 'Uranium–lead (U–Pb) zircon ages inside the pink granite boulder clock 1.1–2.7 Gyr ago—matching the Canadian Shield 600 km north, not the local 350 Myr-old limestone beneath the field.',
       initialObservation:
         'A 50-ton rounded pink granite boulder sits atop flat soil underlain entirely by Paleozoic marine limestone.',
       hypotheses: [
@@ -604,8 +606,8 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
           id: 'canadian-shield-striations',
           label: 'Zircon U–Pb Match to Canadian Shield + North-South Bedrock Striations & Till',
           sourceType: 'direct-measurement',
-          datingMethod: 'U–Pb zircon provenance + cosmogenic ¹⁰Be exposure dating (~14–18 ka)',
-          summary: 'Digging beneath the boulder shows it sits loosely on unsorted clay/gravel till (no volcanic feeder pipe!), its 2.6 Ga zircons match Ontario granite 600 km north, and exposed limestone bedrock nearby bears parallel north-south scrape grooves.',
+          datingMethod: 'Uranium–lead (U–Pb) zircon provenance + cosmic-ray beryllium-10 (¹⁰Be) exposure dating (~14–18 kyr ago)',
+          summary: 'Digging beneath the boulder shows it sits loosely on unsorted clay/gravel till (no volcanic feeder pipe!), its 2.6 Gyr-old zircons match Ontario granite 600 km north, and exposed limestone bedrock nearby bears parallel north-south scrape grooves.',
           finding: 'Decisive! No volcanic root exists—the Laurentide Ice Sheet carried Canadian Shield boulders hundreds of kilometers south and dropped them during deglaciation.',
           discriminates: true,
           supportsHypothesisId: 'laurentide-glacier',
@@ -617,18 +619,18 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
     explainTitle: 'Same Provenance Logic, Different Transporter',
     explainPrompt:
       'In Model Lesson BH3.2, fossils + sawn corners + bedrock mismatch + shipping ledgers pointed to a 19th-century railroad. Here, ancient granite + rounded edges + unsorted till + bedrock scrape grooves point to a 2-kilometer-thick Pleistocene ice sheet. The core method is identical: compare the object’s origin signature against the ground underneath.',
-    formulaEquation: 'Erratic History = 2.6 Ga Canadian Shield Magma  +  ~15 ka Laurentide Glacial Transport',
+    formulaEquation: 'Erratic History = 2.6 Gyr-old Canadian Shield Magma  +  ~15 kyr ago Laurentide Glacial Transport',
     formulaCaption: 'One boulder in a park links Archean continental assembly to the end of the last Ice Age.',
     workedExample: {
       title: 'Worked Example: Dating When the Ice Sheet Dropped the Boulder',
-      problem: 'Zircons inside the erratic date to 2.6 Ga, while cosmic-ray-produced Beryllium-10 (¹⁰Be) in its top quartz surface dates to 15,200 years ago. Why do the two clocks differ by 2.6 billion years?',
+      problem: 'Zircons inside the erratic date to 2.6 Gyr ago, while cosmic-ray-produced Beryllium-10 (¹⁰Be) in its top quartz surface dates to 15,200 years ago. Why do the two clocks differ by 2.6 billion years?',
       steps: [
         {
-          expression: 'U–Pb zircon clock = 2.6 Ga (when the granite crystallized underground in Canada)',
+          expression: 'U–Pb zircon clock = 2.6 Gyr ago (when the granite crystallized underground in Canada)',
           explanation: 'Measures the rock’s original geological birth—History 1.',
         },
         {
-          expression: 'Cosmogenic ¹⁰Be clock = 15.2 ka (when melting ice first exposed the boulder to sky cosmic rays)',
+          expression: 'Cosmogenic ¹⁰Be clock = 15.2 kyr ago (when melting ice first exposed the boulder to sky cosmic rays)',
           explanation: 'Measures when the boulder landed in the farm field and became uncovered—History 2!',
         },
       ],
@@ -668,12 +670,13 @@ export const BH_MODULE_3_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Geologic Mapping, U–Pb Provenance & Cosmogenic ¹⁰Be Dating',
+      dataLabel: 'Geologic Mapping, Zircon Dating & Cosmic-Ray Exposure Clocks',
       whatItEstablishes:
-        'Continental ice sheets up to 3 km thick covered much of Canada and the northern US during the Last Glacial Maximum (~26–19 ka), carrying Canadian Shield boulders hundreds of kilometers south.',
-      datingMethod: 'Cosmogenic ¹⁰Be surface exposure dating on glacial erratics + radiocarbon on basal lake sediments.',
+        'Continental ice sheets up to 3 km thick covered much of Canada and the northern US during the peak of the last Ice Age (~26,000–19,000 years ago), carrying Canadian Shield boulders hundreds of kilometers south.',
+      datingMethod:
+        'Cosmic-ray beryllium-10 (¹⁰Be) surface exposure dating on glacial boulders plus {{term:radiometric-dating|radiocarbon dating}} on ancient lake-bottom sediments.',
       whatRemainsUncertain:
-        'Sub-century timing of rapid meltwater pulses during abrupt deglaciation intervals (e.g., Meltwater Pulse 1A) continues to be refined.',
+        'Sub-century timing of rapid meltwater pulses during abrupt ice-sheet retreat (such as Meltwater Pulse 1A) continues to be refined.',
       sources: [
         {
           citation: 'Dalton, A. S. et al. (2020), An updated radiocarbon-based ice margin chronology for the last deglaciation of the North American Ice Sheet Complex',

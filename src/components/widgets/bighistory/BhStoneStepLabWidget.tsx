@@ -293,7 +293,7 @@ export const BhStoneStepLabWidget: React.FC<Props> = ({ config }) => {
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-2 text-[11px] leading-snug text-slate-700 dark:text-slate-200">
-                <div><strong>~335 Ma:</strong> Shallow Indiana sea formed Salem Limestone.</div>
+                <div><strong>~335 Myr ago:</strong> Shallow Indiana sea formed Salem Limestone.</div>
                 <div><strong>1884–1889:</strong> Rail shipped blocks 650 km to Atlanta gneiss bedrock.</div>
               </div>
             </div>

@@ -245,12 +245,13 @@ export const bigHistoryStarsLesson: Lesson = {
   ],
   howWeKnow: {
     dataKind: 'direct-measurement',
-    dataLabel: 'Quasar BBN Spectroscopy, Solar Neutrinos & X-Ray Supernova Remnants',
+    dataLabel: 'Quasar Light Spectra, Solar Neutrinos & X-Ray Supernova Remnants',
     whatItEstablishes:
-      'Primordial gas contained ~75% H and ~25% He with virtually no heavy elements; stars and supernovae synthesized C, O, Si, and Fe across billions of years before Earth formed.',
-    datingMethod: 'Planck 2018 CMB age (13.787 Gyr), U–Pb meteorite isochrons (4.567 Ga), and stellar spectroscopy.',
+      'Early-universe gas from {{term:big-bang-nucleosynthesis|Big Bang nucleosynthesis}} contained ~75% hydrogen and ~25% helium with virtually no heavy elements; stars and supernovae synthesized carbon, oxygen, silicon, and iron across billions of years before Earth formed.',
+    datingMethod:
+      'Planck 2018 {{term:cmb-radiation|Cosmic Microwave Background}} age (13.787 billion years), {{term:radiometric-dating|uranium–lead meteorite dating}} (4.567 billion years ago), and starlight spectroscopy.',
     whatRemainsUncertain:
-      'The exact relative shares of galactic r-process heavy elements (gold, uranium) from neutron-star mergers versus rare collapsar supernovae remain actively refined.',
+      'The exact relative shares of galactic heavy elements (gold, uranium) forged by rapid neutron capture (the r-process) in neutron-star mergers versus rare collapsing-star supernovae remain actively refined.',
     sources: [
       {
         citation: 'Burbidge, E. M., Burbidge, G. R., Fowler, W. A. & Hoyle, F. (1957), Synthesis of the Elements in Stars (B²FH)',

@@ -138,7 +138,7 @@ export const SubjectIllustration: React.FC<SubjectIllustrationProps> = ({
       // Branching timeline across cosmic, planetary, biological & human thresholds
       return (
         <svg viewBox="0 0 240 108" fill="none" className={`odyssey-living-plate ${className}`} aria-hidden="true">
-          {renderGridFrame('13.8 Gyr')}
+          {renderGridFrame('13.8B yr')}
           {/* Radiating logarithmic epoch arcs gently breathing outward */}
           <g className="plate-epoch-pulse" style={{ transformOrigin: '32px 54px' }}>
             <path d="M 32 54 A 46 46 0 0 1 70 20" stroke={gridColor} strokeWidth="1" strokeDasharray="2 3" opacity="0.28" />

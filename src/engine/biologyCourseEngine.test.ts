@@ -272,3 +272,49 @@ test('Biology 52-lesson curriculum integrity: 8 units (6–8 cards each), acycli
   assert.ok(explorerBio?.howWeKnow?.sources.length);
   assert.ok(explorerBio?.howWeKnow?.analogyLimit);
 });
+
+test('Biology Unit 1 consistency: B1.1 pond-water + ribosomes + 4 microscope checks, and dedicated B1.4/B1.6 diagrams', async () => {
+  const { BIOLOGY_LESSON_STORIES } = await import('../data/lessonStorytelling/biologyStories');
+  const { getGlossaryEntry } = await import('./glossaryParser');
+
+  // Dedicated ribosome glossary entry exists
+  const ribo = getGlossaryEntry('ribosome');
+  assert.ok(ribo, 'Expected dedicated ribosome glossary entry');
+  assert.ok(/protein/i.test(ribo.definition), 'Ribosome glossary entry should explain protein building');
+
+  // B1.1 story & lesson alignment: 1674 pond drop (not Raindrop), no unexplained plastids, explicit 4 checks & ribosomes
+  const b11 = BIOLOGY_COURSE_BY_ID['bio-c-1-1'];
+  const b11Story = BIOLOGY_LESSON_STORIES['bio-c-1-1'];
+  assert.ok(!b11Story.storyTitle.includes('Raindrop'), 'B1.1 title should match 1674 pond water, not Raindrop');
+  assert.ok(!/plastids?/i.test(b11Story.storyResolution), 'B1.1 resolution should use chloroplasts, not unexplained plastids');
+  assert.ok(
+    b11Story.basicsPlainLanguage.includes('{{term:ribosome|') &&
+      /four quick checks/i.test(b11Story.basicsPlainLanguage) &&
+      /four quick checks/i.test(b11.steps[1].prompt) &&
+      /four microscope checks/i.test(b11.steps[3].prompt),
+    'B1.1 should teach the four microscope checks consistently across Slide 1, Explain, and Quiz'
+  );
+
+  // B1.4 Paramecium and B1.6 Endosymbiosis use their dedicated diagrams (not generic cell-comparison-svg)
+  const b14Widget = BIOLOGY_COURSE_BY_ID['bio-c-1-4'].steps[0].widget;
+  const b16Widget = BIOLOGY_COURSE_BY_ID['bio-c-1-6'].steps[0].widget;
+  assert.equal(b14Widget?.type, 'bio-specimen-lab');
+  assert.equal(b14Widget.visualKind, 'paramecium-svg');
+  assert.equal(b16Widget?.type, 'bio-specimen-lab');
+  assert.equal(b16Widget.visualKind, 'endosymbiosis-svg');
+
+  // B1.4 story timing matches lesson (~8 seconds, not Ten Seconds)
+  assert.ok(!/Ten Seconds/i.test(BIOLOGY_LESSON_STORIES['bio-c-1-4'].storyTitle));
+
+  // No raw unparsed {{term:...}} tokens inside Biology Unit 1 widget configs
+  for (const lesson of BIOLOGY_COURSE_MODULES[0].lessons) {
+    for (const step of lesson.steps) {
+      if (step.widget) {
+        assert.ok(
+          !JSON.stringify(step.widget).includes('{{term:'),
+          `Unparsed glossary token inside widget config on ${lesson.id}:${step.id}`
+        );
+      }
+    }
+  }
+});

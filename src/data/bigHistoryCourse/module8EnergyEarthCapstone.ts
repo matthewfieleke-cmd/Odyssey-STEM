@@ -56,12 +56,12 @@ const CAPSTONE_LESSON_BH85: Lesson = {
         problem: 'Check whether every link in this mug-of-water story is supported—and identify one genuine remaining open question.',
         steps: [
           {
-            expression: 'Link 1 (13.8 Gyr): ¹H nuclei formed in Big Bang Nucleosynthesis; ¹⁶O forged in massive stars',
-            explanation: 'Backed by primordial D/H quasar spectra + stellar X-ray emission lines.',
+            expression: 'Link 1 (13.8 Gyr ago): ¹H nuclei formed in Big Bang Nucleosynthesis; ¹⁶O forged in massive stars',
+            explanation: 'Backed by primordial deuterium-to-hydrogen (D/H) quasar spectra + stellar X-ray emission lines.',
           },
           {
-            expression: 'Link 2 (4.40 Ga): Liquid water weathered rock into clay by the Hadean Eon',
-            explanation: 'Backed by elevated δ¹⁸O in 4.404 Ga Jack Hills zircons.',
+            expression: 'Link 2 (4.40 Gyr ago): Liquid water weathered rock into clay by the Hadean Eon',
+            explanation: 'Backed by elevated oxygen isotope ratios (δ¹⁸O) in 4.404 Gyr old Jack Hills zircons.',
           },
           {
             expression: 'Link 3 (1854–Present): Chlorinated municipal waterworks + kiln ceramics',
@@ -69,7 +69,7 @@ const CAPSTONE_LESSON_BH85: Lesson = {
           },
           {
             expression: 'Honest Open Link: Exact ratio of asteroid vs. solar-nebula delivery of Earth’s water',
-            explanation: 'Actively refined by D/H isotope analysis of Bennu and Ryugu asteroid samples!',
+            explanation: 'Actively refined by deuterium-to-hydrogen (D/H) isotope analysis of Bennu and Ryugu asteroid samples!',
           },
         ],
         takeaway: 'Every ordinary morning holds 13.8 billion years of evidence—and live frontiers still waiting to be measured.',
@@ -86,7 +86,8 @@ const CAPSTONE_LESSON_BH85: Lesson = {
         dataLabel: 'Multi-Disciplinary Consilience Synthesis (Cosmology + Geology + Biology + History)',
         whatItEstablishes:
           'Ordinary modern objects combine verifiable material histories across cosmic, planetary, biological, and human industrial timescales, while leaving specific provenance links open until targeted lab or archival tests are run.',
-        datingMethod: 'Combines Planck ΛCDM cosmology, U–Pb/Ar–Ar radiometry, AMS ¹⁴C, dendrochronology, and documentary industrial archives.',
+        datingMethod:
+          'Combines Planck {{term:cmb-radiation|Cosmic Microwave Background}} cosmology, {{term:radiometric-dating|uranium–lead and argon–argon radiometric dating}}, {{term:radiometric-dating|radiocarbon (¹⁴C) dating}}, tree-ring dating (dendrochronology), and documentary industrial archives.',
         whatRemainsUncertain:
           'Item-level provenance of blended modern commodities (e.g., exact wheat field, copper mine, or single unmarked quarry bench) and deep-time origin fractions (asteroid vs. nebular water share).',
         sources: [
@@ -229,11 +230,11 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
       takeaway: 'Local geography, global trade, high wages, and iterative tinkering worked together—no single magic trait explains industrialization.',
     },
     professorNoteTitle: 'The "Great Divergence" Debate: Allen, Pomeranz, Mokyr & Wrigley',
-    professorNoteFormula: 'British Coal Output: 3 Mt (1700)  →  15 Mt (1800)  →  225 Mt (1900)',
+    professorNoteFormula: 'British Coal Output: 3 million metric tons (1700)  →  15 million tons (1800)  →  225 million tons (1900)',
     professorNoteBody:
       'Economic historians offer complementary, actively debated explanations for the 18th–19th-century Great Divergence between Northwest Europe and East Asia: Kenneth Pomeranz highlights "coal and colonies" (accessible British coal near waterways plus New World ghost-acreage cotton/sugar vs. distant Shanxi coal in China); Robert Allen stresses Britain’s unique high-wage / cheap-coal price ratio; Joel Mokyr emphasizes an "Industrial Enlightenment" connecting artisans and scientists; and Sven Beckert underscores coerced plantation cotton and empire. Good history weighs all four rather than picking one caricature.',
     professorNoteValidity:
-      'Geological link: Britain’s accessible coal seams sit near the surface because ~300 Ma Carboniferous equatorial swamp basins drifted north via plate tectonics and were later uplifted and eroded!',
+      'Geological link: Britain’s accessible coal seams sit near the surface because ~300 Myr ago Carboniferous equatorial swamp basins drifted north via plate tectonics and were later uplifted and eroded!',
     quizTitle: 'Check Your Industrial Energy Reasoning',
     quizPrompt: 'Early 1712 Newcomen steam engines wasted ~99% of their fuel energy as heat, yet British mine owners still built hundreds of them.',
     quizQuestion: 'Why did such an inefficient early engine take off and improve rapidly in 18th-century Britain?',
@@ -314,28 +315,28 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
     difficulty: 'Intermediate',
     standardsTag: 'Big History · Unit 8 · Earth-System Measurements',
     centralQuestion: 'How can scientists tell whether the post-1850 CO₂ jump came from volcanoes, warming oceans, or burned fossil fuels?',
-    interactionSummary: 'Inspect the 800,000-year EPICA ice core + Mauna Loa Keeling Curve and test natural-volcano vs. fossil-carbon hypotheses using δ¹³C and ¹⁴C isotopes.',
-    observableOutcome: 'Explain how overlapping ice-core/Mauna Loa measurements plus falling δ¹³C and ¹⁴C ("Suess effect") identify fossil-fuel carbon directly.',
+    interactionSummary: 'Inspect the 800,000-year Antarctic EPICA ice core + Mauna Loa Keeling Curve and test natural-volcano vs. fossil-carbon hypotheses using carbon-13/carbon-12 (δ¹³C) and radiocarbon (¹⁴C) isotopes.',
+    observableOutcome: 'Explain how overlapping ice-core/Mauna Loa measurements plus falling carbon-13 ratios (δ¹³C) and radiocarbon (¹⁴C, the "Suess effect") identify fossil-fuel carbon directly.',
     prerequisiteIds: ['bh-c-8-1'],
     prerequisites: ['BH8.1 Unlocking Buried Sunlight'],
     learningObjectives: [
       'Read the seamless overlap between Antarctic Law Dome ice bubbles and Charles Keeling’s direct Mauna Loa record.',
       'Explain why ancient plant-derived coal/oil is depleted in ¹³C and completely free of ¹⁴C—imprinting an unmistakable isotopic signature on today’s air.',
-      'Compare today’s >425 ppm level and century-scale rate against 800,000 years of Ice-Age cycles (180–280 ppm).',
+      'Compare today’s >425 parts per million (ppm) level and century-scale rate against 800,000 years of Ice-Age cycles (180–280 ppm).',
     ],
     investigateTitle: 'Trace the Source of the Post-1850 Atmospheric Spike',
     investigatePrompt:
-      'For 800,000 years across eight full Ice Ages, atmospheric CO₂ oscillated neatly between 180 and 280 ppm. Since 1850 it has rocketed past 425 ppm! Could underground volcanoes have caused that jump instead of burned coal, oil, and gas? Request the isotope fingerprint test!',
+      'For 800,000 years across eight full Ice Ages, atmospheric CO₂ oscillated neatly between 180 and 280 parts per million (ppm). Since 1850 it has rocketed past 425 ppm! Could underground volcanoes have caused that jump instead of burned coal, oil, and gas? Request the isotope fingerprint test!',
     investigateCallout:
-      'Just like a dye marker in a river, carbon isotopes (¹²C, ¹³C, ¹⁴C) label whether extra CO₂ came from deep volcanic rock or ancient photosynthetic plants!',
+      'Just like a dye marker in a river, carbon isotopes (¹²C, ¹³C, ¹⁴C) and their ratio (δ¹³C) label whether extra CO₂ came from deep volcanic rock or ancient photosynthetic plants!',
     investigateWidget: {
       type: 'bh-evidence-lab',
       specimenKind: 'keeling-ice-core',
-      specimenLabel: 'EPICA Dome C Ice Core (800 kyr) + Mauna Loa Keeling Curve (1958–Present)',
+      specimenLabel: 'Antarctic EPICA Dome C Ice Core (800 kyr) + Mauna Loa Keeling Curve (1958–Present)',
       dataKind: 'direct-measurement',
       visualCaption: 'Direct infrared measurements atop Mauna Loa (3,397 m) splice seamlessly onto trapped Antarctic ice-bubble records spanning 800,000 years.',
       initialObservation:
-        'Atmospheric CO₂ climbed from ~280 ppm (1800) to 315 ppm (1958) to >425 ppm today—faster than any shift in the 800,000-year ice-core archive.',
+        'Atmospheric CO₂ climbed from ~280 parts per million (ppm) in 1800 to 315 ppm (1958) to >425 ppm today—faster than any shift in the 800,000-year ice-core archive.',
       hypotheses: [
         {
           id: 'volcano-outgassing',
@@ -359,9 +360,9 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
         },
         {
           id: 'suess-c13-o2-drop',
-          label: 'Falling Atmospheric δ¹³C + Diluting ¹⁴C (Suess Effect) + Measured O₂ Drop + Volcanic Budget',
+          label: 'Falling Atmospheric Carbon-13 Ratio (δ¹³C) + Diluting ¹⁴C (Suess Effect) + Measured O₂ Drop + Volcanic Budget',
           sourceType: 'direct-measurement',
-          datingMethod: 'Continuous Scripps/NOAA gas chromatography & isotope mass spectrometry (1958–present)',
+          datingMethod: 'Continuous Scripps & U.S. NOAA gas chromatography & isotope mass spectrometry (1958–present)',
           summary: 'Three independent fingerprints lock together: (1) Plants prefer lighter ¹²C over ¹³C, and atmospheric δ¹³C is falling in lockstep with CO₂ rise (volcanic CO₂ is heavier in ¹³C!); (2) Fossil fuels are millions of years old so they contain ZERO ¹⁴C, diluting air ¹⁴C; (3) Atmospheric O₂ is dropping by the exact stoichiometric ratio required by combustion (C + O₂ → CO₂), while total global volcanoes emit only ~1% of human annual CO₂!',
           finding: 'Decisive! Carbon isotopes, falling O₂, and direct volcanic flux budgets independently prove the post-1850 CO₂ surge comes from combusting ancient fossil organic carbon.',
           discriminates: true,
@@ -427,8 +428,8 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
       dataKind: 'direct-measurement',
       dataLabel: 'Direct Mauna Loa Infrared Gas Analysis, Ice Cores & Isotope Mass Spectrometry',
       whatItEstablishes:
-        'Atmospheric CO₂ has risen from ~280 ppm (1800) past 425 ppm today—exceeding 800,000 years of ice-core bounds—and δ¹³C, ¹⁴C, and O₂ budgets prove fossil-fuel combustion is the dominant source.',
-      datingMethod: 'Annual-layer ice-core chronology (Law Dome / EPICA) + continuous direct monitoring since 1958.',
+        'Atmospheric CO₂ has risen from ~280 {{term:ppm-ppb|parts per million (ppm)}} in 1800 past 425 ppm today—exceeding 800,000 years of ice-core bounds—and {{term:stable-isotopes|carbon-13 isotope ratios (δ¹³C)}}, {{term:radiometric-dating|radiocarbon (¹⁴C)}}, and oxygen budgets prove fossil-fuel combustion is the dominant source.',
+      datingMethod: 'Annual-layer ice-core chronology (Antarctic Law Dome and EPICA cores) + continuous direct monitoring since 1958.',
       whatRemainsUncertain:
         'Future natural land-and-ocean carbon sink efficiency (whether warming soils or oceans absorb less than today’s ~50% fraction later this century) carries significant modeling spread.',
       sources: [
@@ -543,11 +544,11 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
       takeaway: 'Laboratory infrared quantum mechanics, space satellites, and ocean heat buoys agree independently.',
     },
     professorNoteTitle: 'What Is Settled vs. What Remains Uncertain in Climate Science',
-    professorNoteFormula: 'Equilibrium Climate Sensitivity (ECS): Likely 2.5–4.0 °C per CO₂ doubling (IPCC AR6)',
+    professorNoteFormula: 'Equilibrium Climate Sensitivity (ECS): Likely 2.5–4.0 °C per CO₂ doubling (UN IPCC AR6)',
     professorNoteBody:
       'Rigorous attribution distinguishes solid physics from genuine uncertainty. Direct satellite spectra (Harries et al., 2001) observe reduced outgoing Earth radiance specifically at CO₂ and CH₄ absorption wavelengths, and Santer et al. (2023) detected the tropospheric-warming / stratospheric-cooling fingerprint at >5σ statistical significance. Meanwhile, cloud-feedback behavior (how low subtropical marine stratocumulus clouds respond to warming) and ice-sheet collapse rates remain genuine, actively researched uncertainties—alongside the biggest uncertainty of all: future human energy choices.',
     professorNoteValidity:
-      'Nuance check: Stratospheric ozone depletion (from CFCs, curbed by the 1987 Montreal Protocol) ALSO cooled the lower stratosphere between 1979–2000; upper-stratospheric cooling continues even as ozone recovers, isolating CO₂’s direct radiative cooling.',
+      'Nuance check: Stratospheric ozone depletion (from chlorofluorocarbons, CFCs, curbed by the 1987 Montreal Protocol) ALSO cooled the lower stratosphere between 1979–2000; upper-stratospheric cooling continues even as ozone recovers, isolating CO₂’s direct radiative cooling.',
     quizTitle: 'Check Your Attribution Logic',
     quizPrompt: 'Satellites observe that Earth’s lower atmosphere (troposphere) is warming while its upper atmosphere (stratosphere) is cooling, and nighttime lows are warming slightly faster than daytime highs.',
     quizQuestion: 'Why does that vertical pattern rule out an increase in sunlight as the primary driver?',
@@ -557,7 +558,7 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
         label: 'Extra incoming sunlight would warm BOTH upper and lower layers (and mainly daytime highs), whereas greenhouse gases trap outgoing thermal heat low—warming the bottom while cooling the top',
         isCorrect: true,
         feedback:
-          'Bullseye! Vertical opposite-sign fingerprints separate greenhouse trapping from solar output cleanly—backed independently by flat satellite TSI records.',
+          'Bullseye! Vertical opposite-sign fingerprints separate greenhouse trapping from solar output cleanly—backed independently by flat satellite Total Solar Irradiance (TSI) records.',
       },
       {
         id: 'b',
@@ -576,12 +577,12 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Satellite Infrared Spectroscopy, Solar Radiometry & Radiosondes',
+      dataLabel: 'Satellite Infrared Spectroscopy, Solar Radiometry & Weather Balloons (Radiosondes)',
       whatItEstablishes:
-        'Tropospheric warming paired with stratospheric cooling, direct 15-μm outgoing-infrared reductions, and flat post-1978 solar irradiance firmly attribute modern warming to anthropogenic greenhouse gases.',
+        'Tropospheric warming paired with stratospheric cooling, direct 15-micrometer outgoing-infrared reductions, and flat post-1978 solar irradiance firmly attribute modern warming to human-emitted greenhouse gases.',
       datingMethod: 'Continuous global instrumental records (1880–present) and satellite radiometry (1978–present).',
       whatRemainsUncertain:
-        'Exact cloud-feedback sensitivity (ECS 2.5–4.0 °C likely range), regional precipitation extremes, and long-term West Antarctic ice-sheet instability thresholds.',
+        'Exact cloud-feedback sensitivity (Equilibrium Climate Sensitivity, 2.5–4.0 °C likely warming per CO₂ doubling), regional precipitation extremes, and long-term West Antarctic ice-sheet instability thresholds.',
       sources: [
         {
           citation: 'IPCC Sixth Assessment Report (AR6, 2021), Working Group I: Human Influence on the Climate System',
@@ -634,9 +635,9 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
     investigateWidget: {
       type: 'bh-evidence-lab',
       specimenKind: 'keeling-ice-core',
-      specimenLabel: 'Global Reactive Nitrogen Budget & δ¹⁵N Lake/Coastal Records',
+      specimenLabel: 'Global Reactive Nitrogen Budget & Nitrogen Isotope (δ¹⁵N) Records',
       dataKind: 'direct-measurement',
-      visualCaption: 'Industrial Haber–Bosch synthesis (~120 Tg N/yr) doubled Earth’s terrestrial reactive nitrogen flow—feeding billions while leaking nitrate into rivers and coastal waters.',
+      visualCaption: 'Industrial Haber–Bosch synthesis (~120 million metric tons, or teragrams, of nitrogen per year) doubled Earth’s terrestrial reactive nitrogen flow—feeding billions while leaking nitrate into rivers and coastal waters.',
       initialObservation:
         'Global crop yields tripled after 1950 while human population rose from 2.5 to >8 billion—accompanied by seasonal low-oxygen blooms at major agricultural river deltas.',
       hypotheses: [
@@ -662,10 +663,10 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
         },
         {
           id: 'river-nitrate-d15n',
-          label: 'USGS River Nitrate Gauges + Sediment Core Diatom & δ¹⁵N Records (1900–Present)',
+          label: 'U.S. Geological Survey (USGS) River Nitrate Gauges + Sediment Core Diatom & δ¹⁵N Records (1900–Present)',
           sourceType: 'direct-measurement',
-          datingMethod: 'Continuous river nutrient gauges + ²¹⁰Pb-dated coastal sediment cores (Rabalais et al.)',
-          summary: 'Mississippi River nitrate flux tripled between 1955 and 1985 right alongside Midwest Haber–Bosch fertilizer application; coastal dead-zone area tracks spring river nitrate load year by year, and ²¹⁰Pb-dated seafloor mud cores prove severe recurring hypoxia emerged only after mid-20th-century synthetic fertilization!',
+          datingMethod: 'Continuous river nutrient gauges + lead-210 (²¹⁰Pb)-dated coastal sediment cores (Rabalais et al.)',
+          summary: 'Mississippi River nitrate flux tripled between 1955 and 1985 right alongside Midwest Haber–Bosch fertilizer application; coastal dead-zone area tracks spring river nitrate load year by year, and lead-210 (²¹⁰Pb)-dated seafloor mud cores prove severe recurring hypoxia emerged only after mid-20th-century synthetic fertilization!',
           finding: 'Decisive! Synthetic nitrogen simultaneously enabled modern food abundance for ~4 billion people AND doubled reactive nitrogen flows across Earth’s rivers and coasts.',
           discriminates: true,
           supportsHypothesisId: 'haber-bosch-runoff',
@@ -677,14 +678,14 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
     explainTitle: 'Humanity as a Geological & Biogeochemical Force',
     explainPrompt:
       'In 1909–1913, Fritz Haber and Carl Bosch used high pressure (~200 atm), high heat (~450 °C), and iron catalysts to crack atmospheric N₂ into liquid ammonia (NH₃). Vaclav Smil calculated that without Haber–Bosch nitrogen, roughly half of today’s global population could not be fed on existing cropland! Yet because ~40–50% of applied fertilizer leaks into waterways and air (as N₂O), managing nitrogen precision is one of the defining engineering challenges of the 21st century.',
-    formulaEquation: 'N₂(g) + 3 H₂(g)  ⇌  2 NH₃(g)   (Iron Catalyst, ~450 °C, ~200 atm · ~120 Tg N / yr globally)',
+    formulaEquation: 'N₂(g) + 3 H₂(g)  ⇌  2 NH₃(g)   (Iron Catalyst, ~450 °C, ~200 atm · ~120 million metric tons N / yr)',
     formulaCaption: 'One industrial chemical reaction now rivals all natural terrestrial nitrogen-fixing bacteria on planet Earth.',
     workedExample: {
       title: 'Worked Example: Tracing Nitrogen Atoms Inside Your Own Body',
       problem: 'Every protein and DNA base contains nitrogen. If roughly 50% of nitrogen entering global food crops today comes from Haber–Bosch factories, what does that imply about an average person alive today?',
       steps: [
         {
-          expression: 'Natural biological fixation (~100 Tg N/yr on land) + Haber–Bosch (~120 Tg N/yr)',
+          expression: 'Natural biological fixation (~100 million tons N/yr on land) + Haber–Bosch (~120 million tons N/yr)',
           explanation: 'Industrial chemistry now supplies roughly half of the bioavailable nitrogen entering human food webs.',
         },
         {
@@ -695,7 +696,7 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
       takeaway: 'Modern Earth-system choices are rarely "good vs. bad"—they are high-stakes engineering trade-offs we can measure and improve.',
     },
     professorNoteTitle: 'The Anthropocene Concept & Stratigraphic Markers',
-    professorNoteFormula: 'Anthropocene Proxies: δ¹⁵N Shifts + ¹⁴C/²³⁹Pu Fallout + Fly Ash + Plastics + Concrete',
+    professorNoteFormula: 'Anthropocene Proxies: Nitrogen Isotopes (δ¹⁵N) + ¹⁴C/²³⁹Pu Fallout + Fly Ash + Plastics + Concrete',
     professorNoteBody:
       'Because humans now move more sediment than all rivers, double reactive nitrogen, and reshape atmospheric CO₂, geologists actively debated formalizing a new "Anthropocene" epoch starting around ~1950 CE ("The Great Acceleration"). In 2024, the International Union of Geological Sciences (IUGS) voted NOT to adopt it as a formal geological epoch on the official chronostratigraphic chart—arguing human planetary transformation is a diachronous *event* stretching from early agriculture and 1492 through industrialization rather than one sharp 1952 golden-spike horizon. Both camps agree completely on the scale of modern human planetary impact!',
     professorNoteValidity:
@@ -723,17 +724,17 @@ export const BH_MODULE_8_LESSONS: Lesson[] = [
         label: 'Nitrogen runoff has zero measurable effect on rivers or coastal waters',
         isCorrect: false,
         feedback:
-          'USGS gauges and ²¹⁰Pb-dated coastal sediment cores directly tie surging spring river nitrate to seasonal coastal hypoxia.',
+          'U.S. Geological Survey (USGS) gauges and lead-210 (²¹⁰Pb)-dated coastal sediment cores directly tie surging spring river nitrate to seasonal coastal hypoxia.',
       },
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'USGS Nutrient Gauges, ²¹⁰Pb Sediment Cores & FAO Agricultural Balances',
+      dataLabel: 'U.S. Geological Survey River Gauges, Lead-210 Sediment Cores & UN Food/Agriculture Balances',
       whatItEstablishes:
-        'Haber–Bosch ammonia synthesis (~120 Tg N/yr) now feeds roughly half of humanity while doubling terrestrial reactive nitrogen flows and driving seasonal coastal hypoxia where runoff concentrates.',
-      datingMethod: '²¹⁰Pb-dated marine/lake sediment cores (1900–present) & continuous USGS/NOAA water-quality monitoring.',
+        'Haber–Bosch ammonia synthesis (~120 million metric tons of nitrogen per year) now feeds roughly half of humanity while doubling terrestrial reactive nitrogen flows and driving seasonal coastal low-oxygen dead zones where runoff concentrates.',
+      datingMethod: '{{term:radiometric-dating|Lead-210 (²¹⁰Pb)-dated}} marine/lake sediment cores (1900–present) & continuous U.S. Geological Survey and NOAA water-quality monitoring.',
       whatRemainsUncertain:
-        'Whether "Anthropocene" should remain an informal planetary event or ever receive formal stratigraphic status (voted down as a formal epoch by IUGS in 2024).',
+        'Whether "Anthropocene" should remain an informal planetary event or ever receive formal stratigraphic status (voted down as a formal epoch by the International Union of Geological Sciences in 2024).',
       sources: [
         {
           citation: 'Erisman, J. W. et al. (2008), How a century of ammonia synthesis changed the world',

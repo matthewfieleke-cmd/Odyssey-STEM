@@ -23,9 +23,9 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
     ],
     investigateTitle: 'Inspect Four Living Cells Side by Side',
     investigatePrompt:
-      'Tap each specimen in this {{term:cell-architecture|cell comparison}} before learning textbook labels. Notice what every organism needs to keep its internal {{term:dna|DNA}} and protein-making machinery separate from outside water.',
+      'Tap each cell card in this {{term:cell-architecture|cell comparison}} and apply our **four microscope checks**—size scale, nucleus, chloroplasts, and outer cell wall—while spotting shared {{term:dna|DNA}} and {{term:ribosome|ribosomes}} (tiny protein-making builders).',
     investigateCallout:
-      'Every living cell—whether a 2 µm bacterium or a 50 µm maple leaf cell—wraps itself in an oily {{term:cell-membrane-osmosis|plasma membrane}} and builds proteins on ribosomes.',
+      'Every living cell—whether a 2 µm bacterium or a 50 µm maple leaf cell—wraps itself in an oily {{term:cell-membrane-osmosis|plasma membrane}} and builds proteins on {{term:ribosome|ribosomes}}.',
     investigateWidget: {
       type: 'bio-specimen-lab',
       visualKind: 'cell-comparison-svg',
@@ -39,8 +39,8 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
           label: 'Bacterium (E. coli)',
           xPct: 14,
           yPct: 50,
-          scaleNote: '~2 µm long · prokaryotic',
-          observation: 'Single circular DNA chromosome floats in the cytoplasm with no nucleus; outer peptidoglycan wall wraps the plasma membrane.',
+          scaleNote: '~2 µm long · prokaryote',
+          observation: 'Single circular DNA loop and protein-building ribosomes float freely in watery cytoplasm with no nucleus; a peptidoglycan mesh wall wraps the plasma membrane.',
           biologicalRole: 'Tiny volume lets nutrients diffuse end-to-end in milliseconds and divide every ~20 minutes.',
         },
         {
@@ -49,7 +49,7 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
           xPct: 37,
           yPct: 50,
           scaleNote: '~6–8 µm wide · fungal eukaryote',
-          observation: 'Membrane-bound nucleus holds linear chromosomes; tough chitin cell wall surrounds the plasma membrane.',
+          observation: 'Membrane-bound nucleus holds DNA alongside ribosomes and mitochondria; a tough chitin cell wall surrounds the plasma membrane, with zero chloroplasts.',
           biologicalRole: 'Single-celled fungus that absorbs dissolved sugars and ferments them into CO₂ and ethanol.',
         },
         {
@@ -58,8 +58,8 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
           xPct: 60,
           yPct: 50,
           scaleNote: '~50 µm wide · plant eukaryote',
-          observation: 'Rigid cellulose wall encloses a large central water vacuole and green double-membraned chloroplasts.',
-          biologicalRole: 'Box-like wall resists internal water pressure so leaves stay firm without bones.',
+          observation: 'Rigid cellulose cell wall encloses a large central water vacuole, nucleus, ribosomes, mitochondria, and green double-membraned chloroplasts.',
+          biologicalRole: 'Box-like cellulose wall resists internal water pressure so leaves stay firm without bones.',
         },
         {
           id: 'animal',
@@ -67,16 +67,16 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
           xPct: 84,
           yPct: 50,
           scaleNote: '~25 µm wide · animal eukaryote',
-          observation: 'Flexible plasma membrane with no outer wall; prominent nucleus and abundant mitochondria.',
+          observation: 'Flexible plasma membrane with NO rigid outer wall; prominent nucleus, folded membranes studded with ribosomes, and abundant mitochondria.',
           biologicalRole: 'Lack of a rigid wall lets animal cells flex, crawl, and contract as muscle.',
         },
       ],
       analogyLimit:
         'A cell is often called a "tiny factory," but unlike a factory run by a central manager, cell parts self-assemble through local chemical attraction and thermal collisions.',
     },
-    explainTitle: 'The Shared Boundary That Makes Life Possible',
+    explainTitle: 'Shared Toolkit & Four Quick Microscope Checks',
     explainPrompt:
-      'Once you spot the repeating membrane, DNA, and ribosomes across all four lineages, the split between {{term:cell-architecture|prokaryotes and eukaryotes}} comes down to size scale and internal rooms.',
+      'All four kingdoms share a plasma membrane, DNA, watery cytoplasm, and {{term:ribosome|ribosomes}} (protein builders). To tell kingdoms apart under a microscope, run **four quick checks**: (1) **size scale** (~2 µm prokaryote vs. ~8–50 µm {{term:cell-architecture|eukaryote}}), (2) **nucleus**, (3) **green chloroplasts**, and (4) **cell wall** (peptidoglycan, chitin, cellulose, or none).',
     formulaEquation: 'Volume Ratio = (D_large / D_small)³',
     formulaCaption: 'Because volume grows with the cube of diameter, a cell that is 4× wider holds 4³ = 64× more {{term:cell-architecture|cytoplasm}}.',
     workedExample: {
@@ -91,7 +91,7 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
     professorNoteTitle: 'Universal Core vs. Kingdom Walls',
     professorNoteFormula: 'V_sphere = (4/3)πr³',
     professorNoteBody:
-      'Cell theory rests on two foundational discoveries: every living thing is built of one or more cells, and every cell comes from an existing cell dividing. Because lipid bilayers, double-stranded DNA, RNA, and ribosomes appear in Bacteria, Archaea, and Eukarya alike, biologists conclude that the Last Universal Common Ancestor (LUCA) already used this core toolkit over 3.5 billion years ago.',
+      'Cell theory rests on two foundational discoveries: every living thing is built of one or more cells, and every cell comes from an existing cell dividing. Because lipid bilayers, double-stranded DNA, RNA, and protein-building {{term:ribosome|ribosomes}} appear in Bacteria, Archaea, and Eukarya alike, biologists conclude that the Last Universal Common Ancestor (LUCA) already used this core toolkit over 3.5 billion years ago.',
     professorNoteValidity:
       'Scope note: rare giant bacteria (up to 1 cm) and multinucleate fungal hyphae or muscle fibers bend the simple "one tiny room = one nucleus" rule.',
     practiceTitle: 'Scale Up From Bacterium to Yeast',
@@ -110,20 +110,20 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
       ],
     },
     quizTitle: 'Identify an Unknown Pond Specimen',
-    quizPrompt: 'A drop of pond water at 400× reveals a 40 µm cell with a rigid outer wall, a clear nucleus, and zero green chloroplasts.',
-    quizQuestion: 'Which organism best matches all three observations?',
+    quizPrompt: 'Use all four microscope checks on a drop of pond water at 400×: a 40 µm cell with a clear nucleus, zero green chloroplasts, and a rigid outer cell wall.',
+    quizQuestion: 'Which organism best matches all four checks (size scale, nucleus, chloroplasts, and cell wall)?',
     quizOptions: [
       {
         id: 'bact',
         label: 'A photosynthetic bacterium',
         isCorrect: false,
-        feedback: 'Bacteria have no membrane-bound nucleus, and photosynthetic cyanobacteria carry green chlorophyll pigments.',
+        feedback: 'Bacteria are tiny (~1–5 µm) with no membrane-bound nucleus, and photosynthetic cyanobacteria carry green chlorophyll pigments.',
       },
       {
         id: 'fungus',
         label: 'A fungal cell (such as a mold or yeast cell)',
         isCorrect: true,
-        feedback: 'Correct! Fungi are eukaryotes with a true nucleus and a tough chitin cell wall, but zero chloroplasts because they absorb food externally.',
+        feedback: 'Correct! Large eukaryotic size (40 µm), a true nucleus, zero chloroplasts, and a tough chitin cell wall nail a fungal cell.',
       },
       {
         id: 'animal',
@@ -141,7 +141,7 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
     howWeKnow: {
       dataKind: 'scientific-reconstruction',
       dataLabel: 'Light & Electron Microscopy Synthesis',
-      whatItEstablishes: 'Optical and electron micrographs establish that all cellular life uses ~5–8 nm lipid membranes and ~20–30 nm ribosomes, while cell wall chemistry differs by kingdom.',
+      whatItEstablishes: 'Optical and electron micrographs establish that all cellular life uses ~5–8 nanometer (billionth-of-a-meter) lipid membranes and ~20–30 nm protein-building {{term:ribosome|ribosomes}}, while cell wall chemistry differs by kingdom.',
       whatRemainsUncertain: 'How the very first lipid membranes and genetic polymers coupled together on early Earth remains an active origins-of-life investigation.',
       analogyLimit: 'Calling a plasma membrane a "brick wall" hides its fluid nature—phospholipids drift sideways millions of times per second while protein channels gate ions.',
       sources: [
@@ -210,7 +210,7 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
     },
     explainTitle: 'Biogenesis & the Law of Single-Variable Control',
     explainPrompt:
-      'Cell theory’s third pillar—*Omnis cellula e cellula* ("every cell arises from a preexisting cell")—translates directly into binary division math: every generation time `g`, each living parent cell splits into two across `n = t / g` doublings.',
+      'Cell theory’s third pillar—**biogenesis** (*Omnis cellula e cellula*, "every cell arises from a preexisting cell")—translates directly into binary division math: every generation time `g`, each living parent cell splits into two across `n = t / g` doublings.',
     formulaEquation: 'N(t) = N₀ · 2ⁿ   (n = t / g;  when N₀ = 0,  N(t) = 0 forever!)',
     formulaCaption:
       '`N₀` is initial living seed cells per mL and `n = t / g` is the number of generations. Fresh oxygen cannot create `N₀ ≥ 1` out of `0`!',
@@ -236,7 +236,7 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
     professorNoteBody:
       'Economic crisis propelled Pasteur’s basic science: Emperor Napoleon III asked Pasteur to rescue French wine exports turning sour in barrels, while pebrine disease devastated southern France’s silkworms. Once Pasteur proved spoilage and fermentation come from airborne microbes rather than spontaneous chemistry, he invented gentle heat pasteurization (55–60 °C) and inspired British surgeon Joseph Lister (1867) to sterilize surgical instruments and bandages with carbolic acid—slashing hospital ward mortality!',
     professorNoteValidity:
-      'Important nuance discovered later by John Tyndall (1876): heat-resistant bacterial endospores (Bacillus) in hay infusions can survive a brief 100 °C boil, requiring 121 °C pressurized autoclaving for complete sterilization.',
+      'Important nuance discovered later by John Tyndall (1876): heat-resistant bacterial endospores (tough resting shells in *Bacillus*) in hay infusions can survive a brief 100 °C boil, requiring 121 °C pressurized autoclaving for complete sterilization.',
     practiceTitle: 'Your Turn: Calculate Microbial Doubling After Snapping the Swan-Neck',
     practicePrompt:
       'A boiled swan-neck flask remains at `0 cells/mL` for weeks. You snap off the glass S-neck so airborne dust seeds the broth with `N₀ = 10 cells/mL`. If the bacteria double once every hour (`g = 1 hr`), how many **cells per mL** are present after `5 hours` (`5` doublings)?',
@@ -281,10 +281,10 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
       },
       {
         id: 'disproves-early-earth',
-        label: 'It proved life could never emerge from non-living prebiotic chemistry even over 500 million years on early anoxic Earth',
+        label: 'It proved life could never emerge from non-living prebiotic chemistry even over 500 million years on early oxygen-free Earth',
         isCorrect: false,
         feedback:
-          'Pasteur refuted rapid spontaneous generation of modern complex microbes in soup over days—not gradual prebiotic chemical evolution over geological eons on early Earth!',
+          'Pasteur refuted rapid spontaneous generation of modern complex microbes in soup over days—not gradual prebiotic chemical evolution over hundreds of millions of years on early Earth!',
       },
       {
         id: 'kills-viruses-vacuum',
@@ -298,11 +298,11 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
       dataKind: 'archival-record',
       dataLabel: 'Pasteur’s 1861 Mémoire & Surviving Sterile Swan-Neck Flasks (Institut Pasteur)',
       whatItEstablishes:
-        'Pasteur’s 1861 controlled series (Paris Courtyard vs. Montanvert Alpine Glacier flasks) proved airborne microbial distribution varies with dust load and established biogenesis.',
+        'Pasteur’s 1861 controlled series (Paris Courtyard vs. Montanvert Alpine Glacier flasks) proved airborne microbial distribution varies with dust load and established biogenesis (cells arise only from living cells).',
       whatRemainsUncertain:
         'How prebiotic RNA, peptides, and lipid protocells first crossed the threshold into Darwinian replication ~4 billion years ago remains science’s deepest origins frontier.',
       analogyLimit:
-        'Biogenesis ("cells only from cells today") governs modern ecosystems and sterile medicine, whereas abiogenesis investigates 10⁸-year prebiotic chemistry on an oxygen-free early Earth devoid of competing microbes.',
+        'Biogenesis ("cells only from cells today") governs modern ecosystems and sterile medicine, whereas abiogenesis (life’s earliest chemical origin) investigates hundred-million-year prebiotic chemistry on an oxygen-free early Earth devoid of competing microbes.',
       sources: [
         {
           citation: 'Pasteur, L. (1861). Mémoire sur les corpuscules organisés qui existent dans l’atmosphère: Examen de la doctrine des générations spontanées.',
@@ -586,7 +586,7 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
         },
       ],
       analogyLimit:
-        'Real cells rarely stay plain cubes—neurons stretch into thin wires, red blood cells flatten into discs, and intestinal cells sprout thousands of finger-like microvilli.',
+        'Real cells rarely stay plain cubes—neurons stretch into thin wires, red blood cells flatten into discs, and intestinal cells sprout thousands of tiny finger-like folds (microvilli).',
     },
     explainTitle: 'The Square–Cube Law and Folded Membranes',
     explainPrompt:
@@ -605,7 +605,7 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
     professorNoteTitle: 'Why Organelles Pack Folded Sheets Inside',
     professorNoteFormula: 't_diffusion ≈ x² / (2D)',
     professorNoteBody:
-      'Fick’s diffusion law shows that nutrient delivery depends on membrane area and short travel paths. Eukaryotic cells beat their smaller outer SA/V ratio by packing huge folded membrane sheets indoors—mitochondrial cristae, chloroplast thylakoids, and endoplasmic reticulum—while protein motors carry cargo actively along internal cytoskeleton tracks.',
+      'Fick’s diffusion law shows that nutrient delivery depends on membrane area and short travel paths. Eukaryotic cells beat their smaller outer SA/V ratio by packing huge folded membrane sheets indoors—mitochondrial folds (cristae), chloroplast light-catching discs (thylakoids), and endoplasmic reticulum—while protein motors carry cargo actively along internal protein tracks (the cytoskeleton).',
     professorNoteValidity:
       'Applies to passive random-walk diffusion; active cytoplasmic streaming in plant cells and blood circulation bypass the x² delay.',
     practiceTitle: 'Compute the SA:V Ratio of a 3 µm Cube Cell',
@@ -704,7 +704,7 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
       'When two stories both fit one snapshot, change the suspected cause: raising outside salt shrinks the inward water leak and immediately slows an osmotic pump!',
     investigateWidget: {
       type: 'bio-specimen-lab',
-      visualKind: 'cell-comparison-svg',
+      visualKind: 'paramecium-svg',
       specimenTitle: 'Freshwater Paramecium Osmoregulation Puzzle',
       dataKind: 'direct-measurement',
       scaleLabel: '400× Pond Micrograph · ~200 µm Single-Celled Eukaryote',
@@ -713,8 +713,8 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
         {
           id: 'wall-free',
           label: 'Flexible Membrane (No Wall)',
-          xPct: 84,
-          yPct: 48,
+          xPct: 85,
+          yPct: 27,
           scaleNote: 'No cellulose or chitin box',
           observation: 'Bends smoothly past pond debris with no rigid outer wall to resist swelling.',
           biologicalRole: 'Without an active water exit, inward osmosis would rupture the membrane in minutes.',
@@ -722,8 +722,8 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
         {
           id: 'pulse',
           label: 'Pulsing Contractile Vacuole',
-          xPct: 60,
-          yPct: 54,
+          xPct: 14,
+          yPct: 68,
           scaleNote: 'Contracts ~7.5 times/min in pond water',
           observation: 'Radial canals fill a clear sphere that snaps shut against the membrane pore.',
           biologicalRole: 'Either bails out leaking pond water OR circulates internal nutrients.',
@@ -784,10 +784,10 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
     explainPrompt:
       'Strong experimental design asks where two plausible ideas disagree: lowering the osmotic gap between pond and cytoplasm immediately cuts the workload on an active water-bailing organelle.',
     formulaEquation: 'Steady Volume: Water In (osmosis) = Water Expelled (rate × drop volume)',
-    formulaCaption: 'In dilute pond water, a *Paramecium* bails out a volume of water equal to its entire body roughly every 15 minutes using {{term:enzyme-atp|ATP}}.',
+    formulaCaption: 'In dilute pond water, a *Paramecium* bails out a volume of water equal to its entire body roughly every 15 minutes using {{term:enzyme-atp|ATP}} (the cell’s chemical energy fuel).',
     workedExample: {
       title: 'Comparing Pond Water vs. Brackish Water Pumping',
-      problem: 'A Paramecium contracts its vacuole 7.6 times/min in pond water and 1.9 times/min in mildly salty 40 mM NaCl. By what factor did its water-bailing rate drop?',
+      problem: 'A Paramecium contracts its vacuole 7.6 times/min in pond water and 1.9 times/min in mildly salty 40 millimolar (mM) NaCl. By what factor did its water-bailing rate drop?',
       steps: [
         { expression: 'Ratio = 7.6 / 1.9 = 4.0× slower', explanation: 'Divide pond rate by brackish rate.' },
         { expression: 'Smaller salt gap → 4× less inward osmosis → 4× less ATP spent bailing', explanation: 'Directly links pumping effort to osmotic water entry.' },
@@ -937,8 +937,8 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
           label: 'Pectin Wall Junction',
           xPct: 76,
           yPct: 28,
-          scaleNote: 'Middle lamella glues neighbor walls',
-          observation: 'Neighboring pressurized boxes lock tightly together.',
+          scaleNote: 'Sticky pectin layer glues neighbor walls',
+          observation: 'Neighboring pressurized boxes lock tightly together via a sticky pectin layer (middle lamella).',
           biologicalRole: 'Turns millions of tiny water balloons into one stiff, snappy leaf stalk.',
         },
       ],
@@ -1013,7 +1013,7 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
     howWeKnow: {
       dataKind: 'direct-measurement',
       dataLabel: 'Brightfield Microscopy & Cell Pressure Probes',
-      whatItEstablishes: 'Micro-capillary pressure probes inserted into single leaf cells measure +0.5 to +1.0 MPa turgor in crisp leaves and 0 MPa after freeze-thaw membrane rupture.',
+      whatItEstablishes: 'Micro-capillary pressure probes inserted into single leaf cells measure +0.5 to +1.0 MPa (~5–10 atmospheres) of internal turgor in crisp leaves and 0 after freeze-thaw membrane rupture.',
       whatRemainsUncertain: 'How stretch receptors in plant membranes trigger rapid drought-defense genes is still being mapped.',
       analogyLimit: '2D micrographs look like flat bricks, whereas real leaf cells are 3D pillows surrounded by air channels for gas diffusion.',
       sources: [
@@ -1045,53 +1045,53 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
     difficulty: 'Intermediate',
     standardsTag: 'NGSS HS-LS1-2 · Endosymbiosis & Organelle Evolution',
     centralQuestion: 'Why do mitochondria and chloroplasts carry their own circular bacterial DNA, bacterial-sized ribosomes, and double membranes inside your cells and plant cells?',
-    interactionSummary: 'Inspect organelle clues across prokaryotic, plant, and animal cells to trace the evolutionary partnership of endosymbiosis.',
+    interactionSummary: 'Inspect organelle clues across free-living bacteria, mitochondria, and chloroplasts to trace the evolutionary partnership of endosymbiosis.',
     observableOutcome: 'Explain the structural and genetic evidence that mitochondria and chloroplasts evolved from engulfed bacteria via endosymbiosis.',
     prerequisiteIds: ['bio-c-1-1', 'bio-c-1-5'],
     prerequisites: ['Prokaryotic vs. eukaryotic cells (B1.1) and leaf chloroplasts (B1.5)'],
     learningObjectives: [
-      'List four lines of evidence for endosymbiosis: double membranes, circular DNA, 70S ribosomes, and binary-fission division',
+      'List four lines of evidence for endosymbiosis: double membranes, circular DNA, bacterial-sized (70S) ribosomes, and pinching division (binary fission)',
       'Explain why animals AND plants have mitochondria (early engulfment) while only algae and plants added chloroplasts later',
-      'Compare aerobic energy yield with mitochondria against anaerobic glycolysis alone',
+      'Compare oxygen-powered ATP yield with mitochondria against oxygen-free sugar splitting (glycolysis) alone',
     ],
     investigateTitle: 'Spot the Bacterial Fingerprints Inside Eukaryotes',
     investigatePrompt:
-      'Tap the bacterial, plant, and animal cells below to hunt for clues of {{term:endosymbiosis|endosymbiosis}}. Why do mitochondria and chloroplasts divide on their own like tiny {{term:cell-architecture|bacteria}} living indoors?',
+      'Tap each card below to compare a free-living bacterium against a mitochondrion and a chloroplast for clues of {{term:endosymbiosis|endosymbiosis}}. Why do both organelles divide on their own and build proteins on bacterial-sized {{term:ribosome|ribosomes}}?',
     investigateCallout:
       'Over 1.5 billion years ago, an ancestral host cell swallowed an oxygen-breathing bacterium without digesting it—gaining a 15× jump in {{term:enzyme-atp|ATP}} yield!',
     investigateWidget: {
       type: 'bio-specimen-lab',
-      visualKind: 'cell-comparison-svg',
-      specimenTitle: 'Clues to Endosymbiosis Across Bacteria, Plants & Animals',
+      visualKind: 'endosymbiosis-svg',
+      specimenTitle: 'Clues to Endosymbiosis: Bacteria, Mitochondria & Chloroplasts',
       dataKind: 'scientific-reconstruction',
       scaleLabel: 'Organelle Scale: ~1–6 µm (Same size as free-living bacteria!)',
-      caption: 'Comparing free-living bacteria with the mitochondria and chloroplasts inside plant and animal cells.',
+      caption: 'Comparing free-living bacteria with the double-membraned mitochondria and chloroplasts inside eukaryotic cells.',
       hotspots: [
         {
           id: 'free-bact',
           label: 'Free-Living Ancestor Clue',
-          xPct: 14,
+          xPct: 17,
           yPct: 50,
           scaleNote: '~2 µm · circular DNA · 70S ribosomes',
-          observation: 'Alphaproteobacteria and cyanobacteria carry naked circular DNA rings, 70S ribosomes, and divide by pinching in two.',
+          observation: 'Free-living bacteria carry naked circular DNA rings, smaller bacterial-sized (70S) protein-building ribosomes, and divide by pinching in two (binary fission).',
           biologicalRole: 'Matches the exact size, ribosome type, and DNA ring still found inside mitochondria and chloroplasts today!',
         },
         {
           id: 'mito-both',
           label: 'Mitochondria (Animals & Plants)',
-          xPct: 84,
+          xPct: 50,
           yPct: 50,
           scaleNote: '~2 µm · double membrane · own DNA',
-          observation: 'Present in yeast, maple leaves, AND robins: inner membrane matches bacterial lipids while outer membrane came from the host wrapper.',
+          observation: 'Present in yeast, maple leaves, AND robins: the inner folded membrane matches bacterial lipids while the outer membrane came from the host wrapper.',
           biologicalRole: 'Shows mitochondria joined FIRST, before fungi, plants, and animals split apart.',
         },
         {
           id: 'chloro-plant',
           label: 'Chloroplasts (Plants & Algae)',
-          xPct: 60,
+          xPct: 83,
           yPct: 50,
           scaleNote: '~5 µm · cyanobacterial DNA match',
-          observation: 'Double-membraned solar organelles whose circular DNA groups directly inside photosynthetic cyanobacteria.',
+          observation: 'Double-membraned solar organelles with stacked light-catching discs whose circular DNA groups directly inside photosynthetic cyanobacteria.',
           biologicalRole: 'Joined LATER in a lineage that already had mitochondria—giving plants BOTH organelles!',
         },
       ],
@@ -1113,11 +1113,11 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
       takeaway: 'Every breath of oxygen you take feeds ancient bacterial partners humming inside trillions of your cells.',
     },
     professorNoteTitle: 'How DNA Sequencing Sealed the Case',
-    professorNoteFormula: '70S Organelle Ribosomes ≠ 80S Cytosol Ribosomes',
+    professorNoteFormula: '70S Organelle Ribosomes (smaller) ≠ 80S Cytosol Ribosomes (larger)',
     professorNoteBody:
-      'Beyond double membranes and ~2 µm size, molecular genetics clinched endosymbiosis: mitochondria and chloroplasts replicate by bacterial-style pinching, carry circular DNA without histone spools, and build proteins on bacterial-sized 70S ribosomes (even sensitive to antibiotics that leave 80S host ribosomes untouched). DNA trees place mitochondria inside Alphaproteobacteria and chloroplasts inside Cyanobacteria.',
+      'Beyond double membranes and ~2 µm size, molecular genetics clinched endosymbiosis: mitochondria and chloroplasts replicate by bacterial-style pinching (binary fission), carry circular DNA without protein packaging spools (histones), and build proteins on smaller bacterial-sized 70S {{term:ribosome|ribosomes}}—even sensitive to antibiotics that leave larger 80S host ribosomes untouched! DNA family trees place mitochondria inside Alphaproteobacteria and chloroplasts inside Cyanobacteria.',
     professorNoteValidity:
-      'Over evolutionary time, ~95% of ancestral endosymbiont genes transferred to the host nucleus, leaving compact organelle genomes of ~16–160 kb.',
+      'Over evolutionary time, ~95% of ancestral endosymbiont genes transferred to the host nucleus, leaving compact organelle genomes of ~16,000–160,000 DNA letters (16–160 kb).',
     practiceTitle: 'Compare Energy Yield After the Mitochondrial Merger',
     practicePrompt:
       'Splitting one glucose molecule without oxygen in the cytosol yields just `2 ATP`, whereas passing its products into oxygen-breathing mitochondria yields roughly `30 ATP`. How many **times more ATP** per glucose did the cell gain from its mitochondrial partner?',
@@ -1163,8 +1163,8 @@ export const MODULE_1_CELLS_MEMBRANES: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Phylogenomics & Cryo-Electron Microscopy',
-      whatItEstablishes: 'Ribosomal RNA sequencing (Woese, Gray, Doolittle) and electron microscopy prove mitochondria and chloroplasts are domesticated bacteria.',
+      dataLabel: 'DNA Family Trees (Phylogenomics) & Cryo-Electron Microscopy',
+      whatItEstablishes: 'Sequencing {{term:ribosome|ribosomal}} RNA genes (Woese, Gray, Doolittle) and high-resolution electron microscopy prove mitochondria and chloroplasts are domesticated bacteria.',
       whatRemainsUncertain: 'Whether the host cell was already a complex archaeon before or during mitochondrial entry remains actively researched via deep-sea Asgard archaea.',
       analogyLimit: 'Calling mitochondria "roommates" understates their integration—neither human cells nor their mitochondria can survive independently today.',
       sources: [

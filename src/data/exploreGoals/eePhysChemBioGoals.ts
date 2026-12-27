@@ -320,7 +320,7 @@ export const EE_PHYS_CHEM_BIO_EXPLORE_GOALS: Record<string, string> = {
 
   // ── BIOLOGY (50 interactive steps) ──────────────────────────────────────────
   'bio-c-1-1-s1':
-    'Inspect bacteria, yeast, plant, and animal cells side by side to discover which core structures all life shares and which distinguish kingdoms.',
+    'Inspect bacterial, yeast, plant, and animal cells side by side using four microscope checks—size, nucleus, chloroplasts, and cell wall—to spot shared and unique parts.',
   'bio-c-1-2-s1':
     'Predict how potato cores change mass across pure water and sugar solutions, then compare replicate trials to see osmosis in action.',
   'bio-c-1-3-s1':
@@ -330,7 +330,7 @@ export const EE_PHYS_CHEM_BIO_EXPLORE_GOALS: Record<string, string> = {
   'bio-c-1-5-s1':
     'Tap all four landmarks in living Elodea leaf cells to see why green chloroplasts crowd the edges around a giant water-filled central vacuole.',
   'bio-c-1-6-s1':
-    'Compare bacterial and eukaryotic cells to hunt for double membranes and circular DNA clues that point to ancient endosymbiosis.',
+    'Compare free-living bacteria against mitochondria and chloroplasts to hunt for double membranes, circular DNA, and 70S ribosome clues of endosymbiosis.',
   'bio-c-2-1-s1':
     'Inspect enzyme catalysis and ATP coupling to see how living cells run uphill chemistry at mild body temperature without boiling.',
   'bio-c-2-2-s1':

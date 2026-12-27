@@ -25,9 +25,9 @@ export const BIG_HISTORY_EXPLORE_GOALS: Record<string, string> = {
   'bh-c-2-2-s1':
     'Weigh gravitational squeezing against nuclear fusion and uncover the neutrino and red-giant measurements that prove stars fuse elements inside.',
   'bh-c-2-3-s1':
-    'Predict where the First Stars appear on the 13.8 Gyr timeline to discover how many supernova generations recycled matter before Earth formed.',
+    'Predict where the First Stars appear on the 13.8-billion-year timeline to discover how many supernova generations recycled matter before Earth formed.',
   'bh-c-2-4-s1':
-    'Compare an ordinary explosion against a neutron-star merger to see which GW170817 infrared spectrum caught heavy elements being forged.',
+    'Compare an ordinary explosion against a neutron-star merger to see which 2017 infrared spectrum (GW170817) caught heavy elements being forged.',
   'bh-c-2-5-s1':
     'Inspect all 3 markers on a steel spoon and gold ring to trace which cosmic catastrophe forged each metal in your kitchen drawer.',
 

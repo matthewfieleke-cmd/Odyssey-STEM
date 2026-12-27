@@ -40,13 +40,13 @@ export const BioSpecimenLabWidget: React.FC<Props> = ({ config }) => {
 
   return (
     <div className="space-y-2.5" data-testid="bio-specimen-lab">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] min-w-0">
-          <Microscope className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{config.specimenTitle}</span>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-1.5 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] min-w-0 leading-snug">
+          <Microscope className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          <span>{config.specimenTitle}</span>
         </div>
         {config.hotspots.length > 0 && (
-          <span className="text-[11px] font-mono tabular-nums text-[#42586E] dark:text-[#A5B8CB] whitespace-nowrap shrink-0">
+          <span className="text-[11px] font-mono tabular-nums text-[#42586E] dark:text-[#A5B8CB] whitespace-nowrap shrink-0 mt-0.5">
             {visited.length}/{config.hotspots.length} pins
           </span>
         )}
@@ -93,11 +93,11 @@ export const BioSpecimenLabWidget: React.FC<Props> = ({ config }) => {
 
           {activeHotspot && (
             <div className="rounded-xl border border-[#DDD5C5] dark:border-[#243A52] bg-[#FCFBF7] dark:bg-[#122234] p-3 space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm font-display font-bold text-[#10253A] dark:text-[#F3EFE6] truncate">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <h4 className="text-sm font-display font-bold text-[#10253A] dark:text-[#F3EFE6] leading-snug">
                   {config.hotspots.findIndex((h) => h.id === activeHotspot.id) + 1}. {activeHotspot.label}
                 </h4>
-                <span className="text-[11px] font-mono text-[#C47A14] dark:text-[#F59E0B] whitespace-nowrap shrink-0">
+                <span className="text-[11px] font-mono text-[#C47A14] dark:text-[#F59E0B] shrink-0">
                   {activeHotspot.scaleNote}
                 </span>
               </div>

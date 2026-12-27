@@ -199,12 +199,12 @@ function mapWidgetTypeToArchetype(
     case 'cosmic-timeline':
     case 'cosmic-calendar':
     case 'bh-zoom-timeline':
-      return { archetype: 'cosmic-timeline', tag: '13.8 Gyr' };
+      return { archetype: 'cosmic-timeline', tag: '13.8B yr' };
     case 'bh-stone-step-lab':
     case 'bh-evidence-lab':
     case 'bh-notice-specimen':
     case 'bh-object-capstone':
-      return { archetype: 'earth-strata', tag: 'Δt · Ma' };
+      return { archetype: 'earth-strata', tag: 'Δt · Myr' };
 
     default:
       return fallbackForSubject(subjectId);
@@ -231,7 +231,7 @@ function fallbackForSubject(subjectId: SubjectId): {
     case 'biology':
       return { archetype: 'dna-helix', tag: 'DNA · CELL' };
     case 'bighistory':
-      return { archetype: 'cosmic-timeline', tag: '13.8 Gyr' };
+      return { archetype: 'cosmic-timeline', tag: '13.8B yr' };
   }
 }
 
@@ -338,10 +338,10 @@ function refineArchetypeByKeywords(
   // Big History deep-time & geology keywords
   if (subjectId === 'bighistory') {
     if (/\b(rock|stone|plate|strata|clay|zircon|fossil|earth|city|farm|tablet|geolog\w*)\b/.test(lower)) {
-      return { archetype: 'earth-strata', tag: '4.54 Ga' };
+      return { archetype: 'earth-strata', tag: '4.54B yr' };
     }
     if (/\b(cosmic|big bang|star|stars|supernova|calendar|redshift|microwave|deep time|universe|galaxy)\b/.test(lower)) {
-      return { archetype: 'cosmic-timeline', tag: '13.8 Gyr' };
+      return { archetype: 'cosmic-timeline', tag: '13.8B yr' };
     }
   }
 

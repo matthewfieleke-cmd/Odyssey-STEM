@@ -14,7 +14,7 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
     difficulty: 'Foundational',
     standardsTag: 'Big History · Unit 1 · Deep-Time Scales',
     centralQuestion: 'How can one timeline hold both the birth of stars and a single human lifetime without hiding either?',
-    interactionSummary: 'Zoom from 13.8 Gyr down to 100 yr, toggle linear vs. log₁₀ scale, and place Earth’s formation before revealing the dated anchor.',
+    interactionSummary: 'Zoom from 13.8 billion years down to 100 years, toggle linear vs. log₁₀ scale, and place Earth’s formation before revealing the dated anchor.',
     observableOutcome: 'Place major cosmic, planetary, and human events accurately on both linear and logarithmic scales.',
     prerequisiteIds: ['exp-bighistory-cosmic-calendar'],
     prerequisites: ['BH1.1 The Cosmic Calendar'],
@@ -25,7 +25,7 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
     ],
     investigateTitle: 'Predict First: Where Does Earth Appear on a 13.8-Billion-Year Axis?',
     investigatePrompt:
-      'Use the zoomable timeline below BEFORE reading the explanation. Slide your pin to estimate where Solar System and Earth formation sits on the 13.8 Gyr linear scale, check it against the radiometric anchor, then zoom all the way down to the 100-year band.',
+      'Use the zoomable timeline below BEFORE reading the explanation. Slide your pin to estimate where Solar System and Earth formation sits on the 13.8-billion-year linear scale, check it against the radiometric anchor, then zoom all the way down to the 100-year band.',
     investigateCallout:
       'Notice how switching from Linear to Log₁₀ stops human history from collapsing into a single pixel at the right edge.',
     investigateWidget: {
@@ -45,7 +45,7 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
       steps: [
         {
           expression: 'Fraction of cosmic time = 315,000 / 13,800,000,000 ≈ 2.28 × 10⁻⁵',
-          explanation: 'Divide our species’ age by the Planck ΛCDM age of the universe.',
+          explanation: 'Divide our species’ age by the Planck satellite’s 13.8-billion-year age of the universe.',
         },
         {
           expression: 'Width on 10,000 mm strip = 10,000 mm × 2.28 × 10⁻⁵ ≈ 0.23 mm',
@@ -54,10 +54,10 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
       ],
       takeaway: 'Linear timelines expose the vastness of pre-human time; nested zoom bands and log scales make human agency visible again.',
     },
-    professorNoteTitle: 'Matching the Right Clock to Every Era',
-    professorNoteFormula: 'Cosmic Light (13.8 Gyr) → Uranium–Lead (4.5 Gyr) → Carbon-14 (<50 kyr) → Tree Rings & Written Records',
+    professorNoteTitle: 'Matching the Right Clock — & Learning Deep-Time Shorthand',
+    professorNoteFormula: '1 kyr = 1 thousand yr (10³)  |  1 Myr = 1 million yr (10⁶)  |  1 Gyr = 1 billion yr (10⁹)',
     professorNoteBody:
-      'No single stopwatch can measure both 13.8 billion years and 100 years! Cosmologists read the age of the universe from ancient microwave light, geologists use slow uranium-to-lead radioactive clocks in meteorites and crystals, archaeologists use Carbon-14 and trapped light in buried sand grains for human sites, and historians cross-check written records with tree rings and volcanic ash layers in ice cores.',
+      'No single stopwatch can measure both 13.8 billion years and 100 years! Cosmologists read the universe’s age from ancient microwave light, geologists use slow uranium-to-lead radioactive clocks in meteorites and crystals, archaeologists use Carbon-14 and trapped light in buried sand grains for human sites, and historians cross-check written records with tree rings and ice cores. Starting in Unit 3, we also use standard {{term:deep-time-units|deep-time shorthand}}: kyr (thousand years), Myr (million years), and Gyr (billion years)—adding “ago” when naming a date in the past.',
     professorNoteValidity:
       'Clock-matching rule: Always check whether a dating tool fits the event’s age—for example, Carbon-14 decays away too completely to date anything older than ~50,000 years (so it can never date dinosaurs!).',
     quizTitle: 'Check Your Scale Sense',
@@ -69,14 +69,14 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
         label: 'About two-thirds (~67%) of cosmic history—over 9.2 billion years',
         isCorrect: true,
         feedback:
-          'Exactly right! Subtracting Earth’s 4.54 Gyr age from the 13.79 Gyr cosmic age leaves ~9.25 Gyr during which earlier generations of stars lived, died, and forged Earth’s heavy elements.',
+          'Exactly right! Subtracting Earth’s 4.54-billion-year age from the 13.79-billion-year cosmic age leaves ~9.25 billion years during which earlier generations of stars lived, died, and forged Earth’s heavy elements.',
       },
       {
         id: 'b',
         label: 'Almost none (~1%)—Earth formed right alongside the Big Bang',
         isCorrect: false,
         feedback:
-          'Check the 13.8 Gyr timeline: Earth could not form right after the Big Bang because the early universe had no silicon, oxygen, or iron until earlier stars forged them.',
+          'Check the 13.8-billion-year timeline: Earth could not form right after the Big Bang because the early universe had no silicon, oxygen, or iron until earlier stars forged them.',
       },
       {
         id: 'c',
@@ -88,22 +88,23 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Multi-Proxy Chronology (CMB + Radiometric + Archival)',
+      dataLabel: 'Cross-Checked Clocks (Big Bang Light, Radiometric Rocks & Written Records)',
       whatItEstablishes:
-        'Independent physical clocks—CMB cosmology, meteorite U–Pb isochrons, radiocarbon, and documentary records—converge on a coherent 13.79-billion-year sequence.',
-      datingMethod: 'Planck 2018 ΛCDM cosmic age (13.787 ± 0.020 Gyr) anchored alongside U–Pb radiometric ages and calibrated ¹⁴C archives.',
+        'Independent physical clocks—the {{term:cmb-radiation|Cosmic Microwave Background}}, meteorite {{term:radiometric-dating|uranium–lead rock clocks}}, radiocarbon, and documentary records—converge on a coherent 13.79-billion-year sequence.',
+      datingMethod:
+        'Planck 2018 standard Big Bang cosmology age (13.787 ± 0.020 billion years) anchored alongside {{term:radiometric-dating|uranium–lead radiometric ages}} and calibrated radiocarbon (¹⁴C) archives.',
       whatRemainsUncertain:
-        'A ~5–8% discrepancy ("Hubble tension") between early-universe CMB expansion rates and local supernova distance-ladder measurements remains an active frontier.',
+        'A ~5–8% discrepancy ("Hubble tension") between expansion rates inferred from early-universe {{term:cmb-radiation|Cosmic Microwave Background}} light and local supernova distance measurements remains an active frontier.',
       competingInterpretations: [
         {
-          claim: 'Standard ΛCDM age (~13.79 Gyr) anchored by Planck CMB spectra',
+          claim: 'Standard Big Bang cosmology age (~13.79 billion years) anchored by Planck microwave-sky maps',
           supportLevel: 'Strong consensus',
-          evidenceSummary: 'Reproduces CMB acoustic peaks, baryon acoustic oscillations, and primordial light-element abundances simultaneously.',
+          evidenceSummary: 'Reproduces Cosmic Microwave Background ripples, galaxy-spacing sound waves, and early hydrogen/helium abundances simultaneously.',
         },
         {
-          claim: 'Early dark energy or modified pre-recombination physics resolving H₀ tension',
+          claim: 'Early dark energy or revised early-universe physics resolving the Hubble expansion-rate tension',
           supportLevel: 'Active debate',
-          evidenceSummary: 'Explored to reconcile local Cepheid/supernova H₀ (~73 km/s/Mpc) with CMB H₀ (~67.4 km/s/Mpc), shifting t₀ by a few percent at most.',
+          evidenceSummary: 'Explored to reconcile nearby supernova expansion measurements (~73 km/s per 3.26 million light-years) with early-sky estimates (~67.4), shifting cosmic age by a few percent at most.',
         },
       ],
       sources: [
@@ -218,10 +219,10 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
         },
         {
           id: 'hipparcos-parallax',
-          label: 'Hipparcos / VLBA Trigonometric Parallax & Radio Astrometry',
+          label: 'Satellite & Radio-Telescope Trigonometric Parallax (Hipparcos / VLBA)',
           sourceType: 'direct-measurement',
-          datingMethod: 'Geometric baseline across Earth’s 2 AU orbit',
-          summary: 'Measured angular shifts place Betelgeuse at ~548 ly (uncertainty ~±100 ly), Rigel at ~863 ly, and the Orion Nebula at ~1,344 ly.',
+          datingMethod: 'Geometric triangle across Earth’s full 2-AU orbit around the Sun',
+          summary: 'Measured angular shifts place Betelgeuse at ~548 light-years (uncertainty ~±100 light-years), Rigel at ~863 light-years, and the Orion Nebula at ~1,344 light-years.',
           finding: 'Decisive! Parallax proves Orion’s stars are staggered across nearly 1,000 light-years of depth—every photon is a time-stamped message from a different century.',
           discriminates: true,
           supportsHypothesisId: 'staggered-depths',
@@ -244,7 +245,7 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
           explanation: 'Those photons began their journey during the Tang Dynasty and early Umayyad Caliphate.',
         },
         {
-          expression: 'Andromeda lookback: t = 2.54 × 10⁶ yr → departed ~2.54 Myr ago',
+          expression: 'Andromeda lookback: t = 2.54 × 10⁶ yr → departed ~2.54 million years ago',
           explanation: 'That starlight left Andromeda roughly when early Homo toolmakers first appeared in East Africa!',
         },
       ],
@@ -284,12 +285,12 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Direct Astrometric Parallax & Interferometry',
+      dataLabel: 'Direct Astrometric Parallax & Radio Interferometry',
       whatItEstablishes:
         'Stars inside the same constellation lie at vastly different 3D distances, and the finite speed of light makes deep-sky imaging a literal archive of earlier cosmic epochs.',
-      datingMethod: 'VLBA radio interferometry & ESA Gaia/Hipparcos trigonometric parallax.',
+      datingMethod: 'Very Long Baseline Array (VLBA) radio interferometry and European Space Agency Gaia/Hipparcos trigonometric parallax.',
       whatRemainsUncertain:
-        'Betelgeuse’s exact distance (roughly 500–650 ly) still carries ~15% uncertainty because its huge boiling surface blurs optical astrometry.',
+        'Betelgeuse’s exact distance (roughly 500–650 light-years) still carries ~15% uncertainty because its huge boiling surface blurs optical position measurements.',
       sources: [
         {
           citation: 'Joyce, M. et al. (2020), Standing on the Shoulders of Giants: New Mass and Distance Estimates for Betelgeuse',
@@ -477,11 +478,11 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
     standardsTag: 'Big History · Unit 1 · Unit Transfer Case',
     centralQuestion: 'When engineers detected faint microwave noise from every direction in 1964, how did they rule out Earth, the Sun, and the Milky Way?',
     interactionSummary: 'Test local antenna interference vs. a primordial cosmic afterglow by requesting all-sky isotropy and COBE/FIRAS blackbody spectrum data.',
-    observableOutcome: 'Apply hypothesis-eliminating evidence reasoning to explain why the CMB clinched the hot Big Bang model over Steady State.',
+    observableOutcome: 'Apply hypothesis-eliminating evidence reasoning to explain why the Cosmic Microwave Background (CMB) clinched the hot Big Bang model over Steady State.',
     prerequisiteIds: ['bh-c-1-3'],
     prerequisites: ['BH1.4 Stretched Light'],
     learningObjectives: [
-      'Transfer distinguishing-evidence reasoning to the discovery of the Cosmic Microwave Background.',
+      'Transfer distinguishing-evidence reasoning to the discovery of the Cosmic Microwave Background (CMB).',
       'Explain why an isotropic 2.725 K Planck blackbody spectrum rules out local urban, solar, or Milky Way dust sources.',
       'Connect the 3,000 K → 2.725 K temperature drop to an expansion factor of ~1,100.',
     ],
@@ -493,7 +494,7 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
     investigateWidget: {
       type: 'bh-evidence-lab',
       specimenKind: 'cmb-blackbody',
-      specimenLabel: 'COBE/FIRAS All-Sky Microwave Spectrum (1990)',
+      specimenLabel: 'COBE Satellite All-Sky Microwave Spectrum (1990)',
       dataKind: 'direct-measurement',
       visualCaption: 'Measured microwave brightness across frequencies fits a 2.7255 K blackbody curve so tightly that error bars are smaller than the drawn line.',
       initialObservation:
@@ -521,9 +522,9 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
         },
         {
           id: 'firas-blackbody-isotropy',
-          label: 'All-Sky Isotropy + COBE/FIRAS Multi-Frequency Blackbody Spectrum',
+          label: 'All-Sky Uniformity + COBE Satellite Multi-Frequency Blackbody Spectrum',
           sourceType: 'direct-measurement',
-          datingMethod: 'Satellite cryogenic interferometry (COBE 1990, WMAP, Planck)',
+          datingMethod: 'Cryogenic space-telescope measurements (COBE 1990, WMAP, Planck satellites)',
           summary: 'The signal is uniform across the entire sky to 1 part in 100,000 (ignoring Earth’s motion)—never peaking toward cities, the Sun, or the Milky Way plane—and matches a 2.7255 ± 0.0006 K thermal blackbody to better than 0.005%.',
           finding: 'Decisive! Neither cities, the Sun, Milky Way dust, nor Steady State starlight can produce an all-sky 2.725 K thermal blackbody—only an opaque hot early universe cooling by ~1,100× expansion can.',
           discriminates: true,
@@ -535,12 +536,12 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
     },
     explainTitle: 'The Most Perfect Blackbody Curve Ever Measured',
     explainPrompt:
-      'Before 1965, the Steady State model (an eternal, unchanging universe creating new matter) competed seriously with the hot Big Bang model. Detecting the isotropic 2.725 K afterglow—predicted beforehand by Gamow, Alpher, Herman, and Dicke—decisively settled the debate.',
+      'Before 1965, the Steady State model (an eternal, unchanging universe creating new matter) competed seriously with the hot Big Bang model. Detecting the uniform 2.725 K {{term:cmb-radiation|Cosmic Microwave Background (CMB)}}—predicted beforehand by Gamow, Alpher, Herman, and Dicke—decisively settled the debate.',
     formulaEquation: 'T_now = T_recombination / (1 + z)  ≈  3,000 K / 1,100  ≈  2.725 K',
     formulaCaption: 'As space expanded 1,100-fold since neutral atoms formed at ~380,000 years, visible/infrared plasma glow cooled smoothly into microwaves.',
     workedExample: {
-      title: 'Worked Example: Inferring the Early Universe’s Expansion Factor From CMB Temperature',
-      problem: 'Neutral hydrogen becomes transparent to light at T_rec ≈ 3,000 K. Today COBE/FIRAS measures T_CMB = 2.725 K. By what factor has space stretched since Recombination?',
+      title: 'Worked Example: Inferring the Early Universe’s Expansion Factor From Afterglow Temperature',
+      problem: 'Neutral hydrogen becomes transparent to light at T_rec ≈ 3,000 K. Today the COBE satellite measures the Cosmic Microwave Background at T_CMB = 2.725 K. By what factor has space stretched since Recombination?',
       steps: [
         {
           expression: '1 + z = T_rec / T_CMB = 3,000 K / 2.725 K ≈ 1,101',
@@ -568,14 +569,14 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
         label: 'The 2.725 K signal is equally bright in EVERY direction on the sky—not concentrated along the flat plane of the planets',
         isCorrect: true,
         feedback:
-          'Exactly right! Dust in the asteroid belt or Milky Way sits in a flat disk and would appear bright along that band, whereas the CMB is isotropic across the whole sky to 1 part in 100,000.',
+          'Exactly right! Dust in the asteroid belt or Milky Way sits in a flat disk and would appear bright along that band, whereas the Cosmic Microwave Background (CMB) is uniform across the whole sky to 1 part in 100,000.',
       },
       {
         id: 'b',
         label: 'Microwaves cannot travel through Earth’s atmosphere at all',
         isCorrect: false,
         feedback:
-          'Actually, Penzias and Wilson first detected the CMB from the ground in New Jersey—many microwave wavelengths pass readily through clear air.',
+          'Actually, Penzias and Wilson first detected the Cosmic Microwave Background from the ground in New Jersey—many microwave wavelengths pass readily through clear air.',
       },
       {
         id: 'c',
@@ -589,10 +590,11 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
       dataKind: 'direct-measurement',
       dataLabel: 'Direct Cryogenic Satellite & Ground Radiometry',
       whatItEstablishes:
-        'An isotropic 2.7255 K thermal blackbody background fills the cosmos, proving the universe emerged from a hot, dense, opaque early plasma.',
-      datingMethod: 'Recombination epoch (~380,000 yr after t = 0) fixed by atomic Saha equilibrium + ΛCDM expansion history.',
+        'A uniform 2.7255 K thermal {{term:cmb-radiation|Cosmic Microwave Background}} fills the cosmos, proving the universe emerged from a hot, dense, opaque early plasma.',
+      datingMethod:
+        'Neutral-atom formation (recombination, ~380,000 years after the Big Bang) fixed by atomic cooling physics and the standard Big Bang expansion model.',
       whatRemainsUncertain:
-        'Primordial gravitational-wave B-mode polarization (which would directly probe the energy scale of cosmic inflation at <10⁻³² s) has not yet been detected.',
+        'Faint swirling polarization patterns from primordial gravitational waves (which would directly test cosmic inflation during the first 10⁻³² seconds) have not yet been detected.',
       sources: [
         {
           citation: 'Penzias, A. A. & Wilson, R. W. (1965), A Measurement of Excess Antenna Temperature at 4080 Mc/s',
@@ -675,7 +677,7 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
           xPct: 50,
           yPct: 71,
           timescale: '~1,344 yr lookback',
-          detail: 'A giant molecular cloud actively collapsing into new stars and protoplanetary disks—much like the cloud that built our Solar System 4.6 Gyr ago.',
+          detail: 'A giant molecular cloud actively collapsing into new stars and protoplanetary disks—much like the cloud that built our Solar System 4.6 billion years ago.',
           evidenceToLookFor: 'With binoculars or dark skies, the middle "star" of Orion’s sword looks soft and fuzzy rather than pinpoint.',
         },
         {
@@ -692,8 +694,8 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
           label: 'The Dark Space Between Stars (Olbers’ Paradox)',
           xPct: 82,
           yPct: 34,
-          timescale: '13.8 Gyr cosmic horizon',
-          detail: 'Why isn’t the night sky blindingly bright? Because the universe has a finite age (~13.8 Gyr) and cosmic expansion redshifts the earliest glowing plasma down into invisible microwaves!',
+          timescale: '13.8-billion-year cosmic horizon',
+          detail: 'Why isn’t the night sky blindingly bright? Because the universe has a finite age (~13.8 billion years) and cosmic expansion redshifts the earliest glowing plasma down into invisible microwaves!',
           evidenceToLookFor: 'Every dark patch between stars is actually bathed in 2.725 K microwave light your eyes cannot see.',
         },
       ],
@@ -719,7 +721,7 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
       takeaway: 'Star color is a direct thermometer—even from your backyard.',
     },
     professorNoteTitle: 'Olbers’ Paradox: Why the Night Sky Is Dark',
-    professorNoteFormula: 'Finite Cosmic Age (13.8 Gyr)  +  Expanding Space (Redshift)  →  Dark Night Sky',
+    professorNoteFormula: 'Finite Cosmic Age (13.8 billion yr)  +  Expanding Space (Redshift)  →  Dark Night Sky',
     professorNoteBody:
       'For centuries astronomers wondered: if the universe were infinitely old and filled everywhere with eternal stars, every direction you looked would eventually hit a star’s surface—making the midnight sky as blindingly bright as the Sun! The fact that night is dark is itself cosmic proof: our universe is only 13.8 billion years old (so far-away starlight hasn’t reached us yet), and expanding space stretches the earliest glowing light into invisible microwaves.',
     professorNoteValidity:

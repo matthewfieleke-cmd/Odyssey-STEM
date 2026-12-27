@@ -44,19 +44,19 @@ export const BIG_HISTORY_PRACTICE_BY_ID: Record<string, BigHistoryPracticeSpec> 
   'bh-c-1-1': {
     title: 'How Long Before Earth Existed?',
     prompt:
-      'The universe is about 13.8 billion years (Gyr) old, and Earth formed about 4.54 billion years ago.',
+      'The universe is about 13.8 billion years old, and Earth formed about 4.54 billion years ago.',
     questionPrompt: 'How many billion years passed between the Big Bang and Earth’s birth?',
     correctAnswer: 9.26,
     acceptedAnswers: ['9.26', '9.3', '9.25'],
     tolerance: 0.1,
-    unit: 'Gyr',
+    unit: 'billion yr',
     hint: 'Subtract Earth’s age from the age of the universe: 13.8 − 4.54.',
     explanation:
       'Exact! 13.8 − 4.54 = 9.26 billion years—roughly two-thirds of cosmic history happened before Earth even existed!',
     misconceptions: [
       {
         value: '18.34',
-        feedback: 'Careful—subtract Earth’s 4.54 Gyr age from 13.8 Gyr instead of adding them!',
+        feedback: 'Careful—subtract Earth’s 4.54-billion-year age from 13.8 billion years instead of adding them!',
       },
     ],
   },
@@ -138,7 +138,7 @@ export const BIG_HISTORY_PRACTICE_BY_ID: Record<string, BigHistoryPracticeSpec> 
     correctAnswer: 5.4,
     acceptedAnswers: ['5.4'],
     tolerance: 0.1,
-    unit: 'Gyr',
+    unit: 'billion yr',
     hint: 'Subtract the Sun’s current age from its total main-sequence lifetime: 10 − 4.6.',
     explanation:
       'Right on! 10 − 4.6 = 5.4 billion years of steady hydrogen fusion left before the Sun swells into a red giant.',
@@ -146,7 +146,7 @@ export const BIG_HISTORY_PRACTICE_BY_ID: Record<string, BigHistoryPracticeSpec> 
   'bh-c-2-3': {
     title: 'How Many Supernova Generations Before Earth?',
     prompt:
-      'A massive 20-solar-mass star lives only 0.01 billion years (10 Myr) before exploding, and 9.0 billion years passed between the first stars and Earth’s birth.',
+      'A massive 20-solar-mass star lives only 0.01 billion years (10 million years) before exploding, and 9.0 billion years passed between the first stars and Earth’s birth.',
     questionPrompt: 'Divide 9.0 by 0.01 to find how many massive-star lifetimes could fit back-to-back before Earth formed:',
     correctAnswer: 900,
     acceptedAnswers: ['900'],
@@ -159,7 +159,7 @@ export const BIG_HISTORY_PRACTICE_BY_ID: Record<string, BigHistoryPracticeSpec> 
   'bh-c-2-4': {
     title: 'Catching Gold 130 Million Light-Years Away',
     prompt:
-      'In 2017 (GW170817), gravitational waves and gamma rays from two colliding neutron stars traveled 130 million light-years and arrived just 1.7 seconds apart.',
+      'In 2017 (event GW170817), gravitational waves and gamma rays from two colliding neutron stars traveled 130 million light-years and arrived just 1.7 seconds apart.',
     questionPrompt:
       'If two colliding neutron stars eject 0.05 solar masses of heavy elements and 10% of that is gold & platinum, what fraction of a solar mass is gold & platinum? (Compute 0.05 × 0.1)',
     correctAnswer: 0.005,
@@ -293,12 +293,12 @@ export const BIG_HISTORY_PRACTICE_BY_ID: Record<string, BigHistoryPracticeSpec> 
     unit: '×',
     hint: 'Divide the clay layer’s concentration by the background level: 30 / 0.3 =',
     explanation:
-      '100× higher! That global 100-fold iridium jump—paired with shocked quartz and the 180-km Chicxulub crater—nailed the 66 Ma asteroid impact.',
+      '100× higher! That global 100-fold iridium jump—paired with shocked quartz and the 180-km Chicxulub crater—nailed the 66 Myr ago asteroid impact.',
   },
   'bh-c-4-4': {
     title: 'Antarctica’s Greenhouse Past vs. Today',
     prompt:
-      'Fossil rainforest pollen shows West Antarctica averaged about +12 °C during the mid-Cretaceous (~90 Ma), compared with about −28 °C today.',
+      'Fossil rainforest pollen shows West Antarctica averaged about +12 °C during the mid-Cretaceous (~90 Myr ago), compared with about −28 °C today.',
     questionPrompt: 'How many degrees Celsius warmer was Cretaceous West Antarctica than today? (Compute 12 − −28 or 12 + 28)',
     correctAnswer: 40,
     acceptedAnswers: ['40'],

@@ -170,7 +170,7 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
     prerequisiteIds: ['bh-c-2-1'],
     prerequisites: ['BH2.2 Why the Big Bang Stopped at Mass-7'],
     learningObjectives: [
-      'Explain why Lord Kelvin’s gravitational-contraction Sun could shine for only ~30 Myr—far younger than Earth’s rocks.',
+      'Explain why Lord Kelvin’s gravitational-contraction Sun could shine for only ~30 million years—far younger than Earth’s rocks.',
       'Interpret solar neutrino detections and red-giant dredge-up spectra as direct evidence of stellar fusion.',
       'Trace the sequence H → He → C, O inside Sun-like and massive stars.',
     ],
@@ -213,7 +213,7 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
           label: 'Underground Solar Neutrino Detectors (SNO / Borexino) & Red-Giant Technetium Lines',
           sourceType: 'direct-measurement',
           datingMethod: 'Real-time particle physics detection + stellar spectroscopy (Merrill 1952)',
-          summary: 'Underground detectors catch ~6.5 × 10¹⁰ solar pp-fusion neutrinos per cm² per second arriving straight from the Sun’s core, and red-giant stars show absorption lines of radioactive technetium (half-life ~200 kyr—impossible unless freshly fused inside the star!).',
+          summary: 'Underground detectors catch ~6.5 × 10¹⁰ solar proton–proton fusion neutrinos per cm² per second arriving straight from the Sun’s core, and red-giant stars show absorption lines of radioactive technetium (half-life ~200,000 years—impossible unless freshly fused inside the star!).',
           finding: 'Decisive! Neutrinos directly image active fusion in the Sun’s core today, and short-lived technetium proves live element creation inside aging stars.',
           discriminates: true,
           supportsHypothesisId: 'core-fusion',
@@ -271,16 +271,16 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
         label: 'Technetium proves red giant stars are colder than Earth’s oceans',
         isCorrect: false,
         feedback:
-          'Red giants still have ~3,000–4,000 K surfaces and >100 million K cores; technetium is a chemical clock proving recent s-process neutron capture inside the star.',
+          'Red giants still have ~3,000–4,000 K surfaces and >100 million K cores; technetium is a chemical clock proving recent slow neutron capture (the s-process) inside the star.',
       },
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
       dataLabel: 'Underground Neutrino Physics & Stellar Spectroscopy',
       whatItEstablishes:
-        'Direct solar neutrino fluxes (pp and CNO) and short-lived technetium in red giants confirm that nuclear fusion both powers stars and manufactures heavier elements.',
+        'Direct solar neutrino measurements—from both proton–proton fusion and the carbon–nitrogen–oxygen (CNO) cycle—plus short-lived technetium in red giants confirm that {{term:nuclear-fusion|nuclear fusion}} powers stars and builds heavier elements.',
       whatRemainsUncertain:
-        'Exact solar interior metallicity (the "solar abundance problem" comparing helioseismology against 3D surface spectra) continues to be refined with CNO neutrino precision.',
+        'Exact heavy-element abundance inside the Sun’s core (comparing solar-quake readings against 3D surface spectra) continues to be refined with carbon–nitrogen–oxygen (CNO) neutrino precision.',
       sources: [
         {
           citation: 'Borexino Collaboration (2020), Experimental evidence of neutrinos produced in the CNO fusion cycle in the Sun',
@@ -322,11 +322,11 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
     learningObjectives: [
       'Explain why fusing nuclei past the iron-nickel peak consumes rather than releases energy.',
       'Trace how core-collapse and Type Ia supernovae disperse heavy elements into star-forming clouds.',
-      'Connect our 4.54 Gyr Solar System to 9+ billion years of prior stellar recycling.',
+      'Connect our 4.54-billion-year-old Solar System to 9+ billion years of prior stellar recycling.',
     ],
     investigateTitle: 'Map the 9-Billion-Year Gap Between First Stars and Earth',
     investigatePrompt:
-      'Use the cosmic timeline below to inspect the gap between Cosmic Dawn (~13.6 Gyr ago) and Earth’s accretion (~4.54 Gyr ago). Place "First Stars & Galaxies" on the cosmic scale and compare it against Earth’s arrival.',
+      'Use the cosmic timeline below to inspect the gap between Cosmic Dawn (~13.6 billion years ago) and Earth’s accretion (~4.54 billion years ago). Place "First Stars & Galaxies" on the cosmic scale and compare it against Earth’s arrival.',
     investigateCallout:
       'Massive stars (>8 solar masses) burn through their entire lives in just 3–30 million years—allowing hundreds of supernova generations before Earth formed.',
     investigateWidget: {
@@ -342,14 +342,14 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
     formulaCaption: 'Supernova remnants like Cassiopeia A glow in X-ray emission lines of oxygen, silicon, sulfur, calcium, and iron flying outward at thousands of km/s.',
     workedExample: {
       title: 'Worked Example: Counting Supernova Generations Before Earth',
-      problem: 'A 20-solar-mass star lives only ~10 million years (0.01 Gyr) before exploding as a core-collapse supernova. How many such rapid stellar lifecycles could fit into the ~9.0 Gyr between Cosmic Dawn and Solar System birth?',
+      problem: 'A 20-solar-mass star lives only ~10 million years (0.01 billion years) before exploding as a core-collapse supernova. How many such rapid stellar lifecycles could fit into the ~9.0 billion years between Cosmic Dawn and Solar System birth?',
       steps: [
         {
-          expression: 'Generations = 9.0 Gyr / 0.01 Gyr = 900 possible rapid cycles',
-          explanation: 'Even allowing ~100 Myr for gas clouds to cool and re-collapse, dozens of stellar generations recycled galactic gas before our Sun ignited.',
+          expression: 'Generations = 9.0 billion yr / 0.01 billion yr = 900 possible rapid cycles',
+          explanation: 'Even allowing ~100 million years for gas clouds to cool and re-collapse, dozens of stellar generations recycled galactic gas before our Sun ignited.',
         },
         {
-          expression: 'Solar metal mass fraction Z_⊙ ≈ 0.014–0.02 (up from 0.000 at BBN)',
+          expression: 'Solar heavy-element mass fraction Z_⊙ ≈ 0.014–0.02 (up from 0.000 after the Big Bang)',
           explanation: 'That ~2% enrichment was all gravity needed to condense rocky planets like Earth around our young Sun!',
         },
       ],
@@ -508,9 +508,9 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
       takeaway: 'Independent physical predictions confirmed by new instruments turn astrophysical inference into direct observation.',
     },
     professorNoteTitle: 'Multi-Messenger Constraints & Remaining Galactic Gold Debate',
-    professorNoteFormula: 'M_ej ≈ 0.04–0.06 M_⊙  |  v_ej ≈ 0.1–0.3 c  |  Δt(γ − GW) = +1.74 s over 40 Mpc',
+    professorNoteFormula: 'Ejected Mass ≈ 0.04–0.06 Suns  |  Speed ≈ 0.1–0.3 c  |  Gamma/Gravity Delay = +1.74 s over 130 million light-years',
     professorNoteBody:
-      'GW170817 simultaneously proved that gravitational waves travel at light speed c to 1 part in 10¹⁵ and confirmed neutron-star mergers as prolific r-process factories. Yet chemical-evolution models of ultra-metal-poor halo stars still debate whether neutron-star mergers occur fast enough in the earliest galaxy—or whether rare magnetorotational ("collapsar") supernovae also supply a major fraction of cosmic gold.',
+      'GW170817 simultaneously proved that gravitational waves travel at light speed c to 1 part in 10¹⁵ and confirmed neutron-star mergers as prolific rapid neutron-capture (r-process) factories. Yet chemical-evolution models of ultra-metal-poor halo stars still debate whether neutron-star mergers occur fast enough in the earliest galaxy—or whether rare magnetorotational ("collapsar") supernovae also supply a major fraction of cosmic gold.',
     professorNoteValidity:
       'Epistemic precision: GW170817 directly identified strontium (Sr II) spectroscopically and lanthanides via opacity; gold (Au) itself is inferred from the validated r-process yield curve rather than an isolated single gold line.',
     quizTitle: 'Transfer Check: Proportional Scientific Honesty',
@@ -519,7 +519,7 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
     quizOptions: [
       {
         id: 'a',
-        label: 'GW170817 directly confirmed neutron-star mergers are major r-process factories, while the exact share versus rare collapsar supernovae remains actively investigated',
+        label: 'GW170817 directly confirmed neutron-star mergers are major rapid neutron-capture (r-process) factories, while the exact share versus rare collapsar supernovae remains actively investigated',
         isCorrect: true,
         feedback:
           'Nuanced and accurate! Good historical science distinguishes what an observation solidly proves (mergers forge huge r-process yields) from quantitative fractions still being refined.',
@@ -536,27 +536,27 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
         label: 'No heavy elements were detected at all—only hydrogen gas',
         isCorrect: false,
         feedback:
-          'VLT spectra directly detected freshly synthesized strontium and strong lanthanide infrared opacity matching r-process predictions.',
+          'Very Large Telescope spectra directly detected freshly synthesized strontium and strong lanthanide infrared opacity matching r-process predictions.',
       },
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
       dataLabel: 'Gravitational-Wave + Optical/Infrared Spectroscopy',
       whatItEstablishes:
-        'Binary neutron-star mergers synthesize substantial quantities of heavy r-process elements (strontium, lanthanides, and gold-group nuclei).',
-      datingMethod: 'Observed directly on August 17, 2017 (light traveled ~130 million years from NGC 4993).',
+        'Binary neutron-star mergers synthesize substantial quantities of heavy rapid neutron-capture (r-process) elements—including strontium, lanthanides, and gold-group nuclei.',
+      datingMethod: 'Observed directly on August 17, 2017 (light traveled ~130 million years from galaxy NGC 4993).',
       whatRemainsUncertain:
-        'Exact fraction of Milky Way gold produced by neutron-star mergers versus rare magnetorotational supernovae (collapsars) in the early galaxy.',
+        'Exact fraction of Milky Way gold produced by neutron-star mergers versus rare jet-driven supernovae (collapsars) in the early galaxy.',
       competingInterpretations: [
         {
           claim: 'Binary neutron-star mergers are the dominant r-process source',
           supportLevel: 'Substantial evidence',
-          evidenceSummary: 'Directly verified by GW170817 ejecta mass (~0.05 M_⊙) and merger rate estimates.',
+          evidenceSummary: 'Directly verified by GW170817 ejecta mass (~0.05 solar masses) and merger rate estimates.',
         },
         {
           claim: 'Rare jet-driven supernovae (collapsars) contribute a significant early-universe share',
           supportLevel: 'Active debate',
-          evidenceSummary: 'Helps explain r-process enrichment seen in very ancient halo stars formed before many binary neutron stars had time to spiral together.',
+          evidenceSummary: 'Helps explain heavy-element enrichment seen in very ancient halo stars formed before many binary neutron stars had time to spiral together.',
         },
       ],
       sources: [
@@ -594,26 +594,26 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
     difficulty: 'Foundational',
     standardsTag: 'Big History · Unit 2 · Everyday Noticing',
     centralQuestion: 'How do two ordinary metal objects in your home point to different dying-star environments before Earth existed?',
-    interactionSummary: 'Inspect three clues on a stainless-steel spoon and gold ring to connect alloy chemistry, supernova iron, and r-process gold.',
+    interactionSummary: 'Inspect three clues on a stainless-steel spoon and gold ring to connect alloy chemistry, supernova iron, and rapid neutron-capture (r-process) gold.',
     observableOutcome: 'Explain the distinct cosmic and human-metallurgical histories combined inside everyday kitchen metals.',
     prerequisiteIds: ['bh-c-2-4'],
     prerequisites: ['BH2.5 Catching Gold Being Forged (GW170817)'],
     learningObjectives: [
       'Identify iron, chromium, and nickel in stainless steel as supernova-forged iron-peak elements.',
-      'Contrast iron-peak supernovae with neutron-star-merger r-process gold.',
+      'Contrast iron-peak supernovae with neutron-star-merger rapid neutron-capture (r-process) gold.',
       'Recognize both deep-time atomic origins and 20th-century human metallurgy in one everyday object.',
     ],
     investigateTitle: 'Inspect Two Cosmic Histories in One Drawer',
     investigatePrompt:
       'Click markers 1–3 on the specimen diagram below to compare the atomic and metallurgical stories behind stainless steel and gold jewelry.',
     investigateCallout:
-      'Every metal utensil carries TWO nested histories: where its atoms were forged (>4.6 Gyr ago) and how humans mined, smelted, and alloyed them (last ~150 years).',
+      'Every metal utensil carries TWO nested histories: where its atoms were forged (>4.6 billion years ago) and how humans mined, smelted, and alloyed them (last ~150 years).',
     investigateWidget: {
       type: 'bh-notice-specimen',
       specimenKind: 'steel-spoon-gold-ring',
       objectTitle: 'Stainless-Steel Spoon & Gold Ring',
       dataKind: 'reconstruction',
-      specimenCaption: 'Click points 1–3 to compare iron-peak supernova metallurgy with heavy r-process gold.',
+      specimenCaption: 'Click points 1–3 to compare iron-peak supernova metallurgy with heavy rapid neutron-capture (r-process) gold.',
       atHomePrompt:
         'Pick up a stainless-steel spoon next time you set the table and look for the stamp "18/8" or "18/10" on the back of the handle: that means 18% chromium and 8–10% nickel mixed into ~72% iron—all iron-peak elements forged in ancient supernovae and engineered into rust-resistant steel only in the early 1900s!',
       clues: [
@@ -622,7 +622,7 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
           label: 'Iron Body (Fe, Z = 26)',
           xPct: 28,
           yPct: 50,
-          timescale: '>4.6 Gyr stellar · ~1913 CE alloy',
+          timescale: '>4.6 billion yr stellar · ~1913 CE alloy',
           detail: 'Iron makes up ~72% of stainless steel and ~32% of planet Earth by mass—synthesized primarily in Type Ia and core-collapse supernovae.',
           evidenceToLookFor: 'Test with a fridge magnet: some stainless grades (430) stick strongly while 18/8 (304) barely sticks due to its nickel-stabilized crystal structure.',
         },
@@ -640,9 +640,9 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
           label: 'Gold Band (Au, Z = 79)',
           xPct: 80,
           yPct: 50,
-          timescale: '>4.6 Gyr r-process collision',
+          timescale: '>4.6 billion yr neutron-star collision',
           detail: 'Gold is ~100 million times rarer in Earth’s crust than iron because building Z = 79 required catastrophic neutron-rich collisions like GW170817, then hydrothermal veins to concentrate it near Earth’s surface.',
-          evidenceToLookFor: 'Gold’s warm yellow gleam never tarnishes in air—and its rarity reflects how rarely the cosmos builds r-process nuclei.',
+          evidenceToLookFor: 'Gold’s warm yellow gleam never tarnishes in air—and its rarity reflects how rarely the cosmos builds rapid neutron-capture (r-process) nuclei.',
         },
       ],
     },
@@ -650,24 +650,24 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
     explainPrompt:
       'Why is iron cheap enough for spoons and bridges while gold is measured in grams? Ultimately because of nuclear physics: fusing light nuclei naturally piles up at the iron-nickel binding peak, whereas jumping past iron to gold requires rare neutron-rich catastrophes.',
     formulaEquation: 'Crustal Abundance Ratio: Iron (~50,000 ppm) / Gold (~0.004 ppm) ≈ 1.25 × 10⁷',
-    formulaCaption: 'Iron is over ten million times more abundant in Earth’s crust than gold—a direct echo of stellar nucleosynthesis yields plus planetary core segregation.',
+    formulaCaption: 'Measured in {{term:ppm-ppb|parts per million (ppm)}}, iron is over ten million times more abundant in Earth’s crust than gold—a direct echo of stellar nucleosynthesis yields plus planetary core segregation.',
     workedExample: {
       title: 'Worked Example: Why Earth’s Surface Has Even Less Gold Than the Whole Planet',
-      problem: 'Gold is "siderophile" (iron-loving), so when young molten Earth formed its iron core ~4.5 Gyr ago, >99% of Earth’s gold sank 2,900 km down into the core. Why is ANY gold left in surface mines?',
+      problem: 'Gold is "siderophile" (iron-loving), so when young molten Earth formed its iron core ~4.5 billion years ago, >99% of Earth’s gold sank 2,900 km down into the core. Why is ANY gold left in surface mines?',
       steps: [
         {
-          expression: 'Core segregation (~4.5 Ga) stripped gold from the early silicate mantle',
+          expression: 'Core segregation (~4.5 billion years ago) stripped gold from the early silicate mantle',
           explanation: 'Liquid iron droplets scavenged gold and platinum as they sank to Earth’s center.',
         },
         {
-          expression: 'Late Veneer meteorite bombardment (~4.4–3.8 Ga) re-dusted Earth’s crust',
+          expression: 'Late Veneer meteorite bombardment (~4.4–3.8 billion years ago) re-dusted Earth’s crust',
           explanation: 'Chondritic impacts after core closure delivered a tiny mantle veneer of gold and platinum—verified by tungsten-182 isotope anomalies!',
         },
       ],
       takeaway: 'Every gold ring links neutron-star mergers, planetary core formation, late asteroid impacts, and human mining.',
     },
     professorNoteTitle: 'Why Any Gold Is Left Near Earth’s Surface',
-    professorNoteFormula: 'Early Core Sinking (~4.5 Ga)  +  Late Meteorite Dusting (~4.4–3.8 Ga)  →  Surface Gold Mines',
+    professorNoteFormula: 'Early Core Sinking (~4.5 billion yr ago)  +  Late Meteorite Dusting (~4.4–3.8 billion yr ago)  →  Surface Gold Mines',
     professorNoteBody:
       'Because gold dissolves easily in liquid iron, almost all of young Earth’s gold sank into our planet’s iron core 4.5 billion years ago! Geologists proved how accessible gold returned by measuring tiny tungsten-182 isotope clues in 3.8-billion-year-old Greenland rocks: after Earth’s core finished sealing, a late shower of meteorites ("the Late Veneer") re-dusted the outer planet with fresh gold and platinum.',
     professorNoteValidity:
@@ -702,8 +702,8 @@ export const BH_MODULE_2_LESSONS: Lesson[] = [
       dataKind: 'direct-measurement',
       dataLabel: 'Meteorite Mass Spectrometry & Tungsten-182 Geochemistry',
       whatItEstablishes:
-        'Solar System iron-to-gold ratios match supernova vs. r-process yields, and ¹⁸²W anomalies in 3.8 Ga rocks support late chondritic replenishment of accessible crustal gold.',
-      datingMethod: 'Extinct ¹⁸²Hf–¹⁸²W chronometry on 3.8 Ga Isua supracrustal rocks.',
+        'Solar System iron-to-gold ratios match supernova vs. rapid neutron-capture (r-process) yields, and tungsten-182 isotope signatures in 3.8-billion-year-old rocks support late meteorite replenishment of accessible crustal gold.',
+      datingMethod: 'Radioactive hafnium-182 to tungsten-182 isotope clocks on 3.8-billion-year-old Isua rocks in Greenland.',
       whatRemainsUncertain:
         'Whether Late Veneer impacts came mainly from a few large Moon-sized bodies or many smaller chondritic planetesimals remains modeled.',
       sources: [

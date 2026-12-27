@@ -12,7 +12,7 @@ export const BH_MODULE_7_LESSONS: Lesson[] = [
     difficulty: 'Foundational',
     standardsTag: 'Big History · Unit 7 · Early Writing & Administration',
     centralQuestion: 'Why did humanity’s earliest known writing system begin as grain receipts and labor ledgers rather than stories?',
-    interactionSummary: 'Inspect a proto-cuneiform clay tablet visual, choose between literary vs. administrative origin hypotheses, and examine the CDLI corpus statistics of Uruk IV–III.',
+    interactionSummary: 'Inspect a proto-cuneiform clay tablet visual, choose between literary vs. administrative origin hypotheses, and examine the Cuneiform Digital Library Initiative (CDLI) census of Uruk IV–III.',
     observableOutcome: 'Explain how dense urban surpluses created external memory pressures that drove the invention of accounting scripts.',
     prerequisiteIds: ['bh-c-6-5'],
     prerequisites: ['BH6.5 A Loaf of Sourdough Bread'],
@@ -123,7 +123,7 @@ export const BH_MODULE_7_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'archival-record',
-      dataLabel: 'Excavated Clay Archives (CDLI) & Paleographic Corpus Analysis',
+      dataLabel: 'Excavated Clay Archives (Cuneiform Digital Library) & Script Analysis',
       whatItEstablishes:
         'Over 85% of Uruk IV–III proto-cuneiform tablets (~3200–3000 BCE) are administrative accounting records; writing emerged independently in at least four regions worldwide.',
       datingMethod: 'Eanna Temple stratigraphic sequencing cross-checked with radiocarbon and Mesopotamian synchronisms.',
@@ -361,7 +361,7 @@ export const BH_MODULE_7_LESSONS: Lesson[] = [
           id: 'isotope-cu-sn-cargo',
           label: 'Lead/Tin Isotope Fingerprinting of 10 Tons Cu + 1 Ton Sn Ingots (Pulak / Berger et al. 2019)',
           sourceType: 'direct-measurement',
-          datingMethod: 'Tree-ring dendrochronology (~1320 BCE) + Pb & Sn mass-spectrometry provenance',
+          datingMethod: 'Tree-ring dating (dendrochronology, ~1320 BCE) + lead and tin isotope mass-spectrometry provenance',
           summary: 'Lead isotopes match the 354 oxhide copper ingots directly to Cyprus (Apliki mines), while tin isotope & trace-element signatures match Central Asian / Taurus / European tin deposits thousands of km away—enough bulk alloy aboard ONE ship to equip an entire city’s workshops!',
           finding: 'Decisive! Late Bronze Age economies were deeply interdependent across continents—explaining why disrupted trade, drought, and migrations triggered a cascading regional collapse ~1200 BCE.',
           discriminates: true,
@@ -392,7 +392,7 @@ export const BH_MODULE_7_LESSONS: Lesson[] = [
       takeaway: 'Interconnected networks multiply prosperity AND transmit shocks across entire regions.',
     },
     professorNoteTitle: 'Tin Isotope Provenance & Multi-Causal Late Bronze Age Collapse',
-    professorNoteFormula: 'δ¹²⁴Sn + ²⁰⁶Pb/²⁰⁴Pb Isotope Fingerprinting  +  δ¹⁸O Speleothem Megadrought Proxies (~1250–1100 BCE)',
+    professorNoteFormula: 'Tin (δ¹²⁴Sn) & Lead (²⁰⁶Pb/²⁰⁴Pb) Isotope Fingerprinting  +  Oxygen-Isotope (δ¹⁸O) Cave-Stalagmite Megadrought Proxies (~1250–1100 BCE)',
     professorNoteBody:
       'Modern archaeometallurgy (Berger et al., 2019; Powell et al., 2022) used tin isotopes on Uluburun ingots to show roughly two-thirds came from Taurus/Anatolian deposits and one-third from Central Asia (Uzbekistan/Tajikistan), crossing >3,000 km before reaching the Mediterranean! Meanwhile, paleoclimate cores (Kaniewski et al., 2013) document a severe Eastern Mediterranean megadrought right around 1200 BCE—supporting Eric Cline’s "systems collapse" synthesis (drought + earthquakes + disrupted trade + Sea Peoples migrations) over any single-cause story.',
     professorNoteValidity:
@@ -425,10 +425,11 @@ export const BH_MODULE_7_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Underwater Excavation (INA), Isotope Provenance & Paleoclimate Cores',
+      dataLabel: 'Underwater Excavation (Institute of Nautical Archaeology), Isotope Provenance & Paleoclimate Cores',
       whatItEstablishes:
         'By ~1320 BCE, Mediterranean maritime vessels carried multi-ton bulk shipments of copper and distant tin sourced across thousands of kilometers.',
-      datingMethod: 'Dendrochronology on cedar hull/dunnage + Egyptian royal synchronisms + Pb/Sn isotope provenance.',
+      datingMethod:
+        'Tree-ring dating (dendrochronology) on cedar hull/dunnage + Egyptian royal synchronisms + {{term:stable-isotopes|lead and tin isotope provenance}}.',
       whatRemainsUncertain:
         'The Uluburun ship’s exact intended final port (likely a Mycenaean Greek palace) and the precise triggering order of drought, raids, and rebellions around 1200 BCE.',
       sources: [
@@ -505,7 +506,7 @@ export const BH_MODULE_7_LESSONS: Lesson[] = [
           id: 'potosi-ice-core',
           label: 'Quelccaya Ice Core (Peru) Lead & Bismuth Smelting Spike (Uglietti et al. 2015)',
           sourceType: 'direct-measurement',
-          datingMethod: 'Annual glacier ice-layer counting + trace-metal ICP-MS (~1545–1600 CE)',
+          datingMethod: 'Annual glacier ice-layer counting + trace-metal mass spectrometry (~1545–1600 CE)',
           summary: 'Shows an abrupt jump in atmospheric lead, antimony, and bismuth pollution starting in 1545–1572 when forced Indigenous mita labor and mercury amalgamation scaled up Potosí silver output.',
           finding: 'Independently confirms massive Andean industrial-scale silver production—now let’s check WHY it flowed across the Pacific!',
           discriminates: false,
@@ -545,11 +546,11 @@ export const BH_MODULE_7_LESSONS: Lesson[] = [
       takeaway: 'Economic history, ecological exchange, and atmospheric chemistry all converge on the exact same historical turning point.',
     },
     professorNoteTitle: 'The 1610 "Orbis Spike" Debate & Columbian Mortality Estimates',
-    professorNoteFormula: 'Antarctic Law Dome Ice Core CO₂ Dip (~7–10 ppm, 1520–1610 CE)  |  Pre-1492 Americas Pop: ~40–65M',
+    professorNoteFormula: 'Antarctic Law Dome Ice Core CO₂ Dip (~7–10 parts per million, 1520–1610 CE)  |  Pre-1492 Americas Pop: ~40–65 million',
     professorNoteBody:
-      'Koch et al. (2019) estimated that post-1492 Indigenous mortality (~55 million deaths across the Americas) caused ~56 million hectares of former farmland and managed savanna to regrow into forest—potentially pulling ~7–10 ppm of CO₂ out of Earth’s atmosphere by 1610 CE (the "Orbis Spike" seen in Antarctic ice cores). Other paleoclimatologists argue volcanic eruptions and Little Ice Age ocean cooling also drove that CO₂ dip—illustrating how Earth-system science and human history now intersect directly.',
+      'Koch et al. (2019) estimated that post-1492 Indigenous mortality (~55 million deaths across the Americas) caused ~56 million hectares of former farmland and managed savanna to regrow into forest—potentially pulling ~7–10 parts per million (ppm) of CO₂ out of Earth’s atmosphere by 1610 CE (the "Orbis Spike" seen in Antarctic ice cores). Other paleoclimatologists argue volcanic eruptions and Little Ice Age ocean cooling also drove that CO₂ dip—illustrating how Earth-system science and human history now intersect directly.',
     professorNoteValidity:
-      'Uncertainty check: Pre-1492 Indigenous population estimates span ~40–65 million (with wider scholarly bounds from ~20M to ~100M) because census records did not exist before epidemics arrived ahead of European observers.',
+      'Uncertainty check: Pre-1492 Indigenous population estimates span ~40–65 million (with wider scholarly bounds from ~20 million to ~100 million) because census records did not exist before epidemics arrived ahead of European observers.',
     quizTitle: 'Transfer Check: Connecting Distant Archives',
     quizPrompt: 'A Peruvian glacier ice core reveals a sudden jump in airborne lead and bismuth pollution starting in the mid-1500s—centuries before the European Industrial Revolution.',
     quizQuestion: 'What historical process left that chemical fingerprint in high-altitude Andean ice?',
@@ -583,7 +584,7 @@ export const BH_MODULE_7_LESSONS: Lesson[] = [
         'After 1571, American silver (Potosí/Zacatecas) and Asian goods (silk/porcelain) forged the first permanent global trade web alongside profound biological and demographic shocks.',
       datingMethod: 'Contemporaneous Spanish/Ming fiscal archives + annual-layer Quelccaya glacier ice-core mass spectrometry.',
       whatRemainsUncertain:
-        'Exact pre-1492 Americas population totals (~40–65M central range) and the precise share of the 1610 CO₂ dip driven by reforestation versus volcanic/oceanic cooling.',
+        'Exact pre-1492 Americas population totals (~40–65 million central range) and the precise share of the 1610 CO₂ dip driven by reforestation versus volcanic/oceanic cooling.',
       sources: [
         {
           citation: 'Flynn, D. O. & Giráldez, A. (1995), Born with a "Silver Spoon": The Origin of World Trade in 1571',
@@ -694,7 +695,7 @@ export const BH_MODULE_7_LESSONS: Lesson[] = [
     professorNoteTitle: 'Botanical Genetics & Herbariums of the Columbian Exchange',
     professorNoteFormula: 'Oldest Preserved European Tomato Specimen: En Tibi Herbarium (Italy, c. 1558 CE)',
     professorNoteBody:
-      'Botanists and historians cross-check written cookbooks against physical dried plant specimens pressed in 16th-century Renaissance herbariums (like the 1558 *En Tibi* herbarium in Leiden, whose tomato DNA was sequenced by Andel et al. in 2022, tracing it straight back to Mesoamerican landraces!). Similarly, phytolith and starch evidence verifies chili pepper (Capsicum) domestication across the Americas by ~6,000 BP.',
+      'Botanists and historians cross-check written cookbooks against physical dried plant specimens pressed in 16th-century Renaissance herbariums (like the 1558 *En Tibi* herbarium in Leiden, whose tomato DNA was sequenced by Andel et al. in 2022, tracing it straight back to Mesoamerican landraces!). Similarly, phytolith and starch evidence verifies chili pepper (Capsicum) domestication across the Americas by ~6,000 years ago.',
     professorNoteValidity:
       'Nuance check: One pre-1492 Pacific crop exception DID cross an ocean early—sweet potatoes (Ipomoea batatas), native to South America, reached Polynesia by ~1000–1200 CE via Polynesian voyaging canoes!',
     quizTitle: 'Field Check: Tracing Ingredients Across Hemispheres',

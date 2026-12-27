@@ -518,12 +518,12 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
             What the evidence establishes
           </div>
           <p className="text-sm leading-relaxed text-[#16364E]">
-            {activeHowWeKnow.whatItEstablishes}
+            <RichText text={activeHowWeKnow.whatItEstablishes} />
           </p>
           {activeHowWeKnow.datingMethod && (
             <p className="border-t border-[#E1D6C3] pt-3 text-xs leading-relaxed text-[#476072]">
               <strong className="font-semibold text-[#16364E]">Method: </strong>
-              {activeHowWeKnow.datingMethod}
+              <RichText text={activeHowWeKnow.datingMethod} />
             </p>
           )}
         </div>,
@@ -537,7 +537,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                   What remains uncertain or open
                 </div>
                 <p className="mt-1 text-sm leading-relaxed text-[#16364E]">
-                  {activeHowWeKnow.whatRemainsUncertain}
+                  <RichText text={activeHowWeKnow.whatRemainsUncertain} />
                 </p>
               </div>
             )}
@@ -547,7 +547,7 @@ export const LessonPlayer: React.FC<LessonPlayerProps> = ({
                   Where common analogies break down
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-[#476072] sm:text-sm">
-                  {activeHowWeKnow.analogyLimit}
+                  <RichText text={activeHowWeKnow.analogyLimit} />
                 </p>
               </div>
             )}

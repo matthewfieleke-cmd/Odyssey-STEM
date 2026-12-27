@@ -171,3 +171,203 @@ test('Big History course has 8 units, 42 unique acyclic lessons, unified BH1.1/B
     );
   }
 });
+
+function collectStringsWithoutSources(value: unknown, path = ''): Array<{ path: string; text: string }> {
+  if (typeof value === 'string') return [{ path, text: value }];
+  if (Array.isArray(value)) {
+    return value.flatMap((item, idx) => collectStringsWithoutSources(item, `${path}[${idx}]`));
+  }
+  if (value && typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>).flatMap(([key, val]) => {
+      if (key === 'sources' || key === 'sourceLabel' || key === 'url') return [];
+      return collectStringsWithoutSources(val, path ? `${path}.${key}` : key);
+    });
+  }
+  return [];
+}
+
+test('Big History retires Ga/Ma/ka/Gya/Mya/kya/Byr/cal BP/BP across all lessons, stories, explore goals, practice, and engine data', async () => {
+  const { BIG_HISTORY_LESSON_STORIES } = await import('../data/lessonStorytelling/bigHistoryStories');
+  const { BIG_HISTORY_EXPLORE_GOALS } = await import('../data/exploreGoals/bigHistoryGoals');
+  const { BIG_HISTORY_PRACTICE_BY_ID } = await import('../data/bigHistoryCourse/bigHistoryPractice');
+
+  const retiredPattern = /\b(?:Ga|Ma|ka|Gya|Mya|kya|Byr|cal\s+BP|BP)\b/;
+  const violations: string[] = [];
+
+  const scan = (label: string, obj: unknown) => {
+    for (const { path, text } of collectStringsWithoutSources(obj)) {
+      const m = text.match(retiredPattern);
+      if (m) {
+        violations.push(`${label}.${path}: matched "${m[0]}" in "${text.slice(0, 90)}"`);
+      }
+    }
+  };
+
+  for (const lesson of BIGHISTORY_COURSE_LESSONS) {
+    scan(lesson.id, lesson);
+  }
+  scan('BIG_HISTORY_LESSON_STORIES', BIG_HISTORY_LESSON_STORIES);
+  scan('BIG_HISTORY_EXPLORE_GOALS', BIG_HISTORY_EXPLORE_GOALS);
+  scan('BIG_HISTORY_PRACTICE_BY_ID', BIG_HISTORY_PRACTICE_BY_ID);
+  scan('TIMELINE_BANDS', TIMELINE_BANDS);
+  scan('BIG_HISTORY_TIMELINE_EVENTS', BIG_HISTORY_TIMELINE_EVENTS);
+  scan('STONE_STEP_EVIDENCE_ITEMS', STONE_STEP_EVIDENCE_ITEMS);
+  scan('CAPSTONE_OBJECTS', CAPSTONE_OBJECTS);
+
+  assert.deepEqual(violations, [], `Retired deep-time units found:\n${violations.join('\n')}`);
+});
+
+test('All Big History How We Know panels use plain-English deep-time units and explain technical acronyms', () => {
+  const shorthandPattern = /\b(?:Gyr|Myr|kyr)\b/;
+  const coldAcronymChecks: Array<{ pattern: RegExp; allowedIfContextHas?: RegExp; name: string }> = [
+    { pattern: /ΛCDM/, name: 'ΛCDM' },
+    { pattern: /\bPb[–-]Pb\b/, allowedIfContextHas: /lead[–-]lead/i, name: 'Pb–Pb' },
+    { pattern: /\bU[–-]Pb\b/, allowedIfContextHas: /uranium[–-]lead/i, name: 'U–Pb' },
+    { pattern: /\bAr[–-]Ar\b/, allowedIfContextHas: /argon[–-]argon/i, name: 'Ar–Ar' },
+    { pattern: /\bTL\b/, allowedIfContextHas: /thermoluminescence/i, name: 'TL' },
+    { pattern: /\bOSL\b/, allowedIfContextHas: /optically stimulated luminescence/i, name: 'OSL' },
+    { pattern: /\bESR\b/, allowedIfContextHas: /electron[- ]spin resonance/i, name: 'ESR' },
+    { pattern: /\bAMS\b/, name: 'AMS' },
+    { pattern: /\bBBN\b/, allowedIfContextHas: /Big Bang Nucleosynthesis/i, name: 'BBN' },
+    { pattern: /\bMIF-S\b/, name: 'MIF-S' },
+    { pattern: /\bPAL\b/, name: 'PAL' },
+    { pattern: /\bBIFs?\b/, allowedIfContextHas: /banded iron/i, name: 'BIF' },
+    { pattern: /\bGOE\b/, allowedIfContextHas: /Great Oxidation/i, name: 'GOE' },
+    { pattern: /\bGPa\b/, allowedIfContextHas: /gigapascal/i, name: 'GPa' },
+    { pattern: /\bMAT\b/, name: 'MAT' },
+    { pattern: /\bIODP\b/, name: 'IODP' },
+    { pattern: /\bSEM\b/, allowedIfContextHas: /scanning electron microscope/i, name: 'SEM' },
+    { pattern: /\bCDLI\b/, name: 'CDLI' },
+    { pattern: /\bINA\b/, name: 'INA' },
+    { pattern: /\bECS\b/, allowedIfContextHas: /Equilibrium Climate Sensitivity/i, name: 'ECS' },
+    { pattern: /\bUSGS\b/, allowedIfContextHas: /Geological Survey/i, name: 'USGS' },
+    { pattern: /\bFAO\b/, name: 'FAO' },
+    { pattern: /\bIUGS\b/, name: 'IUGS' },
+  ];
+
+  const shorthandViolations: string[] = [];
+  const acronymViolations: string[] = [];
+
+  const checkPanel = (ctx: string, panel?: (typeof BIGHISTORY_COURSE_LESSONS)[number]['howWeKnow']) => {
+    if (!panel) return;
+    const learnerText = [
+      panel.dataLabel,
+      panel.whatItEstablishes,
+      panel.datingMethod ?? '',
+      panel.whatRemainsUncertain,
+      panel.analogyLimit ?? '',
+    ].join(' ');
+
+    const sh = learnerText.match(shorthandPattern);
+    if (sh) {
+      shorthandViolations.push(`${ctx}: matched "${sh[0]}"`);
+    }
+
+    for (const check of coldAcronymChecks) {
+      if (check.pattern.test(learnerText)) {
+        if (!check.allowedIfContextHas || !check.allowedIfContextHas.test(learnerText)) {
+          acronymViolations.push(`${ctx}: unexplained "${check.name}"`);
+        }
+      }
+    }
+  };
+
+  for (const lesson of BIGHISTORY_COURSE_LESSONS) {
+    checkPanel(lesson.id, lesson.howWeKnow);
+    for (const step of lesson.steps) {
+      checkPanel(`${lesson.id}:${step.id}`, step.howWeKnow);
+    }
+  }
+
+  assert.deepEqual(
+    shorthandViolations,
+    [],
+    `How We Know panels should use plain English, not Gyr/Myr/kyr:\n${shorthandViolations.join('\n')}`
+  );
+  assert.deepEqual(
+    acronymViolations,
+    [],
+    `Unexplained cold acronyms in How We Know panels:\n${acronymViolations.join('\n')}`
+  );
+});
+
+test('Beginner units BH1–BH2 and Zoom Timeline use plain-English deep-time units, with BH1.2 teaching kyr/Myr/Gyr explicitly', async () => {
+  const { BIG_HISTORY_LESSON_STORIES } = await import('../data/lessonStorytelling/bigHistoryStories');
+  const { BIG_HISTORY_EXPLORE_GOALS } = await import('../data/exploreGoals/bigHistoryGoals');
+  const { BIG_HISTORY_PRACTICE_BY_ID } = await import('../data/bigHistoryCourse/bigHistoryPractice');
+
+  const shorthandPattern = /\b(?:Gyr|Myr|kyr)\b/;
+  const beginnerLessons = BIGHISTORY_COURSE_LESSONS.filter(
+    (l) => l.unitId === 'bh-u1' || l.unitId === 'bh-u2'
+  );
+  assert.equal(beginnerLessons.length, 12);
+
+  const violations: string[] = [];
+
+  for (const lesson of beginnerLessons) {
+    for (const { path, text } of collectStringsWithoutSources(lesson)) {
+      // Allow ONLY BH1.2's explicit shorthand-definition professorNote
+      if (lesson.id === 'bh-c-1-1' && path.includes('professorNote')) continue;
+      const m = text.match(shorthandPattern);
+      if (m) violations.push(`${lesson.id}.${path}: matched "${m[0]}"`);
+    }
+
+    const story = BIG_HISTORY_LESSON_STORIES[lesson.id];
+    if (story && lesson.id !== 'bh-c-1-1') {
+      for (const { path, text } of collectStringsWithoutSources(story)) {
+        const m = text.match(shorthandPattern);
+        if (m) violations.push(`story:${lesson.id}.${path}: matched "${m[0]}"`);
+      }
+    }
+
+    const practice = BIG_HISTORY_PRACTICE_BY_ID[lesson.id];
+    if (practice) {
+      for (const { path, text } of collectStringsWithoutSources(practice)) {
+        const m = text.match(shorthandPattern);
+        if (m) violations.push(`practice:${lesson.id}.${path}: matched "${m[0]}"`);
+      }
+    }
+
+    for (const step of lesson.steps) {
+      const goal = BIG_HISTORY_EXPLORE_GOALS[step.id];
+      if (goal && shorthandPattern.test(goal)) {
+        violations.push(`goal:${step.id}: matched "${goal.match(shorthandPattern)?.[0]}"`);
+      }
+    }
+  }
+
+  // Zoom timeline bands & events are displayed inside BH1.2 so they must stay plain English
+  for (const { path, text } of collectStringsWithoutSources(TIMELINE_BANDS)) {
+    const m = text.match(shorthandPattern);
+    if (m) violations.push(`TIMELINE_BANDS.${path}: matched "${m[0]}"`);
+  }
+  for (const { path, text } of collectStringsWithoutSources(BIG_HISTORY_TIMELINE_EVENTS)) {
+    const m = text.match(shorthandPattern);
+    if (m) violations.push(`BIG_HISTORY_TIMELINE_EVENTS.${path}: matched "${m[0]}"`);
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Unexpected Gyr/Myr/kyr shorthand in beginner BH1–BH2 or Zoom Timeline:\n${violations.join('\n')}`
+  );
+
+  // Confirm BH1.2 explicitly teaches kyr/Myr/Gyr with the tappable deep-time-units glossary link
+  const bh12 = BIGHISTORY_COURSE_BY_ID['bh-c-1-1'];
+  const bh12Prof = bh12.steps.find((s) => Boolean(s.professorNote))?.professorNote?.body ?? '';
+  assert.ok(
+    bh12Prof.includes('deep-time-units') &&
+      bh12Prof.includes('kyr') &&
+      bh12Prof.includes('Myr') &&
+      bh12Prof.includes('Gyr'),
+    'BH1.2 professorNote should explicitly introduce kyr/Myr/Gyr linked to deep-time-units'
+  );
+  const bh12Story = BIG_HISTORY_LESSON_STORIES['bh-c-1-1']?.basicsPlainLanguage ?? '';
+  assert.ok(
+    bh12Story.includes('deep-time-units') &&
+      bh12Story.includes('kyr') &&
+      bh12Story.includes('Myr') &&
+      bh12Story.includes('Gyr'),
+    'BH1.2 story should explicitly introduce kyr/Myr/Gyr linked to deep-time-units'
+  );
+});

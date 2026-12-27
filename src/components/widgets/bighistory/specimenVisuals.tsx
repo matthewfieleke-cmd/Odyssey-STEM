@@ -157,7 +157,7 @@ const SvgSpecimenDiagram: React.FC<{ kind: AnySpecimenVisualKind }> = ({ kind })
           {[140, 270, 440].map((x) => (
             <line key={x} x1={x} y1="74" x2={x} y2="122" stroke="#38BDF8" strokeWidth="4" />
           ))}
-          <text x="28" y="164" fill="#FDE68A" fontSize="12" fontFamily="monospace">Our Sun (4.6 Gyr old · ~2% heavier elements): Rich Fe, Ca, Mg, O forest</text>
+          <text x="28" y="164" fill="#FDE68A" fontSize="12" fontFamily="monospace">Our Sun (4.6 billion yr old · ~2% heavier elements): Rich Fe, Ca, Mg, O forest</text>
           <rect x="28" y="174" width="584" height="48" rx="4" fill="#1E293B" stroke="#334155" />
           {[96, 140, 166, 194, 218, 245, 270, 304, 326, 355, 388, 412, 440, 476, 512, 548].map((x, idx) => (
             <line key={x} x1={x} y1="174" x2={x} y2="222" stroke={idx % 3 === 0 ? '#F59E0B' : '#14B8A6'} strokeWidth={idx % 4 === 0 ? 3.5 : 2} />
@@ -186,7 +186,7 @@ const SvgSpecimenDiagram: React.FC<{ kind: AnySpecimenVisualKind }> = ({ kind })
               <text x={pt.x + 8} y={pt.y + 4} fill="#10253A" fontSize="11" fontFamily="monospace">{pt.label}</text>
             </g>
           ))}
-          <text x="320" y="272" textAnchor="middle" fill="#475569" fontSize="11" fontFamily="monospace">²⁰⁶Pb / ²⁰⁴Pb → Slope locks Solar System solids to 4.567 Ga &amp; Earth to ~4.54 Ga</text>
+          <text x="320" y="272" textAnchor="middle" fill="#475569" fontSize="11" fontFamily="monospace">²⁰⁶Pb / ²⁰⁴Pb → Slope locks Solar System solids to 4.567 Gyr &amp; Earth to ~4.54 Gyr</text>
         </svg>
       );
 
@@ -221,7 +221,7 @@ const SvgSpecimenDiagram: React.FC<{ kind: AnySpecimenVisualKind }> = ({ kind })
             />
           ))}
           <line x1="320" y1="54" x2="320" y2="232" stroke="#C47A14" strokeWidth="3" strokeDasharray="5 4" />
-          <text x="320" y="50" textAnchor="middle" fill="#C47A14" fontSize="12" fontWeight="700" fontFamily="monospace">MID-OCEAN RIDGE (0 Ma · Rising Basalt)</text>
+          <text x="320" y="50" textAnchor="middle" fill="#C47A14" fontSize="12" fontWeight="700" fontFamily="monospace">MID-OCEAN RIDGE (0 Myr · Rising Basalt)</text>
           <text x="145" y="252" textAnchor="middle" fill="#10253A" fontSize="11" fontFamily="monospace">← Older Crust Moving West</text>
           <text x="495" y="252" textAnchor="middle" fill="#10253A" fontSize="11" fontFamily="monospace">Older Crust Moving East →</text>
           <text x="320" y="278" textAnchor="middle" fill="#475569" fontSize="11" fontFamily="monospace">Mirror-image normal (dark) &amp; reversed (pale) basalt bands prove seafloor spreading</text>
@@ -231,12 +231,12 @@ const SvgSpecimenDiagram: React.FC<{ kind: AnySpecimenVisualKind }> = ({ kind })
     case 'kt-iridium':
       return (
         <svg viewBox="0 0 640 300" className="w-full h-full bg-[#FCFBF7]" role="img" aria-label="Gubbio Italy K-Pg boundary clay layer showing 30-to-100x iridium anomaly">
-          <text x="28" y="30" fill="#10253A" fontSize="13" fontWeight="600" fontFamily="monospace">K–Pg BOUNDARY STRATA (66.02 Ma) · GUBBIO CLAY &amp; IRIDIUM SPIKE</text>
+          <text x="28" y="30" fill="#10253A" fontSize="13" fontWeight="600" fontFamily="monospace">K–Pg BOUNDARY STRATA (66.02 Myr ago) · GUBBIO CLAY &amp; IRIDIUM SPIKE</text>
           <rect x="44" y="56" width="230" height="72" fill="#E8E3D5" stroke="#94A3B8" />
           <text x="58" y="88" fill="#10253A" fontSize="12" fontWeight="600">Paleogene Limestone</text>
           <text x="58" y="108" fill="#475569" fontSize="11">Tiny survivor plankton only</text>
           <rect x="44" y="128" width="230" height="22" fill="#92400E" />
-          <text x="58" y="143" fill="#FEF3C7" fontSize="11" fontFamily="monospace">1–2 cm Boundary Clay (Shocked Qtz)</text>
+          <text x="58" y="143" fill="#FEF3C7" fontSize="11" fontFamily="monospace">1–2 cm Boundary Clay (Shocked Quartz)</text>
           <rect x="44" y="150" width="230" height="90" fill="#D6D1C2" stroke="#94A3B8" />
           <text x="58" y="188" fill="#10253A" fontSize="12" fontWeight="600">Cretaceous Limestone</text>
           <text x="58" y="208" fill="#475569" fontSize="11">Large diverse foraminifera</text>
@@ -245,7 +245,7 @@ const SvgSpecimenDiagram: React.FC<{ kind: AnySpecimenVisualKind }> = ({ kind })
           <polyline points="340,224 344,162 560,139 346,120 340,66" fill="none" stroke="#C47A14" strokeWidth="3" />
           <circle cx="560" cy="139" r="5" fill="#92400E" />
           <text x="415" y="126" fill="#92400E" fontSize="12" fontWeight="700" fontFamily="monospace">30×–100× Iridium Spike</text>
-          <text x="460" y="268" textAnchor="middle" fill="#475569" fontSize="11" fontFamily="monospace">Iridium Concentration (ppb · log scale)</text>
+          <text x="460" y="268" textAnchor="middle" fill="#475569" fontSize="11" fontFamily="monospace">Iridium Concentration (parts per billion · log scale)</text>
         </svg>
       );
 
@@ -265,7 +265,7 @@ const SvgSpecimenDiagram: React.FC<{ kind: AnySpecimenVisualKind }> = ({ kind })
           <text x="510" y="174" textAnchor="middle" fill="#475569" fontSize="11">(Australia + New Guinea)</text>
           <path d="M 228 148 Q 305 128 352 164 T 432 160" fill="none" stroke="#C47A14" strokeWidth="3" strokeDasharray="6 4" />
           <circle cx="468" cy="148" r="5" fill="#C47A14" />
-          <text x="468" y="136" textAnchor="middle" fill="#92400E" fontSize="11" fontWeight="700" fontFamily="monospace">Madjedbebe (~65 ka)</text>
+          <text x="468" y="136" textAnchor="middle" fill="#92400E" fontSize="11" fontWeight="700" fontFamily="monospace">Madjedbebe (~65 kyr ago)</text>
           <text x="320" y="280" textAnchor="middle" fill="#475569" fontSize="11" fontFamily="monospace">Even at Ice-Age low sea level, deep ocean trenches separated Sunda from Sahul → Watercraft required</text>
         </svg>
       );
@@ -447,7 +447,7 @@ const SvgSpecimenDiagram: React.FC<{ kind: AnySpecimenVisualKind }> = ({ kind })
           <text x="332" y="128" textAnchor="middle" fill="#92400E" fontSize="11" fontWeight="700" fontFamily="monospace">Free O₂ (21%)</text>
           <rect x="404" y="136" width="184" height="22" rx="4" fill="#9A3412" stroke="#7C2D12" strokeWidth="2" />
           <rect x="394" y="122" width="16" height="50" rx="3" fill="#7C2D12" />
-          <text x="494" y="246" textAnchor="middle" fill="#9A3412" fontSize="12" fontWeight="700">Fe₂O₃ Rust · Same Reaction as 2.4 Ga BIFs</text>
+          <text x="494" y="246" textAnchor="middle" fill="#9A3412" fontSize="12" fontWeight="700">Fe₂O₃ Rust · Same Reaction as 2.4 Gyr Banded Iron</text>
         </svg>
       );
 

@@ -125,10 +125,10 @@ export const expBigHistoryCosmicCalendarLesson: Lesson = {
       },
       professorNote: {
         title: 'Why Big History Needs Both Calendars & Zoomable Scales',
-        formula: 'Cosmic Age = 13.787 ± 0.020 Gyr  |  Calendar Day = (Time / 13.79 Gyr) × 365 days',
+        formula: 'Cosmic Age = 13.787 ± 0.020 billion yr  |  Calendar Day = (Time / 13.79 billion yr) × 365 days',
         body: 'Because the Cosmic Calendar treats every million years as the exact same width, it tells the unvarnished truth about deep time: Earth did not exist until September 2, and single-celled microbes had the planet to themselves for nearly three billion years! The flip side is that all of human history gets squished into the final seconds of December 31—which is why in the next lesson (BH1.2) we add zoomable bands to inspect human centuries clearly too.',
         dimensionalOrEngineeringNote:
-          'How the dates are anchored: Earth’s birthday (4.54 Gyr → Sep 2) and the dinosaur-ending asteroid (66 Myr → Dec 30) come from radioactive rock clocks, while the 13.79 Gyr cosmic age comes from the Planck satellite’s map of Big Bang light.',
+          'How the dates are anchored: Earth’s birthday (4.54 billion years ago → Sep 2) and the dinosaur-ending asteroid (66 million years ago → Dec 30) come from radioactive rock clocks, while the 13.79-billion-year cosmic age comes from the Planck satellite’s map of Big Bang light.',
       },
     },
     {
@@ -218,12 +218,13 @@ export const expBigHistoryCosmicCalendarLesson: Lesson = {
   ],
   howWeKnow: {
     dataKind: 'reconstruction',
-    dataLabel: 'Linear Scale Compression Anchored to Direct Radiometric & CMB Ages',
+    dataLabel: 'Linear Scale Compression Anchored to Radiometric & Big Bang Light Ages',
     whatItEstablishes:
-      'Compressing 13.79 billion years onto 365 days faithfully illustrates that two-thirds of cosmic time preceded Earth and Homo sapiens (~315 ka) appeared ~11.4 minutes before New Year’s midnight.',
-    datingMethod: 'Planck 2018 CMB age (13.787 Gyr), Patterson Pb–Pb Earth age (4.54 Ga), Chicxulub Ar–Ar (66.02 Ma), and Jebel Irhoud TL (315 ka).',
+      'Compressing 13.79 billion years onto 365 days faithfully illustrates that two-thirds of cosmic time preceded Earth and Homo sapiens (~315,000 years ago) appeared ~11.4 minutes before New Year’s midnight.',
+    datingMethod:
+      'Planck 2018 {{term:cmb-radiation|Cosmic Microwave Background}} age (13.787 billion years), Patterson {{term:radiometric-dating|lead–lead meteorite dating}} of Earth (4.54 billion years ago), Chicxulub {{term:radiometric-dating|argon–argon impact dating}} (66.02 million years ago), and Jebel Irhoud {{term:luminescence-dating|thermoluminescence dating}} of heated flint (315,000 years ago).',
     whatRemainsUncertain:
-      'Early hominin split and exact Homo sapiens mosaic emergence dates carry ±30 kyr uncertainties, shifting our species’ Cosmic Calendar arrival by roughly ±1 minute.',
+      'Early human evolutionary split and exact Homo sapiens mosaic emergence dates carry roughly ±30,000-year uncertainties, shifting our species’ Cosmic Calendar arrival by roughly ±1 minute.',
     sources: [
       {
         citation: 'Planck Collaboration (2020), Planck 2018 results VI: Cosmological parameters',

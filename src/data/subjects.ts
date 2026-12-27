@@ -758,8 +758,8 @@ export const SUBJECTS: SubjectMeta[] = [
         summary: 'Read banded iron formations, endosymbiosis, the 2-cm K–Pg clay layer, and Antarctic coal seams to see how life and contingency remade Earth.',
         prerequisites: ['Unit 3: Earth, Stone & Provenance'],
         learningObjectives: [
-          'Interpret BIFs, pyrite, and sulfur isotopes as evidence of Earth’s Great Oxidation.',
-          'Evaluate converging geological evidence for the 66 Ma Chicxulub impact.',
+          'Interpret banded iron formations, pyrite, and sulfur isotopes as evidence of Earth’s Great Oxidation.',
+          'Evaluate converging geological evidence for the 66-million-year-old Chicxulub impact.',
         ],
         lessonCount: 5,
         estimatedHours: 1.0,

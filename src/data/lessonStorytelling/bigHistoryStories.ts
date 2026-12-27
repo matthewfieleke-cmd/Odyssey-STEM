@@ -34,14 +34,14 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
     storyHook:
       'Human brains evolved to picture afternoons and lifetimes—so "13.8 billion years" blurs into a giant abstract fog! Astronomer Carl Sagan compressed all cosmic history onto one wall calendar from January 1 midnight (the Big Bang) to December 31 at 11:59:59 p.m. (right now): Earth doesn’t even form until **September 2**, dinosaurs walk in on **December 25**, and **all written human history fits inside the final fourteen seconds of New Year’s Eve**!',
     contextWhyItMatters:
-      'Proportional and logarithmic scaling prevents distorting deep time and reveals accelerating cultural change against slow cosmic foundations.',
+      'A **linear** view keeps vast cosmic time honest, while a **logarithmic** view lets us zoom into rapid human history without losing the bigger picture.',
     basicsPlainLanguage:
-      'On Sagan’s 365-day Cosmic Calendar, 1 calendar month equals ~1.15 billion years, 1 day equals ~37.8 million years, and **1 single second equals ~438 years**! Linear timelines show honest vast stretches of early stellar and microbial history, whereas powers-of-ten logarithmic scales let us inspect recent millennia without squashing modern thresholds onto a single pixel.',
+      'Sagan’s calendar uses a {{term:linear-scale|linear scale}}: each equal step **adds** the same time (every day = ~37.8 million years; **1 second = ~438 years**), showing true proportions but cramming human history into the final seconds. On a {{term:logarithmic-scale|logarithmic scale}}, each equal step **multiplies** time (such as ×10: 100 → 1,000 → 10,000 years ago), stretching recent eras open while compressing billions of older years.',
     foundationalPrinciples: [
       {
         title: 'Proportional Ratio Mapping (1 Second ≈ 438 Years)',
         explanation:
-          'Dividing any event’s age by 13.8 Gyr locates its exact fraction along a 365-day year.',
+          'Dividing any event’s age by 13.8 billion years locates its exact fraction along a 365-day year.',
       },
       {
         title: 'Microbial Life Dominated Most of Earth’s History',
@@ -49,9 +49,9 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
           'Single-celled life appears in late September while multicellular animals wait until mid-December—nearly three billion years of microbial reign!',
       },
       {
-        title: 'Linear vs. Logarithmic Lens Trade-Offs',
+        title: 'Linear vs. Logarithmic Scales',
         explanation:
-          'Linear timelines preserve true duration proportions; logarithmic scales resolve nested recent eras while requiring care not to exaggerate early compression.',
+          'A linear scale adds the same span per step (keeping true durations honest); a logarithmic scale multiplies time per step (like ×10), opening up recent history while compressing the distant past.',
       },
     ],
     storyResolution:
@@ -64,12 +64,12 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
     contextWhyItMatters:
       'Mastering powers-of-ten spatial and temporal scales keeps planetary, stellar, and cosmological claims anchored in real ratios.',
     basicsPlainLanguage:
-      'Linear rulers break when comparing a 10⁻¹⁰ m atom to a 10²¹ m galaxy! Scientific notation counts *steps of ten*: 10⁹ years (1 Gyr) is a **thousand times** longer than 10⁶ years (1 Myr)—never "three units bigger"! Every Big History claim pairs *when* and *how large* with *what physical trace* survives today to prove it.',
+      'Linear rulers break when comparing a 10⁻¹⁰ m atom to a 10²¹ m galaxy! Scientific notation counts *steps of ten*: 10⁹ years (1 billion years) is a **thousand times** longer than 10⁶ years (1 million years)—never "three units bigger"! Later units also use standard {{term:deep-time-units|deep-time shorthand}}: **kyr** = thousand years, **Myr** = million years, and **Gyr** = billion years.',
     foundationalPrinciples: [
       {
         title: 'Exponent Steps Multiply by Ten, Never Add',
         explanation:
-          'Jumping from 10⁶ yr (Myr) to 10⁹ yr (Gyr) multiplies duration by 1,000×; jumping to 10⁻⁹ m shrinks meters by a billion.',
+          'Jumping from 10⁶ years (1 million years, Myr) to 10⁹ years (1 billion years, Gyr) multiplies duration by 1,000×; jumping to 10⁻⁹ m shrinks meters by a billion.',
       },
       {
         title: 'Eight Thresholds Link Physics, Chemistry, Biology, and History',
@@ -97,7 +97,7 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
       {
         title: 'Light-Years Measure Distance, Never Duration!',
         explanation:
-          '1 light-year = c × 1 yr ≈ 9.46 × 10¹² km; astronomers also use parsecs (1 pc ≈ 3.26 ly) tied to trigonometric parallax.',
+          '1 light-year = c × 1 yr ≈ 9.46 × 10¹² km; astronomers also use parsecs (1 parsec ≈ 3.26 light-years) tied to trigonometric parallax.',
       },
       {
         title: 'Lookback Time Grows Linearly With Distance',
@@ -144,9 +144,9 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
   'bh-c-1-4': {
     storyTitle: 'The "Pigeon Droppings" Radio Static That Turned Out to Be the Big Bang’s Afterglow!',
     storyHook:
-      'In 1964 in New Jersey, Bell Labs engineers Arno Penzias and Robert Wilson couldn’t silence a faint, uniform microwave hiss in their horn antenna—pointing everywhere in the sky day and night! They even scrubbed nesting pigeons and "white dielectric material" out of the horn before Princeton physicists sixty miles away realized they had found the **2.725-kelvin Cosmic Microwave Background**!',
+      'In 1964 in New Jersey, Bell Labs engineers Arno Penzias and Robert Wilson couldn’t silence a faint, uniform microwave hiss in their horn antenna—pointing everywhere in the sky day and night! They even scrubbed nesting pigeons and "white dielectric material" out of the horn before Princeton physicists sixty miles away realized they had found the **2.725-kelvin {{term:cmb-radiation|Cosmic Microwave Background (CMB)}}**!',
     contextWhyItMatters:
-      'The CMB blackbody spectrum is the decisive fossil photograph of the universe at 380,000 years old—ruling out steady-state rivals.',
+      'The Cosmic Microwave Background (CMB) spectrum is the decisive fossil photograph of the universe at 380,000 years old—ruling out steady-state rivals.',
     basicsPlainLanguage:
       'For the first 380,000 years after the Big Bang, the whole universe was a dense, glowing 3,000 K fog of protons and free electrons scattering light endlessly. Once expansion cooled that plasma below ~3,000 K, electrons latched onto nuclei into neutral transparent gas (**recombination**)—setting that orange thermal glow free to travel forever! Stretched 1,100-fold by expanding space since then, that orange glow washes past us today as **2.725 K microwaves** carrying tiny 1-in-100,000 density ripples that seeded every galaxy!',
     foundationalPrinciples: [
@@ -174,14 +174,14 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
     storyHook:
       'Point the Hubble or James Webb Space Telescope at an "empty" speck of dark sky no wider than a grain of sand held at arm’s length for days: out emerge **ten thousand galaxies** spanning twelve billion years of cosmic history in one frame!',
     contextWhyItMatters:
-      'Independent pillars—Hubble expansion, the 2.725 K CMB, and primordial ~75% H / ~25% He abundances—lock modern cosmology together.',
+      'Independent pillars—Hubble expansion, the 2.725 K {{term:cmb-radiation|Cosmic Microwave Background (CMB)}}, and primordial ~75% H / ~25% He abundances—lock modern cosmology together.',
     basicsPlainLanguage:
       'Read any deep-sky survey through three independent cross-checks: nearby-to-distant galaxy redshifts trace expansion rate; the uniform 2.725 K microwave glow behind them all proves an early hot dense plasma; and ancient unpolluted gas clouds hold **~75% hydrogen and ~25% helium by mass**—matching Big Bang nuclear physics to decimal precision!',
     foundationalPrinciples: [
       {
         title: 'Three Independent Pillars Confirm Big Bang Cosmology',
         explanation:
-          'Metric expansion (redshifts), thermal CMB afterglow, and primordial H/He nucleosynthesis converge from completely separate physics.',
+          'Metric expansion (redshifts), thermal Cosmic Microwave Background afterglow, and primordial H/He nucleosynthesis converge from completely separate physics.',
       },
       {
         title: 'Higher Redshift Corresponds to Younger, Smaller Proto-Galaxies',
@@ -316,7 +316,7 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
     contextWhyItMatters:
       'Mapping every periodic-table element to its cosmic production site ties Thresholds 1–3 directly to Earth’s crust and everyday technology.',
     basicsPlainLanguage:
-      'Read your kitchen table’s passport stamps: **Hydrogen** in water → **Big Bang** (3 minutes old, 13.8 Gyr ago!); **Carbon & Oxygen** in wooden handles and water → **dying low/massive stars**; **Iron, Chromium, & Nickel** in stainless steel → **massive star cores & Type Ia/II supernovae**; **Gold** in jewelry → **neutron-star kilonova mergers**! And why is gold millions of times rarer than iron in Earth’s rocks? Because neutron-star mergers are vastly rarer cosmic events than ordinary stellar fusion!',
+      'Read your kitchen table’s passport stamps: **Hydrogen** in water → **Big Bang** (3 minutes old, 13.8 billion years ago!); **Carbon & Oxygen** in wooden handles and water → **dying low/massive stars**; **Iron, Chromium, & Nickel** in stainless steel → **massive star cores & Type Ia/II supernovae**; **Gold** in jewelry → **neutron-star kilonova mergers**! And why is gold millions of times rarer than iron in Earth’s rocks? Because neutron-star mergers are vastly rarer cosmic events than ordinary stellar fusion!',
     foundationalPrinciples: [
       {
         title: 'Four Cosmic Forges Populate the Periodic Table',
@@ -482,19 +482,19 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
     storyHook:
       'Every steel bridge beam, car chassis, and cast-iron skillet comes from red-and-black striped **Banded Iron Formations (BIFs)** mined in Australia, Brazil, and Minnesota—almost **all deposited between 3.0 and 1.8 billion years ago**, and virtually *never* forming in modern seas! Why did the whole planet’s oceans suddenly rust out two and a half billion years ago?',
     contextWhyItMatters:
-      'The Great Oxidation Event (~2.4 Ga) proves biology didn’t merely *adapt* to Earth—microbial photosynthesis radically re-engineered Earth’s oceans, minerals, ozone layer, and climate!',
+      'The Great Oxidation Event (~2.4 Gyr ago) proves biology didn’t merely *adapt* to Earth—microbial photosynthesis radically re-engineered Earth’s oceans, minerals, ozone layer, and climate!',
     basicsPlainLanguage:
-      'Early Earth’s sky had **almost zero free O₂**, and ancient anoxic seawater held vast dissolved iron (**Fe²⁺**). Then **cyanobacteria** invented oxygenic photosynthesis—releasing reactive **O₂** as waste! For hundreds of millions of years, every puff of O₂ immediately rusted dissolved ocean Fe²⁺ into insoluble red iron oxide (**Fe₂O₃/Fe₃O₄**) snowing down onto the seafloor as Banded Iron Formations! Once ocean iron sponges filled up (~2.4 Ga), free O₂ flooded the atmosphere—wiping out anaerobic surface microbes, triggering a global snowball glaciation (by oxidizing methane!), building the UV-shielding **ozone (O₃) layer**, and unlocking high-ATP aerobic life!',
+      'Early Earth’s sky had **almost zero free O₂**, and ancient anoxic seawater held vast dissolved iron (**Fe²⁺**). Then **cyanobacteria** invented oxygenic photosynthesis—releasing reactive **O₂** as waste! For hundreds of millions of years, every puff of O₂ immediately rusted dissolved ocean Fe²⁺ into insoluble red iron oxide (**Fe₂O₃/Fe₃O₄**) snowing down onto the seafloor as Banded Iron Formations! Once ocean iron sponges filled up (~2.4 Gyr ago), free O₂ flooded the atmosphere—wiping out anaerobic surface microbes, triggering a global snowball glaciation (by oxidizing methane!), building the UV-shielding **ozone (O₃) layer**, and unlocking high-ATP aerobic life!',
     foundationalPrinciples: [
       {
         title: 'Ocean Iron Sinks Delayed Atmospheric O₂ Rise',
         explanation:
-          'Dissolved Fe²⁺ buffered early cyanobacterial O₂ into Banded Iron Formations before free O₂ could accumulate in air after ~2.4 Ga.',
+          'Dissolved Fe²⁺ buffered early cyanobacterial O₂ into Banded Iron Formations before free O₂ could accumulate in air after ~2.4 Gyr ago.',
       },
       {
         title: 'Multi-Proxy Geologic Proof (BIFs, Red Beds, Sulfur MIF)',
         explanation:
-          'Disappearance of detrital pyrite + disappearance of mass-independent sulfur isotope fractionation (~2.4 Ga) + appearance of continental red beds nail atmospheric oxygenation.',
+          'Disappearance of detrital pyrite + disappearance of mass-independent sulfur isotope fractionation (~2.4 Gyr ago) + appearance of continental red beds nail atmospheric oxygenation.',
       },
       {
         title: 'Oxygen Built Both the Ozone Shield and Aerobic Energetics',
@@ -540,12 +540,12 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
     contextWhyItMatters:
       'The K–Pg Chicxulub asteroid impact illustrates historical contingency: wiping out 75% of species—including non-avian dinosaurs—and opening ecological niches for mammals (and eventually us!).',
     basicsPlainLanguage:
-      'Skeptics demanded "Show us the crater!"—and geophysicists found a **180-kilometer buried bullseye ring** straddling Mexico’s Yucatán coast (**Chicxulub**), lined with **shocked quartz** (crossed crystal fractures formed only under hypervelocity impact pressures!) and vaporized rock spherules dated to the *exact* 66.0 Ma boundary! A 10-km asteroid slammed into sulfur-rich rock, shrouding Earth in sun-blocking sulfate aerosols and soot ("impact winter") that collapsed photosynthesis—sparing small burrowing, seed/detritus-eating mammals and avian birds!',
+      'Skeptics demanded "Show us the crater!"—and geophysicists found a **180-kilometer buried bullseye ring** straddling Mexico’s Yucatán coast (**Chicxulub**), lined with **shocked quartz** (crossed crystal fractures formed only under hypervelocity impact pressures!) and vaporized rock spherules dated to the *exact* 66.0 Myr ago boundary! A 10-km asteroid slammed into sulfur-rich rock, shrouding Earth in sun-blocking sulfate aerosols and soot ("impact winter") that collapsed photosynthesis—sparing small burrowing, seed/detritus-eating mammals and avian birds!',
     foundationalPrinciples: [
       {
         title: 'Convergent Impact Fingerprints Worldwide',
         explanation:
-          'Global iridium spike + shocked quartz + impact spherules + 180-km Chicxulub crater at exact 66.0 Ma radiometric age confirm hypervelocity impact.',
+          'Global iridium spike + shocked quartz + impact spherules + 180-km Chicxulub crater at exact 66.0 Myr ago radiometric age confirm hypervelocity impact.',
       },
       {
         title: 'Collapsed Primary Production Selected Small Generalists',
@@ -578,7 +578,7 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
       {
         title: 'Greenhouse CO₂ + Ocean Gateways Prevented Polar Ice Caps',
         explanation:
-          'Elevated Permian/Eocene CO₂ and open warm currents kept high latitudes forested until declining CO₂ + opening of the Drake Passage (~34 Ma) glaciated Antarctica.',
+          'Elevated Permian/Eocene CO₂ and open warm currents kept high latitudes forested until declining CO₂ + opening of the Drake Passage (~34 Myr ago) glaciated Antarctica.',
       },
       {
         title: 'Deciduous Leaf Drop Solved Polar Winter Darkness',
@@ -624,10 +624,10 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
     contextWhyItMatters:
       'Pan-African evolutionary mosaicism unites fossil anatomy, stone tools, and global genomic diversity.',
     basicsPlainLanguage:
-      '*Homo sapiens* didn’t hatch overnight in one small valley—interconnected populations across **the entire African continent** exchanged genes and innovations across shifting green-Sahara corridors over hundreds of thousands of years (**pan-African metapopulation**)! That deep African history explains a striking modern genetic fact: **two villages inside Africa today often hold more neutral DNA diversity than Europe, Asia, and the Americas combined** (which descended from smaller out-of-Africa founder bottlenecks ~60–70 ka, picking up ~1–4% Neanderthal/Denisovan DNA along the way)!',
+      '*Homo sapiens* didn’t hatch overnight in one small valley—interconnected populations across **the entire African continent** exchanged genes and innovations across shifting green-Sahara corridors over hundreds of thousands of years (**pan-African metapopulation**)! That deep African history explains a striking modern genetic fact: **two villages inside Africa today often hold more neutral DNA diversity than Europe, Asia, and the Americas combined** (which descended from smaller out-of-Africa founder bottlenecks ~60–70 kyr ago, picking up ~1–4% Neanderthal/Denisovan DNA along the way)!',
     foundationalPrinciples: [
       {
-        title: 'Pan-African Mosaic Evolution (~300+ ka)',
+        title: 'Pan-African Mosaic Evolution (~300+ kyr ago)',
         explanation:
           'Facial, cranial, and behavioral traits assembled step-by-step across connected African regions rather than at a single point.',
       },
@@ -676,11 +676,11 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
   'bh-c-5-3': {
     storyTitle: 'Children’s Barefoot Tracks Pressed Into Ancient New Mexico Mud Alongside Giant Sloths!',
     storyHook:
-      'At **White Sands National Park, New Mexico** (ancient Lake Otero), windblown gypsum dunes recently peeled back to reveal crisp **barefoot tracks of teenagers and toddlers** laughing, slipping in mud, and crisscrossing giant ground sloth and mammoth tracks—dated via ancient ditch-grass seeds and pollen + OSL to **~21,000–23,000 years ago**, right at the icy peak of the Last Glacial Maximum!',
+      'At **White Sands National Park, New Mexico** (ancient Lake Otero), windblown gypsum dunes recently peeled back to reveal crisp **barefoot tracks of teenagers and toddlers** laughing, slipping in mud, and crisscrossing giant ground sloth and mammoth tracks—dated via ancient ditch-grass seeds and pollen plus optically stimulated luminescence (OSL) to **~21,000–23,000 years ago**, right at the icy peak of the Last Glacial Maximum!',
     contextWhyItMatters:
       'Peopling of the Americas shows how science self-corrects—replacing rigid "Clovis-First (~13,000 yr)" dogma with coastal kelp-highway and pre-Clovis evidence.',
     basicsPlainLanguage:
-      'For half a century, archaeologists thought fluted *Clovis* spearpoints (~13,000 years ago) marked the very first footsteps through an interior Canadian ice-free corridor. Wait—at 21,000 years ago, two massive ice sheets blocked interior Canada completely! Combining **coastal Pacific boat routes** ("kelp highway" open by ~16–20+ ka), Monte Verde in Chile (~14.5 ka), Indigenous oral histories, ancient genomics, and White Sands tracks reveals earlier, resourceful voyages down the Americas!',
+      'For half a century, archaeologists thought fluted *Clovis* spearpoints (~13,000 years ago) marked the very first footsteps through an interior Canadian ice-free corridor. Wait—at 21,000 years ago, two massive ice sheets blocked interior Canada completely! Combining **coastal Pacific boat routes** ("kelp highway" open by ~16–20+ kyr ago), Monte Verde in Chile (~14.5 kyr ago), Indigenous oral histories, ancient genomics, and White Sands tracks reveals earlier, resourceful voyages down the Americas!',
     foundationalPrinciples: [
       {
         title: 'Trace Fossils (Footprints) Cannot Sink Through Strata!',
@@ -690,7 +690,7 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
       {
         title: 'Ice-Corridor vs. Pacific Kelp-Highway Timing',
         explanation:
-          'Interior Laurentide-Cordilleran ice corridors opened viable forage only ~13–14 ka, making Pacific coastal routes essential for earlier sites.',
+          'Interior Laurentide-Cordilleran ice corridors opened viable forage only ~13–14 kyr ago, making Pacific coastal routes essential for earlier sites.',
       },
       {
         title: 'Cross-Checking ¹⁴C Reservoir Offsets With Pollen & OSL',
@@ -792,12 +792,12 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
     contextWhyItMatters:
       'Independent agricultural cradles refute Eurocentric "single-inventor diffusion" myths and highlight global Holocene climate stability.',
     basicsPlainLanguage:
-      'During the wild Pleistocene Ice Ages, temperature swung violently within decades—making long-term crop investment risky! Once Holocene climate stabilized warm, wetter, and higher in CO₂ (~180 → 270 ppm, boosting C₃ plant growth!), dense foraging communities in resource-rich river/hill zones independently cultivated their local wild stars: **wheat/barley/lentils** (SW Asia), **rice & millet** (Yangtze/Yellow rivers), **teosinte → maize, beans & squash** (Mesoamerica), **potatoes/quinoa/llamas** (Andes), **sorghum/yams** (Africa), and **taro/bananas** (New Guinea)!',
+      'During the wild Pleistocene Ice Ages, temperature swung violently within decades—making long-term crop investment risky! Once Holocene climate stabilized warm, wetter, and higher in CO₂ (~180 → 270 parts per million (ppm), boosting C₃ plant growth!), dense foraging communities in resource-rich river/hill zones independently cultivated their local wild stars: **wheat/barley/lentils** (SW Asia), **rice & millet** (Yangtze/Yellow rivers), **teosinte → maize, beans & squash** (Mesoamerica), **potatoes/quinoa/llamas** (Andes), **sorghum/yams** (Africa), and **taro/bananas** (New Guinea)!',
     foundationalPrinciples: [
       {
         title: 'Holocene Climate Stability Enabled Parallel Invention',
         explanation:
-          'Stable post-glacial warmth, rainfall, and rising CO₂ created global Goldilocks conditions after 11.7 ka.',
+          'Stable post-glacial warmth, rainfall, and rising CO₂ created global Goldilocks conditions after 11.7 kyr ago.',
       },
       {
         title: 'Distinct Native Crop Suites Prove Independent Origins',
@@ -1070,9 +1070,9 @@ export const BIG_HISTORY_LESSON_STORIES: LessonNarrativeRegistry = {
     storyHook:
       'Drill three kilometers straight down into East Antarctica’s ice dome and hold a crystal-clear cylinder up to your ear: Drop it into water and it *crackles and pops* as **actual tiny bubbles of 800,000-year-old ancient sky** fizz free! Measure them directly (no proxy needed!) alongside Charles Keeling’s Mauna Loa curve since 1958—and check **carbon-13 vs. carbon-12** to catch the exact culprit!',
     contextWhyItMatters:
-      'Direct ice-core gas bubbles, instrumental Mauna Loa records, and ¹³C / ¹⁴C isotopes prove current CO₂ levels (>420 ppm) are unprecedented in 800,000+ years and come from burned fossil plants.',
+      'Direct ice-core gas bubbles, instrumental Mauna Loa records, and ¹³C / ¹⁴C isotopes prove current CO₂ levels (>420 parts per million, or ppm) are unprecedented in 800,000+ years and come from burned fossil plants.',
     basicsPlainLanguage:
-      'Across **800,000 years** of eight full Ice Age cycles in Antarctic ice cores, atmospheric CO₂ bobbed strictly between **~180 ppm** (glacial cold) and **~280 ppm** (warm interglacials)—never crossing 300 ppm until industrialization shot it vertically past **420+ ppm** (~100× faster than natural post-glacial rises)! And how do we *prove* that extra CO₂ came from fossil fuels rather than volcanoes? Living plants preferentially pick lighter **¹²C** over **¹³C** during photosynthesis (and 300-Myr-old coal has **zero** radioactive **¹⁴C** left!): as total CO₂ climbs, atmospheric **δ¹³C and Δ¹⁴C steadily drop**—carrying the unmistakable chemical signature of ancient burned plants!',
+      'Across **800,000 years** of eight full Ice Age cycles in Antarctic ice cores, atmospheric CO₂ bobbed strictly between **~180 ppm** (glacial cold) and **~280 ppm** (warm interglacials)—never crossing 300 ppm until industrialization shot it vertically past **420+ ppm** (~100× faster than natural post-glacial rises)! And how do we *prove* that extra CO₂ came from fossil fuels rather than volcanoes? Living plants preferentially pick lighter **¹²C** over **¹³C** during photosynthesis (and 300-Myr-old coal has **zero** radioactive **¹⁴C** left!): as total CO₂ climbs, atmospheric **carbon-13 ratio (δ¹³C) and radiocarbon level (Δ¹⁴C) steadily drop**—carrying the unmistakable chemical signature of ancient burned plants!',
     foundationalPrinciples: [
       {
         title: 'Ice Bubbles Trap Literal Ancient Air; Mauna Loa Extends Live',

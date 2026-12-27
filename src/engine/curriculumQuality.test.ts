@@ -134,9 +134,11 @@ test('Junior-high Beginner Units across all 8 subjects (M1–M2, CS1–CS2, CE1�
   assert.deepEqual(jargonLeaks, [], `PhD jargon leaked into beginner units: ${jargonLeaks.join(', ')}`);
 });
 
-test('Zero broken glossary tokens and zero raw ungrouped ASCII arrows or powers outside code blocks', () => {
+test('Zero broken glossary tokens and zero raw ungrouped ASCII arrows or powers outside code blocks', async () => {
+  const { ALL_LESSON_STORIES } = await import('../data/lessonStorytelling');
   const brokenTerms: string[] = [];
   const rawAsciiIssues: string[] = [];
+  const misplacedWidgetTerms: string[] = [];
 
   const checkText = (ctx: string, raw?: string) => {
     if (!raw) return;
@@ -158,9 +160,19 @@ test('Zero broken glossary tokens and zero raw ungrouped ASCII arrows or powers 
     }
   };
 
+  const checkHowWeKnow = (ctx: string, hwk?: (typeof ALL_LESSONS)[number]['howWeKnow']) => {
+    if (!hwk) return;
+    checkText(`${ctx}:hwk:dataLabel`, hwk.dataLabel);
+    checkText(`${ctx}:hwk:whatItEstablishes`, hwk.whatItEstablishes);
+    checkText(`${ctx}:hwk:datingMethod`, hwk.datingMethod);
+    checkText(`${ctx}:hwk:whatRemainsUncertain`, hwk.whatRemainsUncertain);
+    checkText(`${ctx}:hwk:analogyLimit`, hwk.analogyLimit);
+  };
+
   for (const lesson of ALL_LESSONS) {
     checkText(`${lesson.id}:title`, lesson.title);
     checkText(`${lesson.id}:subtitle`, lesson.subtitle);
+    checkHowWeKnow(lesson.id, lesson.howWeKnow);
     for (const step of lesson.steps) {
       checkText(`${lesson.id}:${step.id}:title`, step.title);
       checkText(`${lesson.id}:${step.id}:prompt`, step.prompt);
@@ -170,6 +182,10 @@ test('Zero broken glossary tokens and zero raw ungrouped ASCII arrows or powers 
       checkText(`${lesson.id}:${step.id}:profFormula`, step.professorNote?.formula);
       checkText(`${lesson.id}:${step.id}:profBody`, step.professorNote?.body);
       checkText(`${lesson.id}:${step.id}:profValidity`, step.professorNote?.dimensionalOrEngineeringNote);
+      checkHowWeKnow(`${lesson.id}:${step.id}`, step.howWeKnow);
+      if (lesson.subjectId === 'bighistory' && step.widget && JSON.stringify(step.widget).includes('{{term:')) {
+        misplacedWidgetTerms.push(`${lesson.id}:${step.id}`);
+      }
       if (step.workedExample) {
         checkText(`${lesson.id}:${step.id}:weTitle`, step.workedExample.title);
         checkText(`${lesson.id}:${step.id}:weProblem`, step.workedExample.problem);
@@ -182,8 +198,35 @@ test('Zero broken glossary tokens and zero raw ungrouped ASCII arrows or powers 
     }
   }
 
+  const checkGlossaryOnly = (ctx: string, raw?: string) => {
+    if (!raw) return;
+    const segments = parseGlossaryTokens(raw);
+    for (const seg of segments) {
+      if (seg.type === 'term' && !getGlossaryEntry(seg.id)) {
+        brokenTerms.push(`${ctx} -> ${seg.id}`);
+      }
+    }
+  };
+
+  for (const [lessonId, story] of Object.entries(ALL_LESSON_STORIES)) {
+    checkGlossaryOnly(`story:${lessonId}:title`, story.storyTitle);
+    checkGlossaryOnly(`story:${lessonId}:hook`, story.storyHook);
+    checkGlossaryOnly(`story:${lessonId}:why`, story.contextWhyItMatters);
+    checkGlossaryOnly(`story:${lessonId}:basics`, story.basicsPlainLanguage);
+    checkGlossaryOnly(`story:${lessonId}:resolution`, story.storyResolution);
+    story.foundationalPrinciples.forEach((fp, i) => {
+      checkGlossaryOnly(`story:${lessonId}:fp${i}:title`, fp.title);
+      checkGlossaryOnly(`story:${lessonId}:fp${i}:expl`, fp.explanation);
+    });
+  }
+
   assert.deepEqual(brokenTerms, [], `Broken glossary IDs: ${brokenTerms.slice(0, 10).join(', ')}`);
   assert.deepEqual(rawAsciiIssues, [], `Raw ASCII math issues: ${rawAsciiIssues.slice(0, 10).join('; ')}`);
+  assert.deepEqual(
+    misplacedWidgetTerms,
+    [],
+    `Unparsed {{term:...}} token inside widget config: ${misplacedWidgetTerms.join(', ')}`
+  );
 });
 
 test('normalizeMathTypography preserves inline and fenced code while upgrading math prose', () => {

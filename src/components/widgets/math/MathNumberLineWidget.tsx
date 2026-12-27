@@ -92,10 +92,10 @@ export const MathNumberLineWidget: React.FC<MathNumberLineWidgetProps> = ({
               );
             })}
             <text x="40" y="120" textAnchor="start" className="fill-zinc-500 font-sans text-[9.5px] dark:fill-zinc-400">
-              4,540 Ma (Earth forms)
+              4.54 billion yr ago (Earth forms)
             </text>
             <text x="480" y="120" textAnchor="end" className="fill-zinc-500 font-sans text-[9.5px] dark:fill-zinc-400">
-              0 Ma (Today · 1,000 mm)
+              Today (1,000 mm)
             </text>
             {/* Active marker */}
             <line

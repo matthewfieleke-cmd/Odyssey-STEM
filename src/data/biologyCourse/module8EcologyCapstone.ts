@@ -309,7 +309,7 @@ export const MODULE_8_ECOLOGY_CAPSTONE: Lesson[] = [
       takeaway: 'Standing litter depth reflects input divided by microbial speed, not leaf fall alone.',
     },
     professorNoteTitle: 'How Fungal Enzymes Ended the Coal-Swamp Era',
-    professorNoteFormula: 'Class II Lignin Peroxidases (~295 Ma) → Global Wood Carbon Recycling',
+    professorNoteFormula: 'Class II Lignin Peroxidases (~295 Myr ago) → Global Wood Carbon Recycling',
     professorNoteBody:
       'Sequencing 31 fungal genomes (Floudas et al., 2012) dated the evolutionary burst of lignin-degrading peroxidases to the end of the Carboniferous period (~295 million years ago). Once white-rot fungi could crack wood’s tough lignin armor back into CO₂, global coal-swamp burial plunged—proof that microscopic fungal enzymes steer planetary atmosphere chemistry!',
     professorNoteValidity:

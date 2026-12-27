@@ -323,6 +323,21 @@ export function extractLessonKeyTerms(lesson: Lesson, maxTerms = 6): GlossaryEnt
   scanForTokens(lesson.observableOutcome);
   for (const obj of lesson.learningObjectives) scanForTokens(obj);
 
+  const narrative = getLessonNarrative(lesson);
+  scanForTokens(narrative.storyHook);
+  scanForTokens(narrative.basicsPlainLanguage);
+  scanForTokens(narrative.contextWhyItMatters);
+
+  const scanHowWeKnow = (hwk?: Lesson['howWeKnow']) => {
+    if (!hwk) return;
+    scanForTokens(hwk.dataLabel);
+    scanForTokens(hwk.whatItEstablishes);
+    scanForTokens(hwk.datingMethod);
+    scanForTokens(hwk.whatRemainsUncertain);
+    scanForTokens(hwk.analogyLimit);
+  };
+  scanHowWeKnow(lesson.howWeKnow);
+
   for (const step of lesson.steps) {
     scanForTokens(step.title);
     scanForTokens(step.prompt);
@@ -330,6 +345,7 @@ export function extractLessonKeyTerms(lesson: Lesson, maxTerms = 6): GlossaryEnt
     scanForTokens(step.groundZero?.realWorldAnchor);
     scanForTokens(step.groundZero?.basicPrinciple);
     scanForTokens(step.formulaReveal?.caption);
+    scanHowWeKnow(step.howWeKnow);
 
     highPriorityParts.push(step.title);
     if (step.formulaReveal) {

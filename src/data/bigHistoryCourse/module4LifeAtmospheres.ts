@@ -13,12 +13,12 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     standardsTag: 'Big History · Unit 4 · Great Oxidation Event',
     centralQuestion: 'How can rocks preserve direct chemical proof of an ancient oxygen-free atmosphere that later turned breathable?',
     interactionSummary: 'Inspect a polished Banded Iron Formation specimen, test two explanations for Earth’s air history, and request sulfur-isotope & detrital pyrite data.',
-    observableOutcome: 'Explain how Banded Iron Formations, detrital pyrite, and Δ³³S sulfur isotopes pinpoint the ~2.4 Ga Great Oxidation Event.',
+    observableOutcome: 'Explain how Banded Iron Formations (BIFs), detrital pyrite, and sulfur-isotope signatures (Δ³³S) pinpoint the ~2.4 Gyr-ago Great Oxidation Event.',
     prerequisiteIds: ['bh-c-3-5'],
     prerequisites: ['BH3.5 Granite Countertop vs. Sidewalk Curbstone'],
     learningObjectives: [
       'Read Banded Iron Formations (BIFs) as ocean-scale rust precipitated when photosynthetic cyanobacteria released O₂.',
-      'Explain why rounded river pebbles of iron pyrite (fool’s gold) and mass-independent sulfur isotopes (Δ³³S) require <0.001% modern O₂.',
+      'Explain why rounded river pebbles of iron pyrite (fool’s gold) and UV-driven sulfur isotopes (Δ³³S) require <0.001% modern O₂.',
       'Connect the rise of free oxygen to both the ozone UV shield and complex aerobic life.',
     ],
     investigateTitle: 'Inspect a 2.5-Billion-Year-Old Striped Rock Slab',
@@ -29,7 +29,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     investigateWidget: {
       type: 'bh-evidence-lab',
       specimenKind: 'bif-photo',
-      specimenLabel: 'Banded Iron Formation (BIF · ~2.5 Ga) · Paleoatmosphere Lab',
+      specimenLabel: 'Banded Iron Formation (BIF · ~2.5 Gyr ago) · Paleoatmosphere Lab',
       dataKind: 'direct-measurement',
       visualCaption: 'Alternating crimson jasper/hematite (Fe₂O₃) and dark silver-gray magnetite (Fe₃O₄) bands record ancient dissolved ocean iron rusting out.',
       initialObservation:
@@ -42,7 +42,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
         },
         {
           id: 'anoxic-to-oxic',
-          label: 'Hypothesis B: Early Air Lacked O₂ Until Microbes Oxygenated Earth (~2.4 Ga)',
+          label: 'Hypothesis B: Early Air Lacked O₂ Until Microbes Oxygenated Earth (~2.4 Gyr ago)',
           summary: 'Early oceans held huge dissolved iron until photosynthetic cyanobacteria released O₂, rusting the seas and transforming the sky.',
         },
       ],
@@ -57,11 +57,11 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
         },
         {
           id: 'mif-sulfur-pyrite',
-          label: 'Disappearance of Detrital Pyrite & Mass-Independent Sulfur Isotopes (Δ³³S) at 2.4 Ga',
+          label: 'Disappearance of Detrital Pyrite & Mass-Independent Sulfur Isotopes (Δ³³S) at 2.4 Gyr ago',
           sourceType: 'direct-measurement',
-          datingMethod: 'U–Pb dating of interbedded volcanic tuffs + Farquhar (2000) Δ³³S mass spectrometry',
-          summary: 'In rocks OLDER than 2.4 Ga, riverbeds preserve unrusted fool’s-gold (pyrite) pebbles and strong Δ³³S anomalies produced ONLY when solar UV reaches the ground without an O₂/O₃ ozone layer. After 2.33 Ga, BOTH vanish globally and never return!',
-          finding: 'Decisive! You cannot preserve Δ³³S UV-sulfur anomalies or river-rolled pyrite under modern oxygen—Earth’s air crossed from <0.001% present O₂ into an oxygenated world around 2.4–2.33 Ga.',
+          datingMethod: 'Uranium–lead (U–Pb) dating of interbedded volcanic ash + Farquhar (2000) Δ³³S sulfur-isotope mass spectrometry',
+          summary: 'In rocks OLDER than 2.4 Gyr, riverbeds preserve unrusted fool’s-gold (pyrite) pebbles and strong Δ³³S anomalies produced ONLY when solar UV reaches the ground without an O₂/O₃ ozone layer. After 2.33 Gyr ago, BOTH vanish globally and never return!',
+          finding: 'Decisive! You cannot preserve Δ³³S UV-sulfur anomalies or river-rolled pyrite under modern oxygen—Earth’s air crossed from <0.001% present O₂ into an oxygenated world around 2.4–2.33 Gyr ago.',
           discriminates: true,
           supportsHypothesisId: 'anoxic-to-oxic',
           refutesHypothesisId: 'always-oxygen',
@@ -71,7 +71,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     },
     explainTitle: 'Microbes Rebuilt Earth’s Sky Before Animals Ever Existed',
     explainPrompt:
-      'Oxygenic photosynthesis (splitting H₂O with sunlight to release O₂) was invented by tiny cyanobacteria more than 2.5 billion years ago. For hundreds of millions of years, dissolved ocean iron and volcanic gases soaked up that oxygen—laying down the world’s giant iron mines—until oxygen finally accumulated in the sky around 2.4 Ga.',
+      'Oxygenic photosynthesis (splitting H₂O with sunlight to release O₂) was invented by tiny cyanobacteria more than 2.5 billion years ago. For hundreds of millions of years, dissolved ocean iron and volcanic gases soaked up that oxygen—laying down the world’s giant iron mines—until oxygen finally accumulated in the sky around 2.4 Gyr ago.',
     formulaEquation: '6 CO₂ + 6 H₂O + sunlight  →  C₆H₁₂O₆ + 6 O₂   |   4 Fe²⁺ + O₂ + 4 H₂O  →  2 Fe₂O₃↓ + 8 H⁺',
     formulaCaption: 'First life rusted Earth’s oceans; only once those iron sinks filled could free O₂ build an atmosphere and protective ozone (O₃) shield.',
     workedExample: {
@@ -90,9 +90,9 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
       takeaway: 'Isotopes turn ancient rocks into chemical time capsules of air nobody ever breathed.',
     },
     professorNoteTitle: 'The Lomagundi Excursion, "Whiffs" & Multi-Step Oxygenation',
-    professorNoteFormula: 'Archean pO₂ < 10⁻⁵ PAL  →  GOE (~2.4–2.1 Ga): ~10⁻²–10⁻¹ PAL  →  Neoproterozoic (~0.6 Ga): Modern ~21%',
+    professorNoteFormula: 'Archean O₂ < 10⁻⁵ PAL  →  Great Oxidation (~2.4–2.1 Gyr ago): ~1–10% PAL  →  ~0.6 Gyr ago: Modern ~21%',
     professorNoteBody:
-      'Atmospheric oxygenation was not a single instantaneous jump to today’s 21% O₂. Trace molybdenum and rhenium enrichments in 2.5 Ga Mount McRae Shales point to transient "whiffs" of O₂ before the permanent disappearance of MIF-S at ~2.33 Ga (Luo et al., 2016), followed by a billion-year mid-Proterozoic plateau (~0.1–10% PAL) before a second Neoproterozoic rise enabled large, metabolically hungry animals.',
+      'Atmospheric oxygenation was not a single instantaneous jump to today’s 21% O₂. Trace molybdenum and rhenium enrichments in 2.5 Gyr-old Mount McRae Shales point to transient "whiffs" of O₂ before the permanent disappearance of UV-driven sulfur anomalies (mass-independent fractionation, MIF-S) at ~2.33 Gyr ago (Luo et al., 2016), followed by a billion-year mid-Proterozoic plateau (~0.1–10% of present atmospheric level, PAL) before a second Neoproterozoic rise enabled large, metabolically hungry animals.',
     professorNoteValidity:
       'Iron-mining connection: Roughly 80–90% of the steel in modern skyscrapers, bridges, and railways is smelted from Paleoproterozoic Banded Iron Formations precipitated by ancient microbes!',
     quizTitle: 'Check Your Paleoatmosphere Evidence',
@@ -123,12 +123,13 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Triple-Sulfur Isotope Mass Spectrometry & Stratigraphy',
+      dataLabel: 'Sulfur-Isotope Mass Spectrometry & Rock Layers',
       whatItEstablishes:
-        'Earth’s atmosphere lacked significant free O₂ prior to ~2.45 Ga and crossed the ~10⁻⁵ PAL oxygenation threshold permanently by ~2.33 Ga.',
-      datingMethod: 'U–Pb zircon dating of volcanic ash beds interlayered with South African and Australian BIF/shale strata.',
+        'Earth’s atmosphere lacked significant free O₂ prior to ~2.45 billion years ago and crossed 0.001% of today’s oxygen level permanently by ~2.33 billion years ago.',
+      datingMethod:
+        '{{term:radiometric-dating|Uranium–lead (U–Pb) zircon dating}} of volcanic ash beds interlayered with South African and Australian {{term:great-oxidation|Banded Iron Formations}} and shales.',
       whatRemainsUncertain:
-        'Exact timing of the first origin of oxygenic photosynthesis (estimates span ~3.0–2.5 Ga) and exact mid-Proterozoic O₂ levels remain actively researched.',
+        'Exact timing of the first origin of oxygenic photosynthesis (estimates span ~3.0–2.5 billion years ago) and exact mid-Proterozoic O₂ levels remain actively researched.',
       sources: [
         {
           citation: 'Farquhar, J., Bao, H. & Thiemens, M. (2000), Atmospheric Influence of Earth’s Earliest Sulfur Cycle',
@@ -190,7 +191,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     formulaCaption: 'Mitochondria plus rising free oxygen multiplied cellular energy budgets ~15-fold—funding large genomes, nerves, and muscles.',
     workedExample: {
       title: 'Worked Example: Measuring the Microbial Majority of Earth History',
-      problem: 'Stromatolite fossils and carbon isotopes show microbial life by at least ~3.5 Ga, while Cambrian animals appear at ~0.54 Ga. What percentage of life’s history on Earth had ZERO visible animals?',
+      problem: 'Stromatolite fossils and carbon isotopes show microbial life by at least ~3.5 Gyr ago, while Cambrian animals appear at ~0.54 Gyr ago. What percentage of life’s history on Earth had ZERO visible animals?',
       steps: [
         {
           expression: 'Duration of purely microbial/microscopic biosphere ≈ 3.5 − 0.54 = 2.96 Gyr',
@@ -208,7 +209,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     professorNoteBody:
       'Why do biologists conclude all Earth life shares a Last Universal Common Ancestor (LUCA)? Because bacteria, archaea, oak trees, and humans use the same 4-letter nucleic acid alphabet, the same triplet codon dictionary (with minor lineage tweaks), left-handed (L) amino acids, and homologous ATP-synthase rotors. Recent cultivation of deep-sea Asgard archaea (Prometheoarchaeum) directly revealed the actin-like tendrils that likely bridged ancient archaeal–bacterial symbiosis.',
     professorNoteValidity:
-      'Dating caveat: Molecular-clock estimates for the earliest animal divergences often predate the first mineralized Cambrian fossils (~539 Ma) by 50–150 Myr because soft-bodied microscopic ancestors rarely fossilize.',
+      'Dating caveat: Molecular-clock estimates for the earliest animal divergences often predate the first mineralized Cambrian fossils (~539 Myr ago) by 50–150 Myr because soft-bodied microscopic ancestors rarely fossilize.',
     quizTitle: 'Verify Endosymbiosis Evidence',
     quizPrompt: 'Biologist Lynn Margulis famously argued that mitochondria inside animal cells descended from free-living bacteria.',
     quizQuestion: 'Which observation inside your own cells provides the strongest direct evidence for that ancient merger?',
@@ -237,12 +238,13 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Comparative Genomics, Microscopy & Fossil Stratigraphy',
+      dataLabel: 'Comparative Genomics, Microscopy & Fossil Layers',
       whatItEstablishes:
         'All known cellular life shares a common biochemical ancestry, and eukaryotic mitochondria/chloroplasts originated via bacterial endosymbiosis.',
-      datingMethod: 'U–Pb ash-bed brackets on fossil strata + phylogenomic molecular clocks.',
+      datingMethod:
+        '{{term:radiometric-dating|Uranium–lead (U–Pb) volcanic ash brackets}} on fossil strata plus genetic molecular clocks.',
       whatRemainsUncertain:
-        'Whether the very first origin of self-replicating life (~4.1–3.8 Ga) occurred at alkaline deep-sea hydrothermal vents or wet–dry surface hot-spring ponds remains actively investigated.',
+        'Whether the very first origin of self-replicating life (~4.1–3.8 billion years ago) occurred at alkaline deep-sea hydrothermal vents or wet–dry surface hot-spring ponds remains actively investigated.',
       competingInterpretations: [
         {
           claim: 'Warm surface hydrothermal fields (wet–dry cycling pools) driving RNA polymerization',
@@ -294,7 +296,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     prerequisiteIds: ['bh-c-4-2'],
     prerequisites: ['BH4.2 Shared Ancestry & Complex Cells'],
     learningObjectives: [
-      'Explain why iridium (rare in Earth’s crust, enriched in asteroids) spikes 30×–100× globally at 66.02 Ma.',
+      'Explain why iridium (rare in Earth’s crust, enriched in asteroids) spikes 30×–100× globally at 66.02 Myr ago.',
       'Connect shocked quartz, impact spherules, and the buried Chicxulub crater to an exact instantaneous boundary.',
       'Understand historical contingency: without that single impact, mammalian and human evolution would likely have taken a very different course.',
     ],
@@ -306,11 +308,11 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     investigateWidget: {
       type: 'bh-evidence-lab',
       specimenKind: 'kt-iridium',
-      specimenLabel: 'Gubbio K–Pg Boundary Section (66.02 Ma) · Iridium & Shock Profile',
+      specimenLabel: 'Gubbio Cretaceous–Paleogene (K–Pg · 66.02 Myr ago) · Iridium & Shock Profile',
       dataKind: 'direct-measurement',
       visualCaption: 'Global boundary clay shows a 30×–100× iridium spike directly between diverse Cretaceous plankton below and impoverished Paleogene survivors above.',
       initialObservation:
-        'Non-avian dinosaurs, ammonites, and ~75% of Earth’s species disappear from the fossil record right at the 66 Ma Cretaceous–Paleogene boundary.',
+        'Non-avian dinosaurs, ammonites, and ~75% of Earth’s species disappear from the fossil record right at the 66 Myr-ago Cretaceous–Paleogene (K–Pg) boundary.',
       hypotheses: [
         {
           id: 'slow-cooling-only',
@@ -336,8 +338,8 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
           id: 'iridium-shocked-chicxulub',
           label: 'Global Iridium Spike + Shocked Quartz + 180 km Chicxulub Crater (Yucatán)',
           sourceType: 'direct-measurement',
-          datingMethod: '⁴⁰Ar/³⁹Ar on impact glass tektites + U–Pb bentonite zircons (66.021 ± 0.011 Ma)',
-          summary: 'Over 100 sites worldwide show a 30–100× iridium spike plus planar shocked quartz (requiring >10 GPa hypervelocity shock waves), thickening toward the buried 180 km Chicxulub crater in Mexico whose melt rock dates to the exact same 66.02 Ma horizon.',
+          datingMethod: 'Argon–argon (⁴⁰Ar/³⁹Ar) on impact glass + uranium–lead (U–Pb) volcanic ash zircons (66.021 ± 0.011 Myr ago)',
+          summary: 'Over 100 sites worldwide show a 30–100× iridium spike plus planar shocked quartz (requiring >10 gigapascals, or ~100,000× air pressure, of hypervelocity shock), thickening toward the buried 180 km Chicxulub crater in Mexico whose melt rock dates to the exact same 66.02 Myr-ago horizon.',
           finding: 'Decisive! Neither gradual cooling nor ordinary volcanoes produce global planar shocked quartz and spherule layers thickening radially toward a synchronously dated 180 km crater.',
           discriminates: true,
           supportsHypothesisId: 'asteroid-impact',
@@ -367,18 +369,18 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
       takeaway: 'Quantitative back-of-the-envelope conservation turns a 2-cm clay layer into a testable global prediction.',
     },
     professorNoteTitle: 'Proportional Weighing: Chicxulub Impact vs. Deccan Traps Volcanism',
-    professorNoteFormula: 't_Chicxulub = 66.021 ± 0.011 Ma  |  Deccan Main Eruptions: ~66.3–65.5 Ma',
+    professorNoteFormula: 'Chicxulub Impact = 66.021 ± 0.011 Myr ago  |  Deccan Main Eruptions: ~66.3–65.5 Myr ago',
     professorNoteBody:
-      'High-precision U–Pb and ⁴⁰Ar/³⁹Ar chronologies show massive flood-basalt eruptions in India (the Deccan Traps) overlapped the K–Pg boundary, releasing CO₂ and SO₂ both before and after impact. Most marine micropaleontology and climate-coupled modeling (Hull et al., 2020) concludes Chicxulub was the primary sudden kill mechanism, while Deccan outgassing either pre-stressed ecosystems or aided post-impact climate recovery—a textbook model of proportional scholarly debate.',
+      'High-precision uranium–lead (U–Pb) and argon–argon (⁴⁰Ar/³⁹Ar) chronologies show massive flood-basalt eruptions in India (the Deccan Traps) overlapped the Cretaceous–Paleogene (K–Pg) boundary, releasing CO₂ and SO₂ both before and after impact. Most marine micropaleontology and climate-coupled modeling (Hull et al., 2020) concludes Chicxulub was the primary sudden kill mechanism, while Deccan outgassing either pre-stressed ecosystems or aided post-impact climate recovery—a textbook model of proportional scholarly debate.',
     professorNoteValidity:
       'Biological nuance: Not all dinosaurs went extinct! One feathered theropod lineage survived the K–Pg bottleneck—giving rise to every modern bird (~11,000 living species).',
     quizTitle: 'Evaluate Converging Evidence',
-    quizPrompt: 'Why was finding planar shocked quartz in the K–Pg clay layer so important alongside the iridium anomaly?',
+    quizPrompt: 'Why was finding planar shocked quartz in the {{term:k-pg-boundary|K–Pg clay layer}} so important alongside the iridium anomaly?',
     quizQuestion: 'What does shocked quartz prove that iridium alone could not easily distinguish?',
     quizOptions: [
       {
         id: 'a',
-        label: 'Ultra-high hypervelocity shock pressures (>10 GPa) that occur during cosmic impacts, ruling out slow cosmic dust accumulation or ordinary volcanism',
+        label: 'Ultra-high hypervelocity shock pressures (>10 gigapascals, ~100,000× air pressure) that occur during cosmic impacts, ruling out slow cosmic dust accumulation or ordinary volcanism',
         isCorrect: true,
         feedback:
           'Exactly right! Multiple independent lines of evidence (extraterrestrial iridium + hypervelocity shocked quartz + dated 180 km crater) narrow down the cause far more tightly than any single clue.',
@@ -392,7 +394,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
       },
       {
         id: 'c',
-        label: 'That Earth’s gravity temporarily turned off at 66 Ma',
+        label: 'That Earth’s gravity temporarily turned off 66 Myr ago',
         isCorrect: false,
         feedback:
           'Gravity never turned off—it pulled the asteroid inward at ~20 km/s and rained molten impact glass spherules back down across the globe!',
@@ -400,22 +402,23 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Geochemical Neutron Activation, IODP Crater Drilling & Ar–Ar Dating',
+      dataLabel: 'Iridium Geochemistry, Ocean Crater Drilling & Radiometric Dating',
       whatItEstablishes:
-        'A ~10–12 km carbonaceous impactor struck Yucatán at 66.02 Ma, coinciding within millennia with the global K–Pg mass extinction.',
-      datingMethod: '⁴⁰Ar/³⁹Ar dating of Chicxulub impact spherules & U–Pb dating of interbedded bentonites (Renne et al. 2013).',
+        'A ~10–12 km asteroid struck Yucatán 66.02 million years ago, coinciding within millennia with the global {{term:k-pg-boundary|Cretaceous–Paleogene (K–Pg) mass extinction}}.',
+      datingMethod:
+        '{{term:radiometric-dating|Argon–argon (⁴⁰Ar/³⁹Ar) dating}} of Chicxulub impact glass beads and {{term:radiometric-dating|uranium–lead (U–Pb) dating}} of interbedded volcanic ash (Renne et al. 2013).',
       whatRemainsUncertain:
-        'Exact quantitative share of ecosystem pre-stressing or post-impact climate buffering attributable to concurrent Deccan Traps flood volcanism.',
+        'Exact quantitative share of ecosystem pre-stressing or post-impact climate buffering attributable to concurrent Deccan Traps flood volcanism in India.',
       competingInterpretations: [
         {
           claim: 'Chicxulub impact as primary abrupt extinction driver',
           supportLevel: 'Strong consensus',
-          evidenceSummary: 'Synchronous global iridium/shocked-quartz layer, exact marine plankton collapse horizon, and IODP Hole M0077A peak-ring core.',
+          evidenceSummary: 'Synchronous global iridium and shocked-quartz layer, exact marine plankton collapse horizon, and international ocean-drilling crater peak-ring core.',
         },
         {
           claim: 'Deccan Traps volcanism acting as major secondary stressor or press–pulse amplifier',
           supportLevel: 'Active debate',
-          evidenceSummary: 'High-precision U–Pb zircon ages show huge Indian lava pulses bracketing 66.0 Ma; carbon-cycle modeling actively tests their exact contribution.',
+          evidenceSummary: 'High-precision uranium–lead zircon ages show huge Indian lava pulses bracketing 66.0 million years ago; carbon-cycle modeling actively tests their exact contribution.',
         },
       ],
       sources: [
@@ -502,7 +505,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
           sourceType: 'direct-measurement',
           datingMethod: 'Paleomagnetic dip angle (tan I = 2 tan λ) + Cretaceous marine sediment core (Klages et al. 2020)',
           summary: 'Steep magnetic dip angles lock Cretaceous Antarctica at ~75°–82° S (already near the South Pole!), while fossil tree trunks display sharp annual dormancy rings caused by months of dark polar winter—yet thriving in warm ~12 °C mean annual temperatures.',
-          finding: 'Decisive! Paleomagnetism proves Antarctica was ALREADY polar; fossil wood rings plus sediment pollen confirm a warm, ice-free greenhouse Earth (CO₂ > 1,000 ppm) where polar rainforests survived 4 months of winter darkness.',
+          finding: 'Decisive! Paleomagnetism proves Antarctica was ALREADY polar; fossil wood rings plus sediment pollen confirm a warm, ice-free greenhouse Earth (CO₂ > 1,000 parts per million) where polar rainforests survived 4 months of winter darkness.',
           discriminates: true,
           supportsHypothesisId: 'high-lat-greenhouse',
           refutesHypothesisId: 'equator-only',
@@ -512,7 +515,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     },
     explainTitle: 'Two Independent Clues Unlock Both Latitude and Climate',
     explainPrompt:
-      'In the Permian (~260 Ma), Antarctica sat slightly farther north (~60°–75° S) joined to India, Australia, Africa, and South America in Gondwana—explaining why identical Glossopteris leaves span all five southern continents! By the mid-Cretaceous (~90 Ma), Antarctica was already at the South Pole yet clothed in temperate rainforest because high volcanic CO₂ prevented polar ice caps.',
+      'In the Permian (~260 Myr ago), Antarctica sat slightly farther north (~60°–75° S) joined to India, Australia, Africa, and South America in Gondwana—explaining why identical Glossopteris leaves span all five southern continents! By the mid-Cretaceous (~90 Myr ago), Antarctica was already at the South Pole yet clothed in temperate rainforest because high volcanic CO₂ prevented polar ice caps.',
     formulaEquation: 'tan(I) = 2 · tan(λ_paleo)   (Magnetic Dip Angle Locks Ancient Latitude)',
     formulaCaption: 'Steep magnetic dip in ancient lavas measures paleolatitude directly—independent of whether the climate was icy or warm.',
     workedExample: {
@@ -525,15 +528,15 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
         },
         {
           expression: 'λ = arctan(3.558) ≈ 74.3° South — deep inside the Antarctic Circle!',
-          explanation: 'Therefore, finding fossil roots and pollen in nearby 90 Ma sediment cores proves the South Pole itself was once ice-free and forested.',
+          explanation: 'Therefore, finding fossil roots and pollen in nearby 90 Myr-old sediment cores proves the South Pole itself was once ice-free and forested.',
         },
       ],
       takeaway: 'Never guess one cause when two independent proxies let you measure geography and climate separately.',
     },
-    professorNoteTitle: 'West Antarctic Cretaceous Rainforest Core (IODP / Polarstern 2020)',
-    professorNoteFormula: 'Mid-Cretaceous (~90 Ma) pCO₂ ≈ 1,120–1,680 ppm  |  West Antarctica MAT ≈ 12 °C',
+    professorNoteTitle: 'West Antarctic Cretaceous Rainforest Core (Polarstern 2020)',
+    professorNoteFormula: 'Mid-Cretaceous (~90 Myr ago) CO₂ ≈ 1,120–1,680 ppm  |  West Antarctica Mean Annual Temp ≈ 12 °C',
     professorNoteBody:
-      'In 2020, Klages et al. recovered a remarkably preserved 90-million-year-old forest soil core—complete with intact tree roots, conifer pollen, and flowering-plant spores—from the Amundsen Sea shelf at paleolatitude ~82° S. Coupled climate simulations showed that even with zero ice sheet, sustaining ~12 °C mean annual temperatures through 4 months of polar night required atmospheric CO₂ roughly 3×–4× pre-industrial levels.',
+      'In 2020, Klages et al. recovered a remarkably preserved 90-million-year-old forest soil core—complete with intact tree roots, conifer pollen, and flowering-plant spores—from the Amundsen Sea shelf at paleolatitude ~82° S. Coupled climate simulations showed that even with zero ice sheet, sustaining ~12 °C mean annual temperatures through 4 months of polar night required atmospheric CO₂ roughly 3×–4× pre-industrial levels (1,120–1,680 {{term:ppm-ppb|parts per million}}).',
     professorNoteValidity:
       'Distinction reminder: Permian Glossopteris dispersal across five now-separated continents DOES prove Gondwana plate motion; Cretaceous polar trees at 82° S additionally prove dramatic CO₂-driven greenhouse climate swings.',
     quizTitle: 'Transfer Check: Separating Latitude From Climate',
@@ -564,12 +567,12 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     ],
     howWeKnow: {
       dataKind: 'direct-measurement',
-      dataLabel: 'Seafloor Sediment Drilling, Palynology & Paleomagnetism',
+      dataLabel: 'Seafloor Sediment Drilling, Fossil Pollen & Paleomagnetism',
       whatItEstablishes:
-        'Antarctica was linked to Gondwana in the Permian (Glossopteris) and remained at high polar latitude while hosting ice-free temperate rainforests ~90 Ma.',
-      datingMethod: 'Calcareous nannofossil biostratigraphy, palynology, and paleomagnetic polarity/inclination.',
+        'Antarctica was linked to Gondwana in the Permian (Glossopteris) and remained at high polar latitude while hosting ice-free temperate rainforests ~90 million years ago.',
+      datingMethod: 'Microscopic ocean plankton fossils, ancient pollen analysis, and rock magnetic dip angle.',
       whatRemainsUncertain:
-        'Exact mechanisms allowing warm polar winters without frost damage (e.g., high-latitude cloud feedbacks) remain actively refined in climate models.',
+        'Exact mechanisms allowing warm polar winters without frost damage (such as high-latitude cloud feedbacks) remain actively refined in climate models.',
       sources: [
         {
           citation: 'Klages, J. P. et al. (2020), Temperate rainforests near the South Pole during peak Cretaceous warmth',
@@ -611,7 +614,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
     prerequisites: ['BH4.4 Ancient Forests Beneath Antarctica'],
     learningObjectives: [
       'Trace the green chloroplasts inside any leaf back to engulfed cyanobacteria.',
-      'Connect iron rust (Fe₂O₃) on an outdoor nail directly to the chemistry of 2.5 Ga Banded Iron Formations.',
+      'Connect iron rust (Fe₂O₃) on an outdoor nail directly to the chemistry of 2.5 Gyr-old Banded Iron Formations.',
       'Appreciate why Earth’s 21% O₂ atmosphere is an actively maintained biological artifact, not a permanent given.',
     ],
     investigateTitle: 'Inspect Both Halves of the Great Oxidation at Home',
@@ -633,7 +636,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
           label: 'Green Leaf & Endosymbiotic Chloroplasts',
           xPct: 28,
           yPct: 48,
-          timescale: '~2.5 Ga cyanobacteria · ~1.5 Ga endosymbiosis',
+          timescale: '~2.5 Gyr ago cyanobacteria · ~1.5 Gyr ago endosymbiosis',
           detail: 'Inside every green leaf cell sit dozens of chloroplasts—descendants of free-living cyanobacteria engulfed by an ancestral plant cell over a billion years ago.',
           evidenceToLookFor: 'Hold a thin leaf up to sunlight: chlorophyll absorbs red and blue photons to split water molecules and vent O₂ through microscopic leaf pores.',
         },
@@ -651,7 +654,7 @@ export const BH_MODULE_4_LESSONS: Lesson[] = [
           label: 'Orange-Brown Iron Oxide Rust (Fe₂O₃·nH₂O)',
           xPct: 77,
           yPct: 49,
-          timescale: 'Same chemistry as 2.4 Ga BIFs',
+          timescale: 'Same chemistry as 2.4 Gyr-old Banded Iron',
           detail: 'Exposed iron surrenders electrons to dissolved O₂ and water, forming flaky iron oxide—mirroring how photosynthetic O₂ rusted Archean oceans.',
           evidenceToLookFor: 'Notice how bare iron outdoors rusts fast in damp air unless shielded by paint, oil, or a chromium alloy skin.',
         },

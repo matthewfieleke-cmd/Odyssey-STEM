@@ -359,7 +359,10 @@ const UNIT_DISTRACTORS: Record<string, readonly [string, string, string]> = {
 
   // Big History, Cosmology, Geology & Earth Systems
   AU: ['yr', 'km', 'km/s'],
-  yr: ['kyr', 'Myr', 'km'],
+  yr: ['thousand yr', 'million yr', 'km'],
+  'thousand yr': ['yr', 'million yr', 'billion yr'],
+  'million yr': ['thousand yr', 'billion yr', 'yr'],
+  'billion yr': ['million yr', 'thousand yr', 'yr'],
   kyr: ['yr', 'Myr', 'km'],
   Myr: ['kyr', 'Gyr', 'km'],
   Gyr: ['Myr', 'ly', 'K'],

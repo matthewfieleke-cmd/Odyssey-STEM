@@ -174,6 +174,7 @@ export const Term: React.FC<TermProps> = ({ id, children }) => {
             aria-label={`Definition of ${entry.term}`}
             data-testid="glossary-popover"
             data-placement={coords.placement}
+            onClick={(e) => e.stopPropagation()}
             style={{
               position: 'fixed',
               left: `${coords.left}px`,

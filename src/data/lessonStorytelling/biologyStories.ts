@@ -58,56 +58,56 @@ export const BIOLOGY_LESSON_STORIES: LessonNarrativeRegistry = {
       'No creature can maximize blizzard survival, desert cooling, and famine thrift simultaneously—evolution balances anatomy against local climate.',
   },
   'bio-c-1-1': {
-    storyTitle: 'Leeuwenhoek’s Raindrop and Four Kingdoms Under One Lens',
+    storyTitle: 'Leeuwenhoek’s Pond Drop and Four Kingdoms Under One Lens',
     storyHook:
-      'In 1674, cloth merchant Antoni van Leeuwenhoek peered through a hand-ground glass bead at green pond water and marveled at darting microscopic cells. Put bacteria, yeast, moss leaves, and cheek cells side by side today and four kingdoms reveal unmistakable structural signatures.',
+      'In 1674, cloth merchant Antoni van Leeuwenhoek peered through a hand-ground glass bead at green pond water and marveled at darting microscopic cells. Put a bacterium, a yeast fungus, a maple leaf cell, and an animal cell side by side today and four kingdoms reveal unmistakable structural signatures.',
     contextWhyItMatters:
-      'Distinguishing prokaryotic from eukaryotic cells and wall chemistries explains how antibiotics target bacteria without harming human cells.',
+      'Distinguishing bacterial cells from human cells—and knowing how their outer walls differ—explains how antibiotics target infections without harming your own cells.',
     basicsPlainLanguage:
-      'All living cells share a plasma membrane, DNA, ribosomes, and cytosol. Prokaryotes (bacteria/archaea) are tiny (~1–5 µm) open rooms with no nucleus. Eukaryotes (~10–100 µm) add a nucleus and mitochondria: plants have cellulose walls, chloroplasts, and central vacuoles; fungi have chitin walls without chloroplasts; animals have flexible membranes with no cell wall.',
+      'All living cells share four basics: an outer plasma membrane, DNA instructions, {{term:ribosome|ribosomes}} (tiny builders that assemble proteins), and watery cytosol. Under a microscope, **four quick checks** separate the four kingdoms: (1) **size scale** (~1–5 µm prokaryotes vs. ~8–100 µm eukaryotes), (2) **nucleus** (DNA room), (3) **chloroplasts** (green solar panels in plants), and (4) **cell wall** (bacterial mesh, plant cellulose, fungal chitin, or no wall in flexible animal cells).',
     foundationalPrinciples: [
       {
-        title: 'Universal Quartet vs. Eukaryotic Organelles',
+        title: 'Universal Quartet (Membrane, DNA, Ribosomes, Cytosol)',
         explanation:
-          'Membrane, DNA, ribosomes, and cytoplasm unite all cells; nuclei and membrane-bound organelles distinguish eukaryotes from prokaryotes.',
+          'Every living cell wraps DNA, watery cytoplasm, and protein-building ribosomes inside an oily plasma membrane; eukaryotes add a nucleus and internal organelles.',
+      },
+      {
+        title: 'Four Microscope Checks Identify Any Cell',
+        explanation:
+          'Checking size scale, nucleus, green chloroplasts, and cell wall chemistry (peptidoglycan, cellulose, chitin, or none) separates bacteria, fungi, plants, and animals.',
       },
       {
         title: 'Plants Carry Both Chloroplasts and Mitochondria',
         explanation:
-          'Chloroplasts build sugars in light while mitochondria run 24/7 in leaves and dark roots alike to convert sugar into usable ATP.',
-      },
-      {
-        title: 'Cell Wall Chemistry Diagnostic',
-        explanation:
-          'Peptidoglycan (bacteria), cellulose (plants), chitin (fungi), and wall-less animal membranes let antibiotics selectively disrupt bacterial walls.',
+          'Chloroplasts build sugars in light while mitochondria run 24/7 in leaves and dark roots alike to convert sugar into usable chemical energy (ATP).',
       },
     ],
     storyResolution:
-      'Size scale, nucleus, plastids, and wall chemistry—four quick checks identify any cell under the microscope.',
+      'Size scale, nucleus, chloroplasts, and cell wall—four quick microscope checks identify which kingdom any cell belongs to.',
   },
   'bio-c-1-2': {
     storyTitle: 'Why Hospital IV Drips Never Use Pure Distilled Water',
     storyHook:
-      'Pure mountain water sounds completely harmless—yet infusing 0.0% distilled water straight into a vein would swell and burst red blood cells in seconds! Hospitals always infuse 0.9% isotonic saline instead, and biologists test multiple tissue replicates because living samples vary naturally.',
+      'Pure mountain water sounds completely harmless—yet infusing 0.0% distilled water straight into a vein would swell and burst red blood cells in seconds! Hospitals always infuse 0.9% isotonic (balanced) saline instead, and biologists test multiple tissue replicates because living samples vary naturally.',
     contextWhyItMatters:
       'Osmosis across selectively permeable membranes governs IV medicine, kidney function, food preservation, and quantitative lab design.',
     basicsPlainLanguage:
-      'Cell membranes let small water molecules cross freely while blocking large dissolved solutes. Water diffuses net toward whichever side has higher total dissolved solute concentration! Hypotonic pure water rushes into animal cells; hypertonic brine pulls water out; isotonic 0.9% saline balances water traffic cleanly.',
+      'Cell membranes let small water molecules cross freely while blocking larger dissolved solutes like salt and sugar. Water moves net toward whichever side has higher dissolved solute concentration! Dilute (**hypotonic**) pure water rushes into animal cells; salty (**hypertonic**) brine pulls water out; balanced (**isotonic**) 0.9% saline keeps water traffic even.',
     foundationalPrinciples: [
       {
-        title: 'Water Moves Toward Higher Solute Osmolarity',
+        title: 'Water Moves Toward Higher Solute Concentration',
         explanation:
-          'Passive osmosis requires zero ATP, flowing from hypotonic (dilute) toward hypertonic (concentrated) compartments.',
+          'Passive osmosis requires zero cellular energy (ATP), flowing from dilute (hypotonic) toward concentrated (hypertonic) sides.',
       },
       {
-        title: 'Zero-Mass-Change Crossing Marks Isotonicity',
+        title: 'Zero-Mass-Change Crossing Marks Balanced Concentration',
         explanation:
-          'Plotting potato-slice percent mass change across sucrose concentrations crosses 0% right at the tissue’s internal osmolarity.',
+          'Plotting potato-slice percent mass change across sugar concentrations crosses 0% right at the tissue’s internal isotonic point.',
       },
       {
         title: 'Replicates Separate Signal From Biological Noise',
         explanation:
-          'Averaging independent replicates with error bars prevents one unusual tissue core from misleading your conclusion.',
+          'Averaging independent replicates with spread prevents one unusual tissue core from misleading your conclusion.',
       },
     ],
     storyResolution:
@@ -118,52 +118,52 @@ export const BIOLOGY_LESSON_STORIES: LessonNarrativeRegistry = {
     storyHook:
       'A blue whale stretches thirty meters long, yet its liver cells are the exact same ~15 micrometers wide as a field mouse’s! Why did evolution build whales from quadrillions of tiny cells instead of inflating one giant single cell?',
     contextWhyItMatters:
-      'Surface-area-to-volume (SA:V) geometry sets cell-size limits and explains folded lungs, intestinal microvilli, and root hairs.',
+      'Surface-area-to-volume (SA/V) geometry sets cell-size limits and explains folded lungs, finger-like intestinal folds (microvilli), and root hairs.',
     basicsPlainLanguage:
-      'Metabolic demand scales with 3D interior volume (~r³), whereas every nutrient entering and waste exiting must cross 2D outer membrane area (~r²). Multiply radius by 10: hungry volume grows 1,000× while membrane doorway area grows only 100×—starving the center via slow diffusion!',
+      'Metabolic demand scales with 3D interior volume (~r³), whereas every nutrient entering and waste exiting must cross 2D outer membrane area (~r²). Multiply width by 4: hungry volume grows 64× while membrane doorway area grows only 16×—starving the center via slow diffusion!',
     foundationalPrinciples: [
       {
-        title: 'SA : V Shrinks as 1 / r With Growth',
+        title: 'SA / V Shrinks as Width Grows',
         explanation:
-          'In spheres (3/r) and cubes (6/L), enlarging cell diameter steadily reduces membrane transport area per unit cytoplasm.',
+          'In spheres (3/r) and cubes (6/L), enlarging cell diameter steadily reduces membrane transport area per unit of living cytoplasm.',
       },
       {
         title: 'Diffusion Time Grows With Distance Squared',
         explanation:
-          'Molecules cross 10 µm in milliseconds yet take hours or days across centimeters without bulk circulatory flow.',
+          'Molecules cross 1–10 µm in milliseconds yet take hours across centimeters without active blood circulation.',
       },
       {
         title: 'Division and Folding Restore Exchange Area',
         explanation:
-          'Dividing into many small cells or folding membranes into thin microvilli packs vast exchange surface into compact organs.',
+          'Dividing into many small cells or folding membranes into tiny finger-like microvilli packs vast exchange surface into compact organs.',
       },
     ],
     storyResolution:
       'Geometry enforces a strict ceiling on round cells: stay microscopic or fold thin so membrane doorways keep pace with living volume.',
   },
   'bio-c-1-4': {
-    storyTitle: 'The Pond Paramecium Running a Bilge Pump Every Ten Seconds',
+    storyTitle: 'The Pond Paramecium Running a Bilge Pump Every Eight Seconds',
     storyHook:
-      'Watch a live freshwater *Paramecium* under a microscope: star-shaped clear vacuoles swell like tiny balloons, then snap shut to squirt water out a pore every few seconds nonstop! Block cellular ATP briefly and the cell swells round and bursts.',
+      'Watch a live freshwater *Paramecium* under a microscope: star-shaped clear sacs swell like tiny balloons, then snap shut to squirt water out a pore every ~8 seconds nonstop! Pause cellular energy (ATP) briefly and the cell swells round and bursts.',
     contextWhyItMatters:
-      'Contractile vacuoles highlight the energetic difference between passive equilibrium and ATP-powered steady-state homeostasis.',
+      'Contractile vacuoles highlight the energetic difference between passive rest and ATP-powered active balance (homeostasis).',
     basicsPlainLanguage:
-      'Fresh pond water is hypotonic to salty cytoplasm, and unlike plant cells, *Paramecium* has no rigid cellulose box to lean against. Water leaks inward continuously by osmosis, so its contractile vacuole spends metabolic ATP like a boat’s bilge pump to collect and expel incoming water.',
+      'Fresh pond water is far more dilute (hypotonic) than salty cytoplasm, and unlike plant cells, *Paramecium* has no rigid cellulose box to lean against. Water leaks inward continuously by osmosis, so its contractile vacuole spends chemical energy (ATP) like a boat’s bilge pump to collect and expel incoming water.',
     foundationalPrinciples: [
       {
         title: 'Continuous Inward Leak in Freshwater',
         explanation:
-          'Steeper pond-to-cytosol osmolarity gradients drive faster osmotic influx; adding harmless external solute slows pumping frequency directly.',
+          'Steeper pond-to-cell solute gaps drive faster water entry; adding mild outside salt immediately slows pumping rate.',
       },
       {
-        title: 'Active Water Expulsion Costs ATP',
+        title: 'Active Water Expulsion Costs Cellular Energy (ATP)',
         explanation:
-          'Ion pumps load the vacuole osmotically before contraction expels water, requiring continuous cellular respiration.',
+          'Ion pumps load the vacuole osmotically before contraction expels water, requiring nonstop energy from cellular respiration.',
       },
       {
         title: 'Active Steady State vs. Passive Equilibrium',
         explanation:
-          'Constant volume in pond water requires ongoing energy expenditure, unlike zero-cost isotonic balance.',
+          'Constant volume in fresh pond water requires ongoing energy work, unlike zero-cost balanced (isotonic) water.',
       },
     ],
     storyResolution:
@@ -174,24 +174,24 @@ export const BIOLOGY_LESSON_STORIES: LessonNarrativeRegistry = {
     storyHook:
       'Soak wilted lettuce in cold tap water and leaves snap back crunchy; toss crisp greens in salty vinaigrette an hour before dinner and they collapse limp in the bowl! Both kitchen moments showcase plant cell walls partnering with osmosis.',
     contextWhyItMatters:
-      'Turgor pressure holds non-woody stems upright and explains crop wilting under drought or winter road-salt runoff.',
+      'Internal water pressure (turgor) holds soft, non-woody stems upright and explains crop wilting under drought or winter road-salt runoff.',
     basicsPlainLanguage:
-      'Plant cells sit inside tough cellulose walls. In fresh hypotonic water, the central vacuole swells until the cell presses outward firmly against its wall (turgor pressure—like an inflated bike tube inside a tire!), making leaves crisp without bursting. Salty hypertonic dressing pulls water out, shrinking the membrane away from the wall (plasmolysis).',
+      'Plant cells sit inside tough cellulose walls. In fresh, dilute (hypotonic) water, the central vacuole swells until the cell presses outward firmly against its wall (turgor pressure—like an inflated bike tube inside a tire!), making leaves crisp without bursting. Salty (hypertonic) dressing pulls water out, shrinking the membrane away from the wall (plasmolysis).',
     foundationalPrinciples: [
       {
         title: 'Cellulose Walls Convert Influx Into Turgor',
         explanation:
-          'Rigid walls prevent osmotic bursting, building positive hydrostatic pressure that supports herbaceous leaves and stems.',
+          'Rigid walls prevent osmotic bursting, building positive internal water pressure that supports soft, non-woody leaves and stems.',
       },
       {
         title: 'Turgid, Flaccid, and Plasmolyzed Regimes',
         explanation:
-          'Hypotonic media keep cells firm; isotonic leaves them limp; hypertonic pulls the plasma membrane inward away from wall corners.',
+          'Dilute water keeps cells firm (turgid); balanced water leaves them limp (flaccid); salty water pulls the plasma membrane inward (plasmolysis).',
       },
       {
         title: 'Saline Soil Physiological Drought',
         explanation:
-          'Over-fertilizing or road salt turns damp soil hypertonic to roots, dehydrating plants even when soil feels wet.',
+          'Over-fertilizing or road salt turns damp soil more concentrated than roots, dehydrating plants even when soil feels wet.',
       },
     ],
     storyResolution:
@@ -1180,11 +1180,11 @@ export const BIOLOGY_LESSON_STORIES: LessonNarrativeRegistry = {
   'bio-c-1-6': {
     storyTitle: 'Two Ancient Bacteria Living Peacefully Inside Every Leaf Cell',
     storyHook:
-      'Zoom deep inside a green maple leaf cell and you find a stunning plot twist: its powerhouses (mitochondria) and solar panels (chloroplasts) carry their own tiny circular DNA rings, wear bacterial-sized ribosomes, and split in half just like free-living bacteria!',
+      'Zoom deep inside a green maple leaf cell and you find a stunning plot twist: its powerhouses (mitochondria) and solar panels (chloroplasts) carry their own tiny circular DNA rings, use bacterial-sized {{term:ribosome|ribosomes}} (protein builders), and split in half just like free-living bacteria!',
     contextWhyItMatters:
       'Endosymbiosis explains how complex plant, fungal, and animal cells gained big energy budgets—and why some antibiotics can affect human mitochondria at high doses.',
     basicsPlainLanguage:
-      'Roughly two billion years ago, a host cell swallowed an oxygen-breathing bacterium without digesting it: the guest supplied abundant ATP while the host supplied shelter, becoming our mitochondria! Later, a lineage of those cells partnered with a sunlit cyanobacterium too, creating the chloroplasts of algae and plants.',
+      'Roughly two billion years ago, a host cell swallowed an oxygen-breathing bacterium without digesting it: the guest supplied abundant usable energy (ATP) while the host supplied shelter, becoming our mitochondria! Later, a lineage of those cells partnered with a sunlight-powered cyanobacterium too, creating the chloroplasts of algae and plants.',
     foundationalPrinciples: [
       {
         title: 'Double Membranes Record Ancient Engulfment',
@@ -1350,7 +1350,7 @@ export const BIOLOGY_LESSON_STORIES: LessonNarrativeRegistry = {
     storyHook:
       'It is 1859 in France: wine vats are souring across entire vineyards, silkworm nurseries are collapsing, and naturalist Félix Pouchet insists boiled nutrient broth spontaneously breeds living microbes the moment fresh air touches it. Seal the flask shut and critics protest you suffocated nature’s "vital force"—how do you let fresh air in while locking unseen dust out?',
     contextWhyItMatters:
-      'Pasteur’s swan-neck control established biogenesis, surgical antisepsis, vaccine sterility, and food pasteurization.',
+      'Pasteur’s swan-neck control established biogenesis (cells arise only from living cells), surgical antisepsis, vaccine sterility, and food pasteurization.',
     basicsPlainLanguage:
       'Pasteur heated a flask’s glass neck into a long, open S-curve and boiled yeast-sugar broth inside. Tiny oxygen molecules diffused freely down the open tube, while heavier airborne dust and bacterial spores settled by gravity in the low U-bend! With initial cells N₀ = 0, exponential doubling N(t) = N₀ · 2ⁿ (n = t/g) stayed at zero for years—until tilting the broth into the dusty bend turned it cloudy overnight.',
     foundationalPrinciples: [

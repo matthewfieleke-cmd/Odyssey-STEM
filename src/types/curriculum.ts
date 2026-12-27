@@ -1118,6 +1118,8 @@ export type BioVisualKind =
   | 'cell-comparison-svg'
   | 'membrane-osmosis-svg'
   | 'sa-volume-svg'
+  | 'paramecium-svg'
+  | 'endosymbiosis-svg'
   | 'enzyme-atp-svg'
   | 'leaf-stomata-svg'
   | 'xylem-phloem-svg'

@@ -242,7 +242,7 @@ export function runSpinnerTrials(
   };
 }
 
-/** Big History 1-Meter Earth Timeline (0 mm = 4,540 Ma Earth formation, 1,000 mm = Today) */
+/** Big History 1-Meter Earth Timeline (0 mm = 4,540 Myr ago Earth formation, 1,000 mm = Today) */
 export interface EarthStripEvent {
   name: string;
   millionsOfYearsAgo: number;
@@ -261,7 +261,7 @@ export function mapEarthHistoryToMeterStrip(millionsOfYearsAgo: number): EarthSt
   const mmFromToday = 1000 - positionMm;
 
   return {
-    name: `${clamped} Ma`,
+    name: `${clamped} Myr ago`,
     millionsOfYearsAgo: clamped,
     positionMm,
     distinguishableFromPresentAt1Mm: mmFromToday >= 1,
