@@ -185,15 +185,23 @@ export function loadSubjectWorldImage(
     return null;
   }
 
-  // On Fire TV sticks, keep at most 2 decoded world panoramas resident in RAM at once
-  if (getFireTvProfile().isFireTv && decodedWorldCache.size >= 2) {
+  // Keep resident decoded panoramas strictly bounded on Fire TV (2) and mobile touch devices (3)
+  // so repeated Great Hall <-> Subject transitions never push iOS WebKit over its Jetsam RAM ceiling.
+  const isCoarseTouch =
+    typeof window !== 'undefined' &&
+    Boolean(
+      window.matchMedia?.('(pointer: coarse)').matches ||
+        window.matchMedia?.('(any-pointer: coarse)').matches ||
+        (typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0)
+    );
+  const maxCachedPanoramas = getFireTvProfile().isFireTv ? 2 : isCoarseTouch ? 3 : Infinity;
+  while (decodedWorldCache.size >= maxCachedPanoramas) {
     const oldestKey = decodedWorldCache.keys().next().value;
-    if (oldestKey) {
-      const evicted = decodedWorldCache.get(oldestKey);
-      decodedWorldCache.delete(oldestKey);
-      if (evicted) {
-        evicted.src = '';
-      }
+    if (!oldestKey) break;
+    const evicted = decodedWorldCache.get(oldestKey);
+    decodedWorldCache.delete(oldestKey);
+    if (evicted) {
+      evicted.src = '';
     }
   }
 

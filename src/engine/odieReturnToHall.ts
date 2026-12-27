@@ -29,6 +29,32 @@ export type OdieGreatHallReturnMode = 'wing-gag-video' | 'live-3d-vortex';
 
 export const ODIE_RETURN_CYCLE_LENGTH = 5;
 export const ODIE_RETURN_TRIP_STORAGE_KEY = 'odyssey_odie_return_trip_count';
+export const ODIE_SESSION_ENTERED_STORAGE_KEY = 'odyssey_session_entered_world';
+export const ODIE_PENDING_RETURN_STORAGE_KEY = 'odyssey_pending_hall_return';
+export const PENDING_HALL_RETURN_MAX_AGE_MS = 15_000;
+
+export const RETURN_VIDEO_PREFRAME_BACKDROP =
+  'radial-gradient(circle at 46% 44%, #FFFAEC 0%, #F8E1AC 46%, #E8C076 80%, #D6A65E 100%)';
+export const RETURN_VIDEO_CINEMA_BACKDROP =
+  'radial-gradient(circle at 50% 50%, #1F1811 0%, #090705 78%)';
+
+/**
+ * Resolves the full-bleed overlay background behind `Odysseus-Return-to-Play.MP4`.
+ *
+ * Uses the warm golden-cream arrival veil before frame 0 paints (zero black flash),
+ * then switches to an opaque warm obsidian cinema matte (matching the 55s intro film)
+ * so portrait mobile letterboxes NEVER expose the live 3D Great Hall above/below the video.
+ * During `dissolving`, the entire overlay fades `opacity: 1 -> 0` smoothly into the live 3D Hall.
+ */
+export function resolveReturnVideoBackdropStyle(
+  stage: 'playing' | 'dissolving' | 'done',
+  firstFrameReady: boolean
+): string {
+  if (stage === 'playing' && !firstFrameReady) {
+    return RETURN_VIDEO_PREFRAME_BACKDROP;
+  }
+  return RETURN_VIDEO_CINEMA_BACKDROP;
+}
 
 /** Duration of `Odysseus-Return-to-Play.MP4` (`20.542s` at 24fps). */
 export const RETURN_VIDEO_TOTAL_DURATION_SEC = 20.542;
@@ -82,6 +108,119 @@ export function sampleReturnAutoWalkPaceMps(elapsedSec: number): number {
 }
 
 let memoryFallbackTripCount = 0;
+let memoryFallbackEnteredSession = false;
+
+function getDefaultSessionStorage(): Storage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns true if the player has already passed the "Begin Odyssey" title curtain in this
+ * browser tab/session (persisted in `sessionStorage` so mobile tab reloads or SW updates
+ * never bounce the player back to "Begin Odyssey" mid-session).
+ */
+export function hasEnteredWorldInSession(
+  storage: Pick<Storage, 'getItem'> | null = getDefaultSessionStorage()
+): boolean {
+  if (storage) {
+    try {
+      if (storage.getItem(ODIE_SESSION_ENTERED_STORAGE_KEY) === '1') {
+        memoryFallbackEnteredSession = true;
+        return true;
+      }
+      return false;
+    } catch {
+      return memoryFallbackEnteredSession;
+    }
+  }
+  return memoryFallbackEnteredSession;
+}
+
+/**
+ * Records that the player has entered the Odyssey world during this browser tab/session.
+ */
+export function markEnteredWorldInSession(
+  storage: Pick<Storage, 'setItem'> | null = getDefaultSessionStorage()
+): void {
+  memoryFallbackEnteredSession = true;
+  if (!storage) return;
+  try {
+    storage.setItem(ODIE_SESSION_ENTERED_STORAGE_KEY, '1');
+  } catch {
+    // Private-browsing storage quota fallback handled by memoryFallbackEnteredSession
+  }
+}
+
+/**
+ * Records an in-flight Odie-to-Great-Hall return in `sessionStorage` before committing `#/`.
+ * If a mobile browser (e.g. iOS WebKit Jetsam) reloads the tab right at `#/` during the
+ * transition, `consumePendingHallReturn()` recovers cleanly into the 3D Great Hall return
+ * instead of resetting to the "Begin Odyssey" curtain.
+ */
+export function savePendingHallReturn(
+  mode: OdieGreatHallReturnMode,
+  nowMs: number = Date.now(),
+  storage: Pick<Storage, 'setItem'> | null = getDefaultSessionStorage()
+): void {
+  markEnteredWorldInSession(storage);
+  if (!storage) return;
+  try {
+    storage.setItem(
+      ODIE_PENDING_RETURN_STORAGE_KEY,
+      JSON.stringify({ mode, ts: nowMs })
+    );
+  } catch {
+    // Ignore private-browsing storage restrictions
+  }
+}
+
+/**
+ * Clears any pending Odie-to-Great-Hall return marker once arrival finishes or navigation leaves.
+ */
+export function clearPendingHallReturn(
+  storage: Pick<Storage, 'removeItem'> | null = getDefaultSessionStorage()
+): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(ODIE_PENDING_RETURN_STORAGE_KEY);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+/**
+ * Checks whether a fresh mount at `#/` occurred right after an interrupted Odie return
+ * (e.g. iOS memory reload during return transition). Always clears the marker and recovers
+ * with `'live-3d-vortex'` (lightweight 3D return rather than re-launching the 16 MB MP4).
+ */
+export function consumePendingHallReturn(
+  nowMs: number = Date.now(),
+  storage: Pick<Storage, 'getItem' | 'removeItem'> | null = getDefaultSessionStorage()
+): OdieGreatHallReturnMode | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(ODIE_PENDING_RETURN_STORAGE_KEY);
+    if (!raw) return null;
+    storage.removeItem(ODIE_PENDING_RETURN_STORAGE_KEY);
+    const parsed = JSON.parse(raw) as { mode?: unknown; ts?: unknown };
+    const ts = typeof parsed?.ts === 'number' ? parsed.ts : NaN;
+    if (!Number.isFinite(ts)) return null;
+    const ageMs = nowMs - ts;
+    if (ageMs < 0 || ageMs > PENDING_HALL_RETURN_MAX_AGE_MS) return null;
+    if (parsed.mode === 'wing-gag-video' || parsed.mode === 'live-3d-vortex') {
+      return 'live-3d-vortex';
+    }
+    return null;
+  } catch {
+    clearPendingHallReturn(storage);
+    return null;
+  }
+}
 
 /**
  * Quintic C2-continuous easing (`0 -> 1` with zero velocity and acceleration at endpoints).

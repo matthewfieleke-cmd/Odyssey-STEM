@@ -1,3 +1,5 @@
+import { hasEnteredWorldInSession } from '../engine/odieReturnToHall';
+
 export function registerServiceWorker(): void {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
 
@@ -19,7 +21,9 @@ export function registerServiceWorker(): void {
   const hadController = Boolean(navigator.serviceWorker.controller);
   let refreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || refreshing) return;
+    // Never interrupt an active Odyssey gameplay session (especially mid-return to the Great Hall)
+    // with a sudden forced page reload; `sw.js` already serves HTML/JS/CSS network-first on next load.
+    if (!hadController || refreshing || hasEnteredWorldInSession()) return;
     refreshing = true;
     window.location.reload();
   });
@@ -29,7 +33,7 @@ export function registerServiceWorker(): void {
       .register('./sw.js', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
         const promptWaitingWorker = (worker: ServiceWorker | null) => {
-          if (worker) {
+          if (worker && !hasEnteredWorldInSession()) {
             worker.postMessage({ type: 'SKIP_WAITING' });
           }
         };

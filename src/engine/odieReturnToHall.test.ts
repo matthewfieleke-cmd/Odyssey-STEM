@@ -3,16 +3,25 @@ import assert from 'node:assert/strict';
 import {
   LIVE_3D_HALL_RETURN_DURATION_SEC,
   ODIE_RETURN_CYCLE_LENGTH,
+  PENDING_HALL_RETURN_MAX_AGE_MS,
   RETURN_AUTO_WALK_CRUISE_PACE_MPS,
   RETURN_AUTO_WALK_RAMP_SEC,
   RETURN_AUTO_WALK_START_PACE_MPS,
+  RETURN_VIDEO_CINEMA_BACKDROP,
   RETURN_VIDEO_DISSOLVE_START_SEC,
+  RETURN_VIDEO_PREFRAME_BACKDROP,
   RETURN_VIDEO_WALK_START_SEC,
+  clearPendingHallReturn,
+  consumePendingHallReturn,
   evaluateReturnVideoHandoff,
+  hasEnteredWorldInSession,
   isWingGagReturnTrip,
+  markEnteredWorldInSession,
   resolveNextOdieReturnMode,
+  resolveReturnVideoBackdropStyle,
   sampleLive3DGreatHallReturnTimeline,
   sampleReturnAutoWalkPaceMps,
+  savePendingHallReturn,
 } from './odieReturnToHall';
 import { HALL_START_Z, type GreatHallCameraPose } from './greatHallMath';
 import {
@@ -168,4 +177,67 @@ test('sampleReturnAutoWalkPaceMps starts unhurried and ramps monotonically to st
   assert.equal(pCruise, RETURN_AUTO_WALK_CRUISE_PACE_MPS);
   assert.equal(pLater, RETURN_AUTO_WALK_CRUISE_PACE_MPS);
   assert.ok(pCruise < 1.25, 'Steady post-return stroll stays calm and unhurried');
+});
+
+test('resolveReturnVideoBackdropStyle stays opaque dark cinema matte once frame 0 renders (never transparent on portrait mobile)', () => {
+  assert.equal(
+    resolveReturnVideoBackdropStyle('playing', false),
+    RETURN_VIDEO_PREFRAME_BACKDROP
+  );
+  const playingBackdrop = resolveReturnVideoBackdropStyle('playing', true);
+  assert.equal(playingBackdrop, RETURN_VIDEO_CINEMA_BACKDROP);
+  assert.notEqual(playingBackdrop, 'transparent');
+
+  const dissolvingBackdrop = resolveReturnVideoBackdropStyle('dissolving', true);
+  assert.equal(dissolvingBackdrop, RETURN_VIDEO_CINEMA_BACKDROP);
+  assert.notEqual(dissolvingBackdrop, 'transparent');
+});
+
+test('session persistence and pending hall return recovery survive mid-return tab reload without resetting to Begin Odyssey', () => {
+  const map = new Map<string, string>();
+  const fakeStorage = {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      map.set(k, v);
+    },
+    removeItem: (k: string) => {
+      map.delete(k);
+    },
+  };
+
+  assert.equal(hasEnteredWorldInSession(fakeStorage), false);
+  assert.equal(consumePendingHallReturn(1000, fakeStorage), null);
+
+  // Starting an Odie return marks the session entered and saves a short-lived pending recovery marker
+  savePendingHallReturn('wing-gag-video', 5000, fakeStorage);
+  assert.equal(hasEnteredWorldInSession(fakeStorage), true);
+
+  // Simulated tab reload 2 seconds later recovers cleanly into lightweight live-3d-vortex (one-shot)
+  assert.equal(consumePendingHallReturn(7000, fakeStorage), 'live-3d-vortex');
+  assert.equal(consumePendingHallReturn(7100, fakeStorage), null);
+
+  // Expired pending return markers (> max age) do not falsely trigger recovery
+  savePendingHallReturn('live-3d-vortex', 10_000, fakeStorage);
+  assert.equal(
+    consumePendingHallReturn(10_000 + PENDING_HALL_RETURN_MAX_AGE_MS + 1, fakeStorage),
+    null
+  );
+
+  // Explicit clear removes pending return while preserving session-entered flag
+  savePendingHallReturn('live-3d-vortex', 20_000, fakeStorage);
+  clearPendingHallReturn(fakeStorage);
+  assert.equal(consumePendingHallReturn(20_500, fakeStorage), null);
+  assert.equal(hasEnteredWorldInSession(fakeStorage), true);
+
+  // Fresh storage still marks entered cleanly via markEnteredWorldInSession
+  const freshMap = new Map<string, string>();
+  const freshStorage = {
+    getItem: (k: string) => freshMap.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      freshMap.set(k, v);
+    },
+  };
+  assert.equal(hasEnteredWorldInSession(freshStorage), false);
+  markEnteredWorldInSession(freshStorage);
+  assert.equal(hasEnteredWorldInSession(freshStorage), true);
 });

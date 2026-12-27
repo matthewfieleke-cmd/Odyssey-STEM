@@ -26,6 +26,9 @@ import {
   RETURN_MOMENTUM_WALK_DISTANCE_M,
   RETURN_VIDEO_DISSOLVE_DURATION_MS,
   evaluateReturnVideoHandoff,
+  hasEnteredWorldInSession,
+  markEnteredWorldInSession,
+  resolveReturnVideoBackdropStyle,
   type OdieGreatHallReturnMode,
 } from '../engine/odieReturnToHall';
 import {
@@ -135,7 +138,9 @@ function shouldAutoSkipIntro(
   skipColdIntro?: boolean
 ): boolean {
   if (typeof window === 'undefined') return true;
-  if (returningFromSubjectId || odieReturnMode || skipColdIntro) return true;
+  if (returningFromSubjectId || odieReturnMode || skipColdIntro || hasEnteredWorldInSession()) {
+    return true;
+  }
   if (isDevHallGlbTestActiveNow()) return true;
 
   const search = window.location.search || '';
@@ -251,7 +256,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const prefetchedGlbBytesRef = useRef(false);
 
   const [dockCollapsed, setDockCollapsed] = useState(false);
-  const { isMobilePortrait, isMobileLandscape, showLandscapeThumbstick } = useMobileViewport();
+  const { isTouchDevice, isMobilePortrait, isMobileLandscape, showLandscapeThumbstick } =
+    useMobileViewport();
   const [aimedSubjectId, setAimedSubjectId] = useState<SubjectId | null>(
     returningFromSubjectId
   );
@@ -387,30 +393,35 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     }, 3200);
   }, []);
 
-  const releaseVideoHardwareDecoderOnFireTv = useCallback((vid: HTMLVideoElement | null) => {
-    if (!vid || !getFireTvProfile().isFireTv) return;
-    try {
-      // Immediately hide and clear `poster` BEFORE calling `load()` without a `src`,
-      // otherwise HTML5 <video> flashes frame 1 (`odyssey_intro_poster.jpg`) on screen!
-      vid.pause();
-      vid.style.opacity = '0';
-      vid.style.visibility = 'hidden';
-      vid.removeAttribute('poster');
-      window.setTimeout(() => {
-        try {
-          vid.removeAttribute('src');
-          vid.load();
-        } catch {
-          // Ignore delayed media teardown errors after unmount
-        }
-      }, 60);
-    } catch {
-      // Ignore media teardown errors
-    }
-  }, []);
+  const releaseVideoHardwareDecoder = useCallback(
+    (vid: HTMLVideoElement | null, alwaysReleaseOnTouch = false) => {
+      if (!vid) return;
+      if (!getFireTvProfile().isFireTv && !(alwaysReleaseOnTouch && isTouchDevice)) return;
+      try {
+        // Immediately hide and clear `poster` BEFORE calling `load()` without a `src`,
+        // otherwise HTML5 <video> flashes frame 1 (`odyssey_intro_poster.jpg`) on screen!
+        vid.pause();
+        vid.style.opacity = '0';
+        vid.style.visibility = 'hidden';
+        vid.removeAttribute('poster');
+        window.setTimeout(() => {
+          try {
+            vid.removeAttribute('src');
+            vid.load();
+          } catch {
+            // Ignore delayed media teardown errors after unmount
+          }
+        }, 60);
+      } catch {
+        // Ignore media teardown errors
+      }
+    },
+    [isTouchDevice]
+  );
 
   const finishIntro = useCallback(() => {
     if (introStateRef.current !== 'playing' && introStateRef.current !== 'curtain') return;
+    markEnteredWorldInSession();
     if (skipHideTimerRef.current) {
       window.clearTimeout(skipHideTimerRef.current);
       skipHideTimerRef.current = 0;
@@ -435,7 +446,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     if (getFireTvProfile().deferStageDuringIntroVideo) {
       // On Fire TV sticks, free the ~55 MB 1080p hardware MediaCodec H.264 decoder BEFORE
       // mounting Three.js WebGL + Odysseus GLB so video and 3D never overlap in RAM.
-      releaseVideoHardwareDecoderOnFireTv(introVideoRef.current);
+      releaseVideoHardwareDecoder(introVideoRef.current, true);
       hudAwakeRef.current = true;
       setHudAwake(true);
       introStateRef.current = 'done';
@@ -457,6 +468,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     }
     window.setTimeout(() => {
       introVideoRef.current?.pause();
+      releaseVideoHardwareDecoder(introVideoRef.current, true);
       introStateRef.current = 'done';
       setIntroState('done');
       if (!soundMutedRef.current) {
@@ -464,10 +476,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       }
       stageHandleRef.current?.requestRender();
     }, 1100);
-  }, [releaseVideoHardwareDecoderOnFireTv]);
+  }, [releaseVideoHardwareDecoder]);
 
   const handleBeginOdyssey = useCallback(() => {
     if (introStateRef.current !== 'curtain') return;
+    markEnteredWorldInSession();
     if (typeof document !== 'undefined') {
       document.body.dataset.state = 'playing';
       if (document.activeElement instanceof HTMLElement) {
@@ -610,12 +623,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     }
     clearBackgroundPausedMarker(returnVideoRef.current);
     returnVideoRef.current?.pause();
-    releaseVideoHardwareDecoderOnFireTv(returnVideoRef.current);
+    releaseVideoHardwareDecoder(returnVideoRef.current, true);
     returnVideoStageRef.current = 'done';
     setReturnVideoStage('done');
     stageHandleRef.current?.requestRender();
     onOdieReturnCompleteRef.current?.();
-  }, [releaseVideoHardwareDecoderOnFireTv]);
+  }, [releaseVideoHardwareDecoder]);
 
   const beginReturnVideoDissolve = useCallback(
     (pauseImmediately = false) => {
@@ -697,6 +710,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       prevHandledReturnModeRef.current = null;
       return;
     }
+    markEnteredWorldInSession();
     const alreadyStartedOnMount = prevHandledReturnModeRef.current === odieReturnMode;
     prevHandledReturnModeRef.current = odieReturnMode;
 
@@ -831,7 +845,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   }, []);
 
   // Pre-decode aimed Subject World panorama immediately and stagger-preload all 8 vistas once in the Hall
-  // so crossing any portal paints the full 360° dome synchronously on frame 0 with zero mobile hitch.
+  // on desktop (skipped on Fire TV, mobile touch devices, and active Odie return transitions to avoid
+  // ~128 MB uncompressed RGBA bitmap spikes that trigger iOS WebKit Jetsam reloads!).
   useEffect(() => {
     if (aimedSubjectId) {
       loadSubjectWorldImage(aimedSubjectId, 'subtopics');
@@ -839,7 +854,17 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   }, [aimedSubjectId]);
 
   useEffect(() => {
-    if (introState !== 'done' || getFireTvProfile().isFireTv) return;
+    if (
+      introState !== 'done' ||
+      returnVideoStage !== 'done' ||
+      odieReturnMode !== null ||
+      getFireTvProfile().isFireTv ||
+      isTouchDevice ||
+      isMobilePortrait ||
+      isMobileLandscape
+    ) {
+      return;
+    }
     const timers = GREAT_HALL_ARCHWAYS.map((arch, idx) =>
       window.setTimeout(() => {
         loadSubjectWorldImage(arch.subjectId, 'subtopics');
@@ -848,7 +873,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     return () => {
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [introState]);
+  }, [introState, returnVideoStage, odieReturnMode, isTouchDevice, isMobilePortrait, isMobileLandscape]);
 
   const deferWebglForIntro =
     fireTvProfile.deferStageDuringIntroVideo &&
@@ -2418,10 +2443,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             opacity: returnVideoStage === 'dissolving' ? 0 : 1,
             transition: `opacity ${RETURN_VIDEO_DISSOLVE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
             pointerEvents: returnVideoStage === 'dissolving' ? 'none' : 'auto',
-            background:
-              returnVideoStage === 'playing' && !returnVideoFirstFrameReady
-                ? 'radial-gradient(circle at 46% 44%, #FFFAEC 0%, #F8E1AC 46%, #E8C076 80%, #D6A65E 100%)'
-                : 'transparent',
+            background: resolveReturnVideoBackdropStyle(
+              returnVideoStage,
+              returnVideoFirstFrameReady
+            ),
           }}
           className="absolute inset-0 z-45 flex items-center justify-center"
         >

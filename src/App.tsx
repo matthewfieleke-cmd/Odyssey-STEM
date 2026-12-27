@@ -32,11 +32,17 @@ import {
   getActiveBuiltInOdysseusModelUrl,
 } from './components/spatialWorldAssets';
 import {
+  clearPendingHallReturn,
   consumeNextOdieReturnTrip,
+  consumePendingHallReturn,
+  hasEnteredWorldInSession,
   isWingGagReturnTrip,
   loadOdieReturnTripCount,
+  markEnteredWorldInSession,
+  savePendingHallReturn,
   type OdieGreatHallReturnMode,
 } from './engine/odieReturnToHall';
+import { useMobileViewport } from './hooks/useMobileViewport';
 import { SubtopicGridView } from './components/SubtopicGridView';
 import { SubtopicLessonsView } from './components/SubtopicLessonsView';
 import { LessonPlayer } from './components/LessonPlayer';
@@ -128,10 +134,11 @@ function OdysseyGameApp({
   const [flightState, setFlightState] = useState<PendingFlightState | null>(null);
   const flightStateRef = useRef<PendingFlightState | null>(null);
   flightStateRef.current = flightState;
+  const mobileViewport = useMobileViewport();
   const [returningFromSubtopicId, setReturningFromSubtopicId] = useState<string | null>(null);
   const [perchEmpty, setPerchEmpty] = useState(false);
   const [hasVisitedWorldInSession, setHasVisitedWorldInSession] = useState<boolean>(
-    () => route.view !== 'home'
+    () => route.view !== 'home' || hasEnteredWorldInSession()
   );
 
   // Preload permanent default Odysseus v5-rev3 (with automatic verified v4 fallback).
@@ -152,7 +159,9 @@ function OdysseyGameApp({
     });
   }, [route.view, hasVisitedWorldInSession]);
   const [activeOdieReturnMode, setActiveOdieReturnMode] =
-    useState<OdieGreatHallReturnMode | null>(null);
+    useState<OdieGreatHallReturnMode | null>(() =>
+      route.view === 'home' ? consumePendingHallReturn() : null
+    );
   const [lastVisitedSubjectId, setLastVisitedSubjectId] =
     useState<SubjectId | null>(() =>
       route.view === 'subject' || route.view === 'subtopic'
@@ -204,6 +213,7 @@ function OdysseyGameApp({
   // Remember which Subject Chamber Odysseus visited so Great Hall places him outside that archway on `< Back`
   useEffect(() => {
     if (route.view !== 'home') {
+      markEnteredWorldInSession();
       setHasVisitedWorldInSession(true);
     }
     if (route.view === 'subject' || route.view === 'subtopic') {
@@ -322,6 +332,8 @@ function OdysseyGameApp({
   // Enter a Subject Chamber smoothly through an open Gothic archway in the Great Hall
   const handleEnterSubjectChamber = useCallback(
     (subjectId: SubjectId) => {
+      markEnteredWorldInSession();
+      clearPendingHallReturn();
       setReturningFromSubtopicId(null);
       setLastVisitedSubjectId(subjectId);
       navigateDirect({ view: 'subject', subjectId });
@@ -471,6 +483,8 @@ function OdysseyGameApp({
 
   // Preserve existing `< Back` behavior from a 3D Subject Chamber (spawns outside that subject's archway)
   const handleBackFromChamberToGreatHall = useCallback(() => {
+    markEnteredWorldInSession();
+    clearPendingHallReturn();
     setActiveOdieReturnMode(null);
     navigateDirect({ view: 'home' });
   }, [navigateDirect]);
@@ -485,6 +499,7 @@ function OdysseyGameApp({
     }
 
     const { mode } = consumeNextOdieReturnTrip();
+    savePendingHallReturn(mode);
     setHasVisitedWorldInSession(true);
     setReturningFromSubtopicId(null);
     setLastVisitedSubjectId(null);
@@ -525,6 +540,7 @@ function OdysseyGameApp({
   }, [navigateDirect, route.view, soundMuted]);
 
   const handleOdieReturnComplete = useCallback(() => {
+    clearPendingHallReturn();
     setActiveOdieReturnMode(null);
   }, []);
 
@@ -610,8 +626,13 @@ function OdysseyGameApp({
     );
   }
 
+  // Only prewarm a hidden `<video preload="auto">` on desktop (skip on Fire TV & mobile touch
+  // devices so iOS Safari never allocates two concurrent H.264 hardware decoders for the same 16 MB MP4).
   const shouldPrewarmReturnFilm =
     !getFireTvProfile().isFireTv &&
+    !mobileViewport.isTouchDevice &&
+    !mobileViewport.isMobilePortrait &&
+    !mobileViewport.isMobileLandscape &&
     (route.view === 'subtopic' || route.view === 'lesson') &&
     isWingGagReturnTrip(loadOdieReturnTripCount() + 1);
 
