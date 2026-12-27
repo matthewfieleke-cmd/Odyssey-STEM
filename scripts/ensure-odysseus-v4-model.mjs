@@ -510,9 +510,19 @@ export async function ensureOdysseusV4Model(options = {}) {
 }
 
 /**
- * Verifies/prepares BOTH primary `Odysseus-Explorer-v5-rev3.glb` and fallback `Odysseus-Explorer-v4.glb`.
+ * Verifies primary `Odysseus-Explorer-v5-rev3.glb` and optionally prepares legacy fallback
+ * `Odysseus-Explorer-v4.glb` when `options.includeV4Fallback` or `ENSURE_ODYSSEUS_V4=1` is set.
  */
 export async function ensureOdysseusModels(options = {}) {
+  const includeV4 =
+    Boolean(options.includeV4Fallback) || process.env.ENSURE_ODYSSEUS_V4 === '1';
+  if (!includeV4) {
+    const v5 = await ensureOdysseusV5Model(options);
+    return {
+      v5,
+      v4: { status: 'skipped', ok: false, reason: 'Legacy v4 fallback removed to save space.' },
+    };
+  }
   const [v5, v4] = await Promise.all([
     ensureOdysseusV5Model(options),
     ensureOdysseusV4Model(options),
@@ -532,9 +542,7 @@ if (invokedDirectly) {
           `[odysseus-v5] Ready (${v5.byteLength} bytes, ${v5.animations.length} clips, sha256=${v5.sha256.slice(0, 12)}…)`
         );
       } else {
-        console.error(
-          `[odysseus-v5] Stopped at ${v5.filePath}: ${v5.reason} (using verified v4 fallback)`
-        );
+        console.error(`[odysseus-v5] Stopped at ${v5.filePath}: ${v5.reason}`);
       }
       if (v4.status === 'cached') {
         console.log(

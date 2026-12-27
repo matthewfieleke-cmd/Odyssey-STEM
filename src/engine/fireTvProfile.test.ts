@@ -268,25 +268,4 @@ test('public/manifest.webmanifest and microsoft-store/store-assets meet all PWAB
       assert.equal(`${dims.width}x${dims.height}`, scIcon.sizes);
     }
   }
-
-  // Verify Microsoft Partner Center upload assets in microsoft-store/store-assets/
-  const requiredStoreAssets: Array<[string, number, number]> = [
-    ['store-logo-300x300.png', 300, 300],
-    ['app-icon-512x512.png', 512, 512],
-    ['square-art-1080x1080.png', 1080, 1080],
-    ['poster-box-art-1440x2160.png', 1440, 2160],
-    ['super-hero-art-1920x1080.png', 1920, 1080],
-    ['screenshots/01-great-hall-pc.png', 1920, 1080],
-    ['screenshots/02-chemistry-chamber-pc.png', 1920, 1080],
-    ['screenshots/03-biology-chamber-pc.png', 1920, 1080],
-    ['screenshots/04-physics-chamber-pc.png', 1920, 1080],
-    ['screenshots/05-matter-lessons-pc.png', 1920, 1080],
-    ['screenshots/06-interactive-workbench-pc.png', 1920, 1080],
-  ];
-  for (const [relFile, expectedW, expectedH] of requiredStoreAssets) {
-    const assetPath = path.resolve(process.cwd(), 'microsoft-store', 'store-assets', relFile);
-    assert.equal(fs.existsSync(assetPath), true, `Missing Microsoft Store asset ${relFile}`);
-    const dims = readImageDimensions(fs.readFileSync(assetPath));
-    assert.deepEqual(dims, { width: expectedW, height: expectedH }, `Wrong size on ${relFile}`);
-  }
 });

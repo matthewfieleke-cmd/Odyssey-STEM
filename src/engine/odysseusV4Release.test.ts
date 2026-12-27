@@ -208,52 +208,12 @@ test('createSingleFlightAssetController deduplicates concurrent loads, caches ac
   assert.equal(fetchCalls, 2);
 });
 
-test('bundled public/assets/models/Odysseus-Explorer-v4.glb is 14,375,112 bytes with SHA-256 match and all 9 clips', async () => {
+test('bundled public/assets/models/Odysseus-Explorer-v4.glb is no longer required on disk after cleanup', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const crypto = await import('node:crypto');
 
   const modelPath = path.resolve(process.cwd(), 'public', ODYSSEUS_V4_ASSET_REL_PATH);
-  assert.equal(fs.existsSync(modelPath), true, 'Expected Odysseus-Explorer-v4.glb on disk');
-
-  const buf = fs.readFileSync(modelPath);
-  assert.equal(buf.byteLength, APPROVED_ODYSSEUS_V4_BYTE_LENGTH);
-
-  const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
-  assert.equal(sha256, APPROVED_ODYSSEUS_V4_SHA256);
-
-  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-  const validation = validateBundledGlbFetchPayload(ab, {
-    status: 200,
-    ok: true,
-    contentType: 'model/gltf-binary',
-  });
-  assert.equal(validation.ok, true);
-  if (validation.ok) {
-    assert.equal(validation.preflight.declaredAnimationCount, 9);
-    assert.equal(validation.preflight.declaredSkinCount, 1);
-    const jsonChunkLen = buf.readUInt32LE(12);
-    const gltf = JSON.parse(buf.toString('utf8', 20, 20 + jsonChunkLen)) as {
-      animations?: Array<{ name?: string }>;
-      nodes?: Array<{ name?: string; extras?: { gestureRevision?: number } }>;
-      skins?: Array<{ joints?: number[] }>;
-    };
-    const clipNames = (gltf.animations ?? []).map((a) => a.name);
-    assert.deepEqual(clipNames, [
-      'Idle',
-      'Walk',
-      'Explore',
-      'IdleBeard',
-      'IdleHat',
-      'IdleStaff',
-      'IdleBack',
-      'StaffConjure',
-      'TransfigureSpread',
-    ]);
-    const odysseusNode = (gltf.nodes ?? []).find((n) => n.name === 'Odysseus');
-    assert.equal(odysseusNode?.extras?.gestureRevision, 4);
-    assert.equal(gltf.skins?.[0]?.joints?.length, 61);
-  }
+  assert.equal(fs.existsSync(modelPath), false, 'Expected legacy Odysseus-Explorer-v4.glb to be removed');
 });
 
 test('withTimeout resolves fast promises and aborts stalled promises cleanly', async () => {
@@ -417,15 +377,12 @@ test('approved Odysseus v5-rev3 release constants and public/assets/models/Odyss
   }
 });
 
-test('verifyServedOdysseusReleasePayload rejects byte-length and SHA-256 mismatches, and loadBundledOdysseusWithFallback stops v5 install, reports exact path, and falls back to verified v4', async () => {
+test('verifyServedOdysseusReleasePayload rejects byte-length and SHA-256 mismatches, and loadBundledOdysseusWithFallback stops v5 install and reports exact path', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
 
   const v5Disk = fs.readFileSync(path.resolve(process.cwd(), 'public', ODYSSEUS_V5_ASSET_REL_PATH));
   const v5Ab = v5Disk.buffer.slice(v5Disk.byteOffset, v5Disk.byteOffset + v5Disk.byteLength);
-
-  const v4Disk = fs.readFileSync(path.resolve(process.cwd(), 'public', ODYSSEUS_V4_ASSET_REL_PATH));
-  const v4Ab = v4Disk.buffer.slice(v4Disk.byteOffset, v4Disk.byteOffset + v4Disk.byteLength);
 
   // 1. Wrong SHA-256 on same byte length is rejected
   const corruptedV5 = v5Ab.slice(0);
@@ -472,45 +429,40 @@ test('verifyServedOdysseusReleasePayload rejects byte-length and SHA-256 mismatc
     rev: 5,
   });
 
-  // 3. Corrupted / missing v5 response STOPS v5 install, reports exact path, and loads verified v4 fallback
+  // 3. Corrupted v5 response STOPS v5 install, reports exact path, and surfaces clean error when v4 is absent
   const stoppedReports: Array<{ path: string; reason: string }> = [];
-  const fallbackLoad = await loadBundledOdysseusWithFallback({
-    v5Url: './assets/models/Odysseus-Explorer-v5-rev3.glb',
-    v4FallbackUrl: './assets/models/Odysseus-Explorer-v4.glb',
-    forceReload: false,
-    fetcher: async (url) => {
-      if (url.includes('v5-rev3')) {
-        return {
-          buffer: corruptedV5,
-          status: 200,
-          ok: true,
-          contentType: 'model/gltf-binary',
-        };
-      }
-      return {
-        buffer: v4Ab,
-        status: 200,
-        ok: true,
-        contentType: 'model/gltf-binary',
-      };
-    },
-    parser: async (fileName, _buf, rev) => ({ fileName, rev }),
-    onReportPathStopped: (stoppedPath, reason) => {
-      stoppedReports.push({ path: stoppedPath, reason });
-    },
-  });
+  await assert.rejects(
+    () =>
+      loadBundledOdysseusWithFallback({
+        v5Url: './assets/models/Odysseus-Explorer-v5-rev3.glb',
+        v4FallbackUrl: './assets/models/Odysseus-Explorer-v4.glb',
+        forceReload: false,
+        fetcher: async (url) => {
+          if (url.includes('v5-rev3')) {
+            return {
+              buffer: corruptedV5,
+              status: 200,
+              ok: true,
+              contentType: 'model/gltf-binary',
+            };
+          }
+          return {
+            buffer: new ArrayBuffer(0),
+            status: 404,
+            ok: false,
+            contentType: 'text/plain',
+          };
+        },
+        parser: async (fileName, _buf, rev) => ({ fileName, rev }),
+        onReportPathStopped: (stoppedPath, reason) => {
+          stoppedReports.push({ path: stoppedPath, reason });
+        },
+      }),
+    /Stopped v5 install/
+  );
   assert.equal(stoppedReports.length, 1);
   assert.equal(stoppedReports[0].path, './assets/models/Odysseus-Explorer-v5-rev3.glb');
   assert.match(stoppedReports[0].reason, /SHA-256 mismatch/);
-  assert.equal(fallbackLoad.report.activeRelease, 'v4-fallback');
-  assert.equal(fallbackLoad.report.v5StoppedPath, './assets/models/Odysseus-Explorer-v5-rev3.glb');
-  assert.equal(fallbackLoad.report.activeFileName, APPROVED_ODYSSEUS_V4_FILE_NAME);
-  assert.equal(fallbackLoad.report.servedByteLength, APPROVED_ODYSSEUS_V4_BYTE_LENGTH);
-  assert.equal(fallbackLoad.report.servedSha256, APPROVED_ODYSSEUS_V4_SHA256);
-  assert.deepEqual(fallbackLoad.template, {
-    fileName: APPROVED_ODYSSEUS_V4_FILE_NAME,
-    rev: 4,
-  });
 });
 
 test('approved Odysseus Fire TV Lite release constants and public/assets/models/Odysseus-FireTV-Lite.glb match exact byte length, SHA-256, zero GPU morph targets, and 9 essential clips', async () => {
