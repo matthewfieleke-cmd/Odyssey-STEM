@@ -101,6 +101,54 @@ input[type="range"].axiom-slider::-moz-range-thumb {
   box-shadow: 0 1px 4px rgba(22, 54, 78, 0.25);
 }
 
+/* High-contrast amber draggable pin slider (never fades into pale cream backgrounds on iOS Safari) */
+input[type="range"].odyssey-pin-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 9999px;
+  outline: none;
+  touch-action: none;
+}
+
+input[type="range"].odyssey-pin-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle, #ffffff 0 3px, #c47a14 3.5px 100%);
+  border: 3px solid #ffffff;
+  box-shadow:
+    0 0 0 2px #9a5b08,
+    0 3px 8px rgba(16, 37, 58, 0.35);
+  cursor: grab;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 120ms ease;
+}
+
+input[type="range"].odyssey-pin-slider::-webkit-slider-thumb:hover,
+input[type="range"].odyssey-pin-slider:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+  cursor: grabbing;
+  box-shadow:
+    0 0 0 2.5px #9a5b08,
+    0 4px 12px rgba(196, 122, 20, 0.45);
+}
+
+input[type="range"].odyssey-pin-slider::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle, #ffffff 0 3px, #c47a14 3.5px 100%);
+  border: 3px solid #ffffff;
+  box-shadow:
+    0 0 0 2px #9a5b08,
+    0 3px 8px rgba(16, 37, 58, 0.35);
+  cursor: grab;
+}
+
 /* Safe-area helpers for standalone iOS/Android PWA home screen mode, iPhone Dynamic Island,
    & Fire TV overscan protection. On Desktop & non-cutout viewports, safe insets evaluate to 0px. */
 :root {

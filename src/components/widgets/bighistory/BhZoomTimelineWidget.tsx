@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Clock, ZoomIn, CheckCircle2 } from 'lucide-react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { Clock, ZoomIn, CheckCircle2, MoveHorizontal } from 'lucide-react';
 import type { BhTimelineBandId, BhZoomTimelineConfig } from '../../../types/curriculum';
 import {
   BIG_HISTORY_TIMELINE_EVENTS,
@@ -35,6 +35,8 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
   );
   const [placedPct, setPlacedPct] = useState<number>(50);
   const [checkedPlacement, setCheckedPlacement] = useState<boolean>(false);
+  const [isDraggingTrack, setIsDraggingTrack] = useState<boolean>(false);
+  const trackRef = useRef<HTMLDivElement | null>(null);
 
   const activeBand = TIMELINE_BANDS.find((b) => b.id === activeBandId) ?? TIMELINE_BANDS[0];
 
@@ -57,7 +59,8 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
   const pinCompactAge =
     pinYearsAgo <= 0.5 ? 'Today' : `${formatCompactYearsAgo(pinYearsAgo)} ago`;
   const quarterStepLabel = formatCompactYearsAgo(activeBand.maxYearsAgo / 4);
-  const clampedPinLabelPct = Math.max(20, Math.min(80, placedPct));
+  const clampedPinLabelPct = Math.max(22, Math.min(78, placedPct));
+  const oldestTickLabel = axisTicks[0]?.label ?? activeBand.shortLabel;
 
   const selectedEvent =
     visibleEvents.find((e) => e.id === selectedEventId) ??
@@ -68,6 +71,46 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
   const challengeInRange = Boolean(
     challengeEvent && challengeEvent.yearsAgo <= activeBand.maxYearsAgo
   );
+
+  const updatePinFromClientX = useCallback((clientX: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const rawPct = ((clientX - rect.left) / rect.width) * 100;
+    const nextPct = Math.round(Math.max(0, Math.min(100, rawPct)));
+    setPlacedPct(nextPct);
+    setCheckedPlacement(false);
+    setLowerTab('predict');
+  }, []);
+
+  const handleTrackPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!challengeInRange) return;
+      if (typeof e.currentTarget.setPointerCapture === 'function') {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic events without an active pointer ID
+        }
+      }
+      setIsDraggingTrack(true);
+      updatePinFromClientX(e.clientX);
+    },
+    [challengeInRange, updatePinFromClientX]
+  );
+
+  const handleTrackPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!isDraggingTrack || !challengeInRange) return;
+      updatePinFromClientX(e.clientX);
+    },
+    [isDraggingTrack, challengeInRange, updatePinFromClientX]
+  );
+
+  const handleTrackPointerEnd = useCallback(() => {
+    setIsDraggingTrack(false);
+  }, []);
 
   const placementResult =
     challengeEvent && checkedPlacement
@@ -142,10 +185,27 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
         })}
       </div>
 
-      {/* Interactive Axis Track */}
+      {/* Interactive Axis Track (directly tappable & draggable when placing a pin) */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-[#FCFBF7] dark:bg-[#132030] p-3 space-y-2">
-        <div className="relative pt-6 pb-5 px-1.5">
-          <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 relative">
+        <div
+          data-testid="timeline-interactive-track"
+          onPointerDown={handleTrackPointerDown}
+          onPointerMove={handleTrackPointerMove}
+          onPointerUp={handleTrackPointerEnd}
+          onPointerCancel={handleTrackPointerEnd}
+          className={`relative pt-7 pb-6 px-2 select-none ${
+            challengeInRange ? 'touch-none cursor-ew-resize' : ''
+          }`}
+        >
+          <div ref={trackRef} className="h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 relative">
+            {challengeInRange && (
+              <div
+                aria-hidden="true"
+                style={{ width: `${placedPct}%` }}
+                className="absolute inset-y-0 left-0 rounded-full bg-[#C47A14]/35 pointer-events-none"
+              />
+            )}
+
             {visibleEvents.map((ev) => {
               const isHiddenChallenge =
                 challengeEvent && ev.id === challengeEvent.id && !checkedPlacement;
@@ -161,6 +221,7 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
                   type="button"
                   title={`${ev.label} (${formatYearsAgo(ev.yearsAgo)})`}
                   data-testid={`timeline-event-${ev.id}`}
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => {
                     setSelectedEventId(ev.id);
                     setLowerTab('anchor');
@@ -168,10 +229,12 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
                   style={{ left: `${leftPct}%` }}
                   className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-[left,transform] duration-500 ease-out cursor-pointer border-2 border-white dark:border-slate-900 ${
                     isSelected
-                      ? 'w-5 h-5 bg-[#C47A14] z-20 scale-110 ring-4 ring-[#C47A14]/30'
+                      ? challengeInRange
+                        ? 'w-4 h-4 bg-[#0F766E] z-20 ring-3 ring-[#0F766E]/25'
+                        : 'w-5 h-5 bg-[#C47A14] z-20 scale-110 ring-4 ring-[#C47A14]/30'
                       : isHighlighted
-                        ? 'w-4 h-4 bg-[#0F766E] z-10 hover:scale-125'
-                        : 'w-3.5 h-3.5 bg-[#10253A] dark:bg-slate-300 hover:scale-125'
+                        ? 'w-3.5 h-3.5 bg-[#0F766E] z-10 hover:scale-125'
+                        : 'w-3 h-3 bg-[#10253A] dark:bg-slate-300 hover:scale-125'
                   }`}
                 />
               );
@@ -182,14 +245,19 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
                 <span
                   data-testid="timeline-pin-readout"
                   style={{ left: `${clampedPinLabelPct}%` }}
-                  className="absolute -top-6 -translate-x-1/2 text-[10px] font-mono font-bold text-[#C47A14] dark:text-amber-300 whitespace-nowrap pointer-events-none"
+                  className="absolute -top-7 -translate-x-1/2 rounded-full bg-[#C47A14] px-2 py-0.5 text-[10px] font-mono font-bold text-white shadow-xs whitespace-nowrap pointer-events-none"
                 >
                   Pin {placedPct}% · {pinCompactAge}
                 </span>
                 <div
+                  data-testid="timeline-track-pin-thumb"
                   style={{ left: `${placedPct}%` }}
-                  className="absolute -top-2.5 -translate-x-1/2 w-0.5 h-3.5 bg-[#C47A14] pointer-events-none"
-                />
+                  className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#C47A14] border-2 border-white shadow-md ring-2 ring-[#9A5B08]/70 z-30 flex items-center justify-center pointer-events-none transition-transform ${
+                    isDraggingTrack ? 'scale-125' : ''
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                </div>
               </>
             )}
 
@@ -197,7 +265,7 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
             <div
               data-testid="timeline-axis-ticks"
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-2.5"
+              className="pointer-events-none absolute inset-x-0 top-3"
             >
               {axisTicks.map((tick, idx) => {
                 const alignClass =
@@ -283,25 +351,43 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
         )}
 
         {challengeInRange && challengeEvent && lowerTab === 'predict' ? (
-          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F6F2E9] dark:bg-[#0F1B29] p-3 space-y-2">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F6F2E9] dark:bg-[#0F1B29] p-3 space-y-2.5">
             <div className="text-xs font-semibold text-[#10253A] dark:text-slate-100 leading-snug">
               Where does <span className="text-[#C47A14] dark:text-amber-300">“{challengeEvent.label}”</span> sit on this {activeBand.shortLabel}{' '}
               {scaleMode === 'log' ? 'Log₁₀ (×10)' : 'Linear'} scale?
             </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={placedPct}
-              aria-label="Place event on timeline"
-              data-testid="timeline-challenge-slider"
-              onChange={(e) => {
-                setPlacedPct(Number(e.target.value));
-                setCheckedPlacement(false);
-              }}
-              className="w-full accent-[#C47A14]"
-            />
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[#8F5306] dark:text-amber-300">
+                <span className="inline-flex items-center gap-1">
+                  <MoveHorizontal className="w-3.5 h-3.5 shrink-0" />
+                  Drag the amber knob below (or tap the bar above)
+                </span>
+                <span className="font-mono font-bold shrink-0">{placedPct}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={placedPct}
+                aria-label="Place event on timeline"
+                data-testid="timeline-challenge-slider"
+                onChange={(e) => {
+                  setPlacedPct(Number(e.target.value));
+                  setCheckedPlacement(false);
+                }}
+                style={{
+                  background: `linear-gradient(to right, #C47A14 0%, #C47A14 ${placedPct}%, #D5CEC0 ${placedPct}%, #D5CEC0 100%)`,
+                }}
+                className="w-full odyssey-pin-slider"
+              />
+              <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                <span>← {oldestTickLabel}</span>
+                <span>Today →</span>
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"

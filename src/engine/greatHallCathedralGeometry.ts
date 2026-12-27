@@ -30,16 +30,26 @@ export interface TriforiumOpeningSpec {
 }
 
 /**
- * Five deeply recessed hollow High-Gothic Triforium Gallery arches above & flanking each portal crown
- * (`x in [-5.4 .. +5.4]`, strictly disjoint from `CATHEDRAL_ARCH_HALF_W = 1.98, APEX_Y = 7.15`),
- * matching the empty dark arches above the portals in the `0:55` intro film finale.
+ * Five deeply recessed High-Gothic Triforium Gallery arches aligned cleanly along a unified
+ * horizontal gallery sill (`y = 7.64m`, directly above the `7.44m` arcade string-course and
+ * strictly clear of the `7.15m` portal crown), each subdivided into twin pointed Gothic sub-lancets.
  */
 export const TRIFORIUM_GALLERY_OPENINGS: readonly TriforiumOpeningSpec[] = [
-  { cx: -3.35, halfW: 0.56, baseY: 6.18, springY: 8.48, apexY: 9.52 },
-  { cx: -1.78, halfW: 0.50, baseY: 7.58, springY: 9.22, apexY: 10.12 },
-  { cx: 0.0, halfW: 0.55, baseY: 7.86, springY: 9.48, apexY: 10.46 },
-  { cx: 1.78, halfW: 0.50, baseY: 7.58, springY: 9.22, apexY: 10.12 },
-  { cx: 3.35, halfW: 0.56, baseY: 6.18, springY: 8.48, apexY: 9.52 },
+  { cx: -3.40, halfW: 0.56, baseY: 7.64, springY: 9.42, apexY: 10.28 },
+  { cx: -1.70, halfW: 0.56, baseY: 7.64, springY: 9.42, apexY: 10.28 },
+  { cx: 0.0, halfW: 0.58, baseY: 7.64, springY: 9.48, apexY: 10.36 },
+  { cx: 1.70, halfW: 0.56, baseY: 7.64, springY: 9.42, apexY: 10.28 },
+  { cx: 3.40, halfW: 0.56, baseY: 7.64, springY: 9.42, apexY: 10.28 },
+] as const;
+
+/**
+ * Shared pointed-lancet geometry specs for the 3 clerestory windows above each bay's triforium cornice,
+ * so the 3D stone mullions and pointed stained-glass planes align 1-to-1 with zero gaps or flat circles.
+ */
+export const CLERESTORY_LANCET_SPECS: readonly TriforiumOpeningSpec[] = [
+  { cx: -2.28, halfW: 0.58, baseY: 10.82, springY: 12.02, apexY: 12.78 },
+  { cx: 0.0, halfW: 0.66, baseY: 10.82, springY: 12.28, apexY: 13.18 },
+  { cx: 2.28, halfW: 0.58, baseY: 10.82, springY: 12.02, apexY: 12.78 },
 ] as const;
 
 export function tracePointedTriforiumOpeningPath(
@@ -387,48 +397,11 @@ export function createSoaringGothicVaultGeometry(lengthZ: number, lowPoly = fals
 }
 
 /**
- * Helper to append a delicate, fine-proportioned carved Gothic cusped trefoil/quatrefoil rib
- * in warm stone relief (slender limestone tracery ribs, zero black cutout discs).
- */
-function pushDelicateGothicTraceryRose(
-  stoneParts: THREE.BufferGeometry[],
-  cx: number,
-  cy: number,
-  zDepth: number,
-  radius: number,
-  lobes: 3 | 4 = 4
-): void {
-  const outerRing = new THREE.TorusGeometry(radius, Math.max(0.026, radius * 0.088), 6, 18);
-  outerRing.translate(cx, cy, zDepth + 0.032);
-  stoneParts.push(outerRing);
-
-  const lobeOrbit = radius * 0.43;
-  const lobeR = radius * (lobes === 4 ? 0.35 : 0.39);
-  for (let k = 0; k < lobes; k++) {
-    const ang = (k / lobes) * Math.PI * 2 + (lobes === 4 ? Math.PI * 0.25 : Math.PI * 0.5);
-    const lx = cx + Math.cos(ang) * lobeOrbit;
-    const ly = cy + Math.sin(ang) * lobeOrbit;
-    const foil = new THREE.TorusGeometry(lobeR, Math.max(0.02, radius * 0.06), 5, 12);
-    foil.translate(lx, ly, zDepth + 0.026);
-    stoneParts.push(foil);
-  }
-
-  const boss = new THREE.SphereGeometry(radius * 0.13, 6, 6);
-  boss.scale(1, 1, 0.55);
-  boss.translate(cx, cy, zDepth + 0.032);
-  stoneParts.push(boss);
-}
-
-/**
- * Builds the ultra-ornate High-Gothic archway & above-arch stone sculpture for one 14m bay
- * (`x in [-7.0 .. +7.0]`, `y in [0 .. 13.75m]`, outward relief along `+Z`), matching the `0:55` film:
- *   • `stoneGeo`: 4-order stepped rounded Gothic archivolts, compound jamb colonnettes + carved
- *     acanthus capitals, steep crocketed Gothic gable (`Wimperg`) with 24 sculpted leaf crockets &
- *     floriated fleuron finial, delicate 3D cusped tracery ribs, sweeping pier-to-pier Gothic
- *     wall-arch (`formeret`), and slender clerestory lancet mullions (NO horizontal black triforium bar!)
- *   • `filigreePanelGeo`: Sculpted Gothic gable & spandrel relief stone panel whose lower boundary
- *     hugs the outer rounded archivolt, UV-mapped 1-to-1 onto the bespoke carved filigree limestone texture
- *   • `warmRecessGeo`: Subtle warm-limestone cavetto shadow grooves between nested archivolt mouldings
+ * Builds the refined High-Gothic archway, spandrel blind-lancets, bifurcated 5-bay triforium gallery,
+ * pier-to-pier string-courses, cleanly anchored clerestory wall-arch (`formeret`), and pointed
+ * clerestory lancet frames for one 10.8m bay (`x in [-5.4 .. +5.4]`, `y in [0 .. 13.75m]`, outward `+Z`).
+ *
+ * Strictly zero decorative circles, zero stretched collage textures, and zero floating rib ends.
  */
 export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
   stoneGeo: THREE.BufferGeometry;
@@ -440,15 +413,16 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
   const warmRecessParts: THREE.BufferGeometry[] = [];
   const darkGalleryBackParts: THREE.BufferGeometry[] = [];
 
-  // 1. Four-Order Slender High-Gothic Archivolts & Compound Jamb Colonnettes (`10.8m` bay pitch)
+  // 1. Four-Order Slender High-Gothic Portal Archivolts & Compound Jamb Colonnettes
+  //    Outer archivolt crown (`7.42m`) kisses cleanly beneath the `7.50m` triforium string-course.
   const orders = [
-    { halfW: 2.05, springY: 4.68, apexY: 7.22, tubeR: 0.072, zOff: 0.072 },
-    { halfW: 2.18, springY: 4.71, apexY: 7.36, tubeR: 0.080, zOff: 0.126 },
-    { halfW: 2.32, springY: 4.74, apexY: 7.51, tubeR: 0.088, zOff: 0.180 },
-    { halfW: 2.47, springY: 4.78, apexY: 7.67, tubeR: 0.096, zOff: 0.234 },
+    { halfW: 2.03, springY: 4.68, apexY: 7.20, tubeR: 0.068, zOff: 0.068 },
+    { halfW: 2.14, springY: 4.70, apexY: 7.28, tubeR: 0.074, zOff: 0.118 },
+    { halfW: 2.26, springY: 4.72, apexY: 7.36, tubeR: 0.080, zOff: 0.168 },
+    { halfW: 2.39, springY: 4.74, apexY: 7.44, tubeR: 0.086, zOff: 0.218 },
   ];
 
-  const shaftRadialSegs = lowPoly ? 6 : 8;
+  const shaftRadialSegs = lowPoly ? 6 : 10;
   for (let oi = 0; oi < orders.length; oi++) {
     if (lowPoly && oi !== 0 && oi !== 3) continue;
     const ord = orders[oi];
@@ -464,225 +438,234 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
 
       if (!lowPoly) {
         for (const ay of [1.65, 3.12]) {
-          const annulet = new THREE.TorusGeometry(ord.tubeR * 1.05, 0.024, 5, 10);
+          const annulet = new THREE.TorusGeometry(ord.tubeR * 1.04, 0.022, 6, 12);
           annulet.rotateX(Math.PI * 0.5);
           annulet.translate(sx * ord.halfW, ay, ord.zOff);
           stoneParts.push(annulet);
         }
       }
 
-      const cap = new THREE.CylinderGeometry(ord.tubeR * 1.62, ord.tubeR * 0.88, 0.28, shaftRadialSegs);
+      // Smooth turned necking & flaring Gothic jamb capital + crisp abacus
+      const cap = new THREE.CylinderGeometry(ord.tubeR * 1.54, ord.tubeR * 0.88, 0.26, shaftRadialSegs);
       cap.translate(sx * ord.halfW, ord.springY - 0.02, ord.zOff);
       stoneParts.push(cap);
 
-      const abacus = new THREE.BoxGeometry(ord.tubeR * 2.8, 0.075, ord.tubeR * 2.3);
-      abacus.translate(sx * ord.halfW, ord.springY + 0.14, ord.zOff);
+      const abacus = new THREE.BoxGeometry(ord.tubeR * 2.6, 0.075, ord.tubeR * 2.2);
+      abacus.translate(sx * ord.halfW, ord.springY + 0.13, ord.zOff);
       stoneParts.push(abacus);
 
       const archCurve = createRoundedGothicArchCurve3(sx, ord.halfW, ord.springY, ord.apexY, ord.zOff);
       stoneParts.push(
-        new THREE.TubeGeometry(archCurve, lowPoly ? 10 : 22, ord.tubeR, lowPoly ? 5 : 7, false)
+        new THREE.TubeGeometry(archCurve, lowPoly ? 10 : 24, ord.tubeR, lowPoly ? 5 : 8, false)
       );
-
-      if (!lowPoly && oi === 3) {
-        for (let b = 1; b <= 8; b++) {
-          const pt = archCurve.getPoint(b / 9);
-          const boss = new THREE.OctahedronGeometry(0.056, 0);
-          boss.scale(1.1, 1.1, 0.72);
-          boss.translate(pt.x, pt.y, ord.zOff + 0.082);
-          stoneParts.push(boss);
-        }
-      }
     }
 
+    // Subtle recessed cavetto shadow mouldings between nested archivolts
     if (oi === 0 || (!lowPoly && oi === 2)) {
       for (const sx of [-1, 1] as const) {
         const grooveCurve = createRoundedGothicArchCurve3(
           sx,
-          ord.halfW + 0.07,
+          ord.halfW + 0.06,
           ord.springY + 0.02,
-          ord.apexY + 0.08,
+          ord.apexY + 0.05,
           ord.zOff - 0.015
         );
         warmRecessParts.push(
-          new THREE.TubeGeometry(grooveCurve, lowPoly ? 8 : 18, 0.048, lowPoly ? 4 : 5, false)
+          new THREE.TubeGeometry(grooveCurve, lowPoly ? 8 : 18, 0.044, lowPoly ? 4 : 6, false)
         );
       }
     }
   }
 
-  // 2. Carved Stone Spandrel Masonry Facade (`filigreePanelGeo`) with All 5 Hollow Triforium Arches Cut Through!
-  const filigreeShape = new THREE.Shape();
-  const filOuterW = 4.42;
-  const filSpringY = 4.74;
-  const filArchW = 2.46;
-  const filArchApexY = 7.66;
-  const filArchRise = filArchApexY - filSpringY;
-  const filTopY = 10.62;
+  // 2. Sculpted Spandrel Blind Pointed Lancet Arcading flanking the portal shoulders (ZERO circles!)
+  //    Clean architectural recessed Gothic stone blind niches bridging `|x| = 2.45 .. 4.76m`, `y = 4.74 .. 7.36m`
+  for (const sx of [-1, 1] as const) {
+    // Crisp springline impost moulding running cleanly from outer portal jamb into the compound pier
+    const impostMain = new THREE.BoxGeometry(2.74, 0.13, 0.20);
+    impostMain.translate(sx * 3.82, 4.72, 0.10);
+    stoneParts.push(impostMain);
 
-  filigreeShape.moveTo(-filOuterW, filSpringY);
-  filigreeShape.lineTo(-filArchW, filSpringY);
-  filigreeShape.bezierCurveTo(
-    -filArchW,
-    filSpringY + filArchRise * 0.56,
-    -filArchW * 0.48,
-    filSpringY + filArchRise * 0.90,
-    0,
-    filArchApexY
-  );
-  filigreeShape.bezierCurveTo(
-    filArchW * 0.48,
-    filSpringY + filArchRise * 0.90,
-    filArchW,
-    filSpringY + filArchRise * 0.56,
-    filArchW,
-    filSpringY
-  );
-  filigreeShape.lineTo(filOuterW, filSpringY);
-  filigreeShape.lineTo(filOuterW, filTopY);
-  filigreeShape.lineTo(-filOuterW, filTopY);
-  filigreeShape.closePath();
+    const impostLower = new THREE.BoxGeometry(2.70, 0.07, 0.13);
+    impostLower.translate(sx * 3.82, 4.62, 0.065);
+    stoneParts.push(impostLower);
 
-  for (const openSpec of TRIFORIUM_GALLERY_OPENINGS) {
-    const hole = new THREE.Path();
-    tracePointedTriforiumOpeningPath(hole, openSpec);
-    filigreeShape.holes.push(hole);
+    if (!lowPoly) {
+      for (const cxAbs of [3.14, 4.18]) {
+        const cx = sx * cxAbs;
+        const hw = 0.40;
+        const baseY = 4.80;
+        const springY = 6.32;
+        const apexY = 7.12;
+
+        // Subtle recessed warm-limestone blind niche backing
+        const nicheShape = new THREE.Shape();
+        tracePointedTriforiumOpeningPath(nicheShape, { cx, halfW: hw, baseY, springY, apexY });
+        const nicheGeo = new THREE.ShapeGeometry(nicheShape, 10);
+        nicheGeo.translate(0, 0, 0.022);
+        warmRecessParts.push(nicheGeo);
+
+        // Slender sculpted colonnette jambs + pointed blind hood moulding
+        const colH = springY - baseY;
+        for (const side of [-1, 1] as const) {
+          const jamb = new THREE.CylinderGeometry(0.040, 0.046, colH, 7);
+          jamb.translate(cx + side * hw, baseY + colH * 0.5, 0.068);
+          stoneParts.push(jamb);
+
+          const hood = new THREE.QuadraticBezierCurve3(
+            new THREE.Vector3(cx + side * hw, springY, 0.072),
+            new THREE.Vector3(cx + side * hw * 0.62, springY + (apexY - springY) * 0.72, 0.072),
+            new THREE.Vector3(cx, apexY + 0.03, 0.072)
+          );
+          stoneParts.push(new THREE.TubeGeometry(hood, 8, 0.046, 6, false));
+        }
+      }
+    }
   }
 
-  const filigreePanelGeo = new THREE.ShapeGeometry(filigreeShape, lowPoly ? 7 : 16);
-  const fPos = filigreePanelGeo.attributes.position;
-  const fUv = filigreePanelGeo.attributes.uv;
-  for (let i = 0; i < fPos.count; i++) {
-    const px = fPos.getX(i);
-    const py = fPos.getY(i);
-    const u = THREE.MathUtils.clamp((px + filOuterW) / (filOuterW * 2), 0.01, 0.99);
-    const v = THREE.MathUtils.clamp((py - filSpringY) / (filTopY - filSpringY), 0.01, 0.99);
-    fUv.setXY(i, u, v);
-  }
-  fUv.needsUpdate = true;
-  filigreePanelGeo.translate(0, 0, 0.042);
-  filigreePanelGeo.computeVertexNormals();
+  // 3. Full Pier-to-Pier Moulded Horizontal String-Courses (Triforium Sill `7.52m` & Upper Cornice `10.66m`)
+  //    Span `10.56m` (`±5.28m`) so every cornice terminates seamlessly INSIDE the flanking compound piers!
+  for (const cy of [7.52, 10.66]) {
+    const corniceTop = new THREE.BoxGeometry(10.56, 0.14, 0.28);
+    corniceTop.translate(0, cy + 0.04, 0.14);
+    stoneParts.push(corniceTop);
 
-  // 3. 3D Hollow Triforium Gallery Colonnettes, Pointed Archivolt Mouldings & Deep Shadowed Passage Alcoves
+    const corniceBed = new THREE.BoxGeometry(10.52, 0.09, 0.18);
+    corniceBed.translate(0, cy - 0.06, 0.09);
+    stoneParts.push(corniceBed);
+  }
+
+  // 4. Unified Five-Bay Bifurcated High-Gothic Triforium Gallery (`y = 7.64 .. 10.36m`)
+  //    Deep shadowed stone passage behind each opening + slender central colonnette splitting each
+  //    bay into twin delicate pointed Gothic sub-lancets (NO pitch-black paper cutouts!).
   for (const op of TRIFORIUM_GALLERY_OPENINGS) {
-    const alcoveH = op.apexY - op.baseY + 0.26;
-    const alcoveW = op.halfW * 2 + 0.26;
+    const alcoveH = op.apexY - op.baseY + 0.30;
+    const alcoveW = op.halfW * 2 + 0.28;
     const galleryBack = new THREE.BoxGeometry(alcoveW, alcoveH, 0.12);
-    galleryBack.translate(op.cx, op.baseY + alcoveH * 0.5 - 0.10, -0.62);
+    galleryBack.translate(op.cx, op.baseY + alcoveH * 0.5 - 0.10, -0.58);
     darkGalleryBackParts.push(galleryBack);
 
-    const galleryFloor = new THREE.BoxGeometry(alcoveW, 0.12, 0.58);
-    galleryFloor.translate(op.cx, op.baseY - 0.06, -0.32);
+    const galleryFloor = new THREE.BoxGeometry(alcoveW, 0.12, 0.56);
+    galleryFloor.translate(op.cx, op.baseY - 0.06, -0.30);
     darkGalleryBackParts.push(galleryFloor);
 
-    const sill = new THREE.BoxGeometry(op.halfW * 2 + 0.24, 0.11, 0.24);
-    sill.translate(op.cx, op.baseY - 0.03, 0.11);
+    const sill = new THREE.BoxGeometry(op.halfW * 2 + 0.24, 0.10, 0.22);
+    sill.translate(op.cx, op.baseY - 0.03, 0.10);
     stoneParts.push(sill);
 
     for (const side of [-1, 1] as const) {
       const colH = op.springY - op.baseY;
-      const col = new THREE.CylinderGeometry(0.056, 0.064, colH, lowPoly ? 5 : 7);
-      col.translate(op.cx + side * (op.halfW + 0.04), op.baseY + colH * 0.5, 0.13);
+      const col = new THREE.CylinderGeometry(0.052, 0.058, colH, lowPoly ? 5 : 8);
+      col.translate(op.cx + side * (op.halfW + 0.04), op.baseY + colH * 0.5, 0.11);
       stoneParts.push(col);
 
       if (!lowPoly) {
-        const cap = new THREE.CylinderGeometry(0.098, 0.058, 0.16, 7);
-        cap.translate(op.cx + side * (op.halfW + 0.04), op.springY, 0.13);
+        const cap = new THREE.CylinderGeometry(0.088, 0.054, 0.14, 8);
+        cap.translate(op.cx + side * (op.halfW + 0.04), op.springY, 0.11);
         stoneParts.push(cap);
       }
 
       const hoodCurve = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(op.cx + side * (op.halfW + 0.04), op.springY, 0.15),
+        new THREE.Vector3(op.cx + side * (op.halfW + 0.04), op.springY, 0.13),
         new THREE.Vector3(
-          op.cx + side * (op.halfW + 0.04) * 0.60,
-          op.springY + (op.apexY - op.springY) * 0.74,
-          0.15
+          op.cx + side * (op.halfW + 0.04) * 0.62,
+          op.springY + (op.apexY - op.springY) * 0.72,
+          0.13
         ),
-        new THREE.Vector3(op.cx, op.apexY + 0.06, 0.16)
+        new THREE.Vector3(op.cx, op.apexY + 0.05, 0.13)
       );
       stoneParts.push(
-        new THREE.TubeGeometry(hoodCurve, lowPoly ? 5 : 9, 0.064, lowPoly ? 4 : 6, false)
+        new THREE.TubeGeometry(hoodCurve, lowPoly ? 6 : 11, 0.058, lowPoly ? 4 : 6, false)
       );
+    }
 
-      if (!lowPoly) {
-        // Inner cusped sub-arch foil at the top of each triforium gallery opening for High-Gothic delicacy
-        const cuspCurve = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(op.cx + side * op.halfW, op.springY - 0.18, 0.07),
-          new THREE.Vector3(op.cx + side * op.halfW * 0.36, op.springY + 0.18, 0.07),
-          new THREE.Vector3(op.cx, op.apexY - 0.08, 0.07)
-        );
-        stoneParts.push(new THREE.TubeGeometry(cuspCurve, 7, 0.036, 5, false));
+    if (!lowPoly) {
+      // Slender central mullion colonnette + twin pointed sub-lancet arches inside every triforium bay
+      const subSpringY = op.springY - 0.16;
+      const subApexY = op.apexY - 0.26;
+      const midColH = subSpringY - op.baseY;
+      const midCol = new THREE.CylinderGeometry(0.036, 0.040, midColH, 7);
+      midCol.translate(op.cx, op.baseY + midColH * 0.5, 0.055);
+      stoneParts.push(midCol);
+
+      const midCap = new THREE.CylinderGeometry(0.062, 0.038, 0.10, 7);
+      midCap.translate(op.cx, subSpringY, 0.055);
+      stoneParts.push(midCap);
+
+      for (const subSide of [-1, 1] as const) {
+        const subCx = op.cx + subSide * (op.halfW * 0.5);
+        const subHw = op.halfW * 0.5;
+        for (const edge of [-1, 1] as const) {
+          const subArch = new THREE.QuadraticBezierCurve3(
+            new THREE.Vector3(subCx + edge * subHw, subSpringY, 0.055),
+            new THREE.Vector3(
+              subCx + edge * subHw * 0.58,
+              subSpringY + (subApexY - subSpringY) * 0.72,
+              0.055
+            ),
+            new THREE.Vector3(subCx, subApexY, 0.055)
+          );
+          stoneParts.push(new THREE.TubeGeometry(subArch, 7, 0.034, 5, false));
+        }
       }
     }
   }
 
-  // Horizontal springline imposts & triforium gallery stringcourse cornice (`y = 10.64m`)
-  for (const sx of [-1, 1] as const) {
-    const impostMain = new THREE.BoxGeometry(1.98, 0.14, 0.22);
-    impostMain.translate(sx * 3.45, 4.72, 0.13);
-    stoneParts.push(impostMain);
-
-    const outerFrame = new THREE.CylinderGeometry(0.074, 0.082, 5.88, lowPoly ? 5 : 7);
-    outerFrame.translate(sx * 4.44, 4.74 + 2.94, 0.13);
-    stoneParts.push(outerFrame);
-  }
-
-  const triforiumCornice = new THREE.BoxGeometry(9.05, 0.16, 0.26);
-  triforiumCornice.translate(0, 10.66, 0.16);
-  stoneParts.push(triforiumCornice);
-
-  // Subtle carved stone quatrefoils in the lower spandrel corners below the outer gallery lancets
-  if (!lowPoly) {
-    for (const sx of [-1, 1] as const) {
-      pushDelicateGothicTraceryRose(stoneParts, sx * 3.35, 5.46, 0.07, 0.34, 4);
-    }
-  }
-
-  // 4. Sweeping Pointed Gothic Wall-Arch (`Formeret`, `±4.82m` for `10.8m` bay) & Upper Clerestory Lancets
+  // 5. Cleanly Anchored Sweeping Clerestory Wall-Arch (`Formeret`)
+  //    Starts strictly ON TOP of the `10.66m` cornice (`y = 10.74m`) anchored directly into
+  //    the compound pier shaft (`|x| = 4.96m`) — ZERO protruding floating sticks below the cornice!
   for (const sx of [-1, 1] as const) {
     const formeret = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(sx * 4.82, 9.65, 0.21),
-      new THREE.Vector3(sx * 2.68, 12.88, 0.21),
-      new THREE.Vector3(0, 13.62, 0.21)
+      new THREE.Vector3(sx * 4.98, 10.74, 0.16),
+      new THREE.Vector3(sx * 3.12, 13.06, 0.16),
+      new THREE.Vector3(0, 13.68, 0.16)
     );
-    stoneParts.push(new THREE.TubeGeometry(formeret, lowPoly ? 8 : 14, 0.115, lowPoly ? 5 : 7, false));
+    stoneParts.push(new THREE.TubeGeometry(formeret, lowPoly ? 10 : 18, 0.105, lowPoly ? 5 : 8, false));
 
     if (!lowPoly) {
       const innerFormeret = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(sx * 4.52, 9.65, 0.13),
-        new THREE.Vector3(sx * 2.48, 12.58, 0.13),
-        new THREE.Vector3(0, 13.28, 0.13)
+        new THREE.Vector3(sx * 4.78, 10.74, 0.10),
+        new THREE.Vector3(sx * 2.94, 12.78, 0.10),
+        new THREE.Vector3(0, 13.38, 0.10)
       );
-      stoneParts.push(new THREE.TubeGeometry(innerFormeret, 12, 0.070, 6, false));
+      stoneParts.push(new THREE.TubeGeometry(innerFormeret, 16, 0.064, 6, false));
     }
   }
 
-  // Clerestory Twin-Light Pointed Lancet Mullions nestled high above the triforium cornice
-  const lancetSpecs = [
-    { x: -2.35, w: 1.24, baseY: 10.78, h: 2.02 },
-    { x: 0, w: 1.42, baseY: 10.82, h: 2.34 },
-    { x: 2.35, w: 1.24, baseY: 10.78, h: 2.02 },
-  ];
-  for (const ls of lancetSpecs) {
-    const hw = ls.w * 0.5;
-    const springY = ls.baseY + ls.h * 0.62;
-    const peakY = ls.baseY + ls.h;
+  // 6. Clerestory Triplet Pointed Lancet Stone Frames (aligned 1-to-1 with `CLERESTORY_LANCET_SPECS`)
+  for (const ls of CLERESTORY_LANCET_SPECS) {
+    const hw = ls.halfW;
+    const shaftH = ls.springY - ls.baseY;
     for (const side of [-1, 1] as const) {
-      const jamb = new THREE.CylinderGeometry(0.062, 0.068, springY - ls.baseY, lowPoly ? 5 : 6);
-      jamb.translate(ls.x + side * hw, (ls.baseY + springY) * 0.5, 0.12);
+      const jamb = new THREE.CylinderGeometry(0.056, 0.062, shaftH, lowPoly ? 5 : 7);
+      jamb.translate(ls.cx + side * hw, ls.baseY + shaftH * 0.5, 0.11);
       stoneParts.push(jamb);
 
       const hood = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(ls.x + side * hw, springY, 0.13),
-        new THREE.Vector3(ls.x + side * hw * 0.52, springY + (peakY - springY) * 0.74, 0.13),
-        new THREE.Vector3(ls.x, peakY, 0.13)
+        new THREE.Vector3(ls.cx + side * hw, ls.springY, 0.115),
+        new THREE.Vector3(
+          ls.cx + side * hw * 0.62,
+          ls.springY + (ls.apexY - ls.springY) * 0.72,
+          0.115
+        ),
+        new THREE.Vector3(ls.cx, ls.apexY + 0.03, 0.115)
       );
-      stoneParts.push(new THREE.TubeGeometry(hood, lowPoly ? 5 : 7, 0.066, lowPoly ? 4 : 5, false));
+      stoneParts.push(new THREE.TubeGeometry(hood, lowPoly ? 6 : 10, 0.060, lowPoly ? 4 : 6, false));
     }
-    const centerMul = new THREE.BoxGeometry(0.058, ls.h * 0.85, 0.08);
-    centerMul.translate(ls.x, ls.baseY + ls.h * 0.425, 0.09);
+    // Fine central vertical stone mullion & horizontal transom bar inside each clerestory lancet
+    const centerMul = new THREE.BoxGeometry(0.048, (ls.apexY - ls.baseY) * 0.92, 0.07);
+    centerMul.translate(ls.cx, ls.baseY + (ls.apexY - ls.baseY) * 0.46, 0.085);
     stoneParts.push(centerMul);
+
+    const transom = new THREE.BoxGeometry(hw * 2, 0.042, 0.065);
+    transom.translate(ls.cx, ls.baseY + (ls.springY - ls.baseY) * 0.54, 0.085);
+    stoneParts.push(transom);
   }
+
+  // Empty placeholder for `filigreePanelGeo` (stretched collage filigree sheet permanently retired)
+  const filigreePanelGeo = new THREE.BufferGeometry();
+  filigreePanelGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  filigreePanelGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(0), 3));
+  filigreePanelGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(0), 2));
 
   const stoneGeo = mergeStaticGeometries(stoneParts);
   const warmRecessGeo = mergeStaticGeometries(warmRecessParts);
@@ -695,53 +678,57 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
 }
 
 /**
- * Builds an ornate multi-tiered carved Gothic Corinthian/Foliate Capital (`y = 0 .. 1.32m` local)
- * for the grand clustered fluted nave piers separating each archway (`0:55` match).
+ * Builds a refined, architecturally authentic High-Gothic moulded bell capital (`y = 0 .. 1.18m` local)
+ * with double astragal necking, graceful concave Gothic bell, subtle carved vertical stone ribs,
+ * cavetto shadow undercut, and stepped chamfered cornice abacus — strictly zero spiky cones or spheres.
  */
 export function createOrnateGothicPierCapitalGeometry(lowPoly = false): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
+  const segs = lowPoly ? 12 : 24;
 
-  // Moulded necking astragal ring + sculpted flared Corinthian bell core
+  // Classic English/French High-Gothic moulded bell profile (astragal -> concave bell -> cavetto -> corona)
   const bellProfile = [
-    new THREE.Vector2(0.46, 0.0),
-    new THREE.Vector2(0.54, 0.06),
-    new THREE.Vector2(0.47, 0.14),
-    new THREE.Vector2(0.52, 0.36),
-    new THREE.Vector2(0.64, 0.68),
-    new THREE.Vector2(0.78, 0.96),
-    new THREE.Vector2(0.88, 1.08),
-    new THREE.Vector2(0.84, 1.16),
-    new THREE.Vector2(0.94, 1.24),
-    new THREE.Vector2(0.94, 1.32),
+    new THREE.Vector2(0.42, 0.0),
+    new THREE.Vector2(0.49, 0.04),
+    new THREE.Vector2(0.50, 0.08),
+    new THREE.Vector2(0.44, 0.13),
+    new THREE.Vector2(0.43, 0.19),
+    new THREE.Vector2(0.47, 0.36),
+    new THREE.Vector2(0.55, 0.56),
+    new THREE.Vector2(0.67, 0.76),
+    new THREE.Vector2(0.76, 0.86),
+    new THREE.Vector2(0.71, 0.92), // crisp cavetto shadow undercut
+    new THREE.Vector2(0.83, 0.99),
+    new THREE.Vector2(0.86, 1.04),
+    new THREE.Vector2(0.83, 1.08),
   ];
-  parts.push(new THREE.LatheGeometry(bellProfile, lowPoly ? 8 : 12));
+  parts.push(new THREE.LatheGeometry(bellProfile, segs));
 
   if (!lowPoly) {
-    // Two staggered rings of sculpted curling acanthus leaves wrapping the flared capital bell
-    for (let tier = 0; tier < 2; tier++) {
-      const count = 8;
-      const rBase = tier === 0 ? 0.56 : 0.70;
-      const yBase = tier === 0 ? 0.36 : 0.72;
-      const phase = tier === 0 ? 0 : Math.PI / count;
-      for (let k = 0; k < count; k++) {
-        const a = (k / count) * Math.PI * 2 + phase;
-        const leaf = new THREE.ConeGeometry(0.115, 0.42, 6);
-        leaf.rotateX(0.38);
-        leaf.rotateY(-a + Math.PI * 0.5);
-        leaf.translate(Math.cos(a) * rBase, yBase, Math.sin(a) * rBase);
-        parts.push(leaf);
-
-        const curl = new THREE.SphereGeometry(0.072, 6, 6);
-        curl.translate(Math.cos(a) * (rBase + 0.09), yBase + 0.16, Math.sin(a) * (rBase + 0.09));
-        parts.push(curl);
-      }
+    // Twelve sleek sculpted stone bell-ribs hugging the concave bell smoothly (zero spikes/balls!)
+    const ribCount = 12;
+    for (let k = 0; k < ribCount; k++) {
+      const a = (k / ribCount) * Math.PI * 2;
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      const stalkCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(cosA * 0.44, 0.14, sinA * 0.44),
+        new THREE.Vector3(cosA * 0.50, 0.42, sinA * 0.50),
+        new THREE.Vector3(cosA * 0.64, 0.70, sinA * 0.64),
+        new THREE.Vector3(cosA * 0.74, 0.85, sinA * 0.74),
+      ]);
+      parts.push(new THREE.TubeGeometry(stalkCurve, 8, 0.036, 6, false));
     }
   }
 
-  // Moulded stepped octagonal cornice abacus crowning the capital
-  const abacus = new THREE.BoxGeometry(1.12, 0.18, 1.62);
-  abacus.translate(0, 1.36, 0);
-  parts.push(abacus);
+  // Two-tier chamfered Gothic rectangular cornice abacus crowning the capital (`y = 1.04 .. 1.18m`)
+  const abacusLower = new THREE.BoxGeometry(0.96, 0.07, 1.44);
+  abacusLower.translate(0, 1.075, 0);
+  parts.push(abacusLower);
+
+  const abacusTop = new THREE.BoxGeometry(1.06, 0.09, 1.56);
+  abacusTop.translate(0, 1.145, 0);
+  parts.push(abacusTop);
 
   const merged = mergeStaticGeometries(parts);
   for (const p of parts) p.dispose();

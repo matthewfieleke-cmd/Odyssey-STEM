@@ -12,6 +12,7 @@ import hallGothicAshlarStoneImg from '../assets/images/hall_gothic_ashlar_stone_
 import hallWeatheredOakWoodImg from '../assets/images/hall_weathered_oak_wood_1797172414723.jpg';
 import hallGothicFiligreeStoneImg from '../assets/images/gothic_filigree_limestone_1797473573631.jpg';
 import hallGothicFlutedColumnStoneImg from '../assets/images/gothic_fluted_capital_stone_1797473575330.jpg';
+import hallApseStainedGlassImg from '../assets/images/hall_apse_stained_glass.jpg';
 import vistaBigHistoryPyramidsImg from '../assets/images/vista_bighistory_pyramids_1797182962930.jpg';
 import vistaChemistryCrystalsImg from '../assets/images/vista_chemistry_crystals_1797182963322.jpg';
 import vistaEeLightningPeaksImg from '../assets/images/vista_ee_lightning_peaks_1797182965383.jpg';
@@ -95,12 +96,12 @@ export const BUILT_IN_RETURN_TO_PLAY_VIDEO_URL = resolveBuiltInAssetUrl(
 export const CLOUD_FALLBACK_RETURN_TO_PLAY_VIDEO_URL =
   'https://raw.githubusercontent.com/matthewfieleke-cmd/Odyssey-STEM/main/Odysseus-Return-to-Play.MP4';
 
-/** Photorealistic seamless PBR masonry, antique English oak, and exact `0:55` tri-lancet stained-glass apse. */
+/** Photorealistic seamless PBR masonry, antique English oak, and high-res tri-lancet stained-glass apse. */
 export const GREAT_HALL_TEXTURE_URLS: GreatHallTextureUrls = {
   limestoneFlagstones: hallLimestoneFlagstonesImg,
   gothicAshlarStone: hallGothicAshlarStoneImg,
   weatheredOakWood: hallWeatheredOakWoodImg,
-  farStainedGlassApse: resolveBuiltInAssetUrl('assets/hall_055_apse.jpg'),
+  farStainedGlassApse: hallApseStainedGlassImg,
   gothicFiligreeStone: hallGothicFiligreeStoneImg,
   gothicFlutedColumnStone: hallGothicFlutedColumnStoneImg,
 };

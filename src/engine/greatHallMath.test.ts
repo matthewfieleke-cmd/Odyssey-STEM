@@ -39,6 +39,10 @@ import {
 import {
   CATHEDRAL_ARCH_APEX_Y,
   CATHEDRAL_ARCH_HALF_W,
+  CLERESTORY_LANCET_SPECS,
+  TRIFORIUM_GALLERY_OPENINGS,
+  createOrnateGothicBayTraceryGeometries,
+  createOrnateGothicPierCapitalGeometry,
   createPointedArchPortalVistaGeometry,
 } from './greatHallCathedralGeometry';
 
@@ -509,3 +513,40 @@ test('Portal archway vista canvas and computePortalVistaCoverCrop preserve exact
   assert.ok(Math.abs(tallPortraitCrop.sw / tallPortraitCrop.sh - canvasAspect) < 1e-6);
   assert.ok(tallPortraitCrop.sy > 0 && tallPortraitCrop.sy + tallPortraitCrop.sh <= 1200);
 });
+
+test('Refined High-Gothic bay tracery & bell capitals keep triforium sill unified, retire stretched filigree panels, and anchor above cornices', () => {
+  // All 5 triforium gallery openings share one clean horizontal sill above the 7.52m string-course
+  assert.equal(TRIFORIUM_GALLERY_OPENINGS.length, 5);
+  for (const op of TRIFORIUM_GALLERY_OPENINGS) {
+    assert.ok(Math.abs(op.baseY - 7.64) < 1e-6, `Expected unified triforium sill 7.64m, got ${op.baseY}`);
+    assert.ok(op.apexY < 10.55, `Triforium apex ${op.apexY} must clear 10.66m upper cornice`);
+  }
+
+  // Clerestory triplet sits cleanly above the 10.66m cornice
+  assert.equal(CLERESTORY_LANCET_SPECS.length, 3);
+  for (const ls of CLERESTORY_LANCET_SPECS) {
+    assert.ok(ls.baseY > 10.72, `Clerestory base ${ls.baseY} must sit above 10.66m cornice`);
+    assert.ok(ls.apexY < 13.5, `Clerestory apex ${ls.apexY} must fit beneath 13.68m formeret`);
+  }
+
+  for (const lowPoly of [false, true]) {
+    const tracery = createOrnateGothicBayTraceryGeometries(lowPoly);
+    assert.ok(tracery.stoneGeo.attributes.position.count > 100);
+    assert.ok(tracery.darkGalleryBackGeo.attributes.position.count > 0);
+    // Stretched collage filigree sheet permanently retired (0 vertices)
+    assert.equal(tracery.filigreePanelGeo.attributes.position.count, 0);
+    tracery.stoneGeo.dispose();
+    tracery.filigreePanelGeo.dispose();
+    tracery.warmRecessGeo.dispose();
+    tracery.darkGalleryBackGeo.dispose();
+
+    // Smooth moulded High-Gothic bell capital stays compact (`y = 0 .. 1.18m`, flush under string-course & vault ribs)
+    const capGeo = createOrnateGothicPierCapitalGeometry(lowPoly);
+    capGeo.computeBoundingBox();
+    const bb = capGeo.boundingBox!;
+    assert.ok(bb.min.y >= -0.02 && bb.max.y <= 1.24, `Capital height [${bb.min.y.toFixed(2)}..${bb.max.y.toFixed(2)}] must fit 1.18m bell spec`);
+    assert.ok(capGeo.attributes.position.count > 100);
+    capGeo.dispose();
+  }
+});
+
