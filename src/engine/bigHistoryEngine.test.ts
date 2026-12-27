@@ -7,10 +7,13 @@ import {
   STONE_STEP_HOTSPOTS,
   TIMELINE_BANDS,
   computeTimelinePosition,
+  computeYearsAgoFromPosition,
   evaluateCapstoneHistory,
   evaluateStoneStepConclusion,
   evaluateTimelinePlacement,
+  formatCompactYearsAgo,
   formatYearsAgo,
+  getTimelineAxisTicks,
 } from './bigHistoryEngine';
 import {
   BIGHISTORY_COURSE_BY_ID,
@@ -34,6 +37,43 @@ test('Zoomable timeline spans 6 bands from 13.8 Gyr down to 100 yr with valid li
   assert.equal(computeTimelinePosition(0, 'cosmic', 'log'), 100);
   assert.equal(computeTimelinePosition(13_800_000_000, 'cosmic', 'linear'), 0);
   assert.equal(computeTimelinePosition(13_800_000_000, 'cosmic', 'log'), 0);
+
+  // Inverse pin position math round-trips cleanly on both Linear and Log10 scales
+  const linearMidYears = computeYearsAgoFromPosition(50, 'cosmic', 'linear');
+  assert.ok(Math.abs(linearMidYears - 6_900_000_000) < 10_000_000);
+  const logMidYears = computeYearsAgoFromPosition(50, 'cosmic', 'log');
+  assert.ok(
+    logMidYears > 50_000 && logMidYears < 250_000,
+    `Log10 midpoint should sit near ~117k yr ago, got ${logMidYears}`
+  );
+  const earthLogPct = computeTimelinePosition(4_540_000_000, 'cosmic', 'log');
+  const earthLogBack = computeYearsAgoFromPosition(earthLogPct, 'cosmic', 'log');
+  assert.ok(Math.abs(earthLogBack - 4_540_000_000) / 4_540_000_000 < 0.05);
+
+  // Ruler ticks: Linear has 5 equal quarters; Log10 has powers-of-10 decades ending at Today
+  const linearTicks = getTimelineAxisTicks('cosmic', 'linear');
+  assert.equal(linearTicks.length, 5);
+  assert.deepEqual(
+    linearTicks.map((t) => t.pct),
+    [0, 25, 50, 75, 100]
+  );
+  assert.equal(linearTicks[0].label, '13.8B');
+  assert.equal(linearTicks[4].label, 'Today');
+
+  const logTicks = getTimelineAxisTicks('cosmic', 'log');
+  assert.ok(logTicks.length >= 10, 'Cosmic Log10 band should include decade notches 10^10 down to 10^1 + Today');
+  assert.equal(logTicks[logTicks.length - 1].label, 'Today');
+  const labeledLogTicks = logTicks.filter((t) => t.showLabel);
+  assert.ok(labeledLogTicks.length >= 4 && labeledLogTicks.length <= 7);
+  for (let i = 1; i < labeledLogTicks.length; i++) {
+    assert.ok(
+      labeledLogTicks[i].pct - labeledLogTicks[i - 1].pct >= 14,
+      'Labeled Log10 ticks stay cleanly separated for 390px mobile'
+    );
+  }
+  assert.equal(formatCompactYearsAgo(100_000_000), '100M');
+  assert.equal(formatCompactYearsAgo(10_000), '10k');
+  assert.equal(formatCompactYearsAgo(0), 'Today');
 
   // Placement evaluation catches accurate and off-target pins
   const good = evaluateTimelinePlacement(67, 4_540_000_000, 'cosmic', 'linear');

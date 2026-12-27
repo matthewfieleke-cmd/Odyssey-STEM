@@ -293,6 +293,119 @@ export function computeTimelinePosition(
   return Math.round(fracFromPast * 1000) / 10;
 }
 
+/**
+ * Inverse of `computeTimelinePosition`: converts a [0, 100] bar percentage back into years ago
+ * so the interactive pin displays the live date on both Linear and Log₁₀ (Powers of Ten) scales.
+ */
+export function computeYearsAgoFromPosition(
+  pct: number,
+  bandId: BhTimelineBandId,
+  mode: 'linear' | 'log' = 'linear'
+): number {
+  const band = TIMELINE_BANDS.find((b) => b.id === bandId) ?? TIMELINE_BANDS[0];
+  const clampedPct = Math.max(0, Math.min(100, pct));
+  const fracFromToday = 1 - clampedPct / 100;
+  if (mode === 'linear') {
+    return Math.max(0, fracFromToday * band.maxYearsAgo);
+  }
+  const logMax = Math.log10(band.maxYearsAgo + 1);
+  return Math.max(0, Math.pow(10, fracFromToday * logMax) - 1);
+}
+
+/**
+ * Compact axis label formatter for timeline ruler ticks and live pin badges.
+ */
+export function formatCompactYearsAgo(yearsAgo: number): string {
+  if (yearsAgo <= 0.5) return 'Today';
+  if (yearsAgo >= 1_000_000_000) {
+    const val = yearsAgo / 1_000_000_000;
+    const rounded = val >= 10 ? Math.round(val * 10) / 10 : Math.round(val * 10) / 10;
+    return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}B`;
+  }
+  if (yearsAgo >= 1_000_000) {
+    const val = yearsAgo / 1_000_000;
+    const rounded = Math.round(val * 10) / 10;
+    return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}M`;
+  }
+  if (yearsAgo >= 1_000) {
+    const val = yearsAgo / 1_000;
+    const rounded = Math.round(val * 10) / 10;
+    return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}k`;
+  }
+  return `${Math.round(yearsAgo)} yr`;
+}
+
+export interface TimelineAxisTick {
+  pct: number;
+  yearsAgo: number;
+  label: string;
+  /** True when this tick should render a text label without crowding adjacent ticks on mobile. */
+  showLabel: boolean;
+}
+
+/**
+ * Generates ruler ticks for the active zoom band and scale mode:
+ * - `linear`: 5 evenly spaced calendar steps (0%, 25%, 50%, 75%, 100%)
+ * - `log`: every power-of-10 decade (10^k years ago) from the band max down to Today,
+ *   showing non-overlapping decade labels so learners visibly see Powers of Ten in time.
+ */
+export function getTimelineAxisTicks(
+  bandId: BhTimelineBandId,
+  mode: 'linear' | 'log' = 'linear'
+): TimelineAxisTick[] {
+  const band = TIMELINE_BANDS.find((b) => b.id === bandId) ?? TIMELINE_BANDS[0];
+
+  if (mode === 'linear') {
+    const fracs = [0, 0.25, 0.5, 0.75, 1];
+    return fracs.map((f) => {
+      const yearsAgo = (1 - f) * band.maxYearsAgo;
+      return {
+        pct: Math.round(f * 1000) / 10,
+        yearsAgo,
+        label: formatCompactYearsAgo(yearsAgo),
+        showLabel: true,
+      };
+    });
+  }
+
+  const maxExp = Math.floor(Math.log10(Math.max(10, band.maxYearsAgo)));
+  const ticks: TimelineAxisTick[] = [];
+
+  for (let exp = maxExp; exp >= 1; exp--) {
+    const yearsAgo = Math.pow(10, exp);
+    if (yearsAgo > band.maxYearsAgo) continue;
+    const pct = computeTimelinePosition(yearsAgo, bandId, 'log');
+    ticks.push({
+      pct,
+      yearsAgo,
+      label: formatCompactYearsAgo(yearsAgo),
+      showLabel: false,
+    });
+  }
+
+  // Always include Today at 100%
+  ticks.push({
+    pct: 100,
+    yearsAgo: 0,
+    label: 'Today',
+    showLabel: true,
+  });
+
+  // Select evenly spaced non-overlapping labels (at least ~16% apart for clean 390px mobile fit)
+  let lastLabeledPct = -999;
+  for (let i = 0; i < ticks.length - 1; i++) {
+    const tick = ticks[i];
+    const distFromPrev = tick.pct - lastLabeledPct;
+    const distFromToday = 100 - tick.pct;
+    if (distFromPrev >= 16 && distFromToday >= 14) {
+      tick.showLabel = true;
+      lastLabeledPct = tick.pct;
+    }
+  }
+
+  return ticks;
+}
+
 export function evaluateTimelinePlacement(
   placedPct: number,
   actualYearsAgo: number,

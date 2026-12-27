@@ -7,7 +7,7 @@ export const BIG_HISTORY_EXPLORE_GOALS: Record<string, string> = {
   'exp-bh-s2':
     'Scrub from January 1 to December 31 on the Cosmic Calendar to discover where Earth, dinosaurs, and humans fall inside 13.8 billion years.',
   'bh-c-1-1-s1':
-    'Predict where Earth’s birth sits on a 13.8-billion-year timeline, check the dated anchor, and compare Linear vs. Log₁₀ zoom bands.',
+    'Predict where Earth formed on a linear timeline, then switch to Log₁₀ to see Powers of Ten unpack deep time by factors of 10.',
   'bh-c-1-2-s1':
     'Inspect Orion’s stars, pick a distance hypothesis, and request the parallax measurement that proves stars in one constellation lie centuries apart.',
   'bh-c-1-3-s1':

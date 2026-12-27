@@ -25,9 +25,9 @@ export const BH_MODULE_1_LESSONS: Lesson[] = [
     ],
     investigateTitle: 'Predict First: Where Does Earth Appear on a 13.8-Billion-Year Axis?',
     investigatePrompt:
-      'Use the zoomable timeline below BEFORE reading the explanation. Slide your pin to estimate where Solar System and Earth formation sits on the 13.8-billion-year linear scale, check it against the radiometric anchor, then zoom all the way down to the 100-year band.',
+      'Slide your pin to estimate where Earth formed on the Linear (equal-years) scale and check it against the dated anchor. Then toggle Linear ↔ Log₁₀: Log₁₀ applies the exact same “Powers of Ten” idea to time instead of space—every equal notch right divides time by 10× so crowded eras spread out!',
     investigateCallout:
-      'Notice how switching from Linear to Log₁₀ stops human history from collapsing into a single pixel at the right edge.',
+      'Linear = equal spaces add equal years (human history squashes onto Today). Log₁₀ = Powers of Ten in time (each step ÷10), unpacking every era across the bar.',
     investigateWidget: {
       type: 'bh-zoom-timeline',
       initialBand: 'cosmic',

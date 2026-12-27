@@ -5,8 +5,11 @@ import {
   BIG_HISTORY_TIMELINE_EVENTS,
   TIMELINE_BANDS,
   computeTimelinePosition,
+  computeYearsAgoFromPosition,
   evaluateTimelinePlacement,
+  formatCompactYearsAgo,
   formatYearsAgo,
+  getTimelineAxisTicks,
 } from '../../../engine/bigHistoryEngine';
 
 interface Props {
@@ -41,6 +44,21 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
     );
   }, [activeBand]);
 
+  const axisTicks = useMemo(
+    () => getTimelineAxisTicks(activeBandId, scaleMode),
+    [activeBandId, scaleMode]
+  );
+
+  const pinYearsAgo = useMemo(
+    () => computeYearsAgoFromPosition(placedPct, activeBandId, scaleMode),
+    [placedPct, activeBandId, scaleMode]
+  );
+
+  const pinCompactAge =
+    pinYearsAgo <= 0.5 ? 'Today' : `${formatCompactYearsAgo(pinYearsAgo)} ago`;
+  const quarterStepLabel = formatCompactYearsAgo(activeBand.maxYearsAgo / 4);
+  const clampedPinLabelPct = Math.max(20, Math.min(80, placedPct));
+
   const selectedEvent =
     visibleEvents.find((e) => e.id === selectedEventId) ??
     BIG_HISTORY_TIMELINE_EVENTS.find((e) => e.id === selectedEventId) ??
@@ -59,15 +77,16 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
   return (
     <div className="space-y-2.5" data-testid="bh-zoom-timeline">
       {/* Header + Linear/Log Toggle */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#0F766E] dark:text-teal-300 font-semibold truncate">
-          <ZoomIn className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Zoom Timeline · {activeBand.label}</span>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#0F766E] dark:text-teal-300 font-semibold leading-snug min-w-0">
+          <ZoomIn className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          <span>Zoom Timeline · {activeBand.label}</span>
         </div>
 
         <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden text-[11px] font-mono shrink-0">
           <button
             type="button"
+            data-testid="timeline-mode-linear"
             onClick={() => {
               setScaleMode('linear');
               setCheckedPlacement(false);
@@ -82,17 +101,18 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
           </button>
           <button
             type="button"
+            data-testid="timeline-mode-log"
             onClick={() => {
               setScaleMode('log');
               setCheckedPlacement(false);
             }}
-            className={`px-2 py-1 cursor-pointer transition-colors ${
+            className={`px-2 py-1 cursor-pointer transition-colors whitespace-nowrap ${
               scaleMode === 'log'
                 ? 'bg-[#10253A] text-white dark:bg-teal-600'
                 : 'bg-[#FCFBF7] dark:bg-[#132030] text-slate-600 dark:text-slate-300'
             }`}
           >
-            Log₁₀
+            Log₁₀ (×10)
           </button>
         </div>
       </div>
@@ -123,8 +143,8 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
       </div>
 
       {/* Interactive Axis Track */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-[#FCFBF7] dark:bg-[#132030] p-3 space-y-2.5">
-        <div className="relative pt-6 pb-2 px-1">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-[#FCFBF7] dark:bg-[#132030] p-3 space-y-2">
+        <div className="relative pt-6 pb-5 px-1.5">
           <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 relative">
             {visibleEvents.map((ev) => {
               const isHiddenChallenge =
@@ -146,7 +166,7 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
                     setLowerTab('anchor');
                   }}
                   style={{ left: `${leftPct}%` }}
-                  className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform cursor-pointer border-2 border-white dark:border-slate-900 ${
+                  className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-[left,transform] duration-500 ease-out cursor-pointer border-2 border-white dark:border-slate-900 ${
                     isSelected
                       ? 'w-5 h-5 bg-[#C47A14] z-20 scale-110 ring-4 ring-[#C47A14]/30'
                       : isHighlighted
@@ -158,23 +178,80 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
             })}
 
             {challengeInRange && (
-              <div
-                style={{ left: `${placedPct}%` }}
-                className="absolute -top-6 -translate-x-1/2 flex flex-col items-center pointer-events-none"
-              >
-                <span className="text-[10px] font-mono font-bold text-[#C47A14] dark:text-amber-300 whitespace-nowrap">
-                  Pin {placedPct}%
+              <>
+                <span
+                  data-testid="timeline-pin-readout"
+                  style={{ left: `${clampedPinLabelPct}%` }}
+                  className="absolute -top-6 -translate-x-1/2 text-[10px] font-mono font-bold text-[#C47A14] dark:text-amber-300 whitespace-nowrap pointer-events-none"
+                >
+                  Pin {placedPct}% · {pinCompactAge}
                 </span>
-                <div className="w-0.5 h-3.5 bg-[#C47A14]" />
-              </div>
+                <div
+                  style={{ left: `${placedPct}%` }}
+                  className="absolute -top-2.5 -translate-x-1/2 w-0.5 h-3.5 bg-[#C47A14] pointer-events-none"
+                />
+              </>
             )}
-          </div>
 
-          <div className="flex justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-1.5">
-            <span>{formatYearsAgo(activeBand.maxYearsAgo)}</span>
-            <span>{scaleMode === 'log' ? 'Log₁₀ Scale' : 'Linear Scale'}</span>
-            <span>Today</span>
+            {/* Dynamic Ruler Tick Marks (Equal-Year Steps vs. Powers-of-10 Decades) */}
+            <div
+              data-testid="timeline-axis-ticks"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-2.5"
+            >
+              {axisTicks.map((tick, idx) => {
+                const alignClass =
+                  tick.pct <= 3
+                    ? 'translate-x-0'
+                    : tick.pct >= 97
+                      ? '-translate-x-full'
+                      : '-translate-x-1/2';
+                return (
+                  <React.Fragment key={`${scaleMode}-${idx}-${tick.pct}`}>
+                    <div
+                      style={{ left: `${tick.pct}%` }}
+                      className={`absolute top-0 -translate-x-1/2 w-px ${
+                        tick.showLabel
+                          ? 'h-2 bg-slate-500 dark:bg-slate-400'
+                          : 'h-1.5 bg-slate-300 dark:bg-slate-600'
+                      }`}
+                    />
+                    {tick.showLabel && (
+                      <span
+                        style={{ left: `${tick.pct}%` }}
+                        className={`absolute top-2.5 ${alignClass} text-[9.5px] font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap`}
+                      >
+                        {tick.label}
+                      </span>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </div>
           </div>
+        </div>
+
+        {/* Live 1-Line Mode Explainer connecting Linear vs. Powers of Ten (Log10) */}
+        <div
+          data-testid="timeline-scale-explainer"
+          className={`rounded-lg px-2.5 py-1.5 text-[11px] leading-snug border ${
+            scaleMode === 'log'
+              ? 'bg-[#E9F5F2] border-[#99D6CA] text-[#0D4A43] dark:bg-[#0F2A2A] dark:border-teal-800 dark:text-teal-200'
+              : 'bg-[#F6F2E9] border-slate-200/90 text-slate-700 dark:bg-[#0F1B29] dark:border-slate-700 dark:text-slate-200'
+          }`}
+        >
+          {scaleMode === 'log' ? (
+            <>
+              <strong className="font-semibold">Powers of 10 in time (Log₁₀):</strong> Like the{' '}
+              <em>Powers of Ten</em> film in space, each notch right shrinks time <strong>÷10</strong>—spreading crowded eras across the bar.
+            </>
+          ) : (
+            <>
+              <strong className="font-semibold">Linear ruler:</strong> Every tick adds an equal{' '}
+              <span className="font-mono">{quarterStepLabel}</span>—so recent history crowds against Today. Tap{' '}
+              <strong className="font-mono">Log₁₀ (×10)</strong> to unpack it!
+            </>
+          )}
         </div>
 
         {/* Toggle between Predict Challenge and Anchor Evidence so height stays compact */}
@@ -208,7 +285,8 @@ export const BhZoomTimelineWidget: React.FC<Props> = ({ config }) => {
         {challengeInRange && challengeEvent && lowerTab === 'predict' ? (
           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F6F2E9] dark:bg-[#0F1B29] p-3 space-y-2">
             <div className="text-xs font-semibold text-[#10253A] dark:text-slate-100 leading-snug">
-              Where does <span className="text-[#C47A14] dark:text-amber-300">“{challengeEvent.label}”</span> sit on this {activeBand.shortLabel} scale?
+              Where does <span className="text-[#C47A14] dark:text-amber-300">“{challengeEvent.label}”</span> sit on this {activeBand.shortLabel}{' '}
+              {scaleMode === 'log' ? 'Log₁₀ (×10)' : 'Linear'} scale?
             </div>
             <input
               type="range"
