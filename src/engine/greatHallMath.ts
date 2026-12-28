@@ -14,20 +14,43 @@ export const WIZARD_TO_TERN_DURATION_MS = 3050;
 export const TERN_TO_WIZARD_DURATION_MS = 1950;
 
 /** Total walkable aisle Z range (Three.js right-handed coordinates: -Z is deeper down the nave). */
-export const HALL_START_Z = -6.0;
-export const HALL_MIN_Z = -48.2; // Clear of the raised far apse stone dais step (front edge at z = -48.6m)
-export const HALL_MAX_Z = -1.8; // Grand entrance threshold
+export const HALL_START_Z = -5.6;
+export const HALL_MIN_Z = -32.2; // Clear of the raised far apse stone dais step (front edge at z = -32.6m)
+export const HALL_MAX_Z = 2.1; // Grand oak entrance threshold (`backWallGroup` at z = +3.60m)
 export const HALL_NAVE_HALF_WIDTH_X = 5.55; // Full 11.1m polished stone nave width between wall bays
 export const HALL_ARCHWAY_X = 7.2; // Left (-7.2m) & Right (+7.2m) open Gothic portals
+export const HALL_BAY_PITCH_Z = 6.4; // True film-proportioned pier-to-pier Gothic bay pitch (4.08m portal + 2.32m clustered pier!)
 
 /**
- * Canonical 14 Clustered Gothic Nave Pier positions shared 1-to-1 with `greatHallWebglStage.ts`:
- * octagonal base plinth outer radius = `0.96m` + Odysseus cloak/hat/staff clearance `0.78m` = `1.74m`.
+ * Canonical 2nd-Level Cathedral Promenade & Twin Entrance Vestibule Stairway geometry constants
+ * shared 1-to-1 between `greatHallMath.ts`, `greatHallCathedralGeometry.ts`, and `greatHallWebglStage.ts`.
  */
-export const HALL_PIER_X_ABS = 6.6;
-export const HALL_PIER_Z_POSITIONS = [3.1, 0.5, -7.0, -17.8, -28.6, -39.4, -50.2] as const;
-export const HALL_PIER_COLLISION_RADIUS_M = 1.74;
-export const HALL_BAY_OPENING_HALF_WIDTH_Z = 2.62;
+export const HALL_GALLERY_FLOOR_Y = 8.4; // Walkable 2nd-level flagstone promenade & rear Rose Window mezzanine height
+export const HALL_STAIR_MID_Y = 4.2; // Sunlit mid-landing turn height between Flight 1 and Flight 2
+export const HALL_STAIR_ENTRY_Z = -5.9; // Center Z of both Left & Right Entrance Vestibule Stairway entry portals
+export const HALL_STAIR_ENTRY_HALF_Z = 1.05; // Clear walk-in Z opening between vestibule piers (-8.2m & -3.6m)
+export const HALL_STAIR_FLIGHT_START_Z = -4.55; // Bottom of Flight 1 (`y = 0`) and top of Flight 2 (`y = 8.40m`)
+export const HALL_STAIR_FLIGHT_END_Z = 1.75; // Top of Flight 1 (`y = 4.20m`) and bottom of Flight 2 (`y = 4.20m`)
+export const HALL_STAIR_FLIGHT1_MIN_X = 7.76; // Inner flight lane (visible through nave staircase arcade!)
+export const HALL_STAIR_FLIGHT1_MAX_X = 8.96;
+export const HALL_STAIR_FLIGHT2_MIN_X = 9.34; // Outer sunlit window flight lane
+export const HALL_STAIR_FLIGHT2_MAX_X = 10.52;
+export const HALL_GALLERY_MIN_X = 7.88; // Nave-side balustrade clearance on 2nd-level side galleries
+export const HALL_GALLERY_MAX_X = 10.52; // Outer window bench clearance on 2nd-level side galleries
+export const HALL_GALLERY_MIN_Z = -33.0; // Far apse overlook end of 2nd-level side galleries
+export const HALL_MEZZANINE_MIN_Z = 1.12; // Front balustrade rail clearance of rear Rose Window mezzanine balcony
+export const HALL_MEZZANINE_MAX_Z = 3.18; // Rear wall clearance beneath the Rose Window
+
+export type GreatHallFloorLevel = 'main' | 'stairs-lower' | 'stairs-upper' | 'gallery';
+
+/**
+ * Canonical 14 Compact Sculpted Clustered Gothic Nave Pier positions shared 1-to-1 with `greatHallWebglStage.ts`:
+ * stepped octagonal base plinth outer radius = `0.82m` + Odysseus cloak/hat/staff clearance `0.66m` = `1.48m`.
+ */
+export const HALL_PIER_X_ABS = 6.72;
+export const HALL_PIER_Z_POSITIONS = [3.4, -3.6, -8.2, -14.6, -21.0, -27.4, -33.8] as const;
+export const HALL_PIER_COLLISION_RADIUS_M = 1.44;
+export const HALL_BAY_OPENING_HALF_WIDTH_Z = 1.72;
 
 /** Tears of the Kingdom brisk traversal speeds (m/s) + legacy constant for compatibility. */
 export const TOTK_JOG_MPS = 4.4;
@@ -76,11 +99,12 @@ export interface GreatHallArchwaySpec {
 }
 
 /**
- * Canonical 4-Bay / 8-Portal layout matching `0:55` (`f_54_8.jpg`) of `Odyssey-Intro-55s.mp4` 1-to-1:
- *   Bay 0 (`z = -12.4`): Big History (Left, Hourglass)       · Biology (Right, DNA Helix)
- *   Bay 1 (`z = -23.2`): Chemistry (Left, Erlenmeyer Flask)  · Physics (Right, Atom Orbitals)
- *   Bay 2 (`z = -34.0`): Electrical Eng (Left, Lightning)    · Computer Eng (Right, Microchip)
- *   Bay 3 (`z = -44.8`): Computer Science (Left, Network)    · Mathematics (Right, Pi π)
+ * Canonical 4-Bay / 8-Portal layout matching `0:55` (`photo-1.jpg`) of `Odyssey-Intro-55s.mp4` 1-to-1
+ * with true film-proportioned `6.40m` bay pitch (slender `4.08m × 7.28m` portals separated only by compact sculpted piers):
+ *   Bay 0 (`z = -11.4`): Big History (Left, Hourglass)       · Biology (Right, DNA Helix)
+ *   Bay 1 (`z = -17.8`): Chemistry (Left, Erlenmeyer Flask)  · Physics (Right, Atom Orbitals)
+ *   Bay 2 (`z = -24.2`): Electrical Eng (Left, Lightning)    · Computer Eng (Right, Microchip)
+ *   Bay 3 (`z = -30.6`): Computer Science (Left, Network)    · Mathematics (Right, Pi π)
  */
 export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
   {
@@ -90,7 +114,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'hourglass',
     worldX: -HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -12.4,
+    worldZ: -11.4,
     chamberTitle: 'Deep-Time Horizon & Pyramid Sands',
     chamberSubtitle: 'Cosmic epochs, ancient monoliths & spiral galaxies',
     portalGlowHex: '#F59E0B',
@@ -104,7 +128,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'dna',
     worldX: HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -12.4,
+    worldZ: -11.4,
     chamberTitle: 'Primordial Waterfall & Living Canopy',
     chamberSubtitle: 'Evolutionary ecosystems, emerald cascades & double helices',
     portalGlowHex: '#4ADE80',
@@ -118,7 +142,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'flask',
     worldX: -HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -23.2,
+    worldZ: -17.8,
     chamberTitle: 'Bioluminescent Crystal Sanctuary',
     chamberSubtitle: 'Emerald crystal lattices, molecular bonds & mineral pools',
     portalGlowHex: '#2DD4BF',
@@ -132,7 +156,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'atom',
     worldX: HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -23.2,
+    worldZ: -17.8,
     chamberTitle: 'Planetary Horizon & Orbital Expanse',
     chamberSubtitle: 'Relativistic mechanics, planetary rings & deep-space galaxies',
     portalGlowHex: '#C084FC',
@@ -146,7 +170,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'lightning',
     worldX: -HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -34.0,
+    worldZ: -24.2,
     chamberTitle: 'Thunderhead Peaks & Faraday Ridge',
     chamberSubtitle: 'High-voltage arcs, electromagnetic fields & resonant coils',
     portalGlowHex: '#A855F7',
@@ -160,7 +184,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'chip',
     worldX: HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -34.0,
+    worldZ: -24.2,
     chamberTitle: 'Golden Silicon Bus & Metropolis',
     chamberSubtitle: 'Microprocessor pathways, logic buses & luminous towers',
     portalGlowHex: '#FBBF24',
@@ -174,7 +198,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'network',
     worldX: -HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -44.8,
+    worldZ: -30.6,
     chamberTitle: 'Sapphire Wireframe & Graph Frontier',
     chamberSubtitle: 'Distributed networks, algorithmic topology & data peaks',
     portalGlowHex: '#38BDF8',
@@ -188,7 +212,7 @@ export const GREAT_HALL_ARCHWAYS: readonly GreatHallArchwaySpec[] = [
     iconId: 'pi',
     worldX: HALL_ARCHWAY_X,
     worldY: 2.8,
-    worldZ: -44.8,
+    worldZ: -30.6,
     chamberTitle: 'Geodesic Manifold & Infinite Horizon',
     chamberSubtitle: 'Curved manifolds, harmonic surfaces & pure proofs',
     portalGlowHex: '#60A5FA',
@@ -295,6 +319,7 @@ export function computeDesktopCursorPitchTarget(
 
 export interface SphericalCameraInput {
   anchorX: number;
+  anchorY?: number;
   anchorZ: number;
   yawRad: number;
   pitchRad: number;
@@ -304,37 +329,43 @@ export interface SphericalCameraInput {
   parallaxX?: number;
   parallaxY?: number;
   clampCamXZ?: (camX: number, camZ: number) => { x: number; z: number };
+  clampCamY?: (camY: number) => number;
 }
 
 /**
  * Tears of the Kingdom floor-safe spherical third-person camera rig:
  *   • At neutral pitch (`~+0.025 rad`), matches the exact `0:55` film third-person framing.
- *   • Looking UP (`pitch -> +1.26 rad` / `+72°`): smoothly lowers camera to `y >= 0.36m` and pulls
- *     closer (`~2.05m`) behind Odysseus so the vaulted ceiling / 3D sky dome fills the viewport
- *     without ever clipping below the stone floor.
- *   • Looking DOWN (`pitch -> -1.01 rad` / `-58°`): orbits smoothly overhead (`y ~ 4.8m`) looking
- *     steeply down through Odysseus onto the wet-polished stone flagstones around his boots.
+ *   • Looking UP (`pitch -> +1.26 rad` / `+72°`): smoothly lowers camera to `anchorY + 0.36m` and pulls
+ *     closer (`~2.05m`) behind Odysseus so the vaulted ceiling / Rose Window / sky dome fills the viewport
+ *     without ever clipping below the stone floor or gallery deck.
+ *   • Looking DOWN (`pitch -> -1.01 rad` / `-58°`): orbits smoothly overhead looking steeply down
+ *     through Odysseus onto the stone flagstones or down from the 2nd-level gallery into the Great Hall!
  */
 export function computeTotkSphericalCamera(
   input: SphericalCameraInput
 ): Omit<GreatHallCameraPose, 'fovDeg'> {
+  const anchorY = input.anchorY ?? 0;
   const pitch = clampHall(input.pitchRad, CAMERA_MIN_PITCH_RAD, CAMERA_MAX_PITCH_RAD);
   const sinY = Math.sin(input.yawRad);
   const cosY = Math.cos(input.yawRad);
 
   let horizDist = input.baseFollowDist;
-  let camY = input.baseCamHeight + input.walkCamBob + (input.parallaxY ?? 0) * 0.06;
+  let camY = anchorY + input.baseCamHeight + input.walkCamBob + (input.parallaxY ?? 0) * 0.06;
 
   if (pitch > 0.04) {
     const upT = smoothstepHall01((pitch - 0.04) / (CAMERA_MAX_PITCH_RAD - 0.04));
-    horizDist = lerpHall(input.baseFollowDist, 2.02, upT * 0.88);
-    camY = Math.max(0.36, lerpHall(input.baseCamHeight, 0.38, upT) + input.walkCamBob * 0.5);
+    horizDist = lerpHall(input.baseFollowDist, Math.min(input.baseFollowDist, 2.02), upT * 0.88);
+    camY = Math.max(
+      anchorY + 0.36,
+      anchorY + lerpHall(input.baseCamHeight, 0.38, upT) + input.walkCamBob * 0.5
+    );
   } else if (pitch < 0.0) {
     const downT = smoothstepHall01((-pitch) / Math.abs(CAMERA_MIN_PITCH_RAD));
     const orbitR = input.baseFollowDist * 0.94;
     const elevAngle = downT * 1.06; // up to ~61° overhead
     horizDist = lerpHall(input.baseFollowDist, Math.cos(elevAngle) * orbitR, downT);
     camY =
+      anchorY +
       lerpHall(input.baseCamHeight, 1.32 + Math.sin(elevAngle) * orbitR, downT) +
       input.walkCamBob;
   }
@@ -347,9 +378,12 @@ export function computeTotkSphericalCamera(
     camX = clamped.x;
     camZ = clamped.z;
   }
+  if (input.clampCamY) {
+    camY = input.clampCamY(camY);
+  }
 
-  // Elevated cathedral horizon gaze (`pitch + 0.065`) frames the slender 7.15m Gothic arch crowns,
-  // hollow dark-recessed triforium gallery arches, high chandeliers, far stained-glass lancets above Odysseus's hat,
+  // Elevated cathedral horizon gaze (`pitch + 0.065`) frames the slender Gothic arch crowns,
+  // open 2nd-level gallery arches, high chandeliers, far stained-glass lancets above Odysseus's hat,
   // and foreground wet flagstones for his long diagonal shadow inside 16:9 like 0:55
   const effectiveRayPitch = clampHall(pitch + 0.065, -1.02, 1.32);
   const rayDist = 15.85;
@@ -363,21 +397,53 @@ export function computeTotkSphericalCamera(
   return { camX, camY, camZ, lookX, lookY, lookZ };
 }
 
+interface WalkRectXZ {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+function projectToRectUnion(x: number, z: number, rects: readonly WalkRectXZ[]): { x: number; z: number } {
+  let bestX = x;
+  let bestZ = z;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    const cx = clampHall(x, r.minX, r.maxX);
+    const cz = clampHall(z, r.minZ, r.maxZ);
+    const dx = x - cx;
+    const dz = z - cz;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestX = cx;
+      bestZ = cz;
+      if (dSq === 0) break;
+    }
+  }
+  return { x: bestX, z: bestZ };
+}
+
 /**
- * Clamps a 2D `(x, z)` floor position to the Great Hall's walkable table-free stone floor:
+ * Clamps a 2D `(x, z)` floor position to the Great Hall's walkable main stone floor:
  *   • Smoothly expands into any of the 8 open Gothic portal bays (`|z - arch.worldZ| <= 1.72m`)
- *     while keeping Odysseus's shoulders and staff clear of the `±2.35m` stone jamb colonnettes.
- *   • Smoothly deflects around all 14 clustered Gothic Nave Pier octagonal plinths (`|x| = 6.6m`,
- *     `r = 1.74m`) so Odysseus's cloak and body never clip into stone piers.
- *   • Stops cleanly ahead of the raised far-apse stone dais step (`z >= -60.35m`).
+ *     while keeping Odysseus's shoulders and staff clear of the stone jamb colonnettes.
+ *   • Smoothly expands into the Twin Entrance Vestibule Stairway Archways (`z = -5.90 ± 1.05m`)
+ *     so Odysseus can walk seamlessly off the nave into either grand cathedral staircase.
+ *   • Smoothly deflects around all 14 compact sculpted Gothic Nave Pier plinths (`|x| = 6.72m`,
+ *     `r = 1.48m`) so Odysseus's cloak and body never clip into stone piers.
+ *   • Stops cleanly ahead of the raised far-apse stone dais step (`z >= -32.2m`).
  */
 export function clampToGreatHallFloor(
   x: number,
-  z: number
-): { x: number; z: number; insidePortalArchway: GreatHallArchwaySpec | null } {
+  z: number,
+  allowStairEntry = false
+): { x: number; z: number; insidePortalArchway: GreatHallArchwaySpec | null; enteredStairSide: -1 | 0 | 1 } {
   let clampedZ = clampHall(z, HALL_MIN_Z, HALL_MAX_Z);
   let maxAbsX = HALL_NAVE_HALF_WIDTH_X;
   let matchedBay: GreatHallArchwaySpec | null = null;
+  let inStairMouth = false;
 
   for (const arch of GREAT_HALL_ARCHWAYS) {
     const dz = Math.abs(clampedZ - arch.worldZ);
@@ -393,9 +459,22 @@ export function clampToGreatHallFloor(
     }
   }
 
+  // Twin Entrance Vestibule Stairway Entry Archways (`z = -5.90 ± 1.05m`, Left & Right behind Bay 0!)
+  if (allowStairEntry) {
+    const stairDz = Math.abs(clampedZ - HALL_STAIR_ENTRY_Z);
+    if (stairDz <= HALL_STAIR_ENTRY_HALF_Z) {
+      const stairBlend = smoothstepHall01(1 - stairDz / HALL_STAIR_ENTRY_HALF_Z);
+      const stairAllowX = lerpHall(HALL_NAVE_HALF_WIDTH_X, HALL_STAIR_FLIGHT1_MAX_X, stairBlend);
+      if (stairAllowX > maxAbsX) {
+        maxAbsX = stairAllowX;
+        inStairMouth = true;
+      }
+    }
+  }
+
   let clampedX = clampHall(x, -maxAbsX, maxAbsX);
 
-  // Deflect smoothly around all 14 clustered Gothic Nave Piers (`±6.6m`, plinth `0.96m` + `0.78m` clearance)
+  // Deflect smoothly around all 14 clustered Gothic Nave Piers (`±6.72m`, plinth `0.82m` + `0.66m` clearance)
   for (let i = 0; i < HALL_PIER_Z_POSITIONS.length; i++) {
     const pz = HALL_PIER_Z_POSITIONS[i];
     if (Math.abs(clampedZ - pz) >= HALL_PIER_COLLISION_RADIUS_M) continue;
@@ -419,6 +498,16 @@ export function clampToGreatHallFloor(
   // Re-enforce end-wall bounds if a pier deflection nudged Z past the entrance or far apse dais
   clampedZ = clampHall(clampedZ, HALL_MIN_Z, HALL_MAX_Z);
 
+  const enteredStairSide: -1 | 0 | 1 =
+    allowStairEntry &&
+    inStairMouth &&
+    Math.abs(clampedX) >= 6.82 &&
+    Math.abs(clampedZ - HALL_STAIR_ENTRY_Z) <= HALL_STAIR_ENTRY_HALF_Z
+      ? clampedX < 0
+        ? -1
+        : 1
+      : 0;
+
   // Trigger room entry ONLY when Odysseus purposefully steps across the actual golden archway sill (|x| >= 6.38m),
   // allowing him to walk freely right up beside any archway (|x| = 5.55..6.30m) under 100% manual control!
   const insidePortalArchway =
@@ -428,14 +517,206 @@ export function clampToGreatHallFloor(
       ? matchedBay
       : null;
 
-  return { x: clampedX, z: clampedZ, insidePortalArchway };
+  return { x: clampedX, z: clampedZ, insidePortalArchway, enteredStairSide };
+}
+
+const STAIR_LOWER_LOCAL_RECTS: readonly WalkRectXZ[] = [
+  // Lower entry landing connecting nave mouth (`u = 5.20..8.96`) into Flight 1 base (`z = -4.55`)
+  { minX: 5.2, maxX: HALL_STAIR_FLIGHT1_MAX_X, minZ: -6.85, maxZ: HALL_STAIR_FLIGHT_START_Z },
+  // Flight 1 ascending southward (`+Z`) from y = 0.00m (`-4.55`) to y = 4.20m (`+1.75`)
+  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT1_MAX_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_STAIR_FLIGHT_END_Z },
+  // Sunlit stone mid-landing (`y = 4.20m`, wide turn across both stair lanes)
+  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_END_Z, maxZ: 3.22 },
+];
+
+const STAIR_UPPER_LOCAL_RECTS: readonly WalkRectXZ[] = [
+  // Sunlit stone mid-landing (`y = 4.20m`)
+  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_END_Z, maxZ: 3.22 },
+  // Flight 2 ascending northward (`-Z`) along the outer sunlit window wall (`y = 4.20m -> 8.40m`)
+  { minX: HALL_STAIR_FLIGHT2_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_STAIR_FLIGHT_END_Z },
+  // Upper arrival landing connecting straight onto the 2nd-level gallery (`y = 8.40m`)
+  { minX: HALL_GALLERY_MIN_X, maxX: HALL_GALLERY_MAX_X, minZ: -5.25, maxZ: HALL_STAIR_FLIGHT_START_Z },
+];
+
+const GALLERY_PROMENADE_RECTS: readonly WalkRectXZ[] = [
+  // Left & Right Main 2nd-Level Side Galleries (`z = -33.0 .. -4.55`, full bay-to-bay arcade)
+  { minX: -HALL_GALLERY_MAX_X, maxX: -HALL_GALLERY_MIN_X, minZ: HALL_GALLERY_MIN_Z, maxZ: HALL_STAIR_FLIGHT_START_Z },
+  { minX: HALL_GALLERY_MIN_X, maxX: HALL_GALLERY_MAX_X, minZ: HALL_GALLERY_MIN_Z, maxZ: HALL_STAIR_FLIGHT_START_Z },
+  // Left & Right Upper Vestibule Overlook Walkways (protected by stone balustrades above Flight 1)
+  { minX: -8.94, maxX: -HALL_GALLERY_MIN_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_MEZZANINE_MAX_Z },
+  { minX: HALL_GALLERY_MIN_X, maxX: 8.94, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_MEZZANINE_MAX_Z },
+  // Grand Rear Rose Window Mezzanine Balcony spanning cleanly from Left to Right overlooking the entire Great Hall!
+  { minX: -8.94, maxX: 8.94, minZ: HALL_MEZZANINE_MIN_Z, maxZ: HALL_MEZZANINE_MAX_Z },
+  // Smooth descent lips into top of Flight 2 on both sides (`z = -4.55 .. -4.18`)
+  { minX: -HALL_STAIR_FLIGHT2_MAX_X, maxX: -HALL_STAIR_FLIGHT2_MIN_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: -4.18 },
+  { minX: HALL_STAIR_FLIGHT2_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: -4.18 },
+];
+
+export interface GreatHallWalkableClampResult {
+  x: number;
+  y: number;
+  z: number;
+  floorLevel: GreatHallFloorLevel;
+  stairSide: -1 | 0 | 1;
+  insidePortalArchway: GreatHallArchwaySpec | null;
+}
+
+/**
+ * Unified 3D multi-level walkable surface resolver for the Great Hall:
+ *   • `'main'` (`y = 0`): Main flagstone nave, 8 Subject Portals, and Left/Right Stairway entry arches.
+ *   • `'stairs-lower'` (`y = 0 -> 4.20m`): Lower entry landing, Flight 1 climbing `+Z`, sunlit mid-landing.
+ *   • `'stairs-upper'` (`y = 4.20 -> 8.40m`): Mid-landing, Flight 2 climbing `-Z`, 2nd-level arrival terrace.
+ *   • `'gallery'` (`y = 8.40m`): Full U-shaped 2nd-Level Cathedral Promenade (Left & Right arched galleries
+ *     + Upper Vestibule Overlooks + Rear Rose Window Mezzanine Balcony!).
+ */
+export function clampToGreatHallWalkable(
+  rawX: number,
+  rawZ: number,
+  prevLevel: GreatHallFloorLevel = 'main',
+  prevStairSide: -1 | 0 | 1 = 0
+): GreatHallWalkableClampResult {
+  const flightRun = HALL_STAIR_FLIGHT_END_Z - HALL_STAIR_FLIGHT_START_Z; // 6.30m
+
+  if (prevLevel === 'main') {
+    const main = clampToGreatHallFloor(rawX, rawZ, true);
+    if (main.enteredStairSide !== 0) {
+      return {
+        x: main.x,
+        y: 0,
+        z: main.z,
+        floorLevel: 'stairs-lower',
+        stairSide: main.enteredStairSide,
+        insidePortalArchway: null,
+      };
+    }
+    return {
+      x: main.x,
+      y: 0,
+      z: main.z,
+      floorLevel: 'main',
+      stairSide: 0,
+      insidePortalArchway: main.insidePortalArchway,
+    };
+  }
+
+  if (prevLevel === 'stairs-lower') {
+    const side: -1 | 1 = prevStairSide !== 0 ? prevStairSide : rawX < 0 ? -1 : 1;
+    const uRaw = rawX * side;
+    const proj = projectToRectUnion(uRaw, rawZ, STAIR_LOWER_LOCAL_RECTS);
+    const u = proj.x;
+    const z = proj.z;
+    const wx = u * side;
+
+    if (u <= 6.45 && z <= HALL_STAIR_FLIGHT_START_Z - 0.1) {
+      return {
+        x: wx,
+        y: 0,
+        z,
+        floorLevel: 'main',
+        stairSide: 0,
+        insidePortalArchway: null,
+      };
+    }
+    if (u >= 9.25 && z >= HALL_STAIR_FLIGHT_END_Z - 0.04) {
+      return {
+        x: wx,
+        y: HALL_STAIR_MID_Y,
+        z,
+        floorLevel: 'stairs-upper',
+        stairSide: side,
+        insidePortalArchway: null,
+      };
+    }
+    const t = clampHall((z - HALL_STAIR_FLIGHT_START_Z) / flightRun, 0, 1);
+    return {
+      x: wx,
+      y: t * HALL_STAIR_MID_Y,
+      z,
+      floorLevel: 'stairs-lower',
+      stairSide: side,
+      insidePortalArchway: null,
+    };
+  }
+
+  if (prevLevel === 'stairs-upper') {
+    const side: -1 | 1 = prevStairSide !== 0 ? prevStairSide : rawX < 0 ? -1 : 1;
+    const uRaw = rawX * side;
+    const proj = projectToRectUnion(uRaw, rawZ, STAIR_UPPER_LOCAL_RECTS);
+    const u = proj.x;
+    const z = proj.z;
+    const wx = u * side;
+
+    if (u <= 9.05 && z >= HALL_STAIR_FLIGHT_END_Z - 0.04) {
+      return {
+        x: wx,
+        y: HALL_STAIR_MID_Y,
+        z,
+        floorLevel: 'stairs-lower',
+        stairSide: side,
+        insidePortalArchway: null,
+      };
+    }
+    if (z <= HALL_STAIR_FLIGHT_START_Z - 0.08) {
+      return {
+        x: wx,
+        y: HALL_GALLERY_FLOOR_Y,
+        z,
+        floorLevel: 'gallery',
+        stairSide: 0,
+        insidePortalArchway: null,
+      };
+    }
+    const t = clampHall((HALL_STAIR_FLIGHT_END_Z - z) / flightRun, 0, 1);
+    return {
+      x: wx,
+      y: HALL_STAIR_MID_Y + t * (HALL_GALLERY_FLOOR_Y - HALL_STAIR_MID_Y),
+      z,
+      floorLevel: 'stairs-upper',
+      stairSide: side,
+      insidePortalArchway: null,
+    };
+  }
+
+  // Full U-shaped 2nd-Level Promenade (`floorLevel === 'gallery'`, `y = 8.40m`)
+  const proj = projectToRectUnion(rawX, rawZ, GALLERY_PROMENADE_RECTS);
+  const wx = proj.x;
+  const wz = proj.z;
+  const absX = Math.abs(wx);
+
+  if (absX >= HALL_STAIR_FLIGHT2_MIN_X - 0.06 && wz >= HALL_STAIR_FLIGHT_START_Z + 0.03) {
+    const side: -1 | 1 = wx < 0 ? -1 : 1;
+    const t = clampHall((HALL_STAIR_FLIGHT_END_Z - wz) / flightRun, 0, 1);
+    return {
+      x: wx,
+      y: HALL_STAIR_MID_Y + t * (HALL_GALLERY_FLOOR_Y - HALL_STAIR_MID_Y),
+      z: wz,
+      floorLevel: 'stairs-upper',
+      stairSide: side,
+      insidePortalArchway: null,
+    };
+  }
+
+  return {
+    x: wx,
+    y: HALL_GALLERY_FLOOR_Y,
+    z: wz,
+    floorLevel: 'gallery',
+    stairSide: 0,
+    insidePortalArchway: null,
+  };
 }
 
 export interface GreatHallNavigationState {
-  /** Odysseus world X across the full 2D stone nave floor (and into ±7.2m portal alcoves). */
+  /** Odysseus world X across the main nave floor, twin stairways, and 2nd-level gallery promenade. */
   wizardX: number;
-  /** Odysseus world Z along the nave [-61.5 .. -1.8]. */
+  /** Odysseus world elevation Y (`0` main nave -> `4.20m` mid-landing -> `8.40m` 2nd-level promenade). */
+  wizardY: number;
+  /** Odysseus world Z along the nave [-32.2 .. +2.1] or upper gallery [-33.0 .. +3.18]. */
   wizardZ: number;
+  /** Active architectural floor zone for deterministic multi-level stairway & gallery navigation. */
+  floorLevel: GreatHallFloorLevel;
+  /** Active stairwell side (`-1` left, `+1` right, `0` when on main floor or upper gallery). */
+  stairSide: -1 | 0 | 1;
   /** Target world X driven by 360° scroll-wheel / keyboard movement. */
   targetWizardX: number;
   /** Target world Z driven by 360° scroll-wheel / keyboard movement. */
@@ -557,7 +838,10 @@ export function createGreatHallNavigationState(
     const gentleYaw = arch.side === 'left' ? -0.42 : 0.42;
     return {
       wizardX: returnX,
+      wizardY: 0,
       wizardZ: returnZ,
+      floorLevel: 'main',
+      stairSide: 0,
       targetWizardX: returnX,
       targetWizardZ: returnZ,
       walkSpeedMps: 0,
@@ -593,7 +877,10 @@ export function createGreatHallNavigationState(
 
   return {
     wizardX: 0,
+    wizardY: 0,
     wizardZ: HALL_START_Z,
+    floorLevel: 'main',
+    stairSide: 0,
     targetWizardX: 0,
     targetWizardZ: HALL_START_Z,
     walkSpeedMps: 0,
@@ -653,7 +940,7 @@ export function commitManualCrossing(
   previousX: number,
   portal: GreatHallArchwaySpec | null
 ): void {
-  if (!portal || nav.crossingSubjectId || nav.autoGlideSubjectId) return;
+  if (!portal || nav.crossingSubjectId || nav.autoGlideSubjectId || nav.floorLevel !== 'main') return;
   const intoRoom = Math.sign(portal.worldX) * (nav.wizardX - previousX);
   if (intoRoom > 0) {
     beginArchwayWalkThrough(nav, portal.subjectId);
@@ -671,7 +958,7 @@ export function engageArchwayAutoGlide(
   state: GreatHallNavigationState,
   subjectId: SubjectId
 ): void {
-  if (state.crossingSubjectId) return;
+  if (state.crossingSubjectId || state.floorLevel !== 'main') return;
   const arch = getArchwayBySubjectId(subjectId);
   const distToArch = Math.hypot(arch.worldX - state.wizardX, arch.worldZ - state.wizardZ);
   state.cursorSteerX = null;
@@ -686,7 +973,8 @@ export function engageArchwayAutoGlide(
 /**
  * Applies scroll-wheel or continuous directional thrust along the current 360° camera heading:
  *   • `thrustUnits > 0` (rolling mouse wheel FORWARD / away from user, `deltaY < 0`)
- *     propels Odysseus briskly along `(-sin(gazeYaw), -cos(gazeYaw))` across the full 2D floor.
+ *     propels Odysseus briskly along `(-sin(gazeYaw), -cos(gazeYaw))` across the full 2D floor,
+ *     up the twin stone staircases, and along the entire 2nd-level U-shaped cathedral promenade.
  *   • `thrustUnits < 0` (rolling mouse wheel BACKWARD / toward user, `deltaY > 0`)
  *     moves Odysseus toward the camera.
  *   • Never hijacks player control near archways: Odysseus stays 100% steerable right up to the
@@ -799,7 +1087,12 @@ export function applyGreatHallScrollThrust(
 
   const rawTargetX = anchorX + stepVecX;
   const rawTargetZ = anchorZ + stepVecZ;
-  const clamped = clampToGreatHallFloor(rawTargetX, rawTargetZ);
+  const clamped = clampToGreatHallWalkable(
+    rawTargetX,
+    rawTargetZ,
+    state.floorLevel ?? 'main',
+    state.stairSide ?? 0
+  );
 
   const leadDx = clamped.x - state.wizardX;
   const leadDz = clamped.z - state.wizardZ;
@@ -881,7 +1174,12 @@ export function applyGreatHallStickMove(
   const leadSec = 0.24;
   const rawX = state.wizardX + worldVx * (dt + leadSec);
   const rawZ = state.wizardZ + worldVz * (dt + leadSec);
-  const clamped = clampToGreatHallFloor(rawX, rawZ);
+  const clamped = clampToGreatHallWalkable(
+    rawX,
+    rawZ,
+    state.floorLevel ?? 'main',
+    state.stairSide ?? 0
+  );
   state.targetWizardX = clamped.x;
   state.targetWizardZ = clamped.z;
 }
@@ -928,13 +1226,15 @@ export function setGreatHallCursorSteer(
 
 /**
  * Resolves which of the 8 open Gothic portals the viewer is currently looking toward
- * across any 360-degree camera angle.
+ * across any 360-degree camera angle (disabled while exploring the stairways or 2nd-level gallery).
  */
 export function resolveAimedArchway(
   wizardX: number,
   wizardZ: number,
-  gazeYaw: number
+  gazeYaw: number,
+  wizardY = 0
 ): AimedArchwayMatch | null {
+  if (wizardY > 1.2) return null;
   const lookDirX = -Math.sin(gazeYaw);
   const lookDirZ = -Math.cos(gazeYaw);
 
@@ -1242,9 +1542,11 @@ export function stepGreatHallState(
           liveDist *= Math.exp(-5.5 * dt);
         }
         const sign = state.desktopWheelSteerSign;
-        const projClamped = clampToGreatHallFloor(
+        const projClamped = clampToGreatHallWalkable(
           state.wizardX - Math.sin(state.gazeYaw) * sign * liveDist,
-          state.wizardZ - Math.cos(state.gazeYaw) * sign * liveDist
+          state.wizardZ - Math.cos(state.gazeYaw) * sign * liveDist,
+          state.floorLevel ?? 'main',
+          state.stairSide ?? 0
         );
         state.targetWizardX = projClamped.x;
         state.targetWizardZ = projClamped.z;
@@ -1280,9 +1582,17 @@ export function stepGreatHallState(
         state.gazeYaw,
         gazeYawDelta
       );
-      const clampedFloor = clampToGreatHallFloor(stepRes.nextX, stepRes.nextZ);
+      const clampedFloor = clampToGreatHallWalkable(
+        stepRes.nextX,
+        stepRes.nextZ,
+        state.floorLevel ?? 'main',
+        state.stairSide ?? 0
+      );
       state.wizardX = clampedFloor.x;
+      state.wizardY = clampedFloor.y;
       state.wizardZ = clampedFloor.z;
+      state.floorLevel = clampedFloor.floorLevel;
+      state.stairSide = clampedFloor.stairSide;
       state.targetWizardX = state.wizardX;
       state.targetWizardZ = state.wizardZ;
       const realized = Math.hypot(state.wizardX - prevX, state.wizardZ - prevZ);
@@ -1374,9 +1684,17 @@ export function stepGreatHallState(
         }
       }
 
-      const clampedFloor = clampToGreatHallFloor(state.wizardX, state.wizardZ);
+      const clampedFloor = clampToGreatHallWalkable(
+        state.wizardX,
+        state.wizardZ,
+        state.floorLevel ?? 'main',
+        state.stairSide ?? 0
+      );
       state.wizardX = clampedFloor.x;
+      state.wizardY = clampedFloor.y;
       state.wizardZ = clampedFloor.z;
+      state.floorLevel = clampedFloor.floorLevel;
+      state.stairSide = clampedFloor.stairSide;
       if (useExplorerMotion && state.explorerStickActive) {
         state.targetWizardX = state.wizardX;
         state.targetWizardZ = state.wizardZ;
@@ -1443,8 +1761,22 @@ export function stepGreatHallState(
     ? 0
     : clampHall(state.walkSpeedMps / (TOTK_JOG_MPS * 0.72), 0, 1);
 
-  // 5. Tears of the Kingdom floor-safe spherical camera (unbounded 360° yaw + -58°..+72° pitch)
-  const baseFollowDist = isPortrait ? 4.85 : 6.25;
+  // 5. Tears of the Kingdom floor- & gallery-safe spherical camera (unbounded 360° yaw + -58°..+72° pitch)
+  const level = state.floorLevel ?? 'main';
+  const onUpperOrStairs = level !== 'main';
+  const onRearMezzanine =
+    level === 'gallery' && state.wizardZ >= HALL_MEZZANINE_MIN_Z - 0.15 && Math.abs(state.wizardX) <= 9.05;
+  const baseFollowDist = onUpperOrStairs
+    ? onRearMezzanine
+      ? isPortrait
+        ? 3.45
+        : 4.15
+      : isPortrait
+        ? 2.85
+        : 3.35
+    : isPortrait
+      ? 4.85
+      : 6.25;
   const baseCamHeight = isPortrait ? 1.72 : 1.52;
   const walkCamBob = reducedMotion
     ? 0
@@ -1453,6 +1785,7 @@ export function stepGreatHallState(
   const maxCamAbsX = state.crossingSubjectId ? 6.45 : 5.72;
   const sphericalCam = computeTotkSphericalCamera({
     anchorX: state.wizardX,
+    anchorY: state.wizardY ?? 0,
     anchorZ: state.wizardZ,
     yawRad: state.gazeYaw,
     pitchRad: state.gazePitch,
@@ -1461,11 +1794,36 @@ export function stepGreatHallState(
     walkCamBob,
     parallaxX: state.parallaxX,
     parallaxY: state.parallaxY,
-    clampCamXZ: (cx, cz) => ({
-      x: clampHall(cx, -maxCamAbsX, maxCamAbsX),
-      // Keep camera strictly inside the rear English-oak entrance wall (`backWallGroup` at z=+3.25, doorway trim at z=+2.89)
-      z: clampHall(cz, HALL_MIN_Z - 1.5, 2.35),
-    }),
+    clampCamXZ: (cx, cz) => {
+      if (!onUpperOrStairs) {
+        return {
+          x: clampHall(cx, -maxCamAbsX, maxCamAbsX),
+          // Keep camera strictly inside the rear English-oak entrance wall (`backWallGroup` at z=+3.60)
+          z: clampHall(cz, HALL_MIN_Z - 1.5, 2.35),
+        };
+      }
+      if (onRearMezzanine) {
+        return {
+          x: clampHall(cx, -10.45, 10.45),
+          z: clampHall(cz, -2.5, 3.28),
+        };
+      }
+      const corridorSide: -1 | 1 = state.wizardX < 0 ? -1 : 1;
+      const uCam = cx * corridorSide;
+      const clampedU = clampHall(uCam, level === 'stairs-lower' && state.wizardY < 0.8 ? 4.8 : 7.38, 10.62);
+      return {
+        x: clampedU * corridorSide,
+        z: clampHall(cz, HALL_GALLERY_MIN_Z - 0.55, 3.30),
+      };
+    },
+    clampCamY: (cy) => {
+      if (!onUpperOrStairs) return cy;
+      if (onRearMezzanine) {
+        return clampHall(cy, HALL_GALLERY_FLOOR_Y + 0.36, 17.6);
+      }
+      // Keep camera strictly beneath the curved ribbed 2nd-level gallery ceiling (`12.60 .. 13.30m`)
+      return clampHall(cy, (state.wizardY ?? 0) + 0.36, 12.18);
+    },
   });
 
   const baseFov = isPortrait ? 66 : 46;
@@ -1481,7 +1839,7 @@ export function stepGreatHallState(
         focusStrength01: 1,
         readyForScrollEntry: true,
       }
-    : resolveAimedArchway(state.wizardX, state.wizardZ, state.gazeYaw);
+    : resolveAimedArchway(state.wizardX, state.wizardZ, state.gazeYaw, state.wizardY ?? 0);
 
   const aisleProgress01 = clampHall(
     (HALL_MAX_Z - state.wizardZ) / (HALL_MAX_Z - HALL_MIN_Z),
@@ -1689,11 +2047,11 @@ export function sampleTernToWizardFrame(
 
 /**
  * Canonical 3D world-space dimensions of the Gothic Portal Vista mesh (`createPointedArchPortalVistaGeometry`),
- * matching `halfWidth = CATHEDRAL_ARCH_HALF_W + 0.16` (`3.28m` -> `6.56m` wide) and
- * `apexY = CATHEDRAL_ARCH_APEX_Y + 0.14` (`6.86m` tall) so portal canvas textures map 1:1 with zero vertical stretch.
+ * matching `halfWidth = CATHEDRAL_ARCH_HALF_W + 0.14` (`2.18m` -> `4.36m` wide) and
+ * `apexY = CATHEDRAL_ARCH_APEX_Y + 0.14` (`7.42m` tall) so portal canvas textures map 1:1 with zero vertical stretch.
  */
-export const PORTAL_VISTA_HALF_W_M = 3.12 + 0.16;
-export const PORTAL_VISTA_APEX_Y_M = 6.72 + 0.14;
+export const PORTAL_VISTA_HALF_W_M = 2.04 + 0.14;
+export const PORTAL_VISTA_APEX_Y_M = 7.28 + 0.14;
 export const PORTAL_VISTA_ASPECT = (PORTAL_VISTA_HALF_W_M * 2) / PORTAL_VISTA_APEX_Y_M;
 export const PORTAL_VISTA_CANVAS_W = 600;
 export const PORTAL_VISTA_CANVAS_H = Math.round(PORTAL_VISTA_CANVAS_W / PORTAL_VISTA_ASPECT);

@@ -452,11 +452,11 @@ export function computeBodyLocalFocus(params: {
 }
 
 // Exact Great Hall static geometry anchors matching `greatHallWebglStage.ts`
-const HALL_PHYSICAL_BACK_WALL_Z = 2.85;
-const HALL_PHYSICAL_APSE_WALL_Z = -51.2;
+const HALL_PHYSICAL_BACK_WALL_Z = 3.2;
+const HALL_PHYSICAL_APSE_WALL_Z = -35.2;
 const HALL_PHYSICAL_VAULT_CLEAR_HEIGHT_M = 13.15;
-const HALL_PIER_X_ABS = 6.6;
-const HALL_PIER_PLINTH_RADIUS_M = 0.96;
+const HALL_PIER_X_ABS = 6.72;
+const HALL_PIER_PLINTH_RADIUS_M = 0.82;
 const HALL_BAY_OUTER_WALL_X_ABS = 7.2;
 const HALL_BAY_OPENING_HALF_Z = HALL_BAY_OPENING_HALF_WIDTH_Z;
 

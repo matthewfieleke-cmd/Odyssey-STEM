@@ -215,6 +215,7 @@ export interface HallGlbSimulationTickInput {
   /** Actual horizontal floor distance traveled this tick in world coordinates, after collisions. */
   horizontalWorldDistance: number;
   wizardX: number;
+  wizardY?: number;
   wizardZ: number;
   wizardBodyYaw: number;
   /** True ONLY for intentional player sprint (e.g. Shift / gamepad sprint) while moving. */
@@ -2418,9 +2419,9 @@ export class GreatHallGlbCharacterRuntime {
     const skipDistance = this.skipNextDistanceSample;
     this.skipNextDistanceSample = false;
 
-    // Grounded world transform: exact (wizardX, 0, wizardZ) and heading rotation.y = wizardBodyYaw.
+    // Grounded world transform: exact (wizardX, wizardY, wizardZ) and heading rotation.y = wizardBodyYaw.
     // No 180-degree rotation, no pelvis bob, no procedural bone writes, no root motion.
-    this.mountGroup.position.set(input.wizardX, 0, input.wizardZ);
+    this.mountGroup.position.set(input.wizardX, input.wizardY ?? 0, input.wizardZ);
     this.mountGroup.rotation.set(0, input.wizardBodyYaw, 0);
 
     if (this.activeInstance.kind === 'explorer-v4') {

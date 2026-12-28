@@ -5,12 +5,15 @@ import {
   CAMERA_MIN_PITCH_RAD,
   GREAT_HALL_ARCHWAYS,
   HALL_BAY_OPENING_HALF_WIDTH_Z,
+  HALL_GALLERY_FLOOR_Y,
+  HALL_GALLERY_MIN_X,
   HALL_MAX_Z,
   HALL_MIN_Z,
   HALL_NAVE_HALF_WIDTH_X,
   HALL_PIER_COLLISION_RADIUS_M,
   HALL_PIER_X_ABS,
   HALL_PIER_Z_POSITIONS,
+  HALL_STAIR_MID_Y,
   PORTAL_GLIDE_DURATION_SEC,
   PORTAL_VISTA_APEX_Y_M,
   PORTAL_VISTA_ASPECT,
@@ -22,8 +25,8 @@ import {
   applyGreatHallLookDelta,
   applyGreatHallScrollThrust,
   applyGreatHallStickMove,
-  beginArchwayWalkThrough,
   clampToGreatHallFloor,
+  clampToGreatHallWalkable,
   computeDesktopCursorPitchTarget,
   computeDesktopCursorTurnRate,
   computePortalVistaCoverCrop,
@@ -39,15 +42,18 @@ import {
 import {
   CATHEDRAL_ARCH_APEX_Y,
   CATHEDRAL_ARCH_HALF_W,
+  CATHEDRAL_GALLERY_FLOOR_Y,
   CLERESTORY_LANCET_SPECS,
   OUTER_GALLERY_WINDOW_SPECS,
   TRIFORIUM_GALLERY_OPENINGS,
   UPPER_GALLERY_OPENING_SPEC,
   computeCathedralLunetteWallHeight,
   createClusteredGothicPierGeometries,
+  createExtrudedGothicBlindArchGeometries,
   createOrnateGothicBayTraceryGeometries,
   createOrnateGothicPierCapitalGeometry,
   createPointedArchPortalVistaGeometry,
+  createVestibuleStairwayAndMezzanineGeometries,
 } from './greatHallCathedralGeometry';
 
 test('Great Hall defines all 8 subjects in the exact 0:55 4-bay pairing with cyan holographic icon IDs', () => {
@@ -152,7 +158,9 @@ test('Unbounded 360-degree camera orbit stays decoupled from idle Odysseus facin
   assert.ok(state.gazeYaw > Math.PI * 2, `Expected unbounded >360° orbit (> 6.283), got ${state.gazeYaw}`);
   setGreatHallCursorSteer(state, null, null);
 
-  // Free 2D floor roaming: aim sideways across the 9.7m wide table-free nave and jog laterally
+  // Free 2D floor roaming: aim sideways across the wide table-free nave (at Bay 0 z = -11.4) and jog laterally
+  state.wizardZ = -11.4;
+  state.targetWizardZ = -11.4;
   state.gazeYaw = -Math.PI * 0.42; // Aim toward +X right aisle
   state.targetGazeYaw = state.gazeYaw;
   applyGreatHallScrollThrust(state, 1.8, null);
@@ -162,24 +170,24 @@ test('Unbounded 360-degree camera orbit stays decoupled from idle Odysseus facin
   assert.ok(state.wizardX > 2.2 && state.wizardX <= HALL_NAVE_HALF_WIDTH_X, `Expected lateral 2D floor travel, got x=${state.wizardX}`);
   assert.ok(state.wizardBodyYaw < -0.8, `Moving Odysseus rotated smoothly into travel heading, got ${state.wizardBodyYaw}`);
 
-  const clampedNave = clampToGreatHallFloor(9.0, -17.8);
+  const clampedNave = clampToGreatHallFloor(9.0, -14.6);
   assert.ok(
     clampedNave.x <= HALL_NAVE_HALF_WIDTH_X,
     'Compound wall pilasters between portal bays and piers clamp cleanly to nave width'
   );
-  const clampedBesideArch = clampToGreatHallFloor(6.05, -23.2);
+  const clampedBesideArch = clampToGreatHallFloor(6.05, -17.8);
   assert.equal(
     clampedBesideArch.insidePortalArchway,
     null,
     'Walking right up next to an archway (|x| = 6.05m) never hijacks Odysseus into entering prematurely'
   );
-  const clampedPortal = clampToGreatHallFloor(6.55, -23.2);
+  const clampedPortal = clampToGreatHallFloor(6.55, -17.8);
   assert.ok(
     clampedPortal.insidePortalArchway?.subjectId === 'physics',
     'Purposefully stepping across the golden portal sill (|x| >= 6.38m) triggers room entry'
   );
 
-  // All 14 clustered Gothic Nave Piers (±6.6m, plinth r = 0.96m + clearance = 1.74m) must strictly deflect Odysseus
+  // All clustered Gothic Nave Piers (±6.72m, collision radius 1.48m) must strictly deflect Odysseus
   for (const pz of HALL_PIER_Z_POSITIONS) {
     if (pz < HALL_MIN_Z || pz > HALL_MAX_Z) continue;
     for (const sideSign of [-1, 1] as const) {
@@ -197,16 +205,16 @@ test('Unbounded 360-degree camera orbit stays decoupled from idle Odysseus facin
     }
   }
 
-  // Portal jamb colonnettes outside the narrowed 1.62m bay opening must remain unreachable
-  const nearJamb = clampToGreatHallFloor(-7.0, -34.0 + HALL_BAY_OPENING_HALF_WIDTH_Z + 0.15);
+  // Portal jamb colonnettes outside the narrowed bay opening must remain unreachable
+  const nearJamb = clampToGreatHallFloor(-7.0, -24.2 + HALL_BAY_OPENING_HALF_WIDTH_Z + 0.15);
   assert.ok(
     Math.abs(nearJamb.x) <= HALL_NAVE_HALF_WIDTH_X + 1e-4,
     `Odysseus must not step into stone portal jamb colonnettes (x=${nearJamb.x.toFixed(3)})`
   );
 
-  // Far apse raised stone dais step (front edge at z = -48.6m) must stop Odysseus before the step
-  const farApse = clampToGreatHallFloor(0, -52.0);
-  assert.ok(farApse.z >= -48.3, `Odysseus must stop clear of the raised far apse dais step, got z=${farApse.z}`);
+  // Far apse raised stone dais step (front edge at z = -32.2m) must stop Odysseus before the step
+  const farApse = clampToGreatHallFloor(0, -36.0);
+  assert.ok(farApse.z >= HALL_MIN_Z - 1e-4, `Odysseus must stop clear of the raised far apse dais step, got z=${farApse.z}`);
 });
 
 test('Full vertical look (-58° flagstones to +72° vaulted ceiling) keeps spherical camera floor-safe', () => {
@@ -241,8 +249,8 @@ test('Full vertical look (-58° flagstones to +72° vaulted ceiling) keeps spher
 test('Odysseus walks right up beside an archway under 100% manual control without involuntary suction, and enters smoothly only when purposefully crossing the sill', () => {
   assert.equal(PORTAL_GLIDE_DURATION_SEC, 0.48);
   const state = createGreatHallNavigationState();
-  state.wizardZ = -23.2;
-  state.targetWizardZ = -23.2;
+  state.wizardZ = -17.8;
+  state.targetWizardZ = -17.8;
   // Face directly toward right-side Physics archway (+X, yaw = -PI/2) from center of hall (x = 0)
   state.gazeYaw = -Math.PI * 0.5;
   state.targetGazeYaw = -Math.PI * 0.5;
@@ -288,8 +296,8 @@ test('Odysseus walks right up beside an archway under 100% manual control withou
 
   const returned = createGreatHallNavigationState('chemistry');
   assert.ok(
-    Math.abs(returned.wizardZ - -23.2) < 4.5,
-    'Returning from Chemistry places Odysseus outside Bay 1 (-23.2m)'
+    Math.abs(returned.wizardZ - -17.8) < 4.5,
+    'Returning from Chemistry places Odysseus outside Bay 1 (-17.8m)'
   );
   assert.ok(returned.wizardX < -1.5, 'Returning from left-side Chemistry bay spawns on the left nave side');
 });
@@ -370,7 +378,7 @@ test('Desktop wheel scroll gives fine bounded steps without runaway sprint, supp
     `Turning cursor left mid-scroll must curve Odysseus smoothly toward -X, got dx=${(state.wizardX - xBeforeTurn).toFixed(2)}m`
   );
 
-  // 3. Rear camera Z stays strictly in front of the entrance wall (backWallGroup at z=+3.25, trim at z=+2.89)
+  // 3. Rear camera Z stays strictly in front of the entrance wall (backWallGroup at z=+3.60)
   state.wizardX = 0;
   state.wizardZ = HALL_MAX_Z;
   state.targetWizardX = 0;
@@ -384,7 +392,7 @@ test('Desktop wheel scroll gives fine bounded steps without runaway sprint, supp
   );
 });
 
-test('Initial 0:55 spawn camera pose gives unobstructed 16:9 perspective sightlines to all 8 archway openings, icons, and Bay 0 above-arch tracery', () => {
+test('Initial 0:55 spawn camera pose gives unobstructed 16:9 perspective sightlines to all 8 slender archway openings, icons, and Bay 0 above-arch tracery', () => {
   const state = createGreatHallNavigationState();
   const initialStep = stepGreatHallState(state, 0);
   const { camX, camY, camZ, lookY, lookZ, fovDeg } = initialStep.camera;
@@ -392,28 +400,28 @@ test('Initial 0:55 spawn camera pose gives unobstructed 16:9 perspective sightli
   const tanV = Math.tan(((fovDeg * Math.PI) / 180) * 0.5);
   const tanH = tanV * aspect;
 
-  // Verify Bay 0's film-proportioned golden arch apex (`CATHEDRAL_ARCH_APEX_Y = 6.52m` at `z = -12.4`) frames cleanly BELOW
-  // the top screen edge so the crocketed gable, wide open 3D upper gallery bays, and clerestory lunettes tower visibly above!
+  // Verify Bay 0's slender golden arch apex (`CATHEDRAL_ARCH_APEX_Y = 7.28m` at `z = -11.4`) frames cleanly BELOW
+  // the top screen edge so the bevelled gable, walkable 2nd-level gallery bays, and clerestory lunettes tower visibly above!
   const camPitchRad = Math.atan2(lookY - camY, Math.abs(lookZ - camZ));
   const bay0Dz = Math.abs(GREAT_HALL_ARCHWAYS[0].worldZ - camZ);
   const bay0ApexAngle = Math.atan2(CATHEDRAL_ARCH_APEX_Y - camY, bay0Dz) - camPitchRad;
   const bay0ApexNdcY = Math.tan(bay0ApexAngle) / tanV;
   assert.ok(
     bay0ApexNdcY > 0.50 && bay0ApexNdcY < 0.96,
-    `Bay 0 golden rounded arch apex must sit inside upper viewport with room above for open 3D upper galleries, got NDC_y=${bay0ApexNdcY.toFixed(3)}`
+    `Bay 0 golden pointed arch apex must sit inside upper viewport with room above for 2nd-level galleries, got NDC_y=${bay0ApexNdcY.toFixed(3)}`
   );
 
-  // Architectural inner pier face (|x| = 6.81m, z half-width = 0.37m for inner vaulting shafts) and golden archway jamb (|x| = 7.12m)
-  const pierInnerX = 6.81;
+  // Architectural inner pier face (|x| = 6.72m, compact pier half-width = 0.42m) and slender golden archway jamb (|x| = 7.12m)
+  const pierInnerX = 6.72;
   const pierHalfZ = 0.42;
   const archGoldenX = 7.12;
   const archHalfZ = CATHEDRAL_ARCH_HALF_W;
   const archApexY = CATHEDRAL_ARCH_APEX_Y;
   assert.ok(
-    archApexY > archHalfZ * 2 * 1.05,
-    `Gothic portal archways must be taller than they are wide (${archApexY}m > ${(archHalfZ * 2 * 1.05).toFixed(2)}m)`
+    archApexY > archHalfZ * 2 * 1.5,
+    `Slender film-matched Gothic portal archways must have >= 1.5:1 height-to-width ratio (${archApexY}m > ${(archHalfZ * 2 * 1.5).toFixed(2)}m)`
   );
-  const bayPiersBefore = [-7.0, -17.8, -28.6, -39.4];
+  const bayPiersBefore = [-8.2, -14.6, -21.0, -27.4];
 
   for (const side of ['left', 'right'] as const) {
     const sign = side === 'left' ? -1 : 1;
@@ -434,7 +442,7 @@ test('Initial 0:55 spawn camera pose gives unobstructed 16:9 perspective sightli
       // Every bay's far golden jamb must project strictly closer to screen center than the preceding pier's inner face
       const visibleNdcSpan = Math.min(1.0, pierInnerNdcAbs) - archFarNdcAbs;
       assert.ok(
-        visibleNdcSpan > 0.024,
+        visibleNdcSpan > 0.022,
         `Bay ${b} (${arch.subjectId}) must have clear open screen width, got ndcSpan=${visibleNdcSpan.toFixed(4)}`
       );
       // Every bay's cyan holographic icon must sit strictly inside the viewport and clear of the preceding pier!
@@ -448,7 +456,7 @@ test('Initial 0:55 spawn camera pose gives unobstructed 16:9 perspective sightli
 
 test('Portal archway vista canvas and computePortalVistaCoverCrop preserve exact 1:1 world-space proportions with zero vertical stretching', () => {
   // 1. Canonical portal vista constants stay locked 1-to-1 with createPointedArchPortalVistaGeometry
-  assert.ok(Math.abs(PORTAL_VISTA_HALF_W_M - (CATHEDRAL_ARCH_HALF_W + 0.16)) < 1e-6);
+  assert.ok(Math.abs(PORTAL_VISTA_HALF_W_M - (CATHEDRAL_ARCH_HALF_W + 0.14)) < 1e-6);
   assert.ok(Math.abs(PORTAL_VISTA_APEX_Y_M - (CATHEDRAL_ARCH_APEX_Y + 0.14)) < 1e-6);
 
   const vistaGeo = createPointedArchPortalVistaGeometry();
@@ -500,7 +508,7 @@ test('Portal archway vista canvas and computePortalVistaCoverCrop preserve exact
   const uStart = pyramidCrop.sx / 1376;
   const uEnd = (pyramidCrop.sx + pyramidCrop.sw) / 1376;
   assert.ok(
-    uStart <= 0.18 && uEnd >= 0.48,
+    uStart <= 0.19 && uEnd >= 0.48,
     `Big History crop [${uStart.toFixed(3)}..${uEnd.toFixed(3)}] must frame all three Giza Pyramids`
   );
 
@@ -518,21 +526,21 @@ test('Portal archway vista canvas and computePortalVistaCoverCrop preserve exact
   assert.ok(tallPortraitCrop.sy > 0 && tallPortraitCrop.sy + tallPortraitCrop.sh <= 1200);
 });
 
-test('Film-matched High-Gothic open 3D upper galleries, crocketed gables, cross-vault lunettes, and bundled clustered piers maintain crisp architectural bounds', () => {
-  // 1. Wide open walkable 3D upper gallery archway (`7.16m` wide × `4.78m` tall) sits cleanly above the `7.40m` gallery sill
+test('Film-matched High-Gothic 6.40m bays, monolithic bevelled gables, walkable 2nd-level galleries, compact clustered piers, and Twin Stairways maintain crisp architectural bounds', () => {
+  // 1. Walkable 2nd-level gallery archway (`4.48m` wide × `4.28m` tall) sits flush on the `8.40m` gallery floor
   assert.equal(TRIFORIUM_GALLERY_OPENINGS.length, 1);
-  assert.ok(UPPER_GALLERY_OPENING_SPEC.halfW * 2 > 7.0, 'Upper 3D gallery arch spans > 7m wide per bay');
-  assert.ok(Math.abs(UPPER_GALLERY_OPENING_SPEC.baseY - 7.46) < 1e-6);
-  assert.ok(UPPER_GALLERY_OPENING_SPEC.apexY < 12.6, 'Upper gallery arch clears 12.76m clerestory string-course');
-  assert.equal(OUTER_GALLERY_WINDOW_SPECS.length, 3);
+  assert.ok(UPPER_GALLERY_OPENING_SPEC.halfW * 2 >= 4.4, '2nd-level gallery arch spans >= 4.4m wide per 6.4m bay');
+  assert.ok(Math.abs(UPPER_GALLERY_OPENING_SPEC.baseY - CATHEDRAL_GALLERY_FLOOR_Y) < 1e-6);
+  assert.ok(UPPER_GALLERY_OPENING_SPEC.apexY < 13.15, 'Upper gallery arch clears 13.24m clerestory string-course');
+  assert.equal(OUTER_GALLERY_WINDOW_SPECS.length, 2);
 
-  // 2. High cross-vault clerestory lunette rises from 13.15m at piers to 16.40m at bay center, framing all 3 tall lancets
-  assert.ok(Math.abs(computeCathedralLunetteWallHeight(5.4, 5.4, 3.25) - 13.15) < 1e-6);
-  assert.ok(Math.abs(computeCathedralLunetteWallHeight(0, 5.4, 3.25) - 16.40) < 1e-6);
+  // 2. High cross-vault clerestory lunette rises from 13.15m at piers to 16.30m at bay center, framing all 3 tall lancets
+  assert.ok(Math.abs(computeCathedralLunetteWallHeight(3.2, 3.2, 3.15) - 13.15) < 1e-6);
+  assert.ok(Math.abs(computeCathedralLunetteWallHeight(0, 3.2, 3.15) - 16.30) < 1e-6);
   assert.equal(CLERESTORY_LANCET_SPECS.length, 3);
   for (const ls of CLERESTORY_LANCET_SPECS) {
-    assert.ok(ls.baseY > 12.80, `Clerestory base ${ls.baseY} must sit above 12.76m upper cornice`);
-    assert.ok(ls.apexY < 16.20, `Clerestory apex ${ls.apexY} must fit inside 16.34m lunette formeret`);
+    assert.ok(ls.baseY > 13.30, `Clerestory base ${ls.baseY} must sit above 13.24m upper cornice`);
+    assert.ok(ls.apexY < 16.20, `Clerestory apex ${ls.apexY} must fit inside 16.24m lunette formeret`);
   }
 
   for (const lowPoly of [false, true]) {
@@ -540,27 +548,62 @@ test('Film-matched High-Gothic open 3D upper galleries, crocketed gables, cross-
     assert.ok(tracery.stoneGeo.attributes.position.count > 400);
     assert.ok(tracery.filigreePanelGeo.attributes.position.count > 100, 'Carved foliate capitals must be populated');
     assert.ok(tracery.darkGalleryBackGeo.attributes.position.count > 20);
-    // Verify the walkable 3D vaulted upper gallery corridor extends > 3.0m deep behind the nave wall (`z_local <= -3.5m`)
+    assert.ok(tracery.galleryFloorGeo.attributes.position.count > 12, 'Walkable 2nd-level flagstone floor must exist');
+    // Verify the walkable 2nd-level vaulted gallery corridor extends > 3.5m deep behind the nave wall
     tracery.darkGalleryBackGeo.computeBoundingBox();
     const galBb = tracery.darkGalleryBackGeo.boundingBox!;
-    assert.ok(galBb.min.z < -3.5, `Expected 3D upper gallery depth < -3.5m, got min.z=${galBb.min.z.toFixed(2)}`);
+    assert.ok(galBb.min.z < -3.5, `Expected 2nd-level gallery depth < -3.5m, got min.z=${galBb.min.z.toFixed(2)}`);
     tracery.stoneGeo.dispose();
     tracery.filigreePanelGeo.dispose();
     tracery.warmRecessGeo.dispose();
     tracery.darkGalleryBackGeo.dispose();
+    tracery.galleryFloorGeo.dispose();
 
-    // Bundled High-Gothic clustered pier keeps floor socle/bases compact (`max inward X <= 0.59m` — zero protruding cone stumps!)
+    // Compact monumental 5-shaft High-Gothic clustered pier (`~1.84..2.04m` wide along Z — zero wide flat brick gaps!)
     const pier = createClusteredGothicPierGeometries(lowPoly);
     pier.mouldedTrimGeo.computeBoundingBox();
     const trimBb = pier.mouldedTrimGeo.boundingBox!;
     assert.ok(
-      trimBb.max.x <= 0.59 && trimBb.max.z - trimBb.min.z >= 2.8,
-      `Clustered pier base must stay compact in X (${trimBb.max.x.toFixed(2)}m <= 0.59m) while spanning >= 2.8m along Z`
+      trimBb.max.x <= 0.86 && trimBb.max.z - trimBb.min.z >= 1.95 && trimBb.max.z - trimBb.min.z <= 2.30,
+      `Compact clustered pier must stay tightly proportioned (maxX=${trimBb.max.x.toFixed(2)}m, spanZ=${(trimBb.max.z - trimBb.min.z).toFixed(2)}m)`
     );
     assert.ok(pier.foliateCapsGeo.attributes.position.count > 100);
     pier.flutedShaftsGeo.dispose();
     pier.mouldedTrimGeo.dispose();
     pier.foliateCapsGeo.dispose();
+
+    // Monolithic extruded & bevelled blind arch builder
+    const blind = createExtrudedGothicBlindArchGeometries({
+      cx: 0,
+      halfW: 0.9,
+      baseY: 1.5,
+      springY: 4.4,
+      apexY: 6.2,
+      zFront: 0.02,
+      twinLights: true,
+      lowPoly,
+    });
+    assert.ok(blind.stoneGeo.attributes.position.count > 100);
+    assert.ok(blind.recessGeo.attributes.position.count > 12);
+    blind.stoneGeo.dispose();
+    blind.foliateCapGeo.dispose();
+    blind.recessGeo.dispose();
+
+    // Twin Symmetrical Grand Gothic Stone Stairways & Rear Rose Window Mezzanine Balcony
+    const stairMez = createVestibuleStairwayAndMezzanineGeometries(lowPoly);
+    assert.ok(stairMez.pierStoneGeo.attributes.position.count > 200);
+    assert.ok(stairMez.trimStoneGeo.attributes.position.count > 500);
+    assert.ok(stairMez.flagstoneFloorGeo.attributes.position.count > 200);
+    assert.equal(stairMez.stairWindowGlassPositions.length, 14, '7 sunlit stairwell/clerestory lancets per side');
+    assert.ok(stairMez.torchHaloAnchors.length >= 10);
+    stairMez.pierStoneGeo.dispose();
+    stairMez.trimStoneGeo.dispose();
+    stairMez.foliateCapGeo.dispose();
+    stairMez.flagstoneFloorGeo.dispose();
+    stairMez.galleryInteriorGeo.dispose();
+    stairMez.brassGeo.dispose();
+    stairMez.ironGeo.dispose();
+    stairMez.flameGeo.dispose();
 
     const capGeo = createOrnateGothicPierCapitalGeometry(lowPoly);
     capGeo.computeBoundingBox();
@@ -569,5 +612,99 @@ test('Film-matched High-Gothic open 3D upper galleries, crocketed gables, cross-
     capGeo.dispose();
   }
 });
+
+test('Odysseus smoothly ascends Twin Entrance Stairways (0m -> 4.2m -> 8.4m), roams the U-shaped 2nd-Level Promenade & Rose Window Mezzanine Balcony, and descends cleanly without clipping or accidental portal entry', () => {
+  const state = createGreatHallNavigationState();
+  assert.equal(state.floorLevel, 'main');
+  assert.equal(state.wizardY, 0);
+
+  // 1. Walk from spawn (0, -5.6) right into the Right Grand Staircase Entry Portal (z ≈ -5.9, x > 6.6)
+  state.wizardZ = -5.9;
+  state.targetWizardZ = -5.9;
+  const enterStair = clampToGreatHallWalkable(7.8, -5.9, state.floorLevel, state.stairSide);
+  assert.equal(enterStair.floorLevel, 'stairs-lower');
+  assert.equal(enterStair.stairSide, 1);
+  assert.equal(enterStair.y, 0);
+
+  // 2. Climb Flight 1 southward (z = -4.55 -> +1.75) to the Sunlit Mid-Landing (y = 4.20m)
+  const midFlight1 = clampToGreatHallWalkable(8.3, -1.4, 'stairs-lower', 1);
+  assert.ok(midFlight1.y > 1.8 && midFlight1.y < 2.4, `Mid Flight 1 height should be ~2.1m, got ${midFlight1.y}`);
+  const atMidLanding = clampToGreatHallWalkable(8.5, 2.4, 'stairs-lower', 1);
+  assert.ok(Math.abs(atMidLanding.y - HALL_STAIR_MID_Y) < 1e-4, `Mid-landing must sit at exact 4.20m, got ${atMidLanding.y}`);
+
+  // 3. Cross outward on the Mid-Landing (x > 9.15) to transition to Flight 2 ('stairs-upper')
+  const ontoFlight2 = clampToGreatHallWalkable(9.9, 2.4, 'stairs-lower', 1);
+  assert.equal(ontoFlight2.floorLevel, 'stairs-upper');
+  assert.ok(Math.abs(ontoFlight2.y - HALL_STAIR_MID_Y) < 1e-4);
+
+  // 4. Climb Flight 2 northward (z = +1.75 -> -4.55) to the 2nd-Level Arrival Terrace (y = 8.40m)
+  const midFlight2 = clampToGreatHallWalkable(9.9, -1.4, 'stairs-upper', 1);
+  assert.ok(midFlight2.y > 6.0 && midFlight2.y < 6.6, `Mid Flight 2 height should be ~6.3m, got ${midFlight2.y}`);
+  const arrivedGallery = clampToGreatHallWalkable(9.9, -5.1, 'stairs-upper', 1);
+  assert.equal(arrivedGallery.floorLevel, 'gallery');
+  assert.equal(arrivedGallery.stairSide, 0);
+  assert.ok(Math.abs(arrivedGallery.y - HALL_GALLERY_FLOOR_Y) < 1e-4, `2nd-level gallery must sit at exact 8.40m, got ${arrivedGallery.y}`);
+
+  // 5. Walk all the way down the Right 2nd-Level Gallery to Bay 3 (z = -30.6) & verify railing safety + zero floor portal hijack!
+  const bay3Gallery = clampToGreatHallWalkable(5.0, -30.6, 'gallery', 0);
+  assert.equal(bay3Gallery.floorLevel, 'gallery');
+  assert.ok(
+    bay3Gallery.x >= HALL_GALLERY_MIN_X - 1e-4,
+    `Stone balustrade railing must hold Odysseus on the 2nd-level gallery (x=${bay3Gallery.x.toFixed(2)} >= ${HALL_GALLERY_MIN_X})`
+  );
+  assert.equal(bay3Gallery.insidePortalArchway, null);
+  assert.equal(
+    resolveAimedArchway(bay3Gallery.x, bay3Gallery.z, Math.PI * 0.5, bay3Gallery.y),
+    null,
+    'Looking across the hall from the 2nd-level gallery must never trigger ground-floor portal aiming'
+  );
+
+  // 6. Walk southward onto the Grand Rear Rose Window Mezzanine Balcony (z = +2.1) and cross from Right (+8.3) -> Center (0) -> Left (-8.3)!
+  for (const mx of [8.3, 4.2, 0.0, -4.2, -8.3]) {
+    const mezStep = clampToGreatHallWalkable(mx, 2.1, 'gallery', 0);
+    assert.equal(mezStep.floorLevel, 'gallery');
+    assert.ok(Math.abs(mezStep.y - HALL_GALLERY_FLOOR_Y) < 1e-4);
+    assert.ok(Math.abs(mezStep.x - mx) < 1e-4, `Mezzanine crossing must allow unobstructed walk at x=${mx}, got ${mezStep.x}`);
+  }
+  // Verify Mezzanine front balustrade stops Odysseus from stepping off into the nave at x = 0!
+  const mezEdge = clampToGreatHallWalkable(0, -1.5, 'gallery', 0);
+  assert.ok(mezEdge.z >= 1.12 - 1e-4, `Mezzanine front balustrade must clamp z >= 1.12, got ${mezEdge.z}`);
+
+  // 7. Descend the opposite Left Grand Staircase (-X) all the way back to the Main Hall floor!
+  const downLeftFlight2 = clampToGreatHallWalkable(-9.9, -4.3, 'gallery', 0);
+  assert.equal(downLeftFlight2.floorLevel, 'stairs-upper');
+  assert.equal(downLeftFlight2.stairSide, -1);
+
+  const downLeftMid = clampToGreatHallWalkable(-8.4, 2.4, 'stairs-upper', -1);
+  assert.equal(downLeftMid.floorLevel, 'stairs-lower');
+  assert.equal(downLeftMid.stairSide, -1);
+  assert.ok(Math.abs(downLeftMid.y - HALL_STAIR_MID_Y) < 1e-4);
+
+  const backToMain = clampToGreatHallWalkable(-6.2, -5.9, 'stairs-lower', -1);
+  assert.equal(backToMain.floorLevel, 'main');
+  assert.equal(backToMain.stairSide, 0);
+  assert.equal(backToMain.y, 0);
+
+  // 8. Verify stepGreatHallState keeps elevated camera safe inside the 2nd-level vaulted ceiling & floor!
+  state.floorLevel = 'gallery';
+  state.stairSide = 0;
+  state.wizardX = 0;
+  state.wizardY = HALL_GALLERY_FLOOR_Y;
+  state.wizardZ = 2.1;
+  state.targetWizardX = 0;
+  state.targetWizardZ = 2.1;
+  state.gazeYaw = 0;
+  state.targetGazeYaw = 0;
+  const mezFrame = stepGreatHallState(state, 1 / 60);
+  assert.ok(
+    mezFrame.camera.camY >= HALL_GALLERY_FLOOR_Y + 0.4 && mezFrame.camera.camY <= 13.8,
+    `Mezzanine camera height must stay comfortably above deck and below Rose Window vault, got camY=${mezFrame.camera.camY.toFixed(2)}`
+  );
+  assert.ok(
+    mezFrame.camera.camZ <= 3.35,
+    `Mezzanine camera Z must stay strictly inside the rear Rose Window wall (<= 3.35m), got camZ=${mezFrame.camera.camZ.toFixed(2)}`
+  );
+});
+
 
 
