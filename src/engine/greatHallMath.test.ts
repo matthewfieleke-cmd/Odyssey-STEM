@@ -1011,6 +1011,147 @@ test('Downhill stair camera stays above uphill steps, preserves corner head clea
   assert.equal(assistState.manualLookIdleSec, 0, 'Manual camera look must immediately pause stairwell follow-yaw assist');
 });
 
+test('Staircase entry arch has zero gable intrusion, gallery floors butt-joint without Z-fighting, and stairwell ground floor covers undercroft', () => {
+  const ENTRY_CX = -5.9;
+  const ENTRY_HALF_W = 1.16;
+  const ENTRY_SPRING_Y = 3.68;
+  const ENTRY_APEX_Y = 5.62;
+  const ENTRY_RISE = ENTRY_APEX_Y - ENTRY_SPRING_Y;
 
+  const entryArchYAtAbsDz = (absDz: number): number => {
+    if (absDz >= ENTRY_HALF_W) return ENTRY_SPRING_Y;
+    // Invert quadratic Bezier x(t) = (1-t)^2*hw + 2(1-t)t*(0.62*hw) monotonically via binary search
+    let lo = 0;
+    let hi = 1;
+    for (let it = 0; it < 20; it++) {
+      const mid = (lo + hi) * 0.5;
+      const u = 1 - mid;
+      const x = u * u * ENTRY_HALF_W + 2 * u * mid * (ENTRY_HALF_W * 0.62);
+      if (x > absDz) lo = mid;
+      else hi = mid;
+    }
+    const t = (lo + hi) * 0.5;
+    const u = 1 - t;
+    return u * u * ENTRY_SPRING_Y + 2 * u * t * (ENTRY_SPRING_Y + ENTRY_RISE * 0.72) + t * t * ENTRY_APEX_Y;
+  };
 
+  for (const lowPoly of [false, true]) {
+    // 1. Bay gallery floor must butt-joint at exact ±3.20m (`width <= 6.401m`, ZERO 4cm Z-fighting overlap!)
+    const tracery = createOrnateGothicBayTraceryGeometries(lowPoly);
+    tracery.galleryFloorGeo.computeBoundingBox();
+    const gfb = tracery.galleryFloorGeo.boundingBox!;
+    assert.ok(
+      gfb.min.x >= -3.201 && gfb.max.x <= 3.201,
+      `Gallery floor slab (lowPoly=${lowPoly}) must butt-joint cleanly at ±3.20m, got [${gfb.min.x.toFixed(3)}, ${gfb.max.x.toFixed(3)}]`
+    );
 
+    // 2. Staircase entry arch opening (`|x| in [6.9, 7.7], z around -5.9`) must have ZERO intruding gable/wall triangles!
+    const stairMez = createVestibuleStairwayAndMezzanineGeometries(lowPoly);
+    for (const [label, geo] of [
+      ['trimStoneGeo', stairMez.trimStoneGeo],
+      ['pierStoneGeo', stairMez.pierStoneGeo],
+    ] as const) {
+      const pos = geo.attributes.position;
+      const idx = geo.index;
+      const triCount = idx ? idx.count / 3 : pos.count / 3;
+      let intrudingTris = 0;
+
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx ? idx.getX(t * 3) : t * 3;
+        const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+
+        const absXMin = Math.min(Math.abs(pos.getX(i0)), Math.abs(pos.getX(i1)), Math.abs(pos.getX(i2)));
+        const absXMax = Math.max(Math.abs(pos.getX(i0)), Math.abs(pos.getX(i1)), Math.abs(pos.getX(i2)));
+        if (absXMax < 6.92 || absXMin > 7.66) continue;
+
+        const z0 = pos.getZ(i0), y0 = pos.getY(i0);
+        const z1 = pos.getZ(i1), y1 = pos.getY(i1);
+        const z2 = pos.getZ(i2), y2 = pos.getY(i2);
+
+        const samples: Array<[number, number]> = [
+          [(z0 + z1 + z2) / 3, (y0 + y1 + y2) / 3],
+          [(z0 + z1) * 0.5, (y0 + y1) * 0.5],
+          [(z1 + z2) * 0.5, (y1 + y2) * 0.5],
+          [(z2 + z0) * 0.5, (y2 + y0) * 0.5],
+        ];
+        for (const [sz, sy] of samples) {
+          const absDz = Math.abs(sz - ENTRY_CX);
+          // Clear of the carved jamb column abacus lip (`0.16m` flare at `springY`, matching portal test)
+          if (absDz < ENTRY_HALF_W - 0.16 && sy > 0.15 && sy < entryArchYAtAbsDz(absDz) - 0.06) {
+            intrudingTris++;
+            break;
+          }
+        }
+      }
+
+      assert.equal(
+        intrudingTris,
+        0,
+        `Staircase ${label} (lowPoly=${lowPoly}) must have ZERO triangles intruding inside the pointed entry arch (found ${intrudingTris})`
+      );
+    }
+
+    // 3. `lowerEndSeal` (`galleryInteriorGeo` around z = -8.20) must have ZERO coplanar faces at y = 8.40m!
+    {
+      const pos = stairMez.galleryInteriorGeo.attributes.position;
+      const idx = stairMez.galleryInteriorGeo.index;
+      const triCount = idx ? idx.count / 3 : pos.count / 3;
+      let coplanarSeamTris = 0;
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx ? idx.getX(t * 3) : t * 3;
+        const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        const y0 = pos.getY(i0), y1 = pos.getY(i1), y2 = pos.getY(i2);
+        const zMid = (pos.getZ(i0) + pos.getZ(i1) + pos.getZ(i2)) / 3;
+        const absXMid = Math.abs((pos.getX(i0) + pos.getX(i1) + pos.getX(i2)) / 3);
+        if (
+          absXMid >= 7.45 &&
+          absXMid <= 11.95 &&
+          zMid >= -8.42 &&
+          zMid <= -7.98 &&
+          Math.abs(y0 - HALL_GALLERY_FLOOR_Y) < 0.02 &&
+          Math.abs(y1 - HALL_GALLERY_FLOOR_Y) < 0.02 &&
+          Math.abs(y2 - HALL_GALLERY_FLOOR_Y) < 0.02
+        ) {
+          coplanarSeamTris++;
+        }
+      }
+      assert.equal(
+        coplanarSeamTris,
+        0,
+        `Stairwell galleryInteriorGeo (lowPoly=${lowPoly}) must have ZERO coplanar triangles at y=8.40m across z=-8.20 (found ${coplanarSeamTris})`
+      );
+    }
+
+    // 4. Ground flagstone floor must span past Z_START (-4.55m) across the entire stairwell footprint (ZERO dark void!)
+    {
+      const pos = stairMez.flagstoneFloorGeo.attributes.position;
+      let maxGroundZ = -Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getY(i) >= -0.05 && pos.getY(i) <= 0.05 && Math.abs(pos.getX(i)) >= 10.2) {
+          maxGroundZ = Math.max(maxGroundZ, pos.getZ(i));
+        }
+      }
+      assert.ok(
+        maxGroundZ >= 3.5,
+        `Stairwell ground flagstones (lowPoly=${lowPoly}) must cover the Flight 2 undercroft footprint (maxGroundZ=${maxGroundZ.toFixed(2)})`
+      );
+    }
+
+    tracery.stoneGeo.dispose();
+    tracery.warmRecessGeo.dispose();
+    tracery.filigreePanelGeo.dispose();
+    tracery.darkGalleryBackGeo.dispose();
+    tracery.galleryFloorGeo.dispose();
+    stairMez.pierStoneGeo.dispose();
+    stairMez.trimStoneGeo.dispose();
+    stairMez.foliateCapGeo.dispose();
+    stairMez.flagstoneFloorGeo.dispose();
+    stairMez.galleryInteriorGeo.dispose();
+    stairMez.brassGeo.dispose();
+    stairMez.ironGeo.dispose();
+    stairMez.waxGeo.dispose();
+    stairMez.flameGeo.dispose();
+  }
+});

@@ -28,7 +28,7 @@ export const HALL_BAY_PITCH_Z = 6.4; // True film-proportioned pier-to-pier Goth
 export const HALL_GALLERY_FLOOR_Y = 8.4; // Walkable 2nd-level flagstone promenade & rear Rose Window mezzanine height
 export const HALL_STAIR_MID_Y = 4.2; // Sunlit mid-landing turn height between Flight 1 and Flight 2
 export const HALL_STAIR_ENTRY_Z = -5.9; // Center Z of both Left & Right Entrance Vestibule Stairway entry portals
-export const HALL_STAIR_ENTRY_HALF_Z = 0.88; // Clear walk-in Z opening inside widened 2.84m entry arch (>= 0.54m jamb clearance)
+export const HALL_STAIR_ENTRY_HALF_Z = 0.72; // Clear walk-in Z opening inside pier-fitted 2.32m entry arch (>= 0.44m jamb clearance)
 export const HALL_STAIR_FLIGHT_START_Z = -4.55; // Bottom of Flight 1 (`y = 0`) and top of Flight 2 (`y = 8.40m`)
 export const HALL_STAIR_FLIGHT_END_Z = 1.75; // Top of Flight 1 (`y = 4.20m`) and bottom of Flight 2 (`y = 4.20m`)
 export const HALL_STAIR_FLIGHT1_MIN_X = 8.30; // Inner flight lane (>= 0.57m from inner handrail, >= 0.68m from nave wall!)

@@ -2675,27 +2675,24 @@ export function mountGreatHallWebglStage(
 
   const bayCentersZ = [-11.4, -17.8, -24.2, -30.6];
 
-  // Helper: build quadripartite diagonal X-groin ribs + Tierceron secondary Gothic ribs for any bay half-span
+  // Helper: build classic High-Gothic quadripartite diagonal X-groin ribs for any bay half-span
   const buildBayDiagRibs = (halfSpanZ: number): THREE.BufferGeometry[] =>
     ([-1, 1] as const).flatMap((sx) =>
-      ([-1, 1] as const).flatMap((sz) => {
+      ([-1, 1] as const).map((sz) => {
         const mainDiag = new THREE.QuadraticBezierCurve3(
           new THREE.Vector3(sx * 7.02, 13.15, sz * halfSpanZ),
           new THREE.Vector3(sx * 3.7, 17.68, sz * (halfSpanZ * 0.5)),
           new THREE.Vector3(0, 19.27, 0)
         );
-        if (fireTv.isFireTv) {
-          return [track(new THREE.TubeGeometry(mainDiag, 8, 0.145, 5, false))];
-        }
-        const tierceron = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(sx * 7.02, 13.15, sz * halfSpanZ),
-          new THREE.Vector3(sx * 3.85, 17.52, sz * (halfSpanZ * 0.68)),
-          new THREE.Vector3(0, 19.27, sz * (halfSpanZ * 0.5))
+        return track(
+          new THREE.TubeGeometry(
+            mainDiag,
+            fireTv.isFireTv ? 8 : 14,
+            0.145,
+            fireTv.isFireTv ? 5 : 6,
+            false
+          )
         );
-        return [
-          track(new THREE.TubeGeometry(mainDiag, 14, 0.145, 6, false)),
-          track(new THREE.TubeGeometry(tierceron, 12, 0.105, 6, false)),
-        ];
       })
     );
 
@@ -3251,14 +3248,12 @@ export function mountGreatHallWebglStage(
   // into ~10 static draw calls grouped by Material for silky-smooth 60-120fps & instant CPU rendering!
   batchMergeStaticGroupByMaterial(staticArchGroup, track, isSoftwareVisuals);
 
-  const NAVE_CANDLE_COUNT = fireTv.isFireTv ? 20 : 56;
-  const GALLERY_CANDLE_COUNT = fireTv.isFireTv ? 8 : 24;
-  const FLOATING_CANDLE_COUNT = NAVE_CANDLE_COUNT + GALLERY_CANDLE_COUNT;
+  // All floating mid-air candles removed — preserve ALL wrought-iron chandeliers and live flickering
+  // wall-sconce & mezzanine beeswax candle flames + synchronized warm halos!
   const SCONCE_FLAME_COUNT = liveSconceFlameAnchors.length;
-  const TOTAL_LIVE_FLAME_COUNT = FLOATING_CANDLE_COUNT + SCONCE_FLAME_COUNT;
+  const TOTAL_LIVE_FLAME_COUNT = Math.max(1, SCONCE_FLAME_COUNT);
 
-  const floatBodyGeo = track(new THREE.CylinderGeometry(0.025, 0.029, 0.45, fireTv.isFireTv ? 6 : 8));
-  // Sculpted 3D teardrop flame (`LatheGeometry`) shared by ALL floating candles & ALL wall-sconce candles (1 single draw call!)
+  // Sculpted 3D teardrop flame (`LatheGeometry`) shared by ALL wall-sconce & mezzanine beeswax candles (1 single draw call!)
   const sculptedFlameGeo = track(createSculptedTeardropFlameGeometry(fireTv.isFireTv));
   const candleHaloMat = track(
     new THREE.MeshBasicMaterial({
@@ -3272,12 +3267,7 @@ export function mountGreatHallWebglStage(
   );
   const floatHaloGeo = track(new THREE.PlaneGeometry(0.58, 0.58));
 
-  const TOTAL_HALO_COUNT = FLOATING_CANDLE_COUNT + staticHaloAnchors.length;
-  const floatingCandlesMesh = new THREE.InstancedMesh(
-    floatBodyGeo,
-    beeswaxMat,
-    FLOATING_CANDLE_COUNT
-  );
+  const TOTAL_HALO_COUNT = Math.max(1, staticHaloAnchors.length);
   const floatingFlamesMesh = new THREE.InstancedMesh(
     sculptedFlameGeo,
     liveCandleFlameMat,
@@ -3288,84 +3278,15 @@ export function mountGreatHallWebglStage(
     candleHaloMat,
     TOTAL_HALO_COUNT
   );
-  floatingCandlesMesh.frustumCulled = false;
   floatingFlamesMesh.frustumCulled = false;
   floatingHalosMesh.frustumCulled = false;
-
-  const candleAnchors: Array<{ x: number; y: number; z: number; phase: number; scale: number }> =
-    [];
-  let cSeed = 7717;
-  const cRand = () => {
-    cSeed = (Math.imul(1664525, cSeed) + 1013904223) >>> 0;
-    return cSeed / 4294967296;
-  };
-  for (let i = 0; i < NAVE_CANDLE_COUNT; i++) {
-    const lane = i % 2 === 0 ? -1 : 1;
-    const z = -6.0 - (i / NAVE_CANDLE_COUNT) * 26.6 + (cRand() - 0.5) * 1.1;
-    const minAbsX = z < -26.5 ? 2.65 : 1.15;
-    const spanX = z < -26.5 ? 2.15 : 3.45;
-    const x = lane * (minAbsX + cRand() * spanX);
-    const y = 7.4 + cRand() * 6.4;
-    const scale = 0.84 + cRand() * 0.34;
-    candleAnchors.push({ x, y, z, phase: cRand() * Math.PI * 2, scale });
-  }
-  // Floating lit candles hovering gracefully OVERHEAD inside each widened walkable 2nd-level gallery bay (`y = 10.95..12.15m`)
-  // safely above Odysseus's hat (`y = 10.25m`) while glowing visibly through the open upper arches from the nave!
-  const perGalleryCandles = fireTv.isFireTv ? 1 : 3;
-  for (const bz of bayCentersZ) {
-    for (const sideSign of [-1, 1] as const) {
-      for (let gi = 0; gi < perGalleryCandles; gi++) {
-        const zOff = perGalleryCandles === 1 ? 0 : (gi - 1) * 1.25 + (cRand() - 0.5) * 0.25;
-        const xDepth = 8.15 + (gi % 2) * 1.15 + cRand() * 0.55;
-        const gy = 10.95 + ((gi * 0.42 + cRand() * 0.55) % 1.20);
-        candleAnchors.push({
-          x: sideSign * xDepth,
-          y: gy,
-          z: bz + zOff,
-          phase: cRand() * Math.PI * 2,
-          scale: 0.86 + cRand() * 0.24,
-        });
-      }
-    }
-  }
-  scene.add(floatingCandlesMesh, floatingFlamesMesh, floatingHalosMesh);
+  scene.add(floatingFlamesMesh, floatingHalosMesh);
 
   // Map staticHaloIndex -> live sconce flicker pulse so every sconce halo breathes in lockstep with its live flame!
   const haloFlickerPulse = new Float32Array(staticHaloAnchors.length);
   haloFlickerPulse.fill(1);
 
   const updateFloatingCandles = (timeSec: number, reduced: boolean, camYaw = 0) => {
-    for (let i = 0; i < FLOATING_CANDLE_COUNT; i++) {
-      const a = candleAnchors[i];
-      const bob = reduced ? 0 : Math.sin(timeSec * 1.35 + a.phase) * 0.085;
-      _dummyObj.position.set(a.x, a.y + bob, a.z);
-      _dummyObj.rotation.set(0, 0, 0);
-      _dummyObj.scale.set(a.scale, a.scale, a.scale);
-      _dummyObj.updateMatrix();
-      floatingCandlesMesh.setMatrixAt(i, _dummyObj.matrix);
-
-      const fWave = reduced
-        ? 0
-        : Math.sin(timeSec * 8.2 + a.phase * 2.7) * 0.65 +
-          Math.sin(timeSec * 15.1 + a.phase * 4.3) * 0.35;
-      const flameSy = a.scale * 0.84 * (1.0 + fWave * 0.14);
-      const flameSx = a.scale * 0.82 * (1.0 - fWave * 0.06);
-      const swayZ = reduced ? 0 : Math.sin(timeSec * 5.4 + a.phase * 1.9) * 0.075;
-      const swayX = reduced ? 0 : Math.cos(timeSec * 4.7 + a.phase * 1.3) * 0.055;
-      _dummyObj.position.set(a.x, a.y + bob + 0.22 * a.scale, a.z);
-      _dummyObj.rotation.set(swayX, 0, swayZ);
-      _dummyObj.scale.set(flameSx, flameSy, flameSx);
-      _dummyObj.updateMatrix();
-      floatingFlamesMesh.setMatrixAt(i, _dummyObj.matrix);
-
-      const haloScale = a.scale * (0.94 + fWave * 0.12);
-      _dummyObj.position.set(a.x, a.y + bob + 0.31 * a.scale, a.z);
-      _dummyObj.rotation.set(0, camYaw, 0);
-      _dummyObj.scale.set(haloScale, haloScale, 1);
-      _dummyObj.updateMatrix();
-      floatingHalosMesh.setMatrixAt(i, _dummyObj.matrix);
-    }
-
     // Live animated wall-sconce & mezzanine candle flames (organic flicker + draft sway + synchronized warm halos!)
     for (let si = 0; si < SCONCE_FLAME_COUNT; si++) {
       const sf = liveSconceFlameAnchors[si];
@@ -3385,7 +3306,7 @@ export function mountGreatHallWebglStage(
       _dummyObj.rotation.set(swayX, 0, swayZ);
       _dummyObj.scale.set(flameSx, flameSy, flameSx);
       _dummyObj.updateMatrix();
-      floatingFlamesMesh.setMatrixAt(FLOATING_CANDLE_COUNT + si, _dummyObj.matrix);
+      floatingFlamesMesh.setMatrixAt(si, _dummyObj.matrix);
 
       haloFlickerPulse[sf.haloIndex] = 0.95 + fWave * 0.14;
     }
@@ -3397,9 +3318,8 @@ export function mountGreatHallWebglStage(
       _dummyObj.rotation.set(0, camYaw, 0);
       _dummyObj.scale.set(sh.sx * pulse, sh.sy * pulse, 1);
       _dummyObj.updateMatrix();
-      floatingHalosMesh.setMatrixAt(FLOATING_CANDLE_COUNT + s, _dummyObj.matrix);
+      floatingHalosMesh.setMatrixAt(s, _dummyObj.matrix);
     }
-    floatingCandlesMesh.instanceMatrix.needsUpdate = true;
     floatingFlamesMesh.instanceMatrix.needsUpdate = true;
     floatingHalosMesh.instanceMatrix.needsUpdate = true;
   };
