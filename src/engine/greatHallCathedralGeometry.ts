@@ -603,6 +603,14 @@ export function createInnerPortalGoldRimGeometry(
 }
 
 /**
+ * Canonical cathedral ashlar texture scale (`12` horizontal courses per `3.6m × 3.6m` tile = `0.30m` courses)
+ * used across 1:1 `repeat(1, 1)` stonework materials so every wall, arch reveal, jamb, soffit, handrail,
+ * cornice, and balustrade shares true architectural stone block proportions with zero stretching.
+ */
+export const STONE_TILES_PER_METER = 1 / 3.6;
+export const FLAGSTONE_TILES_PER_METER = 0.36;
+
+/**
  * Helper: rescales `ShapeGeometry` / `ExtrudeGeometry` world-meter UVs into natural cathedral stone UVs.
  */
 function scaleShapeGeometryUvs(geo: THREE.BufferGeometry, scaleX = 0.24, scaleY = 0.24): THREE.BufferGeometry {
@@ -613,6 +621,425 @@ function scaleShapeGeometryUvs(geo: THREE.BufferGeometry, scaleX = 0.24, scaleY 
     }
     uv.needsUpdate = true;
   }
+  return geo;
+}
+
+/**
+ * Reverses triangle winding safely on both indexed and non-indexed geometries while keeping `position`,
+ * `uv`, and `normal` attributes strictly synchronized (preventing twisted/chevron texture seams after mirroring).
+ */
+export function flipTriangleWinding(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const idx = geo.index;
+  if (idx) {
+    for (let i = 0; i < idx.count; i += 3) {
+      const b = idx.getX(i + 1);
+      idx.setX(i + 1, idx.getX(i + 2));
+      idx.setX(i + 2, b);
+    }
+    idx.needsUpdate = true;
+  } else {
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    const norm = geo.attributes.normal;
+    if (pos) {
+      for (let i = 0; i < pos.count; i += 3) {
+        const x1 = pos.getX(i + 1);
+        const y1 = pos.getY(i + 1);
+        const z1 = pos.getZ(i + 1);
+        pos.setXYZ(i + 1, pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2));
+        pos.setXYZ(i + 2, x1, y1, z1);
+        if (uv) {
+          const u1 = uv.getX(i + 1);
+          const v1 = uv.getY(i + 1);
+          uv.setXY(i + 1, uv.getX(i + 2), uv.getY(i + 2));
+          uv.setXY(i + 2, u1, v1);
+        }
+        if (norm) {
+          const nx1 = norm.getX(i + 1);
+          const ny1 = norm.getY(i + 1);
+          const nz1 = norm.getZ(i + 1);
+          norm.setXYZ(i + 1, norm.getX(i + 2), norm.getY(i + 2), norm.getZ(i + 2));
+          norm.setXYZ(i + 2, nx1, ny1, nz1);
+        }
+      }
+      pos.needsUpdate = true;
+      if (uv) uv.needsUpdate = true;
+      if (norm) norm.needsUpdate = true;
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Applies true real-world meter UVs to all 6 faces of an unrotated `THREE.BoxGeometry` BEFORE any
+ * rotation or translation, eliminating stretched/squashed stonework on long handrails, sloped soffits,
+ * beams, sills, risers, dais steps, and bulkhead walls.
+ */
+export function applyMetricBoxUvs(
+  box: THREE.BoxGeometry,
+  tilesPerMeter = STONE_TILES_PER_METER
+): THREE.BoxGeometry {
+  const uv = box.attributes.uv;
+  if (!uv || uv.count < 24) return box;
+  const { width, height, depth } = box.parameters;
+  // Standard Three.js BoxGeometry face order: +X(d×h), -X(d×h), +Y(w×d), -Y(w×d), +Z(w×h), -Z(w×h)
+  const faceScales: ReadonlyArray<readonly [number, number]> = [
+    [depth * tilesPerMeter, height * tilesPerMeter],
+    [depth * tilesPerMeter, height * tilesPerMeter],
+    [width * tilesPerMeter, depth * tilesPerMeter],
+    [width * tilesPerMeter, depth * tilesPerMeter],
+    [width * tilesPerMeter, height * tilesPerMeter],
+    [width * tilesPerMeter, height * tilesPerMeter],
+  ];
+  const vertsPerFace = Math.floor(uv.count / 6);
+  for (let f = 0; f < 6; f++) {
+    const [su, sv] = faceScales[f];
+    const start = f * vertsPerFace;
+    const end = f === 5 ? uv.count : start + vertsPerFace;
+    for (let i = start; i < end; i++) {
+      uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+    }
+  }
+  uv.needsUpdate = true;
+  return box;
+}
+
+/**
+ * Applies true real-world meter UVs around the circumference and height of a `THREE.CylinderGeometry`.
+ */
+export function applyMetricCylinderUvs(
+  cyl: THREE.CylinderGeometry,
+  tilesPerMeter = STONE_TILES_PER_METER
+): THREE.CylinderGeometry {
+  const pos = cyl.attributes.position;
+  const norm = cyl.attributes.normal;
+  const uv = cyl.attributes.uv;
+  if (!pos || !uv) return cyl;
+  const avgR = Math.max(0.04, (cyl.parameters.radiusTop + cyl.parameters.radiusBottom) * 0.5);
+  const su = Math.max(0.25, 2 * Math.PI * avgR * tilesPerMeter);
+  const sv = Math.max(0.12, cyl.parameters.height * tilesPerMeter);
+  for (let i = 0; i < uv.count; i++) {
+    if (norm && Math.abs(norm.getY(i)) > 0.75) {
+      uv.setXY(i, pos.getX(i) * tilesPerMeter, pos.getZ(i) * tilesPerMeter);
+    } else {
+      uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+    }
+  }
+  uv.needsUpdate = true;
+  return cyl;
+}
+
+/**
+ * Applies true real-world meter UVs along the length/ring and circumference of a `TubeGeometry` or `TorusGeometry`.
+ */
+export function applyMetricTubeUvs<T extends THREE.BufferGeometry>(
+  tube: T,
+  lengthM: number,
+  radiusM: number,
+  tilesPerMeter = STONE_TILES_PER_METER
+): T {
+  const uv = tube.attributes.uv;
+  if (!uv) return tube;
+  const su = Math.max(0.25, lengthM * tilesPerMeter);
+  const sv = Math.max(0.18, 2 * Math.PI * Math.max(0.03, radiusM) * tilesPerMeter);
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+  }
+  uv.needsUpdate = true;
+  return tube;
+}
+
+/**
+ * Projects clean cardinal world-space stone UVs per triangle on extruded / arbitrary architectural masonry
+ * (`ExtrudeGeometry`, `ShapeGeometry`, arch reveals, window embrasures, pierced balustrades, gables, ramps,
+ * and spandrels). Eliminates Three.js `ExtrudeGeometry` side-wall stretching and left/right mirror seams so
+ * ashlar stone courses wrap cleanly around every doorway jamb, arch intrados, and cutout reveal!
+ */
+export function applyCardinalBoxStoneUvs(
+  geo: THREE.BufferGeometry,
+  tilesPerMeter = STONE_TILES_PER_METER
+): THREE.BufferGeometry {
+  const target = geo.index ? geo.toNonIndexed() : geo;
+  if (target !== geo) {
+    geo.dispose();
+  }
+  const pos = target.attributes.position;
+  if (!pos) return target;
+  const uvs = new Float32Array(pos.count * 2);
+
+  for (let i = 0; i < pos.count; i += 3) {
+    const x0 = pos.getX(i);
+    const y0 = pos.getY(i);
+    const z0 = pos.getZ(i);
+    const x1 = pos.getX(i + 1);
+    const y1 = pos.getY(i + 1);
+    const z1 = pos.getZ(i + 1);
+    const x2 = pos.getX(i + 2);
+    const y2 = pos.getY(i + 2);
+    const z2 = pos.getZ(i + 2);
+
+    const e1x = x1 - x0;
+    const e1y = y1 - y0;
+    const e1z = z1 - z0;
+    const e2x = x2 - x0;
+    const e2y = y2 - y0;
+    const e2z = z2 - z0;
+
+    const nx = e1y * e2z - e1z * e2y;
+    const ny = e1z * e2x - e1x * e2z;
+    const nz = e1x * e2y - e1y * e2x;
+
+    const ax = Math.abs(nx);
+    // Slight vertical preference (`0.90`) keeps curved arch haunches horizontally coursed until near the soffit crown
+    const ay = Math.abs(ny) * 0.90;
+    const az = Math.abs(nz);
+
+    if (ay >= ax && ay >= az) {
+      uvs[i * 2] = x0 * tilesPerMeter;
+      uvs[i * 2 + 1] = z0 * tilesPerMeter;
+      uvs[(i + 1) * 2] = x1 * tilesPerMeter;
+      uvs[(i + 1) * 2 + 1] = z1 * tilesPerMeter;
+      uvs[(i + 2) * 2] = x2 * tilesPerMeter;
+      uvs[(i + 2) * 2 + 1] = z2 * tilesPerMeter;
+    } else if (ax >= az) {
+      uvs[i * 2] = z0 * tilesPerMeter;
+      uvs[i * 2 + 1] = y0 * tilesPerMeter;
+      uvs[(i + 1) * 2] = z1 * tilesPerMeter;
+      uvs[(i + 1) * 2 + 1] = y1 * tilesPerMeter;
+      uvs[(i + 2) * 2] = z2 * tilesPerMeter;
+      uvs[(i + 2) * 2 + 1] = y2 * tilesPerMeter;
+    } else {
+      uvs[i * 2] = x0 * tilesPerMeter;
+      uvs[i * 2 + 1] = y0 * tilesPerMeter;
+      uvs[(i + 1) * 2] = x1 * tilesPerMeter;
+      uvs[(i + 1) * 2 + 1] = y1 * tilesPerMeter;
+      uvs[(i + 2) * 2] = x2 * tilesPerMeter;
+      uvs[(i + 2) * 2 + 1] = y2 * tilesPerMeter;
+    }
+  }
+
+  target.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  target.computeVertexNormals();
+  return target;
+}
+
+/**
+ * Builds a solid 3D sculpted centuries-worn monolithic limestone stair tread spanning
+ * `x in [minX .. maxX]`, `z` from overhanging bullnose `zFront` back to `zBack`, at nominal height `topY`.
+ * Physically hollows the central walking lane downward (`~2.4–3.0cm` concave trough) and softens the center
+ * front nosing while preserving sharp unworn stone corners at both wall/balustrade edges.
+ */
+function buildWornStoneStepGeometry(opts: {
+  minX: number;
+  maxX: number;
+  topY: number;
+  thickness: number;
+  zFront: number;
+  zBack: number;
+  stepIndex: number;
+  stepCount: number;
+  flightSeed: number;
+  lowPoly: boolean;
+}): THREE.BufferGeometry {
+  const {
+    minX,
+    maxX,
+    topY,
+    thickness,
+    zFront,
+    zBack,
+    stepIndex,
+    stepCount,
+    flightSeed,
+    lowPoly,
+  } = opts;
+
+  const nx = lowPoly ? 10 : 18;
+  const nz = lowPoly ? 3 : 6;
+  const frontDirZ = zBack >= zFront ? -1 : 1; // Outward direction of the front bullnose lip
+  const width = maxX - minX;
+
+  // Deterministic subtle organic variation per step (so 21 consecutive steps never look rubber-stamped)
+  const h1 = Math.abs(Math.sin((stepIndex + 1) * 12.9898 + flightSeed * 78.233) * 43758.5453) % 1;
+  const h2 = Math.abs(Math.sin((stepIndex + 1) * 39.346 + flightSeed * 19.17) * 24634.6345) % 1;
+  const isTopStep = stepIndex === stepCount - 1;
+  const isBottomStep = stepIndex === 0;
+  const flightTaper = isTopStep ? 0.72 : isBottomStep ? 0.92 : 1.0 + 0.08 * Math.sin((stepIndex / stepCount) * Math.PI);
+  const maxDipM = 0.027 * (0.86 + 0.28 * h1) * flightTaper;
+  const centerShift = (h2 - 0.5) * 0.065;
+
+  // Pick one of 4 stacked limestone bands in the worn-stair PBR atlas (`flipY = true` UV orientation)
+  const bandIdx = (stepIndex + Math.abs(flightSeed)) % 4;
+  const flipU = ((stepIndex + Math.abs(flightSeed)) & 1) === 1;
+  const vFront = 1 - (bandIdx + 1) * 0.25 + 0.007;
+  const vBack = 1 - bandIdx * 0.25 - 0.007;
+  const mapU = (uFrac: number) => 0.01 + 0.98 * (flipU ? 1 - uFrac : uFrac);
+  const mapV = (tDepth: number) => vFront + (vBack - vFront) * tDepth;
+
+  const evalWearX = (uFrac: number): number => {
+    const s = uFrac * 2 - 1; // [-1, +1] across stair width
+    const edgeFade = Math.max(0, 1 - Math.pow(Math.abs(s), 4));
+    return Math.exp(-Math.pow((s - centerShift) / 0.50, 2) * 1.85) * edgeFade;
+  };
+  const evalWearZ = (tDepth: number): number => {
+    // Deepest concave hollow just behind the worn bullnose lip (`t ~ 0.18..0.42`), tapering to 0 at rear riser
+    const frontRound = 0.48 + 0.52 * Math.sin(Math.min(1, tDepth * 3.1) * Math.PI * 0.5);
+    return Math.pow(Math.max(0, 1 - tDepth), 0.74) * frontRound;
+  };
+  const evalTopY = (uFrac: number, tDepth: number): number =>
+    topY - maxDipM * evalWearX(uFrac) * evalWearZ(tDepth);
+
+  const botY = topY - thickness;
+  const dzSpan = zBack - zFront;
+  const evalTopNormal = (uFrac: number, tDepth: number): [number, number, number] => {
+    const du = 0.012;
+    const dt = 0.015;
+    const uA = Math.max(0, uFrac - du);
+    const uB = Math.min(1, uFrac + du);
+    const tA = Math.max(0, tDepth - dt);
+    const tB = Math.min(1, tDepth + dt);
+    const dyDx = (evalTopY(uB, tDepth) - evalTopY(uA, tDepth)) / Math.max(1e-4, width * (uB - uA));
+    const dyDz = (evalTopY(uFrac, tB) - evalTopY(uFrac, tA)) / (dzSpan * (tB - tA));
+    const nxv = -dyDx;
+    const nyv = 1.0;
+    const nzv = -dyDz;
+    const len = Math.hypot(nxv, nyv, nzv) || 1;
+    return [nxv / len, nyv / len, nzv / len];
+  };
+
+  const pos: number[] = [];
+  const norm: number[] = [];
+  const uv: number[] = [];
+
+  type StepVert = [number, number, number, number, number, number, number, number]; // x,y,z, nx,ny,nz, u,v
+  const pushTri = (a: StepVert, b: StepVert, c: StepVert) => {
+    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    norm.push(a[3], a[4], a[5], b[3], b[4], b[5], c[3], c[4], c[5]);
+    uv.push(a[6], a[7], b[6], b[7], c[6], c[7]);
+  };
+
+  const pushQuad = (
+    p00: StepVert,
+    p10: StepVert,
+    p11: StepVert,
+    p01: StepVert,
+    invertWinding: boolean
+  ) => {
+    if (invertWinding) {
+      pushTri(p00, p11, p10);
+      pushTri(p00, p01, p11);
+    } else {
+      pushTri(p00, p10, p11);
+      pushTri(p00, p11, p01);
+    }
+  };
+
+  const invertTop = zBack > zFront;
+
+  // 1. Sculpted 3D concave worn top tread grid with silky smooth analytic surface normals
+  for (let iz = 0; iz < nz; iz++) {
+    const t0 = iz / nz;
+    const t1 = (iz + 1) / nz;
+    const z0 = zFront + dzSpan * t0;
+    const z1 = zFront + dzSpan * t1;
+    const v0 = mapV(t0);
+    const v1 = mapV(t1);
+    for (let ix = 0; ix < nx; ix++) {
+      const u0 = ix / nx;
+      const u1 = (ix + 1) / nx;
+      const x0 = minX + width * u0;
+      const x1 = minX + width * u1;
+      const mu0 = mapU(u0);
+      const mu1 = mapU(u1);
+      const n00 = evalTopNormal(u0, t0);
+      const n10 = evalTopNormal(u1, t0);
+      const n11 = evalTopNormal(u1, t1);
+      const n01 = evalTopNormal(u0, t1);
+      pushQuad(
+        [x0, evalTopY(u0, t0), z0, n00[0], n00[1], n00[2], mu0, v0],
+        [x1, evalTopY(u1, t0), z0, n10[0], n10[1], n10[2], mu1, v0],
+        [x1, evalTopY(u1, t1), z1, n11[0], n11[1], n11[2], mu1, v1],
+        [x0, evalTopY(u0, t1), z1, n01[0], n01[1], n01[2], mu0, v1],
+        invertTop
+      );
+    }
+  }
+
+  // 2. Softly rounded bullnose front nosing lip (smooth curved normals dipping in the center with the wear trough!)
+  const noseRows: Array<{ yFrac: number; zBulge: number; vOff: number; ny: number; nz: number }> = [
+    { yFrac: 0.0, zBulge: 0.0, vOff: 0.026, ny: 0.72, nz: frontDirZ * 0.69 },
+    { yFrac: 0.36, zBulge: 0.011, vOff: 0.018, ny: 0.24, nz: frontDirZ * 0.97 },
+    { yFrac: 0.74, zBulge: 0.007, vOff: 0.008, ny: -0.24, nz: frontDirZ * 0.97 },
+    { yFrac: 1.0, zBulge: 0.0, vOff: 0.001, ny: -0.72, nz: frontDirZ * 0.69 },
+  ];
+  const invertNose = frontDirZ > 0;
+  for (let r = 0; r < noseRows.length - 1; r++) {
+    const r0 = noseRows[r];
+    const r1 = noseRows[r + 1];
+    for (let ix = 0; ix < nx; ix++) {
+      const u0 = ix / nx;
+      const u1 = (ix + 1) / nx;
+      const x0 = minX + width * u0;
+      const x1 = minX + width * u1;
+      const mu0 = mapU(u0);
+      const mu1 = mapU(u1);
+      const wx0 = evalWearX(u0);
+      const wx1 = evalWearX(u1);
+      const ty0 = evalTopY(u0, 0);
+      const ty1 = evalTopY(u1, 0);
+      const y00 = ty0 - (ty0 - botY) * r0.yFrac;
+      const y10 = ty1 - (ty1 - botY) * r0.yFrac;
+      const y01 = ty0 - (ty0 - botY) * r1.yFrac;
+      const y11 = ty1 - (ty1 - botY) * r1.yFrac;
+      const z00 = zFront + frontDirZ * r0.zBulge * (1 - 0.30 * wx0);
+      const z10 = zFront + frontDirZ * r0.zBulge * (1 - 0.30 * wx1);
+      const z01 = zFront + frontDirZ * r1.zBulge * (1 - 0.30 * wx0);
+      const z11 = zFront + frontDirZ * r1.zBulge * (1 - 0.30 * wx1);
+      pushQuad(
+        [x0, y00, z00, 0, r0.ny, r0.nz, mu0, vFront + r0.vOff],
+        [x1, y10, z10, 0, r0.ny, r0.nz, mu1, vFront + r0.vOff],
+        [x1, y11, z11, 0, r1.ny, r1.nz, mu1, vFront + r1.vOff],
+        [x0, y01, z01, 0, r1.ny, r1.nz, mu0, vFront + r1.vOff],
+        invertNose
+      );
+    }
+  }
+
+  // 3. Clean underside, rear, and left/right side caps so the slab is watertight from every view angle
+  pushQuad(
+    [minX, botY, zFront, 0, -1, 0, mapU(0), vFront],
+    [maxX, botY, zFront, 0, -1, 0, mapU(1), vFront],
+    [maxX, botY, zBack, 0, -1, 0, mapU(1), vBack],
+    [minX, botY, zBack, 0, -1, 0, mapU(0), vBack],
+    !invertTop
+  );
+  pushQuad(
+    [minX, topY, zBack, 0, 0, -frontDirZ, mapU(0), vBack],
+    [maxX, topY, zBack, 0, 0, -frontDirZ, mapU(1), vBack],
+    [maxX, botY, zBack, 0, 0, -frontDirZ, mapU(1), vBack - 0.02],
+    [minX, botY, zBack, 0, 0, -frontDirZ, mapU(0), vBack - 0.02],
+    !invertNose
+  );
+  pushQuad(
+    [minX, topY, zFront, -1, 0, 0, mapU(0), vFront],
+    [minX, topY, zBack, -1, 0, 0, mapU(0), vBack],
+    [minX, botY, zBack, -1, 0, 0, mapU(0.05), vBack],
+    [minX, botY, zFront, -1, 0, 0, mapU(0.05), vFront],
+    zBack > zFront
+  );
+  pushQuad(
+    [maxX, topY, zFront, 1, 0, 0, mapU(1), vFront],
+    [maxX, topY, zBack, 1, 0, 0, mapU(1), vBack],
+    [maxX, botY, zBack, 1, 0, 0, mapU(0.95), vBack],
+    [maxX, botY, zFront, 1, 0, 0, mapU(0.95), vFront],
+    zBack < zFront
+  );
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   return geo;
 }
 
@@ -1015,7 +1442,7 @@ export function createExtrudedGothicBalustradeGeometry(opts: {
     panelShape.holes.push(buildCuspedTrefoilPath(cx, holeHalfW, holeBaseY, holeSpringY, holeApexY));
   }
 
-  const slabGeo = scaleShapeGeometryUvs(
+  const slabGeo = applyCardinalBoxStoneUvs(
     new THREE.ExtrudeGeometry(panelShape, {
       depth,
       bevelEnabled: !lowPoly,
@@ -1025,15 +1452,14 @@ export function createExtrudedGothicBalustradeGeometry(opts: {
       bevelThickness: 0.015,
       curveSegments: lowPoly ? 5 : 10,
     }),
-    0.34,
-    0.34
+    STONE_TILES_PER_METER
   );
   slabGeo.translate(0, 0, zCenter - depth * 0.5);
   parts.push(slabGeo);
 
-  const topCoping = new THREE.BoxGeometry(width + 0.06, 0.10, depth + 0.12);
+  const topCoping = applyMetricBoxUvs(new THREE.BoxGeometry(width + 0.06, 0.10, depth + 0.12));
   topCoping.translate(0, baseY + height - 0.05, zCenter);
-  const basePlinth = new THREE.BoxGeometry(width + 0.04, 0.09, depth + 0.08);
+  const basePlinth = applyMetricBoxUvs(new THREE.BoxGeometry(width + 0.04, 0.09, depth + 0.08));
   basePlinth.translate(0, baseY + 0.045, zCenter);
   parts.push(topCoping, basePlinth);
 
@@ -1099,7 +1525,7 @@ function createSlopedGothicStairBalustradeGeometry(opts: {
     shape.holes.push(buildCuspedTrefoilPath(cx, holeHalfW, hBot, hSpring, hTop, slopeDelta));
   }
 
-  const slabGeo = scaleShapeGeometryUvs(
+  const slabGeo = applyCardinalBoxStoneUvs(
     new THREE.ExtrudeGeometry(shape, {
       depth,
       bevelEnabled: !lowPoly,
@@ -1109,8 +1535,7 @@ function createSlopedGothicStairBalustradeGeometry(opts: {
       bevelThickness: 0.014,
       curveSegments: lowPoly ? 4 : 8,
     }),
-    0.34,
-    0.34
+    STONE_TILES_PER_METER
   );
   slabGeo.translate(0, 0, zCenter - depth * 0.5);
   parts.push(slabGeo);
@@ -1119,7 +1544,7 @@ function createSlopedGothicStairBalustradeGeometry(opts: {
   const dy = yAtMax - yAtMin;
   const railLen = Math.hypot(dx, dy) + 0.12;
   const railAngle = Math.atan2(dy, dx);
-  const rail = new THREE.BoxGeometry(railLen, 0.10, depth + 0.11);
+  const rail = applyMetricBoxUvs(new THREE.BoxGeometry(railLen, 0.10, depth + 0.11));
   rail.rotateZ(railAngle);
   rail.translate((xMin + xMax) * 0.5, (yAtMin + yAtMax) * 0.5 + height - 0.04, zCenter);
   parts.push(rail);
@@ -1209,7 +1634,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
     }
     shape.closePath();
 
-    const geo = scaleShapeGeometryUvs(
+    const geo = applyCardinalBoxStoneUvs(
       new THREE.ExtrudeGeometry(shape, {
         depth,
         bevelEnabled: !lowPoly,
@@ -1219,8 +1644,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
         bevelThickness: bevel,
         curveSegments: lowPoly ? 6 : 12,
       }),
-      0.30,
-      0.30
+      STONE_TILES_PER_METER
     );
     geo.translate(0, 0, zStart);
     return geo;
@@ -1240,17 +1664,17 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
     const shaftTop = 4.02;
     const jambH = shaftTop - shaftBot;
 
-    const jambShaft = new THREE.CylinderGeometry(jambR * 0.96, jambR, jambH, shaftRadialSegs);
+    const jambShaft = applyMetricCylinderUvs(new THREE.CylinderGeometry(jambR * 0.96, jambR, jambH, shaftRadialSegs));
     jambShaft.translate(jx, shaftBot + jambH * 0.5, 0.14);
     stoneParts.push(jambShaft);
 
-    const plinth = new THREE.CylinderGeometry(jambR * 1.56, jambR * 1.62, 0.34, 8);
+    const plinth = applyMetricCylinderUvs(new THREE.CylinderGeometry(jambR * 1.56, jambR * 1.62, 0.34, 8));
     plinth.translate(jx, 0.17, 0.14);
-    const torusLow = new THREE.CylinderGeometry(jambR * 1.44, jambR * 1.52, 0.22, 8);
+    const torusLow = applyMetricCylinderUvs(new THREE.CylinderGeometry(jambR * 1.44, jambR * 1.52, 0.22, 8));
     torusLow.translate(jx, 0.45, 0.14);
-    const scotia = new THREE.CylinderGeometry(jambR * 1.16, jambR * 1.38, 0.18, 8);
+    const scotia = applyMetricCylinderUvs(new THREE.CylinderGeometry(jambR * 1.16, jambR * 1.38, 0.18, 8));
     scotia.translate(jx, 0.65, 0.14);
-    const torusTop = new THREE.CylinderGeometry(jambR * 1.04, jambR * 1.24, 0.15, 8);
+    const torusTop = applyMetricCylinderUvs(new THREE.CylinderGeometry(jambR * 1.04, jambR * 1.24, 0.15, 8));
     torusTop.translate(jx, 0.81, 0.14);
     stoneParts.push(plinth, torusLow, scotia, torusTop);
 
@@ -1365,7 +1789,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       }
     }
 
-    const gableGeo = scaleShapeGeometryUvs(
+    const gableGeo = applyCardinalBoxStoneUvs(
       new THREE.ExtrudeGeometry(gableShape, {
         depth: 0.17,
         bevelEnabled: !lowPoly,
@@ -1375,8 +1799,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
         bevelThickness: 0.020,
         curveSegments: lowPoly ? 5 : 10,
       }),
-      0.30,
-      0.30
+      STONE_TILES_PER_METER
     );
     gableGeo.translate(0, 0, 0.08);
     stoneParts.push(gableGeo);
@@ -1409,7 +1832,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       tympBackShape.lineTo(-xIn, yTop);
     }
     tympBackShape.closePath();
-    const tympBackGeo = scaleShapeGeometryUvs(new THREE.ShapeGeometry(tympBackShape, 8), 0.28, 0.28);
+    const tympBackGeo = applyCardinalBoxStoneUvs(new THREE.ShapeGeometry(tympBackShape, 8), STONE_TILES_PER_METER);
     tympBackGeo.translate(0, 0, 0.055);
     warmRecessParts.push(tympBackGeo);
   }
@@ -1423,7 +1846,13 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       new THREE.Vector3(sx * 0.94, 8.38, 0.26),
       new THREE.Vector3(0, gableApexY + 0.08, 0.26)
     );
-    stoneParts.push(new THREE.TubeGeometry(copingCurve, lowPoly ? 10 : 22, 0.082, lowPoly ? 5 : 8, false));
+    stoneParts.push(
+      applyMetricTubeUvs(
+        new THREE.TubeGeometry(copingCurve, lowPoly ? 10 : 22, 0.082, lowPoly ? 5 : 8, false),
+        copingCurve.getLength(),
+        0.082
+      )
+    );
 
     const crocketFracs = lowPoly ? [0.22, 0.54, 0.82] : [0.16, 0.30, 0.44, 0.58, 0.72, 0.86];
     for (const cf of crocketFracs) {
@@ -1433,17 +1862,11 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       const leaf = crocketPrototype.clone();
       if (sx === -1) {
         leaf.scale(-1, 1, 1);
-        const posAttr = leaf.attributes.position;
-        for (let vi = 0; vi < posAttr.count; vi += 3) {
-          const x1 = posAttr.getX(vi + 1), y1 = posAttr.getY(vi + 1), z1 = posAttr.getZ(vi + 1);
-          posAttr.setXYZ(vi + 1, posAttr.getX(vi + 2), posAttr.getY(vi + 2), posAttr.getZ(vi + 2));
-          posAttr.setXYZ(vi + 2, x1, y1, z1);
-        }
-        leaf.computeVertexNormals();
+        flipTriangleWinding(leaf);
       }
       leaf.rotateZ(sx === 1 ? slopeAng - 0.82 : -(slopeAng - 0.82));
       leaf.translate(pt.x, pt.y + 0.03, 0.26);
-      stoneParts.push(leaf);
+      stoneParts.push(applyCardinalBoxStoneUvs(leaf, STONE_TILES_PER_METER));
     }
   }
   crocketPrototype.dispose();
@@ -1486,7 +1909,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       spShape.holes.push(buildCuspedTrefoilPath(sx * sl.absCx, sl.hw, safeBotY, springY, sl.topY));
     }
 
-    const spGeo = scaleShapeGeometryUvs(
+    const spGeo = applyCardinalBoxStoneUvs(
       new THREE.ExtrudeGeometry(spShape, {
         depth: 0.14,
         bevelEnabled: !lowPoly,
@@ -1496,8 +1919,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
         bevelThickness: 0.016,
         curveSegments: lowPoly ? 5 : 9,
       }),
-      0.30,
-      0.30
+      STONE_TILES_PER_METER
     );
     spGeo.translate(0, 0, 0.05);
     stoneParts.push(spGeo);
@@ -1520,7 +1942,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       spBackShape.lineTo(-xStart - 0.04, 8.34);
     }
     spBackShape.closePath();
-    const spBackGeo = scaleShapeGeometryUvs(new THREE.ShapeGeometry(spBackShape, 6), 0.28, 0.28);
+    const spBackGeo = applyCardinalBoxStoneUvs(new THREE.ShapeGeometry(spBackShape, 6), STONE_TILES_PER_METER);
     spBackGeo.translate(0, 0, 0.035);
     warmRecessParts.push(spBackGeo);
   }
@@ -1529,11 +1951,11 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
   for (const sx of [-1, 1] as const) {
     const sillSpan = bayHalfW - 0.62;
     const sillCx = sx * (0.62 + sillSpan * 0.5);
-    const gallerySill = new THREE.BoxGeometry(sillSpan, 0.16, 0.28);
+    const gallerySill = applyMetricBoxUvs(new THREE.BoxGeometry(sillSpan, 0.16, 0.28));
     gallerySill.translate(sillCx, CATHEDRAL_GALLERY_FLOOR_Y - 0.02, 0.12);
     stoneParts.push(gallerySill);
   }
-  const upperClerestorySill = new THREE.BoxGeometry(bayHalfW * 2, 0.16, 0.24);
+  const upperClerestorySill = applyMetricBoxUvs(new THREE.BoxGeometry(bayHalfW * 2, 0.16, 0.24));
   upperClerestorySill.translate(0, 13.24, 0.11);
   stoneParts.push(upperClerestorySill);
 
@@ -1557,7 +1979,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       buildBevelledArchRingGeo(goHalfW, galOp.apexY + 0.04, goHalfW + 0.22, galOp.apexY + 0.26, galOp.springY, 0.22, -0.02, 0.020)
     );
     for (const sx of [-1, 1] as const) {
-      const jamb = new THREE.CylinderGeometry(0.095, 0.102, shaftH, shaftRadialSegs);
+      const jamb = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.095, 0.102, shaftH, shaftRadialSegs));
       jamb.translate(sx * (goHalfW + 0.08), galOp.baseY + shaftH * 0.5, 0.11);
       stoneParts.push(jamb);
       pushFoliateGothicBellCapital(
@@ -1585,12 +2007,10 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
   const galHalfSpanX = bayHalfW;
 
   {
-    const galFloorTop = new THREE.BoxGeometry(galHalfSpanX * 2, 0.18, galDepth);
-    const fUv = galFloorTop.attributes.uv;
-    for (let i = 0; i < fUv.count; i++) {
-      fUv.setXY(i, fUv.getX(i) * 1.6, fUv.getY(i) * 1.35);
-    }
-    fUv.needsUpdate = true;
+    const galFloorTop = applyMetricBoxUvs(
+      new THREE.BoxGeometry(galHalfSpanX * 2, 0.18, galDepth),
+      FLAGSTONE_TILES_PER_METER
+    );
     galFloorTop.translate(0, CATHEDRAL_GALLERY_FLOOR_Y - 0.09, galMidZ);
     galleryFloorParts.push(galFloorTop);
   }
@@ -1616,14 +2036,14 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
     const vUv: number[] = [];
     const xL = -galHalfSpanX;
     const xR = galHalfSpanX;
-    const uSpan = (xR - xL) * 0.24;
+    const uSpan = (xR - xL) * STONE_TILES_PER_METER;
     let arcAcc = 0;
     for (let pi = 0; pi < totalProfilePts - 1; pi++) {
       const [y0, z0] = profileYZ[pi];
       const [y1, z1] = profileYZ[pi + 1];
       const segLen = Math.hypot(y1 - y0, z1 - z0);
-      const v0 = arcAcc * 0.26;
-      const v1 = (arcAcc + segLen) * 0.26;
+      const v0 = arcAcc * STONE_TILES_PER_METER;
+      const v1 = (arcAcc + segLen) * STONE_TILES_PER_METER;
       arcAcc += segLen;
 
       vPos.push(xL, y0, z0, xR, y0, z0, xR, y1, z1);
@@ -1641,12 +2061,12 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
 
   // Quadripartite Diagonal X-Vault Stone Ribs, Ridge Rib, Central Boss & Wall Corbels inside EVERY 2nd-Level Bay!
   {
-    const gRidge = new THREE.CylinderGeometry(0.065, 0.065, bayHalfW * 2, lowPoly ? 5 : 7);
+    const gRidge = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.065, 0.065, bayHalfW * 2, lowPoly ? 5 : 7));
     gRidge.rotateZ(Math.PI * 0.5);
     gRidge.translate(0, 13.28, galMidZ);
     stoneParts.push(gRidge);
 
-    const gBoss = new THREE.CylinderGeometry(0.20, 0.18, 0.10, 8);
+    const gBoss = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.20, 0.18, 0.10, 8));
     gBoss.translate(0, 13.26, galMidZ);
     stoneParts.push(gBoss);
 
@@ -1659,10 +2079,16 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
           new THREE.Vector3(sx * (bayHalfW * 0.48), 13.18, (cornerZ + galMidZ) * 0.5),
           new THREE.Vector3(0, 13.28, galMidZ)
         );
-        stoneParts.push(new THREE.TubeGeometry(diagCurve, lowPoly ? 6 : 12, 0.072, lowPoly ? 4 : 6, false));
+        stoneParts.push(
+          applyMetricTubeUvs(
+            new THREE.TubeGeometry(diagCurve, lowPoly ? 6 : 12, 0.072, lowPoly ? 4 : 6, false),
+            diagCurve.getLength(),
+            0.072
+          )
+        );
 
         // Carved stone wall corbel seating every diagonal rib cleanly into the corner masonry!
-        const corbel = new THREE.BoxGeometry(0.22, 0.28, 0.22);
+        const corbel = applyMetricBoxUvs(new THREE.BoxGeometry(0.22, 0.28, 0.22));
         corbel.translate(cornerX, 12.14, cornerZ);
         stoneParts.push(corbel);
       }
@@ -1671,9 +2097,9 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
 
   // Outer corridor stone wall (`z_local = -4.84m`) + carved stone bench dado tucked flush between transverse piers!
   const benchSpanW = (bayHalfW - 0.22) * 2;
-  const corridorBenchDado = new THREE.BoxGeometry(benchSpanW, 0.44, 0.34);
+  const corridorBenchDado = applyMetricBoxUvs(new THREE.BoxGeometry(benchSpanW, 0.44, 0.34));
   corridorBenchDado.translate(0, CATHEDRAL_GALLERY_FLOOR_Y + 0.22, galBackZ + 0.18);
-  const corridorBenchCap = new THREE.BoxGeometry(benchSpanW, 0.07, 0.42);
+  const corridorBenchCap = applyMetricBoxUvs(new THREE.BoxGeometry(benchSpanW, 0.07, 0.42));
   corridorBenchCap.translate(0, CATHEDRAL_GALLERY_FLOOR_Y + 0.46, galBackZ + 0.20);
   stoneParts.push(corridorBenchDado, corridorBenchCap);
 
@@ -1691,7 +2117,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       galBackShape.holes.push(wh);
     }
 
-    const galBackGeo = scaleShapeGeometryUvs(
+    const galBackGeo = applyCardinalBoxStoneUvs(
       new THREE.ExtrudeGeometry(galBackShape, {
         depth: 0.28,
         bevelEnabled: !lowPoly,
@@ -1701,8 +2127,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
         bevelThickness: 0.022,
         curveSegments: lowPoly ? 8 : 16,
       }),
-      0.22,
-      0.22
+      STONE_TILES_PER_METER
     );
     galBackGeo.translate(0, 0, galBackZ - 0.18);
     darkGalleryBackParts.push(galBackGeo);
@@ -1711,7 +2136,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       // Single monolithic extruded & bevelled pointed-arch stone hood-mould & jamb surround
       // fitted 1-to-1 to the 16 custom scholar stained-glass portraits (zero mullions bisecting portraits!)
       const frameShape = buildScholarLancetSurroundShape(wSpec, 0.12, 0.16, lowPoly ? 9 : 16);
-      const frameGeo = scaleShapeGeometryUvs(
+      const frameGeo = applyCardinalBoxStoneUvs(
         new THREE.ExtrudeGeometry(frameShape, {
           depth: 0.13,
           bevelEnabled: !lowPoly,
@@ -1721,11 +2146,10 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
           bevelThickness: 0.016,
           curveSegments: lowPoly ? 8 : 16,
         }),
-        0.28,
-        0.28
+        STONE_TILES_PER_METER
       );
       frameGeo.translate(0, 0, galBackZ + 0.04);
-      const sill = new THREE.BoxGeometry(wSpec.halfW * 2 + 0.32, 0.09, 0.36);
+      const sill = applyMetricBoxUvs(new THREE.BoxGeometry(wSpec.halfW * 2 + 0.32, 0.09, 0.36));
       sill.translate(wSpec.cx, wSpec.baseY - 0.035, galBackZ + 0.14);
       stoneParts.push(frameGeo, sill);
     }
@@ -1756,28 +2180,24 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
     });
     transShape.holes.push(passHole);
 
-    const transGeo = scaleShapeGeometryUvs(
-      new THREE.ExtrudeGeometry(transShape, {
-        depth: 0.22,
-        bevelEnabled: !lowPoly,
-        bevelSegments: 1,
-        steps: 1,
-        bevelSize: 0.018,
-        bevelThickness: 0.018,
-        curveSegments: lowPoly ? 6 : 12,
-      }),
-      0.22,
-      0.22
-    );
+    const transGeo = new THREE.ExtrudeGeometry(transShape, {
+      depth: 0.22,
+      bevelEnabled: !lowPoly,
+      bevelSegments: 1,
+      steps: 1,
+      bevelSize: 0.018,
+      bevelThickness: 0.018,
+      curveSegments: lowPoly ? 6 : 12,
+    });
     transGeo.rotateY(-Math.PI * 0.5);
     transGeo.translate(sx === 1 ? bayHalfW : -bayHalfW + 0.22, 0, 0);
-    darkGalleryBackParts.push(transGeo);
+    darkGalleryBackParts.push(applyCardinalBoxStoneUvs(transGeo, STONE_TILES_PER_METER));
 
     const faceX = sx * (bayHalfW - 0.23);
     const pShaftH = passSpringY - CATHEDRAL_GALLERY_FLOOR_Y - 0.34;
     for (const sgn of [-1, 1] as const) {
       const jz = passCenterZ + sgn * (passHalfW + 0.04);
-      const jamb = new THREE.CylinderGeometry(0.072, 0.078, pShaftH, 7);
+      const jamb = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.072, 0.078, pShaftH, 7));
       jamb.translate(faceX, CATHEDRAL_GALLERY_FLOOR_Y + pShaftH * 0.5, jz);
       stoneParts.push(jamb);
 
@@ -1804,22 +2224,18 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       false,
       lowPoly ? 8 : 14
     );
-    const passRingGeo = scaleShapeGeometryUvs(
-      new THREE.ExtrudeGeometry(passRingShape, {
-        depth: 0.14,
-        bevelEnabled: !lowPoly,
-        bevelSegments: 1,
-        steps: 1,
-        bevelSize: 0.016,
-        bevelThickness: 0.016,
-        curveSegments: lowPoly ? 6 : 12,
-      }),
-      0.26,
-      0.26
-    );
+    const passRingGeo = new THREE.ExtrudeGeometry(passRingShape, {
+      depth: 0.14,
+      bevelEnabled: !lowPoly,
+      bevelSegments: 1,
+      steps: 1,
+      bevelSize: 0.016,
+      bevelThickness: 0.016,
+      curveSegments: lowPoly ? 6 : 12,
+    });
     passRingGeo.rotateY(-Math.PI * 0.5);
     passRingGeo.translate(sx === 1 ? bayHalfW - 0.16 : -bayHalfW + 0.30, 0, 0);
-    stoneParts.push(passRingGeo);
+    stoneParts.push(applyCardinalBoxStoneUvs(passRingGeo, STONE_TILES_PER_METER));
   }
 
   // ── 6. High Cross-Vault Clerestory Lunette Formeret Rib & 3 Tall Pointed Clerestory Lancets ─
@@ -1829,7 +2245,13 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       new THREE.Vector3(sx * (bayHalfW * 0.52), 15.48, 0.14),
       new THREE.Vector3(0, 16.24, 0.14)
     );
-    stoneParts.push(new THREE.TubeGeometry(formCurve, lowPoly ? 8 : 16, 0.115, lowPoly ? 5 : 7, false));
+    stoneParts.push(
+      applyMetricTubeUvs(
+        new THREE.TubeGeometry(formCurve, lowPoly ? 8 : 16, 0.115, lowPoly ? 5 : 7, false),
+        formCurve.getLength(),
+        0.115
+      )
+    );
   }
 
   for (const spec of CLERESTORY_LANCET_SPECS) {
@@ -1844,7 +2266,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
       true,
       lowPoly ? 7 : 12
     );
-    const clGeo = scaleShapeGeometryUvs(
+    const clGeo = applyCardinalBoxStoneUvs(
       new THREE.ExtrudeGeometry(clShape, {
         depth: 0.09,
         bevelEnabled: !lowPoly,
@@ -1854,11 +2276,10 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
         bevelThickness: 0.012,
         curveSegments: lowPoly ? 5 : 10,
       }),
-      0.28,
-      0.28
+      STONE_TILES_PER_METER
     );
     clGeo.translate(0, 0, 0.03);
-    const sill = new THREE.BoxGeometry(spec.halfW * 2 + 0.20, 0.09, 0.18);
+    const sill = applyMetricBoxUvs(new THREE.BoxGeometry(spec.halfW * 2 + 0.20, 0.09, 0.18));
     sill.translate(spec.cx, spec.baseY - 0.02, 0.08);
     stoneParts.push(clGeo, sill);
   }
@@ -1956,13 +2377,13 @@ export function createClusteredGothicPierGeometries(lowPoly = false): {
   shaftParts.push(innerCore, outerBacking);
 
   // Heavy monumental stepped cathedral pier plinth (`y = 0 .. 0.36m`, matching the chunky pier base in `photo-1.jpg`!)
-  const plinthBack = new THREE.BoxGeometry(0.68, 0.36, 1.98);
+  const plinthBack = applyMetricBoxUvs(new THREE.BoxGeometry(0.68, 0.36, 1.98));
   plinthBack.translate(0.14, 0.18, 0);
-  const plinthMid = new THREE.BoxGeometry(0.46, 0.36, 1.24);
+  const plinthMid = applyMetricBoxUvs(new THREE.BoxGeometry(0.46, 0.36, 1.24));
   plinthMid.translate(0.32, 0.18, 0);
-  const plinthFront = new THREE.BoxGeometry(0.36, 0.36, 0.68);
+  const plinthFront = applyMetricBoxUvs(new THREE.BoxGeometry(0.36, 0.36, 0.68));
   plinthFront.translate(0.46, 0.18, 0);
-  const plinthCap = new THREE.BoxGeometry(0.76, 0.08, 2.04);
+  const plinthCap = applyMetricBoxUvs(new THREE.BoxGeometry(0.76, 0.08, 2.04));
   plinthCap.translate(0.16, 0.38, 0);
   trimParts.push(plinthBack, plinthMid, plinthFront, plinthCap);
 
@@ -1980,11 +2401,11 @@ export function createClusteredGothicPierGeometries(lowPoly = false): {
   ];
 
   const pushMonumentalShaftBase = (ox: number, oz: number, r: number) => {
-    const b1 = new THREE.CylinderGeometry(r * 1.44, r * 1.56, 0.20, 10);
+    const b1 = applyMetricCylinderUvs(new THREE.CylinderGeometry(r * 1.44, r * 1.56, 0.20, 10));
     b1.translate(ox, 0.48, oz);
-    const b2 = new THREE.CylinderGeometry(r * 1.16, r * 1.38, 0.18, 10);
+    const b2 = applyMetricCylinderUvs(new THREE.CylinderGeometry(r * 1.16, r * 1.38, 0.18, 10));
     b2.translate(ox, 0.67, oz);
-    const b3 = new THREE.CylinderGeometry(r * 1.04, r * 1.24, 0.16, 10);
+    const b3 = applyMetricCylinderUvs(new THREE.CylinderGeometry(r * 1.04, r * 1.24, 0.16, 10));
     b3.translate(ox, 0.84, oz);
     trimParts.push(b1, b2, b3);
   };
@@ -1999,7 +2420,7 @@ export function createClusteredGothicPierGeometries(lowPoly = false): {
       shaftParts.push(cyl);
 
       for (const ay of [4.55, CATHEDRAL_GALLERY_FLOOR_Y, 10.12]) {
-        const ring = new THREE.CylinderGeometry(sp.r * 1.18, sp.r * 1.18, 0.10, 10);
+        const ring = applyMetricCylinderUvs(new THREE.CylinderGeometry(sp.r * 1.18, sp.r * 1.18, 0.10, 10));
         ring.translate(sp.ox, ay, sp.oz);
         trimParts.push(ring);
       }
@@ -2011,7 +2432,7 @@ export function createClusteredGothicPierGeometries(lowPoly = false): {
       shaftParts.push(cylLow);
 
       for (const ay of [4.55, CATHEDRAL_GALLERY_FLOOR_Y]) {
-        const ring = new THREE.CylinderGeometry(sp.r * 1.16, sp.r * 1.16, 0.09, 10);
+        const ring = applyMetricCylinderUvs(new THREE.CylinderGeometry(sp.r * 1.16, sp.r * 1.16, 0.09, 10));
         ring.translate(sp.ox, ay, sp.oz);
         trimParts.push(ring);
       }
@@ -2034,7 +2455,7 @@ export function createClusteredGothicPierGeometries(lowPoly = false): {
       const hMid = 9.70 - 4.58;
       const cylMid = new THREE.CylinderGeometry(rMid * 0.96, rMid, hMid, radSegs);
       cylMid.translate(sp.ox, 4.58 + hMid * 0.5, sp.oz);
-      const sillRing = new THREE.CylinderGeometry(rMid * 1.16, rMid * 1.16, 0.09, 10);
+      const sillRing = applyMetricCylinderUvs(new THREE.CylinderGeometry(rMid * 1.16, rMid * 1.16, 0.09, 10));
       sillRing.translate(sp.ox, CATHEDRAL_GALLERY_FLOOR_Y, sp.oz);
       shaftParts.push(cylMid);
       trimParts.push(sillRing);
@@ -2049,11 +2470,11 @@ export function createClusteredGothicPierGeometries(lowPoly = false): {
     }
   }
 
-  const topWallBand = new THREE.BoxGeometry(0.44, 0.14, 1.96);
+  const topWallBand = applyMetricBoxUvs(new THREE.BoxGeometry(0.44, 0.14, 1.96));
   topWallBand.translate(0.06, 13.12, 0);
-  const topRespondCap = new THREE.CylinderGeometry(0.42, 0.36, 0.14, 8);
+  const topRespondCap = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.42, 0.36, 0.14, 8));
   topRespondCap.translate(0.36, 13.12, 0);
-  const midWallBand = new THREE.BoxGeometry(0.38, 0.13, 1.92);
+  const midWallBand = applyMetricBoxUvs(new THREE.BoxGeometry(0.38, 0.13, 1.92));
   midWallBand.translate(0.06, CATHEDRAL_GALLERY_FLOOR_Y, 0);
   trimParts.push(topWallBand, topRespondCap, midWallBand);
 
@@ -2093,7 +2514,7 @@ export function createExtrudedGothicBlindArchGeometries(opts: {
 
   const recessShape = new THREE.Shape();
   tracePointedTriforiumOpeningPath(recessShape, { cx, halfW, baseY, springY, apexY });
-  const recessGeoRaw = scaleShapeGeometryUvs(new THREE.ShapeGeometry(recessShape, lowPoly ? 8 : 16), 0.28, 0.28);
+  const recessGeoRaw = applyCardinalBoxStoneUvs(new THREE.ShapeGeometry(recessShape, lowPoly ? 8 : 16), STONE_TILES_PER_METER);
   recessGeoRaw.translate(0, 0, zFront + 0.015);
   recessParts.push(recessGeoRaw);
 
@@ -2128,7 +2549,7 @@ export function createExtrudedGothicBlindArchGeometries(opts: {
     frameShape.holes.push(buildCuspedTrefoilPath(cx, inHw, baseY + 0.06, inSpring, apexY - 0.06));
   }
 
-  const frameGeo = scaleShapeGeometryUvs(
+  const frameGeo = applyCardinalBoxStoneUvs(
     new THREE.ExtrudeGeometry(frameShape, {
       depth: 0.14,
       bevelEnabled: !lowPoly,
@@ -2138,8 +2559,7 @@ export function createExtrudedGothicBlindArchGeometries(opts: {
       bevelThickness: 0.018,
       curveSegments: lowPoly ? 6 : 12,
     }),
-    0.30,
-    0.30
+    STONE_TILES_PER_METER
   );
   frameGeo.translate(0, 0, zFront + 0.02);
   stoneParts.push(frameGeo);
@@ -2147,9 +2567,9 @@ export function createExtrudedGothicBlindArchGeometries(opts: {
   const shaftH = springY - baseY - 0.28;
   for (const sgn of [-1, 1] as const) {
     const jx = cx + sgn * (halfW + 0.07);
-    const jamb = new THREE.CylinderGeometry(0.068, 0.074, Math.max(0.4, shaftH), lowPoly ? 6 : 8);
+    const jamb = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.068, 0.074, Math.max(0.4, shaftH), lowPoly ? 6 : 8));
     jamb.translate(jx, baseY + Math.max(0.4, shaftH) * 0.5, zFront + 0.12);
-    const jBase = new THREE.CylinderGeometry(0.095, 0.11, 0.16, 8);
+    const jBase = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.095, 0.11, 0.16, 8));
     jBase.translate(jx, baseY + 0.08, zFront + 0.12);
     stoneParts.push(jamb, jBase);
     pushFoliateGothicBellCapital(stoneParts, capParts, jx, springY - 0.30, zFront + 0.12, 0.072, 0.28, lowPoly);
@@ -2175,6 +2595,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
   trimStoneGeo: THREE.BufferGeometry;
   foliateCapGeo: THREE.BufferGeometry;
   flagstoneFloorGeo: THREE.BufferGeometry;
+  wornStairTreadGeo: THREE.BufferGeometry;
   galleryInteriorGeo: THREE.BufferGeometry;
   brassGeo: THREE.BufferGeometry;
   ironGeo: THREE.BufferGeometry;
@@ -2194,6 +2615,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
   const trimParts: THREE.BufferGeometry[] = [];
   const capParts: THREE.BufferGeometry[] = [];
   const floorParts: THREE.BufferGeometry[] = [];
+  const wornStairParts: THREE.BufferGeometry[] = [];
   const interiorParts: THREE.BufferGeometry[] = [];
   const brassParts: THREE.BufferGeometry[] = [];
   const ironParts: THREE.BufferGeometry[] = [];
@@ -2238,20 +2660,15 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
   ) => {
     const w = maxX - minX;
     const d = maxZ - minZ;
-    const box = new THREE.BoxGeometry(w, thickness, d);
-    const uv = box.attributes.uv;
-    for (let i = 0; i < uv.count; i++) {
-      uv.setXY(i, uv.getX(i) * Math.max(0.6, w * 0.36), uv.getY(i) * Math.max(0.6, d * 0.36));
-    }
-    uv.needsUpdate = true;
+    const box = applyMetricBoxUvs(new THREE.BoxGeometry(w, thickness, d), FLAGSTONE_TILES_PER_METER);
     box.translate((minX + maxX) * 0.5, topY - thickness * 0.5, (minZ + maxZ) * 0.5);
     floorParts.push(box);
   };
 
   const pushNewelPostWithFinial = (wx: number, baseY: number, wz: number) => {
-    const post = new THREE.BoxGeometry(0.26, 1.24, 0.26);
+    const post = applyMetricBoxUvs(new THREE.BoxGeometry(0.26, 1.24, 0.26));
     post.translate(wx, baseY + 0.62, wz);
-    const cap = new THREE.BoxGeometry(0.34, 0.10, 0.34);
+    const cap = applyMetricBoxUvs(new THREE.BoxGeometry(0.34, 0.10, 0.34));
     cap.translate(wx, baseY + 1.26, wz);
     trimParts.push(post, cap);
     pushSculptedFleurDeLisFinial(trimParts, wx, baseY + 1.30, wz, 0.44, lowPoly);
@@ -2306,22 +2723,18 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       shape: THREE.Shape,
       depth: number,
       uInner: number,
-      uvScale = 0.15,
+      _uvScale = STONE_TILES_PER_METER,
       bevel = 0.020
     ): THREE.BufferGeometry => {
-      const g = scaleShapeGeometryUvs(
-        new THREE.ExtrudeGeometry(shape, {
-          depth,
-          bevelEnabled: !lowPoly,
-          bevelSegments: 1,
-          steps: 1,
-          bevelSize: bevel,
-          bevelThickness: bevel,
-          curveSegments: lowPoly ? 6 : 14,
-        }),
-        uvScale,
-        uvScale
-      );
+      const g: THREE.BufferGeometry = new THREE.ExtrudeGeometry(shape, {
+        depth,
+        bevelEnabled: !lowPoly,
+        bevelSegments: 1,
+        steps: 1,
+        bevelSize: bevel,
+        bevelThickness: bevel,
+        curveSegments: lowPoly ? 6 : 14,
+      });
       if (sgn === 1) {
         g.rotateY(-Math.PI * 0.5);
         g.translate(uInner + depth, 0, 0);
@@ -2333,24 +2746,12 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
           const sz = pos.getZ(i);
           pos.setXYZ(i, -(uInner + depth) + sz, sy, sx);
         }
-        const idx = g.index;
-        if (idx) {
-          for (let i = 0; i < idx.count; i += 3) {
-            const b = idx.getX(i + 1);
-            idx.setX(i + 1, idx.getX(i + 2));
-            idx.setX(i + 2, b);
-          }
-          idx.needsUpdate = true;
-        } else {
-          for (let i = 0; i < pos.count; i += 3) {
-            const x1 = pos.getX(i + 1), y1 = pos.getY(i + 1), z1 = pos.getZ(i + 1);
-            pos.setXYZ(i + 1, pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2));
-            pos.setXYZ(i + 2, x1, y1, z1);
-          }
-        }
-        g.computeVertexNormals();
+        pos.needsUpdate = true;
+        flipTriangleWinding(g);
       }
-      return g;
+      // Project true cardinal world-meter ashlar UVs AFTER positioning & winding flip so left/right walls,
+      // jamb reveals, and curved window embrasures share identical crisp horizontal stone courses!
+      return applyCardinalBoxStoneUvs(g, STONE_TILES_PER_METER);
     };
 
     // A. Nave-Facing Two-Story Open Gothic Staircase Arcade Wall (`|x| = 7.18 .. 7.62m`, `z = -8.20 .. +3.60m`)
@@ -2386,12 +2787,12 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
         vestWall.holes.push(h);
       }
 
-      pierParts.push(buildSideExtrude(vestWall, 0.44, 7.18, 0.15, 0.018));
+      pierParts.push(buildSideExtrude(vestWall, 0.44, 7.18, STONE_TILES_PER_METER, 0.018));
 
       const naveFaceX = xAbs(7.14);
-      const galleryCornice = new THREE.BoxGeometry(0.28, 0.16, 11.7);
+      const galleryCornice = applyMetricBoxUvs(new THREE.BoxGeometry(0.28, 0.16, 11.7));
       galleryCornice.translate(naveFaceX, Y_TOP - 0.02, -2.3);
-      const upperCornice = new THREE.BoxGeometry(0.24, 0.16, 11.7);
+      const upperCornice = applyMetricBoxUvs(new THREE.BoxGeometry(0.24, 0.16, 11.7));
       upperCornice.translate(naveFaceX, 13.24, -2.3);
       trimParts.push(galleryCornice, upperCornice);
 
@@ -2403,14 +2804,14 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
         for (const ds of [-1, 1] as const) {
           const jz = op.cx + ds * (op.halfW + 0.055);
           if (isEntry) {
-            const jPlinth = new THREE.CylinderGeometry(jambR * 1.48, jambR * 1.56, 0.24, 8);
+            const jPlinth = applyMetricCylinderUvs(new THREE.CylinderGeometry(jambR * 1.48, jambR * 1.56, 0.24, 8));
             jPlinth.translate(naveFaceX, 0.12, jz);
-            const jTorus = new THREE.CylinderGeometry(jambR * 1.15, jambR * 1.42, 0.14, 8);
+            const jTorus = applyMetricCylinderUvs(new THREE.CylinderGeometry(jambR * 1.15, jambR * 1.42, 0.14, 8));
             jTorus.translate(naveFaceX, 0.30, jz);
             trimParts.push(jPlinth, jTorus);
           }
           if (jH > 0.25) {
-            const jShaft = new THREE.CylinderGeometry(jambR * 0.95, jambR, jH, 8);
+            const jShaft = applyMetricCylinderUvs(new THREE.CylinderGeometry(jambR * 0.95, jambR, jH, 8));
             jShaft.translate(naveFaceX, op.baseY + jBaseOffset + jH * 0.5, jz);
             trimParts.push(jShaft);
           }
@@ -2451,8 +2852,8 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
             lowPoly ? 9 : 16
           );
           trimParts.push(
-            buildSideExtrude(innerRing, 0.22, 7.06, 0.28, 0.016),
-            buildSideExtrude(outerRing, 0.19, 7.01, 0.28, 0.018)
+            buildSideExtrude(innerRing, 0.22, 7.06, STONE_TILES_PER_METER, 0.016),
+            buildSideExtrude(outerRing, 0.19, 7.01, STONE_TILES_PER_METER, 0.018)
           );
         } else {
           // Crisp single-order monolithic bevelled pointed archivolt (ZERO apex V-notches!)
@@ -2467,7 +2868,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
             false,
             lowPoly ? 8 : 14
           );
-          trimParts.push(buildSideExtrude(ringShape, 0.18, 7.05, 0.28, 0.016));
+          trimParts.push(buildSideExtrude(ringShape, 0.18, 7.05, STONE_TILES_PER_METER, 0.016));
         }
       }
 
@@ -2524,7 +2925,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
         // Single strictly-in-bounds central pointed Gothic quatrefoil medallion (>= 0.31m solid margin on every edge!)
         stGableShape.holes.push(buildPointedQuatrefoilPath(gCx, 6.46, 0.24, 0.30));
 
-        trimParts.push(buildSideExtrude(stGableShape, 0.16, 7.01, 0.28, 0.018));
+        trimParts.push(buildSideExtrude(stGableShape, 0.16, 7.01, STONE_TILES_PER_METER, 0.018));
 
         // Proud Bevelled Stone Gable Coping Molding + Sculpted 3D Acanthus Crockets (outward normals on BOTH slopes!)
         const crocketProto = createSculptedStoneCrocketGeo(0.74, lowPoly);
@@ -2534,7 +2935,13 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
             new THREE.Vector3(xAbs(7.00), gShoulderY + 0.02, gCx + ds * gHalfW),
             new THREE.Vector3(xAbs(7.00), gPeakY + 0.04, gCx)
           );
-          trimParts.push(new THREE.TubeGeometry(copingLine, 6, 0.068, lowPoly ? 5 : 7, false));
+          trimParts.push(
+            applyMetricTubeUvs(
+              new THREE.TubeGeometry(copingLine, 6, 0.068, lowPoly ? 5 : 7, false),
+              copingLine.getLength(),
+              0.068
+            )
+          );
 
           const crFracs = lowPoly ? [0.24, 0.56, 0.84] : [0.20, 0.42, 0.64, 0.85];
           for (const frac of crFracs) {
@@ -2543,18 +2950,12 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
             const leaf = crocketProto.clone();
             if (ds === -1) {
               leaf.scale(-1, 1, 1);
-              const posAttr = leaf.attributes.position;
-              for (let vi = 0; vi < posAttr.count; vi += 3) {
-                const x1 = posAttr.getX(vi + 1), y1 = posAttr.getY(vi + 1), z1 = posAttr.getZ(vi + 1);
-                posAttr.setXYZ(vi + 1, posAttr.getX(vi + 2), posAttr.getY(vi + 2), posAttr.getZ(vi + 2));
-                posAttr.setXYZ(vi + 2, x1, y1, z1);
-              }
-              leaf.computeVertexNormals();
+              flipTriangleWinding(leaf);
             }
             leaf.rotateZ(ds === 1 ? slopeAng - 0.82 : -(slopeAng - 0.82));
             leaf.rotateY(-Math.PI * 0.5);
             leaf.translate(xAbs(7.00), cy + 0.03, cz);
-            trimParts.push(leaf);
+            trimParts.push(applyCardinalBoxStoneUvs(leaf, STONE_TILES_PER_METER));
           }
         }
         crocketProto.dispose();
@@ -2617,10 +3018,10 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
         outerStairWall.holes.push(h);
         stairWindowGlassPositions.push({ sideSign: sgn, x: xAbs(OUTER_WALL_INNER_U + 0.14), z: 0, spec: sw });
       }
-      interiorParts.push(buildSideExtrude(outerStairWall, OUTER_WALL_DEPTH, OUTER_WALL_INNER_U, 0.20, 0.02));
+      interiorParts.push(buildSideExtrude(outerStairWall, OUTER_WALL_DEPTH, OUTER_WALL_INNER_U, STONE_TILES_PER_METER, 0.02));
 
       const [rearMinX, rearMaxX] = xRange(7.15, OUTER_WALL_INNER_U + OUTER_WALL_DEPTH);
-      const stairRearWall = new THREE.BoxGeometry(rearMaxX - rearMinX, 13.36, 0.30);
+      const stairRearWall = applyMetricBoxUvs(new THREE.BoxGeometry(rearMaxX - rearMinX, 13.36, 0.30));
       stairRearWall.translate((rearMinX + rearMaxX) * 0.5, 6.68, 3.74);
       interiorParts.push(stairRearWall);
 
@@ -2628,7 +3029,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       // (`y = 0 .. 8.16m`) so ZERO coplanar triangles ever fight at `y = 8.40m` across `z = -8.20m`!
       const [sealMinX, sealMaxX] = xRange(7.45, OUTER_WALL_INNER_U + 0.12);
       const sealH = Y_TOP - 0.24;
-      const lowerEndSeal = new THREE.BoxGeometry(sealMaxX - sealMinX, sealH, 0.36);
+      const lowerEndSeal = applyMetricBoxUvs(new THREE.BoxGeometry(sealMaxX - sealMinX, sealH, 0.36));
       lowerEndSeal.translate((sealMinX + sealMaxX) * 0.5, sealH * 0.5, -8.20);
       interiorParts.push(lowerEndSeal);
 
@@ -2657,14 +3058,14 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
         const vUv: number[] = [];
         const zA = -8.25;
         const zB = 3.70;
-        const uSpan = (zB - zA) * 0.24;
+        const uSpan = (zB - zA) * STONE_TILES_PER_METER;
         let arcAcc = 0;
         for (let pi = 0; pi < profileXY.length - 1; pi++) {
           const [x0, y0] = profileXY[pi];
           const [x1, y1] = profileXY[pi + 1];
           const segLen = Math.hypot(x1 - x0, y1 - y0);
-          const v0 = arcAcc * 0.26;
-          const v1 = (arcAcc + segLen) * 0.26;
+          const v0 = arcAcc * STONE_TILES_PER_METER;
+          const v1 = (arcAcc + segLen) * STONE_TILES_PER_METER;
           arcAcc += segLen;
 
           if (sgn === 1) {
@@ -2686,7 +3087,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
         interiorParts.push(stairVaultGeo);
 
         // Longitudinal ridge rib tying all transverse ribs cleanly along the curved vault crown
-        const ridgeRib = new THREE.CylinderGeometry(0.068, 0.068, zB - zA, lowPoly ? 5 : 7);
+        const ridgeRib = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.068, 0.068, zB - zA, lowPoly ? 5 : 7));
         ridgeRib.rotateX(Math.PI * 0.5);
         ridgeRib.translate(xAbs(vaultMidU), 13.28, (zA + zB) * 0.5);
         trimParts.push(ridgeRib);
@@ -2699,16 +3100,22 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
             new THREE.Vector3(xAbs(vaultMidU), 14.06, rz),
             new THREE.Vector3(xAbs(OUTER_WALL_INNER_U), 12.54, rz)
           );
-          trimParts.push(new THREE.TubeGeometry(ribCurve, lowPoly ? 8 : 14, 0.082, 6, false));
+          trimParts.push(
+            applyMetricTubeUvs(
+              new THREE.TubeGeometry(ribCurve, lowPoly ? 8 : 14, 0.082, 6, false),
+              ribCurve.getLength(),
+              0.082
+            )
+          );
 
-          const boss = new THREE.CylinderGeometry(0.18, 0.16, 0.10, 8);
+          const boss = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.18, 0.16, 0.10, 8));
           boss.translate(xAbs(vaultMidU), 13.26, rz);
           trimParts.push(boss);
 
           for (const endU of [7.56, OUTER_WALL_INNER_U - 0.04]) {
-            const corbelCap = new THREE.BoxGeometry(0.24, 0.16, 0.26);
+            const corbelCap = applyMetricBoxUvs(new THREE.BoxGeometry(0.24, 0.16, 0.26));
             corbelCap.translate(xAbs(endU), 12.52, rz);
-            const corbelBracket = new THREE.BoxGeometry(0.18, 0.24, 0.20);
+            const corbelBracket = applyMetricBoxUvs(new THREE.BoxGeometry(0.18, 0.24, 0.20));
             corbelBracket.translate(xAbs(endU), 12.34, rz);
             trimParts.push(corbelCap, corbelBracket);
           }
@@ -2725,13 +3132,13 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       const bkW = bkMaxX - bkMinX;
       const bkCx = (bkMinX + bkMaxX) * 0.5;
       const bkH = Y_TOP - 0.24;
-      const bulkheadWall = new THREE.BoxGeometry(bkW, bkH, 0.28);
+      const bulkheadWall = applyMetricBoxUvs(new THREE.BoxGeometry(bkW, bkH, 0.28));
       bulkheadWall.translate(bkCx, bkH * 0.5, Z_START + 0.16);
       interiorParts.push(bulkheadWall);
 
-      const bkPlinth = new THREE.BoxGeometry(bkW - 0.04, 0.44, 0.18);
+      const bkPlinth = applyMetricBoxUvs(new THREE.BoxGeometry(bkW - 0.04, 0.44, 0.18));
       bkPlinth.translate(bkCx, 0.22, Z_START - 0.05);
-      const bkDadoCap = new THREE.BoxGeometry(bkW - 0.02, 0.09, 0.22);
+      const bkDadoCap = applyMetricBoxUvs(new THREE.BoxGeometry(bkW - 0.02, 0.09, 0.22));
       bkDadoCap.translate(bkCx, 0.48, Z_START - 0.07);
       trimParts.push(bkPlinth, bkDadoCap);
 
@@ -2757,27 +3164,38 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       pushWallTorch(bkCx, 2.15, Z_START - 0.01, 0, -1);
     }
 
-    // D. Flight 1 — 21 Carved Limestone Steps (`|x| = 7.66 .. 9.60m`, `z = -4.55 -> +1.75m`, `y = 0.00 -> 4.20m`)
-    // Strict non-overlapping geometry: `riserBlock` stops `0.056m` below `topY` (under `treadSlab`), and the top step
-    // (`si === STEP_COUNT - 1`) terminates flush at `Z_END` so ZERO triangles overlap the Mid-Landing at `y = 4.20m`!
+    // D. Flight 1 — 21 Centuries-Worn Sculpted Limestone Steps (`|x| = 7.66 .. 9.60m`, `z = -4.55 -> +1.75m`, `y = 0 -> 4.20m`)
+    // Physically hollowed in the center walking lane (`~2.4–3.0cm` concave trough) with rounded worn front bullnose;
+    // `riserBlock` stops `0.066m` below `topY` so the worn hollow never clips the masonry riser underneath!
     const [f1MinX, f1MaxX] = xRange(F1_MIN_U, F1_MAX_U);
     const f1W = f1MaxX - f1MinX;
     const f1Cx = (f1MinX + f1MaxX) * 0.5;
     for (let si = 0; si < STEP_COUNT; si++) {
       const topY = (si + 1) * STEP_RISE;
-      const zFront = Z_START + si * STEP_TREAD;
-      const treadThickness = 0.055;
+      const zStepFront = Z_START + si * STEP_TREAD;
+      const treadThickness = 0.064;
       const isTopStep = si === STEP_COUNT - 1;
-      const treadDepth = isTopStep ? STEP_TREAD + 0.026 : STEP_TREAD + 0.028;
-      const treadCenterZ = isTopStep ? Z_END - treadDepth * 0.5 : zFront + STEP_TREAD * 0.5 - 0.012;
-      const treadSlab = new THREE.BoxGeometry(f1W, treadThickness, treadDepth);
-      treadSlab.translate(f1Cx, topY - treadThickness * 0.5, treadCenterZ);
-      floorParts.push(treadSlab);
+      const zFront = zStepFront - 0.016;
+      const zBack = isTopStep ? Z_END : zStepFront + STEP_TREAD + 0.010;
+      wornStairParts.push(
+        buildWornStoneStepGeometry({
+          minX: f1MinX,
+          maxX: f1MaxX,
+          topY,
+          thickness: treadThickness,
+          zFront,
+          zBack,
+          stepIndex: si,
+          stepCount: STEP_COUNT,
+          flightSeed: sgn === -1 ? 11 : 17,
+          lowPoly,
+        })
+      );
 
       const riserH = STEP_RISE + 0.05;
       const riserTopY = topY - treadThickness - 0.002;
-      const riserBlock = new THREE.BoxGeometry(f1W - 0.020, riserH, STEP_TREAD - 0.006);
-      riserBlock.translate(f1Cx, riserTopY - riserH * 0.5, zFront + STEP_TREAD * 0.5);
+      const riserBlock = applyMetricBoxUvs(new THREE.BoxGeometry(f1W - 0.020, riserH, STEP_TREAD - 0.006));
+      riserBlock.translate(f1Cx, riserTopY - riserH * 0.5, zStepFront + STEP_TREAD * 0.5);
       trimParts.push(riserBlock);
     }
     {
@@ -2788,14 +3206,10 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       rampShape.lineTo(Z_END - 0.02, Y_MID - 0.24);
       rampShape.lineTo(Z_START + 0.02, 0.015);
       rampShape.closePath();
-      const rampGeo = scaleShapeGeometryUvs(
-        new THREE.ExtrudeGeometry(rampShape, { depth: f1W - rampInset * 2, bevelEnabled: false }),
-        0.24,
-        0.24
-      );
+      const rampGeo = new THREE.ExtrudeGeometry(rampShape, { depth: f1W - rampInset * 2, bevelEnabled: false });
       rampGeo.rotateY(-Math.PI * 0.5);
       rampGeo.translate(f1MaxX - rampInset, 0, 0);
-      interiorParts.push(rampGeo);
+      interiorParts.push(applyCardinalBoxStoneUvs(rampGeo, STONE_TILES_PER_METER));
     }
 
     // Solid Central Dividing Masonry Spine Wall between Flight 1 & Flight 2 (`|x| = 9.60 .. 9.86m`, `z = -4.55 .. +1.75m`)
@@ -2809,48 +3223,56 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       spineShape.lineTo(Z_END, Y_MID - 0.04);
       spineShape.lineTo(Z_START, Y_TOP - 0.04);
       spineShape.closePath();
-      const spineGeo = scaleShapeGeometryUvs(
-        new THREE.ExtrudeGeometry(spineShape, { depth: spineW, bevelEnabled: false }),
-        0.20,
-        0.20
-      );
+      const spineGeo = new THREE.ExtrudeGeometry(spineShape, { depth: spineW, bevelEnabled: false });
       spineGeo.rotateY(-Math.PI * 0.5);
       spineGeo.translate(spMaxX, 0, 0);
-      interiorParts.push(spineGeo);
+      interiorParts.push(applyCardinalBoxStoneUvs(spineGeo, STONE_TILES_PER_METER));
     }
 
     // E. Sunlit Stone Mid-Landing (`y = 4.20m`, `z = +1.75 .. +3.58m`, `|x| = 7.64 .. 11.84m`)
     const [midMinX, midMaxX] = xRange(7.64, F2_MAX_U);
     pushFlagstoneBox(midMinX, midMaxX, Y_MID, 0.28, Z_END, 3.58);
-    const midSupport = new THREE.BoxGeometry((midMaxX - midMinX) - 0.08, Y_MID - 0.30, 1.74);
+    const midSupport = applyMetricBoxUvs(new THREE.BoxGeometry((midMaxX - midMinX) - 0.08, Y_MID - 0.30, 1.74));
     midSupport.translate((midMinX + midMaxX) * 0.5, (Y_MID - 0.30) * 0.5 + 0.01, 2.66);
     interiorParts.push(midSupport);
 
-    // F. Flight 2 — 21 Carved Limestone Steps (`|x| = 9.86 .. 11.84m`, `z = +1.75 -> -4.55m`, `y = 4.20 -> 8.40m`)
+    // F. Flight 2 — 21 Centuries-Worn Sculpted Limestone Steps (`|x| = 9.86 .. 11.84m`, `z = +1.75 -> -4.55m`, `y = 4.20 -> 8.40m`)
     const [f2MinX, f2MaxX] = xRange(F2_MIN_U, F2_MAX_U);
     const f2W = f2MaxX - f2MinX;
     const f2Cx = (f2MinX + f2MaxX) * 0.5;
     for (let si = 0; si < STEP_COUNT; si++) {
       const topY = Y_MID + (si + 1) * STEP_RISE;
-      const zRear = Z_END - si * STEP_TREAD;
-      const treadThickness = 0.055;
+      const zStepFront = Z_END - si * STEP_TREAD;
+      const treadThickness = 0.064;
       const isTopStep = si === STEP_COUNT - 1;
-      const treadDepth = isTopStep ? STEP_TREAD + 0.026 : STEP_TREAD + 0.028;
-      const treadCenterZ = isTopStep ? Z_START + treadDepth * 0.5 : zRear - STEP_TREAD * 0.5 + 0.012;
-      const treadSlab = new THREE.BoxGeometry(f2W, treadThickness, treadDepth);
-      treadSlab.translate(f2Cx, topY - treadThickness * 0.5, treadCenterZ);
-      floorParts.push(treadSlab);
+      const zFront = zStepFront + 0.016;
+      const zBack = isTopStep ? Z_START : zStepFront - STEP_TREAD - 0.010;
+      wornStairParts.push(
+        buildWornStoneStepGeometry({
+          minX: f2MinX,
+          maxX: f2MaxX,
+          topY,
+          thickness: treadThickness,
+          zFront,
+          zBack,
+          stepIndex: si,
+          stepCount: STEP_COUNT,
+          flightSeed: sgn === -1 ? 23 : 29,
+          lowPoly,
+        })
+      );
 
       const riserH = STEP_RISE + 0.06;
       const riserTopY = topY - treadThickness - 0.002;
-      const riserBlock = new THREE.BoxGeometry(f2W - 0.020, riserH, STEP_TREAD - 0.006);
-      riserBlock.translate(f2Cx, riserTopY - riserH * 0.5, zRear - STEP_TREAD * 0.5);
+      const riserBlock = applyMetricBoxUvs(new THREE.BoxGeometry(f2W - 0.020, riserH, STEP_TREAD - 0.006));
+      riserBlock.translate(f2Cx, riserTopY - riserH * 0.5, zStepFront - STEP_TREAD * 0.5);
       trimParts.push(riserBlock);
     }
     {
       const soffitLen = Math.hypot(FLIGHT_RUN, Y_MID) - 0.08;
       const soffitAngle = Math.atan2(Y_MID, FLIGHT_RUN);
-      const soffit = new THREE.BoxGeometry(f2W - 0.12, 0.32, soffitLen);
+      // Metric box UVs applied BEFORE sloping rotation so the 7.5m stairwell underside shows crisp true-scale ashlar!
+      const soffit = applyMetricBoxUvs(new THREE.BoxGeometry(f2W - 0.12, 0.32, soffitLen));
       soffit.rotateX(soffitAngle);
       soffit.translate(f2Cx, Y_MID + Y_MID * 0.5 - 0.34, (Z_START + Z_END) * 0.5);
       interiorParts.push(soffit);
@@ -2943,15 +3365,15 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
   // ── 2. Grand Rear Rose Window Mezzanine Balcony (`y = 8.40m`, `z = +0.84 .. +3.58m`, flush butt-joint at `±7.52m`) ─
   pushFlagstoneBox(-7.52, 7.52, Y_TOP, 0.30, 0.84, 3.58);
 
-  const mezFascia = new THREE.BoxGeometry(14.5, 0.36, 0.32);
+  const mezFascia = applyMetricBoxUvs(new THREE.BoxGeometry(14.5, 0.36, 0.32));
   mezFascia.translate(0, Y_TOP - 0.18, 0.86);
-  const mezMold = new THREE.BoxGeometry(14.6, 0.14, 0.42);
+  const mezMold = applyMetricBoxUvs(new THREE.BoxGeometry(14.6, 0.14, 0.42));
   mezMold.translate(0, Y_TOP - 0.02, 0.84);
   trimParts.push(mezFascia, mezMold);
 
   if (!lowPoly) {
     for (let cx = -6.6; cx <= 6.61; cx += 0.88) {
-      const corbel = new THREE.BoxGeometry(0.18, 0.28, 0.28);
+      const corbel = applyMetricBoxUvs(new THREE.BoxGeometry(0.18, 0.28, 0.28));
       corbel.translate(cx, Y_TOP - 0.42, 0.90);
       trimParts.push(corbel);
     }
@@ -2959,9 +3381,9 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
 
   for (const sgn of [-1, 1] as const) {
     const px = sgn * 6.08;
-    const mPier = new THREE.CylinderGeometry(0.24, 0.28, 5.20, 10);
+    const mPier = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.24, 0.28, 5.20, 10));
     mPier.translate(px, 0.56 + 2.60, 0.92);
-    const mBase = new THREE.CylinderGeometry(0.36, 0.42, 0.56, 8);
+    const mBase = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.36, 0.42, 0.56, 8));
     mBase.translate(px, 0.28, 0.92);
     pierParts.push(mPier);
     trimParts.push(mBase);
@@ -2973,14 +3395,26 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       new THREE.Vector3(px * 0.36, 8.12, 0.92),
       new THREE.Vector3(0, 8.16, 0.92)
     );
-    trimParts.push(new THREE.TubeGeometry(bridgeArch, lowPoly ? 10 : 20, 0.16, 7, false));
+    trimParts.push(
+      applyMetricTubeUvs(
+        new THREE.TubeGeometry(bridgeArch, lowPoly ? 10 : 20, 0.16, 7, false),
+        bridgeArch.getLength(),
+        0.16
+      )
+    );
 
     const diagRib = new THREE.QuadraticBezierCurve3(
       new THREE.Vector3(px, 6.26, 0.96),
       new THREE.Vector3(px * 0.55, 7.98, 2.20),
       new THREE.Vector3(0, 8.08, 3.40)
     );
-    trimParts.push(new THREE.TubeGeometry(diagRib, 10, 0.10, 6, false));
+    trimParts.push(
+      applyMetricTubeUvs(
+        new THREE.TubeGeometry(diagRib, 10, 0.10, 6, false),
+        diagRib.getLength(),
+        0.10
+      )
+    );
   }
 
   const mezBays: Array<{ cx: number; w: number; arches: number }> = [
@@ -3034,6 +3468,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
   const trimStoneGeo = mergeStaticGeometries(trimParts);
   const foliateCapGeo = mergeStaticGeometries(capParts);
   const flagstoneFloorGeo = mergeStaticGeometries(floorParts);
+  const wornStairTreadGeo = mergeStaticGeometries(wornStairParts);
   const galleryInteriorGeo = mergeStaticGeometries(interiorParts);
   const brassGeo = mergeStaticGeometries(brassParts);
   const ironGeo = mergeStaticGeometries(ironParts);
@@ -3044,6 +3479,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
   for (const p of trimParts) p.dispose();
   for (const p of capParts) p.dispose();
   for (const p of floorParts) p.dispose();
+  for (const p of wornStairParts) p.dispose();
   for (const p of interiorParts) p.dispose();
   for (const p of brassParts) p.dispose();
   for (const p of ironParts) p.dispose();
@@ -3054,6 +3490,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
     trimStoneGeo,
     foliateCapGeo,
     flagstoneFloorGeo,
+    wornStairTreadGeo,
     galleryInteriorGeo,
     brassGeo,
     ironGeo,

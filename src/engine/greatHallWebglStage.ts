@@ -21,8 +21,14 @@ import {
   CATHEDRAL_ARCH_SPRING_Y,
   CATHEDRAL_GALLERY_FLOOR_Y,
   CLERESTORY_LANCET_SPECS,
+  FLAGSTONE_TILES_PER_METER,
   OUTER_GALLERY_WINDOW_SPECS,
+  STONE_TILES_PER_METER,
   TRIFORIUM_GALLERY_OPENINGS,
+  applyCardinalBoxStoneUvs,
+  applyMetricBoxUvs,
+  applyMetricCylinderUvs,
+  applyMetricTubeUvs,
   batchMergeStaticGroupByMaterial,
   computeCathedralLunetteWallHeight,
   createClusteredGothicPierGeometries,
@@ -73,6 +79,10 @@ import {
   type V4GreatHallTravelAdapter,
 } from './greatHallMath';
 import { createCelestialCompassMedallionTextures } from './greatHallFloorMedallion';
+import {
+  createMidLandingWearOverlayTexture,
+  createWornStairLimestoneTextures,
+} from './greatHallStairWear';
 import { getDevGlbSessionState, isDevGlbSessionActive } from './devGlbTestSession';
 import {
   GreatHallGlbCharacterRuntime,
@@ -1251,7 +1261,7 @@ export function mountGreatHallWebglStage(
     })
   );
 
-  const stoneMicro = createPaleLimestoneMicroMaps(maxAniso, 3, 4);
+  const stoneMicro = createPaleLimestoneMicroMaps(maxAniso, 1, 1);
   track(stoneMicro.fallbackAlbedo);
   track(stoneMicro.bump);
   track(stoneMicro.roughness);
@@ -1648,14 +1658,15 @@ export function mountGreatHallWebglStage(
       gradedTex.anisotropy = maxAniso;
       tex = gradedTex;
     }
-    tex.repeat.set(2.5, 4.2);
+    tex.repeat.set(1, 1);
     track(tex);
     pierStoneMat.map = tex;
     darkGalleryRecessMat.map = tex;
     warmTraceryRecessMat.map = tex;
+    trimStoneMat.map = tex;
 
     if (useMicroDetailMaps && srcImg && pierStoneMat instanceof THREE.MeshStandardMaterial) {
-      const pierBump = buildLuminanceBumpTexture(srcImg, 2.5, 4.2, THREE.RepeatWrapping);
+      const pierBump = buildLuminanceBumpTexture(srcImg, 1, 1, THREE.RepeatWrapping);
       if (pierBump) {
         track(pierBump);
         pierStoneMat.bumpMap = pierBump;
@@ -1665,40 +1676,28 @@ export function mountGreatHallWebglStage(
         if (warmTraceryRecessMat instanceof THREE.MeshStandardMaterial) {
           warmTraceryRecessMat.bumpMap = pierBump;
         }
+        if (trimStoneMat instanceof THREE.MeshStandardMaterial) {
+          trimStoneMat.bumpMap = pierBump;
+        }
       }
     }
     pierStoneMat.needsUpdate = true;
     darkGalleryRecessMat.needsUpdate = true;
     warmTraceryRecessMat.needsUpdate = true;
+    trimStoneMat.needsUpdate = true;
 
     if (fireTv.isFireTv) {
-      // Share the single GPU texture across pier, trim, and vault stonework on Fire TV
-      trimStoneMat.map = tex;
-      trimStoneMat.needsUpdate = true;
+      // Share the single GPU texture across vault stonework on Fire TV
       vaultStoneMat.map = tex;
       vaultStoneMat.needsUpdate = true;
     } else {
-      const trimTex = tex.clone();
-      trimTex.repeat.set(1.5, 5);
-      trimTex.needsUpdate = true;
-      track(trimTex);
-      trimStoneMat.map = trimTex;
-      if (useMicroDetailMaps && srcImg && trimStoneMat instanceof THREE.MeshStandardMaterial) {
-        const trimBump = buildLuminanceBumpTexture(srcImg, 1.5, 5, THREE.RepeatWrapping);
-        if (trimBump) {
-          track(trimBump);
-          trimStoneMat.bumpMap = trimBump;
-        }
-      }
-      trimStoneMat.needsUpdate = true;
-
       const vaultTex = tex.clone();
-      vaultTex.repeat.set(5, 11);
+      vaultTex.repeat.set(6.5, 11.5);
       vaultTex.needsUpdate = true;
       track(vaultTex);
       vaultStoneMat.map = vaultTex;
       if (useMicroDetailMaps && srcImg && vaultStoneMat instanceof THREE.MeshStandardMaterial) {
-        const vaultBump = buildLuminanceBumpTexture(srcImg, 5, 11, THREE.RepeatWrapping);
+        const vaultBump = buildLuminanceBumpTexture(srcImg, 6.5, 11.5, THREE.RepeatWrapping);
         if (vaultBump) {
           track(vaultBump);
           vaultStoneMat.bumpMap = vaultBump;
@@ -2006,7 +2005,7 @@ export function mountGreatHallWebglStage(
   const candleHaloTex = track(createCandleHaloTexture());
   const staticHaloAnchors: Array<{ x: number; y: number; z: number; sx: number; sy: number }> = [];
 
-  const ridgeRibGeo = track(new THREE.CylinderGeometry(0.15, 0.15, 39.2, 8));
+  const ridgeRibGeo = track(applyMetricCylinderUvs(new THREE.CylinderGeometry(0.15, 0.15, 39.2, 8)));
   const ridgeRibMesh = new THREE.Mesh(ridgeRibGeo, trimStoneMat);
   ridgeRibMesh.rotation.x = Math.PI * 0.5;
   ridgeRibMesh.position.set(0, 19.29, -15.6);
@@ -2015,18 +2014,13 @@ export function mountGreatHallWebglStage(
   const endWallGroup = new THREE.Group();
   endWallGroup.position.set(0, 0, -34.8);
 
-  const endWallGeo = track(new THREE.BoxGeometry(17.6, 20.4, 0.85));
-  const endUv = endWallGeo.attributes.uv;
-  for (let ei = 0; ei < endUv.count; ei++) {
-    endUv.setXY(ei, endUv.getX(ei) * 2.3, endUv.getY(ei) * 1.9);
-  }
-  endUv.needsUpdate = true;
+  const endWallGeo = track(applyMetricBoxUvs(new THREE.BoxGeometry(17.6, 20.4, 0.85)));
   const endWallMesh = new THREE.Mesh(endWallGeo, pierStoneMat);
   endWallMesh.position.set(0, 10.2, -0.45);
   endWallGroup.add(endWallMesh);
 
   // Airtight far-apse corner wall cheeks bridging Pier `-33.8` seamlessly into `endWallGroup` (`-34.8`)
-  const apseCheekGeo = track(new THREE.BoxGeometry(0.56, 13.5, 1.35));
+  const apseCheekGeo = track(applyMetricBoxUvs(new THREE.BoxGeometry(0.56, 13.5, 1.35)));
   for (const sideSign of [-1, 1] as const) {
     const cheek = new THREE.Mesh(apseCheekGeo, pierStoneMat);
     cheek.position.set(sideSign * 7.42, 6.75, -34.25);
@@ -2116,9 +2110,9 @@ export function mountGreatHallWebglStage(
   // Film-Matched Lower Apse Carved-Limestone Gothic Blind Arcade (`y = 0.44 .. 7.72m`, matching `photo-1.jpg`):
   // Molded limestone dado plinth & chair rail + monolithic bevelled central altar niche behind Odysseus +
   // 3 tall sculpted cusped-trefoil limestone blind arches per side + stepped corbelled sill cornice under the stained glass!
-  const apseDadoBase = new THREE.Mesh(track(new THREE.BoxGeometry(13.6, 1.08, 0.24)), pierStoneMat);
+  const apseDadoBase = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(13.6, 1.08, 0.24))), pierStoneMat);
   apseDadoBase.position.set(0, 0.98, 0.06);
-  const apseDadoRail = new THREE.Mesh(track(new THREE.BoxGeometry(13.8, 0.16, 0.34)), trimStoneMat);
+  const apseDadoRail = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(13.8, 0.16, 0.34))), trimStoneMat);
   apseDadoRail.position.set(0, 1.56, 0.11);
   endWallGroup.add(apseDadoBase, apseDadoRail);
 
@@ -2133,9 +2127,9 @@ export function mountGreatHallWebglStage(
     twinLights: true,
   });
   // Sculpted stone altar ledge / reredos plinth seated cleanly inside the central Gothic niche
-  const altarShelfTop = new THREE.Mesh(track(new THREE.BoxGeometry(1.92, 0.14, 0.38)), trimStoneMat);
+  const altarShelfTop = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(1.92, 0.14, 0.38))), trimStoneMat);
   altarShelfTop.position.set(0, 2.26, 0.16);
-  const altarShelfCorbel = new THREE.Mesh(track(new THREE.BoxGeometry(1.66, 0.22, 0.24)), trimStoneMat);
+  const altarShelfCorbel = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(1.66, 0.22, 0.24))), trimStoneMat);
   altarShelfCorbel.position.set(0, 2.08, 0.10);
   endWallGroup.add(altarShelfTop, altarShelfCorbel);
 
@@ -2154,16 +2148,16 @@ export function mountGreatHallWebglStage(
   }
 
   // Sculpted two-tier Gothic stone sill cornice & carved corbel frieze (`y = 7.12 .. 7.76m`) right under the 3 stained-glass lancets
-  const apseWindowSillUpper = new THREE.Mesh(track(new THREE.BoxGeometry(13.8, 0.20, 0.42)), trimStoneMat);
+  const apseWindowSillUpper = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(13.8, 0.20, 0.42))), trimStoneMat);
   apseWindowSillUpper.position.set(0, 7.66, 0.16);
-  const apseWindowSillLower = new THREE.Mesh(track(new THREE.BoxGeometry(13.6, 0.14, 0.28)), trimStoneMat);
+  const apseWindowSillLower = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(13.6, 0.14, 0.28))), trimStoneMat);
   apseWindowSillLower.position.set(0, 7.46, 0.10);
-  const apseFriezeMold = new THREE.Mesh(track(new THREE.BoxGeometry(13.4, 0.10, 0.20)), trimStoneMat);
+  const apseFriezeMold = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(13.4, 0.10, 0.20))), trimStoneMat);
   apseFriezeMold.position.set(0, 6.72, 0.07);
   endWallGroup.add(apseWindowSillUpper, apseWindowSillLower, apseFriezeMold);
 
   if (!fireTv.isFireTv) {
-    const corbelGeo = track(new THREE.BoxGeometry(0.16, 0.24, 0.22));
+    const corbelGeo = track(applyMetricBoxUvs(new THREE.BoxGeometry(0.16, 0.24, 0.22)));
     for (let cx = -5.7; cx <= 5.71; cx += 0.95) {
       const corbel = new THREE.Mesh(corbelGeo, trimStoneMat);
       corbel.position.set(cx, 7.28, 0.12);
@@ -2173,7 +2167,7 @@ export function mountGreatHallWebglStage(
 
   // Apse Corner Compound Gothic Piers (`x = ±5.95m`) framing the entire far cathedral wall seamlessly into the nave
   const apseCornerShaftGeo = track(new THREE.CylinderGeometry(0.18, 0.20, 12.6, fireTv.isFireTv ? 6 : 10));
-  const apseCornerCapGeo = track(new THREE.CylinderGeometry(0.32, 0.20, 0.44, fireTv.isFireTv ? 6 : 10));
+  const apseCornerCapGeo = track(applyMetricCylinderUvs(new THREE.CylinderGeometry(0.32, 0.20, 0.44, fireTv.isFireTv ? 6 : 10)));
   for (const sgn of [-1, 1] as const) {
     const cornerShaft = new THREE.Mesh(apseCornerShaftGeo, flutedPierMat);
     cornerShaft.position.set(sgn * 5.95, 6.72, 0.16);
@@ -2237,9 +2231,13 @@ export function mountGreatHallWebglStage(
 
     // Deep 2-Order Stepped Gothic Stone Embrasure Jambs, Capitals & Pointed Hood-Mould Archivolts
     const shaftH = ls.springY - ls.sillY;
-    const innerJambGeo = track(new THREE.CylinderGeometry(0.095, 0.105, shaftH, fireTv.isFireTv ? 6 : 8));
+    const innerJambGeo = track(
+      applyMetricCylinderUvs(new THREE.CylinderGeometry(0.095, 0.105, shaftH, fireTv.isFireTv ? 6 : 8))
+    );
     const outerJambGeo = track(new THREE.CylinderGeometry(0.115, 0.125, shaftH, fireTv.isFireTv ? 6 : 8));
-    const jambCapGeo = track(new THREE.CylinderGeometry(0.16, 0.10, 0.18, fireTv.isFireTv ? 6 : 8));
+    const jambCapGeo = track(
+      applyMetricCylinderUvs(new THREE.CylinderGeometry(0.16, 0.10, 0.18, fireTv.isFireTv ? 6 : 8))
+    );
     const rise = ls.apexY - ls.springY;
     for (const sgn of [-1, 1] as const) {
       const ix = ls.cx + sgn * (ls.halfW + 0.06);
@@ -2255,7 +2253,13 @@ export function mountGreatHallWebglStage(
       );
       endWallGroup.add(
         new THREE.Mesh(
-          track(new THREE.TubeGeometry(innerHood, fireTv.isFireTv ? 8 : 14, 0.092, fireTv.isFireTv ? 5 : 7, false)),
+          track(
+            applyMetricTubeUvs(
+              new THREE.TubeGeometry(innerHood, fireTv.isFireTv ? 8 : 14, 0.092, fireTv.isFireTv ? 5 : 7, false),
+              innerHood.getLength(),
+              0.092
+            )
+          ),
           trimStoneMat
         )
       );
@@ -2273,7 +2277,16 @@ export function mountGreatHallWebglStage(
           new THREE.Vector3(ls.cx, ls.apexY + 0.23, 0.19)
         );
         endWallGroup.add(
-          new THREE.Mesh(track(new THREE.TubeGeometry(outerHood, 14, 0.115, 7, false)), trimStoneMat)
+          new THREE.Mesh(
+            track(
+              applyMetricTubeUvs(
+                new THREE.TubeGeometry(outerHood, 14, 0.115, 7, false),
+                outerHood.getLength(),
+                0.115
+              )
+            ),
+            trimStoneMat
+          )
         );
       }
     }
@@ -2328,12 +2341,18 @@ export function mountGreatHallWebglStage(
     new THREE.Vector3(0, 19.28, 0.14)
   );
   endWallGroup.add(
-    new THREE.Mesh(track(new THREE.TubeGeometry(apseFrameLeftCurve, 15, 0.22, 7, false)), trimStoneMat),
-    new THREE.Mesh(track(new THREE.TubeGeometry(apseFrameRightCurve, 15, 0.22, 7, false)), trimStoneMat)
+    new THREE.Mesh(
+      track(applyMetricTubeUvs(new THREE.TubeGeometry(apseFrameLeftCurve, 15, 0.22, 7, false), apseFrameLeftCurve.getLength(), 0.22)),
+      trimStoneMat
+    ),
+    new THREE.Mesh(
+      track(applyMetricTubeUvs(new THREE.TubeGeometry(apseFrameRightCurve, 15, 0.22, 7, false), apseFrameRightCurve.getLength(), 0.22)),
+      trimStoneMat
+    )
   );
 
-  const daisStep1Geo = track(new THREE.BoxGeometry(11.6, 0.22, 2.6));
-  const daisStep2Geo = track(new THREE.BoxGeometry(9.4, 0.22, 1.6));
+  const daisStep1Geo = track(applyMetricBoxUvs(new THREE.BoxGeometry(11.6, 0.22, 2.6)));
+  const daisStep2Geo = track(applyMetricBoxUvs(new THREE.BoxGeometry(9.4, 0.22, 1.6)));
   const dais1 = new THREE.Mesh(daisStep1Geo, trimStoneMat);
   dais1.position.set(0, 0.11, 1.3);
   const dais2 = new THREE.Mesh(daisStep2Geo, trimStoneMat);
@@ -2349,20 +2368,20 @@ export function mountGreatHallWebglStage(
   backWallMesh.position.set(0, 10.2, 0.35);
   backWallGroup.add(backWallMesh);
 
-  const doorPlinth = new THREE.Mesh(track(new THREE.BoxGeometry(5.6, 0.24, 0.52)), trimStoneMat);
+  const doorPlinth = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(5.6, 0.24, 0.52))), trimStoneMat);
   doorPlinth.position.set(0, 0.12, -0.18);
   backWallGroup.add(doorPlinth);
 
   // Molded limestone dado flanking the oak entrance doors (`|x| = 2.26..7.30m`, zero bar crossing the doors!),
   // Mezzanine floor stringcourse (`y = 8.42m`), & Mezzanine dado rail (`y = 9.48m`)
-  const backDadoFlankGeo = track(new THREE.BoxGeometry(5.04, 0.16, 0.28));
+  const backDadoFlankGeo = track(applyMetricBoxUvs(new THREE.BoxGeometry(5.04, 0.16, 0.28)));
   const backDadoLeft = new THREE.Mesh(backDadoFlankGeo, trimStoneMat);
   backDadoLeft.position.set(-4.78, 1.48, -0.12);
   const backDadoRight = new THREE.Mesh(backDadoFlankGeo, trimStoneMat);
   backDadoRight.position.set(4.78, 1.48, -0.12);
-  const backMezzanineCornice = new THREE.Mesh(track(new THREE.BoxGeometry(14.6, 0.20, 0.32)), trimStoneMat);
+  const backMezzanineCornice = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(14.6, 0.20, 0.32))), trimStoneMat);
   backMezzanineCornice.position.set(0, CATHEDRAL_GALLERY_FLOOR_Y + 0.02, -0.14);
-  const backMezzanineDadoRail = new THREE.Mesh(track(new THREE.BoxGeometry(14.6, 0.14, 0.26)), trimStoneMat);
+  const backMezzanineDadoRail = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(14.6, 0.14, 0.26))), trimStoneMat);
   backMezzanineDadoRail.position.set(0, CATHEDRAL_GALLERY_FLOOR_Y + 1.06, -0.12);
   backWallGroup.add(backDadoLeft, backDadoRight, backMezzanineCornice, backMezzanineDadoRail);
 
@@ -2471,9 +2490,9 @@ export function mountGreatHallWebglStage(
     backWallGroup.add(mBracket, mCup, mBobeche, mCandle, mWick);
     pushLiveSconceFlame(sideSign * 3.36, 11.035, 3.34, 1.0, 1.15, 1.15);
   }
-  const centerMullion = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 4.86, 0.24)), trimStoneMat);
+  const centerMullion = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(0.18, 4.86, 0.24))), trimStoneMat);
   centerMullion.position.set(0, 2.54, -0.14);
-  const doorTransom = new THREE.Mesh(track(new THREE.BoxGeometry(4.56, 0.22, 0.32)), trimStoneMat);
+  const doorTransom = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(4.56, 0.22, 0.32))), trimStoneMat);
   doorTransom.position.set(0, 5.02, -0.17);
   backWallGroup.add(centerMullion, doorTransom);
 
@@ -2484,7 +2503,10 @@ export function mountGreatHallWebglStage(
       new THREE.Vector3(0, 7.46, -0.22)
     );
     backWallGroup.add(
-      new THREE.Mesh(track(new THREE.TubeGeometry(portalArch2, 14, 0.12, 7, false)), trimStoneMat)
+      new THREE.Mesh(
+        track(applyMetricTubeUvs(new THREE.TubeGeometry(portalArch2, 14, 0.12, 7, false), portalArch2.getLength(), 0.12)),
+        trimStoneMat
+      )
     );
   }
 
@@ -2501,7 +2523,13 @@ export function mountGreatHallWebglStage(
   roseGlass.userData.dynamic = true;
 
   const roseEmbrasure1 = new THREE.Mesh(
-    track(new THREE.TorusGeometry(ROSE_R + 0.04, 0.13, 10, fireTv.isFireTv ? 28 : 44)),
+    track(
+      applyMetricTubeUvs(
+        new THREE.TorusGeometry(ROSE_R + 0.04, 0.13, 10, fireTv.isFireTv ? 28 : 44),
+        2 * Math.PI * (ROSE_R + 0.04),
+        0.13
+      )
+    ),
     trimStoneMat
   );
   roseEmbrasure1.position.set(0, ROSE_Y, -0.15);
@@ -2511,7 +2539,13 @@ export function mountGreatHallWebglStage(
   );
   roseEmbrasure2.position.set(0, ROSE_Y, -0.22);
   const roseEmbrasure3 = new THREE.Mesh(
-    track(new THREE.TorusGeometry(ROSE_R + 0.44, 0.13, 10, fireTv.isFireTv ? 28 : 44)),
+    track(
+      applyMetricTubeUvs(
+        new THREE.TorusGeometry(ROSE_R + 0.44, 0.13, 10, fireTv.isFireTv ? 28 : 44),
+        2 * Math.PI * (ROSE_R + 0.44),
+        0.13
+      )
+    ),
     trimStoneMat
   );
   roseEmbrasure3.position.set(0, ROSE_Y, -0.29);
@@ -2525,7 +2559,10 @@ export function mountGreatHallWebglStage(
       new THREE.Vector3(0, 18.78, -0.24)
     );
     backWallGroup.add(
-      new THREE.Mesh(track(new THREE.TubeGeometry(roseReliefArch, 16, 0.16, 7, false)), trimStoneMat)
+      new THREE.Mesh(
+        track(applyMetricTubeUvs(new THREE.TubeGeometry(roseReliefArch, 16, 0.16, 7, false), roseReliefArch.getLength(), 0.16)),
+        trimStoneMat
+      )
     );
     const backVaultRib = new THREE.QuadraticBezierCurve3(
       new THREE.Vector3(sgn * 7.02, 13.15, -0.16),
@@ -2533,7 +2570,10 @@ export function mountGreatHallWebglStage(
       new THREE.Vector3(0, 19.28, -0.16)
     );
     backWallGroup.add(
-      new THREE.Mesh(track(new THREE.TubeGeometry(backVaultRib, 15, 0.22, 7, false)), trimStoneMat)
+      new THREE.Mesh(
+        track(applyMetricTubeUvs(new THREE.TubeGeometry(backVaultRib, 15, 0.22, 7, false), backVaultRib.getLength(), 0.22)),
+        trimStoneMat
+      )
     );
   }
 
@@ -2685,8 +2725,20 @@ export function mountGreatHallWebglStage(
     new THREE.Vector3(4.15, 17.72, 0),
     new THREE.Vector3(0, 19.29, 0)
   );
-  const ribLeftGeo = track(new THREE.TubeGeometry(ribCurveLeft, fireTv.isFireTv ? 9 : 16, 0.19, fireTv.isFireTv ? 5 : 7, false));
-  const ribRightGeo = track(new THREE.TubeGeometry(ribCurveRight, fireTv.isFireTv ? 9 : 16, 0.19, fireTv.isFireTv ? 5 : 7, false));
+  const ribLeftGeo = track(
+    applyMetricTubeUvs(
+      new THREE.TubeGeometry(ribCurveLeft, fireTv.isFireTv ? 9 : 16, 0.19, fireTv.isFireTv ? 5 : 7, false),
+      ribCurveLeft.getLength(),
+      0.19
+    )
+  );
+  const ribRightGeo = track(
+    applyMetricTubeUvs(
+      new THREE.TubeGeometry(ribCurveRight, fireTv.isFireTv ? 9 : 16, 0.19, fireTv.isFireTv ? 5 : 7, false),
+      ribCurveRight.getLength(),
+      0.19
+    )
+  );
   const bossGeo = track(new THREE.CylinderGeometry(0.34, 0.34, 0.18, 10));
 
   const PIER_ARCADE_X = 7.20;
@@ -2753,12 +2805,16 @@ export function mountGreatHallWebglStage(
           new THREE.Vector3(0, 19.27, 0)
         );
         return track(
-          new THREE.TubeGeometry(
-            mainDiag,
-            fireTv.isFireTv ? 8 : 14,
-            0.145,
-            fireTv.isFireTv ? 5 : 6,
-            false
+          applyMetricTubeUvs(
+            new THREE.TubeGeometry(
+              mainDiag,
+              fireTv.isFireTv ? 8 : 14,
+              0.145,
+              fireTv.isFireTv ? 5 : 6,
+              false
+            ),
+            mainDiag.getLength(),
+            0.145
           )
         );
       })
@@ -2975,7 +3031,7 @@ export function mountGreatHallWebglStage(
   }
 
   // Seal the far-apse end (`z = -33.82m`) of both widened walkable 2nd-level side galleries with sculpted Gothic blind panels!
-  const apseGalleryEndSealGeo = track(new THREE.BoxGeometry(4.66, 4.98, 0.24));
+  const apseGalleryEndSealGeo = track(applyMetricBoxUvs(new THREE.BoxGeometry(4.66, 4.98, 0.24)));
   for (const sideSign of [-1, 1] as const) {
     const endSeal = new THREE.Mesh(apseGalleryEndSealGeo, darkGalleryRecessMat);
     endSeal.position.set(sideSign * 9.67, 10.74, -33.82);
@@ -3002,24 +3058,99 @@ export function mountGreatHallWebglStage(
     track(stairMez.trimStoneGeo);
     track(stairMez.foliateCapGeo);
     track(stairMez.flagstoneFloorGeo);
+    track(stairMez.wornStairTreadGeo);
     track(stairMez.galleryInteriorGeo);
     track(stairMez.brassGeo);
     track(stairMez.ironGeo);
     track(stairMez.waxGeo);
     track(stairMez.flameGeo);
 
+    // Dedicated centuries-worn dressed limestone stair tread PBR material (satin-polished center trough vs matte chiseled edges)
+    const wornStairPbr = createWornStairLimestoneTextures(fireTv.isFireTv ? 512 : 1024, maxAniso);
+    let wornStairMat: THREE.Material = upperFlagstoneMat;
+    if (wornStairPbr) {
+      track(wornStairPbr.colorMap);
+      if (fireTv.isFireTv) {
+        wornStairPbr.roughnessMap.dispose();
+        wornStairPbr.bumpMap.dispose();
+      } else {
+        track(wornStairPbr.roughnessMap);
+        track(wornStairPbr.bumpMap);
+      }
+      wornStairMat = track(
+        makeHallSurfaceMat({
+          color: 0xd0cbc0,
+          fireTvColor: 0xd8d3c8,
+          map: wornStairPbr.colorMap,
+          roughnessMap: fireTv.isFireTv ? null : wornStairPbr.roughnessMap,
+          bumpMap: fireTv.isFireTv || !useMicroDetailMaps ? null : wornStairPbr.bumpMap,
+          bumpScale: 0.058,
+          roughness: 1.0,
+          metalness: 0.02,
+          envMapIntensity: 1.05,
+        })
+      );
+    }
+
     const stairFloorMesh = new THREE.Mesh(stairMez.flagstoneFloorGeo, upperFlagstoneMat);
     stairFloorMesh.receiveShadow = !isSoftwareVisuals;
+    const wornStairsMesh = new THREE.Mesh(stairMez.wornStairTreadGeo, wornStairMat);
+    wornStairsMesh.name = 'GreatHallWornStoneStairTreads';
+    wornStairsMesh.receiveShadow = !isSoftwareVisuals;
     staticArchGroup.add(
       new THREE.Mesh(stairMez.pierStoneGeo, pierStoneMat),
       new THREE.Mesh(stairMez.trimStoneGeo, trimStoneMat),
       new THREE.Mesh(stairMez.foliateCapGeo, foliateCapitalMat),
       stairFloorMesh,
+      wornStairsMesh,
       new THREE.Mesh(stairMez.galleryInteriorGeo, darkGalleryRecessMat),
       new THREE.Mesh(stairMez.brassGeo, antiqueBrassMat),
       new THREE.Mesh(stairMez.ironGeo, wroughtIronMat),
       new THREE.Mesh(stairMez.waxGeo, beeswaxMat)
     );
+
+    // Subtle generational U-turn foot-wear patina overlays flush on both Left & Right sunlit Mid-Landings (`y = 4.205m`)
+    const midWearPbr = createMidLandingWearOverlayTexture(fireTv.isFireTv ? 256 : 512, maxAniso);
+    if (midWearPbr) {
+      track(midWearPbr.colorMap);
+      if (fireTv.isFireTv) {
+        midWearPbr.roughnessMap.dispose();
+      } else {
+        track(midWearPbr.roughnessMap);
+      }
+      const midWearMat = track(
+        makeHallSurfaceMat({
+          color: 0xffffff,
+          map: midWearPbr.colorMap,
+          roughnessMap: fireTv.isFireTv ? null : midWearPbr.roughnessMap,
+          roughness: 1.0,
+          metalness: 0.02,
+          envMapIntensity: 0.72,
+          transparent: true,
+          depthWrite: false,
+        })
+      );
+      midWearMat.polygonOffset = true;
+      midWearMat.polygonOffsetFactor = -1;
+      midWearMat.polygonOffsetUnits = -1;
+
+      const rightMidWearGeo = track(new THREE.PlaneGeometry(4.20, 1.83));
+      const leftMidWearGeo = track(new THREE.PlaneGeometry(4.20, 1.83));
+      const lUv = leftMidWearGeo.attributes.uv;
+      for (let i = 0; i < lUv.count; i++) {
+        lUv.setX(i, 1 - lUv.getX(i));
+      }
+      lUv.needsUpdate = true;
+
+      for (const sideSign of [-1, 1] as const) {
+        const wearMesh = new THREE.Mesh(sideSign === 1 ? rightMidWearGeo : leftMidWearGeo, midWearMat);
+        wearMesh.rotation.x = -Math.PI * 0.5;
+        wearMesh.position.set(sideSign * 9.74, 4.205, 2.665);
+        wearMesh.renderOrder = 1;
+        wearMesh.userData.dynamic = true;
+        staticArchGroup.add(wearMesh);
+      }
+    }
 
     // Mount sunlit leaded Gothic lancet glass cleanly inside EVERY stairwell & vestibule clerestory opening!
     // Note: `rotation.y = -Math.PI * 0.5` maps shape `+X` strictly to `+worldZ` on BOTH left and right walls (`DoubleSide` glass)!
@@ -3102,21 +3233,19 @@ export function mountGreatHallWebglStage(
   }
 
   const bayWallExtrudeGeo = track(
-    new THREE.ExtrudeGeometry(bayWallShape, {
-      depth: 0.48,
-      bevelEnabled: !fireTv.isFireTv,
-      bevelSegments: 1,
-      steps: 1,
-      bevelSize: 0.030,
-      bevelThickness: 0.030,
-      curveSegments: fireTv.isFireTv ? 9 : 22,
-    })
+    applyCardinalBoxStoneUvs(
+      new THREE.ExtrudeGeometry(bayWallShape, {
+        depth: 0.48,
+        bevelEnabled: !fireTv.isFireTv,
+        bevelSegments: 1,
+        steps: 1,
+        bevelSize: 0.030,
+        bevelThickness: 0.030,
+        curveSegments: fireTv.isFireTv ? 9 : 22,
+      }),
+      STONE_TILES_PER_METER
+    )
   );
-  const uvAttr = bayWallExtrudeGeo.attributes.uv;
-  for (let u = 0; u < uvAttr.count; u++) {
-    uvAttr.setXY(u, uvAttr.getX(u) * 0.14, uvAttr.getY(u) * 0.14);
-  }
-  uvAttr.needsUpdate = true;
 
   const bayTraceryGeos = createOrnateGothicBayTraceryGeometries(fireTv.isFireTv);
   track(bayTraceryGeos.stoneGeo);
@@ -3125,7 +3254,9 @@ export function mountGreatHallWebglStage(
   track(bayTraceryGeos.darkGalleryBackGeo);
   track(bayTraceryGeos.galleryFloorGeo);
 
-  const thresholdStepGeo = track(new THREE.BoxGeometry(0.92, 0.055, CATHEDRAL_ARCH_HALF_W * 2 + 0.16));
+  const thresholdStepGeo = track(
+    applyMetricBoxUvs(new THREE.BoxGeometry(0.92, 0.055, CATHEDRAL_ARCH_HALF_W * 2 + 0.16), FLAGSTONE_TILES_PER_METER)
+  );
   const innerPortalGoldRimGeo = track(
     createInnerPortalGoldRimGeometry(undefined, undefined, undefined, fireTv.isFireTv)
   );

@@ -62,6 +62,7 @@ import {
   CATHEDRAL_GALLERY_FLOOR_Y,
   CLERESTORY_LANCET_SPECS,
   OUTER_GALLERY_WINDOW_SPECS,
+  STONE_TILES_PER_METER,
   TRIFORIUM_GALLERY_OPENINGS,
   UPPER_GALLERY_OPENING_SPEC,
   computeCathedralLunetteWallHeight,
@@ -635,15 +636,18 @@ test('Film-matched High-Gothic 6.40m bays, monolithic bevelled gables, walkable 
     assert.ok(stairMez.pierStoneGeo.attributes.position.count > 200);
     assert.ok(stairMez.trimStoneGeo.attributes.position.count > 500);
     assert.ok(stairMez.flagstoneFloorGeo.attributes.position.count > 200);
+    assert.ok(stairMez.wornStairTreadGeo.attributes.position.count > 500);
     assert.equal(stairMez.stairWindowGlassPositions.length, 14, '7 sunlit stairwell/clerestory lancets per side');
     assert.ok(stairMez.torchHaloAnchors.length >= 10);
     stairMez.pierStoneGeo.dispose();
     stairMez.trimStoneGeo.dispose();
     stairMez.foliateCapGeo.dispose();
     stairMez.flagstoneFloorGeo.dispose();
+    stairMez.wornStairTreadGeo.dispose();
     stairMez.galleryInteriorGeo.dispose();
     stairMez.brassGeo.dispose();
     stairMez.ironGeo.dispose();
+    stairMez.waxGeo.dispose();
     stairMez.flameGeo.dispose();
 
     const capGeo = createOrnateGothicPierCapitalGeometry(lowPoly);
@@ -890,6 +894,7 @@ test('Vaulted stairwell ribs anchor strictly on solid masonry piers and live can
     stairMez.trimStoneGeo.dispose();
     stairMez.foliateCapGeo.dispose();
     stairMez.flagstoneFloorGeo.dispose();
+    stairMez.wornStairTreadGeo.dispose();
     stairMez.galleryInteriorGeo.dispose();
     stairMez.brassGeo.dispose();
     stairMez.ironGeo.dispose();
@@ -1207,6 +1212,7 @@ test('Staircase entry arch has zero gable intrusion, gallery floors butt-joint w
     stairMez.trimStoneGeo.dispose();
     stairMez.foliateCapGeo.dispose();
     stairMez.flagstoneFloorGeo.dispose();
+    stairMez.wornStairTreadGeo.dispose();
     stairMez.galleryInteriorGeo.dispose();
     stairMez.brassGeo.dispose();
     stairMez.ironGeo.dispose();
@@ -1321,4 +1327,196 @@ test('Central Great Hall monument circle faces strictly radially outward, keeps 
   assert.equal(centerSteer.x, 0);
   assert.equal(centerSteer.z, -20.6);
 });
+
+test('Stair treads sculpt realistic 3D concave center wear hollows above risers and all stairwell stonework uses non-twisted world-metric UVs on both left and right sides', () => {
+  for (const lowPoly of [false, true]) {
+    const stairMez = createVestibuleStairwayAndMezzanineGeometries(lowPoly);
+
+    // 1. Verify sculpted 3D concave center foot-wear hollows on Left & Right, Flight 1 & Flight 2
+    {
+      const pos = stairMez.wornStairTreadGeo.attributes.position;
+      const flights: Array<{
+        label: string;
+        sideSign: -1 | 1;
+        minU: number;
+        maxU: number;
+        topY: number;
+        zCenter: number;
+      }> = [
+        { label: 'Left Flight 1 step 10', sideSign: -1, minU: 7.66, maxU: 9.60, topY: 2.20, zCenter: -1.40 },
+        { label: 'Right Flight 1 step 10', sideSign: 1, minU: 7.66, maxU: 9.60, topY: 2.20, zCenter: -1.40 },
+        { label: 'Left Flight 2 step 10', sideSign: -1, minU: 9.86, maxU: 11.84, topY: 6.40, zCenter: -1.40 },
+        { label: 'Right Flight 2 step 10', sideSign: 1, minU: 9.86, maxU: 11.84, topY: 6.40, zCenter: -1.40 },
+      ];
+
+      for (const fl of flights) {
+        const flightCenterU = (fl.minU + fl.maxU) * 0.5;
+        let outerMaxY = -Infinity;
+        let centerMinY = Infinity;
+        let matchedTopVerts = 0;
+
+        for (let vi = 0; vi < pos.count; vi++) {
+          const vx = pos.getX(vi);
+          const vy = pos.getY(vi);
+          const vz = pos.getZ(vi);
+          if (Math.sign(vx) !== fl.sideSign) continue;
+          const u = Math.abs(vx);
+          if (u < fl.minU - 0.01 || u > fl.maxU + 0.01) continue;
+          if (Math.abs(vz - fl.zCenter) > 0.17) continue;
+          // Top tread surface vertices sit strictly above the bottom underside (`topY - 0.045`)
+          if (vy <= fl.topY - 0.045 || vy > fl.topY + 0.005) continue;
+
+          matchedTopVerts++;
+          const du = Math.abs(u - flightCenterU);
+          if (du > 0.72) {
+            outerMaxY = Math.max(outerMaxY, vy);
+          } else if (du < 0.25) {
+            centerMinY = Math.min(centerMinY, vy);
+          }
+        }
+
+        assert.ok(
+          matchedTopVerts >= 24,
+          `${fl.label} (lowPoly=${lowPoly}) must be subdivided to sculpt concave center wear (found ${matchedTopVerts} top verts)`
+        );
+        const wearDipM = outerMaxY - centerMinY;
+        assert.ok(
+          wearDipM >= 0.014 && wearDipM <= 0.036,
+          `${fl.label} (lowPoly=${lowPoly}) center wear dip must be 1.4–3.6cm below unworn edges (got ${(wearDipM * 100).toFixed(2)}cm)`
+        );
+        const riserTopY = fl.topY - 0.066;
+        assert.ok(
+          centerMinY > riserTopY + 0.025,
+          `${fl.label} (lowPoly=${lowPoly}) sculpted center hollow (${centerMinY.toFixed(4)}m) must clear masonry riser top (${riserTopY.toFixed(4)}m)`
+        );
+      }
+
+      // Every non-degenerate triangle on wornStairTreadGeo (top tread, rounded front bullnose, underside, caps)
+      // must have outward geometric winding agreeing with its vertex normals (ZERO back-face culled bullnoses!)
+      const norm = stairMez.wornStairTreadGeo.attributes.normal;
+      assert.ok(norm, 'wornStairTreadGeo must have explicit vertex normals');
+      let invertedTris = 0;
+      for (let i = 0; i < pos.count; i += 3) {
+        const ax = pos.getX(i), ay = pos.getY(i), az = pos.getZ(i);
+        const bx = pos.getX(i + 1), by = pos.getY(i + 1), bz = pos.getZ(i + 1);
+        const cx = pos.getX(i + 2), cy = pos.getY(i + 2), cz = pos.getZ(i + 2);
+        const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
+        const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
+        const gx = e1y * e2z - e1z * e2y;
+        const gy = e1z * e2x - e1x * e2z;
+        const gz = e1x * e2y - e1y * e2x;
+        const area2 = Math.hypot(gx, gy, gz);
+        if (area2 < 1e-7) continue;
+        const vx = norm.getX(i) + norm.getX(i + 1) + norm.getX(i + 2);
+        const vy = norm.getY(i) + norm.getY(i + 1) + norm.getY(i + 2);
+        const vz = norm.getZ(i) + norm.getZ(i + 1) + norm.getZ(i + 2);
+        if (gx * vx + gy * vy + gz * vz <= 0) invertedTris++;
+      }
+      assert.equal(
+        invertedTris,
+        0,
+        `wornStairTreadGeo (lowPoly=${lowPoly}) must have ZERO back-face inverted triangles (found ${invertedTris})`
+      );
+    }
+
+    // 2. Verify non-twisted, world-metric stonework UVs on BOTH left (`x < -1`) and right (`x > +1`) sides
+    //    Catches both UV-swapped winding regressions (diagonal 45° chevrons) and unscaled BoxGeometry stretches!
+    for (const [label, geo] of [
+      ['pierStoneGeo', stairMez.pierStoneGeo],
+      ['galleryInteriorGeo', stairMez.galleryInteriorGeo],
+    ] as const) {
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      assert.ok(uv, `${label} must carry UV coordinates`);
+      const idx = geo.index;
+      const triCount = idx ? idx.count / 3 : pos.count / 3;
+
+      const stats = {
+        left: { count: 0, sumDensity: 0, maxEdgeRatio: 0 },
+        right: { count: 0, sumDensity: 0, maxEdgeRatio: 0 },
+      };
+
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx ? idx.getX(t * 3) : t * 3;
+        const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+
+        const x0 = pos.getX(i0), y0 = pos.getY(i0), z0 = pos.getZ(i0);
+        const x1 = pos.getX(i1), y1 = pos.getY(i1), z1 = pos.getZ(i1);
+        const x2 = pos.getX(i2), y2 = pos.getY(i2), z2 = pos.getZ(i2);
+        const u0 = uv.getX(i0), v0 = uv.getY(i0);
+        const u1 = uv.getX(i1), v1 = uv.getY(i1);
+        const u2 = uv.getX(i2), v2 = uv.getY(i2);
+
+        assert.ok(
+          Number.isFinite(u0) && Number.isFinite(v0) &&
+            Number.isFinite(u1) && Number.isFinite(v1) &&
+            Number.isFinite(u2) && Number.isFinite(v2),
+          `${label} contains non-finite UV coordinates`
+        );
+
+        const ex1 = x1 - x0, ey1 = y1 - y0, ez1 = z1 - z0;
+        const ex2 = x2 - x0, ey2 = y2 - y0, ez2 = z2 - z0;
+        const area3D = 0.5 * Math.hypot(ey1 * ez2 - ez1 * ey2, ez1 * ex2 - ex1 * ez2, ex1 * ey2 - ey1 * ex2);
+        if (area3D < 0.02) continue;
+
+        const uvArea = 0.5 * Math.abs((u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0));
+        const density = Math.sqrt(uvArea / area3D);
+        assert.ok(
+          density >= STONE_TILES_PER_METER * 0.45 && density <= STONE_TILES_PER_METER * 1.45,
+          `${label} (lowPoly=${lowPoly}) triangle ${t} has stretched/squashed UV density ${density.toFixed(4)} vs target ${STONE_TILES_PER_METER.toFixed(4)}`
+        );
+
+        let triMaxEdgeRatio = 0;
+        const pairs: Array<[number, number, number, number, number, number, number, number, number, number]> = [
+          [x0, y0, z0, u0, v0, x1, y1, z1, u1, v1],
+          [x1, y1, z1, u1, v1, x2, y2, z2, u2, v2],
+          [x2, y2, z2, u2, v2, x0, y0, z0, u0, v0],
+        ];
+        for (const [ax, ay, az, au, av, bx, by, bz, bu, bv] of pairs) {
+          const len3D = Math.hypot(bx - ax, by - ay, bz - az);
+          if (len3D < 0.15) continue;
+          const lenUV = Math.hypot(bu - au, bv - av);
+          const ratio = lenUV / len3D;
+          triMaxEdgeRatio = Math.max(triMaxEdgeRatio, ratio);
+          assert.ok(
+            ratio <= STONE_TILES_PER_METER * 1.55,
+            `${label} (lowPoly=${lowPoly}) triangle ${t} has twisted/swapped UV edge ratio ${ratio.toFixed(4)} (len3D=${len3D.toFixed(2)}m, lenUV=${lenUV.toFixed(3)})`
+          );
+        }
+
+        const cx = (x0 + x1 + x2) / 3;
+        if (cx < -1) {
+          stats.left.count++;
+          stats.left.sumDensity += density;
+          stats.left.maxEdgeRatio = Math.max(stats.left.maxEdgeRatio, triMaxEdgeRatio);
+        } else if (cx > 1) {
+          stats.right.count++;
+          stats.right.sumDensity += density;
+          stats.right.maxEdgeRatio = Math.max(stats.right.maxEdgeRatio, triMaxEdgeRatio);
+        }
+      }
+
+      assert.ok(stats.left.count > 20 && stats.right.count > 20, `${label} must span both left & right stairwells`);
+      const leftMean = stats.left.sumDensity / stats.left.count;
+      const rightMean = stats.right.sumDensity / stats.right.count;
+      assert.ok(
+        Math.abs(leftMean - rightMean) / rightMean < 0.05,
+        `${label} (lowPoly=${lowPoly}) left/right UV density must match symmetrically (left=${leftMean.toFixed(4)}, right=${rightMean.toFixed(4)})`
+      );
+    }
+
+    stairMez.pierStoneGeo.dispose();
+    stairMez.trimStoneGeo.dispose();
+    stairMez.foliateCapGeo.dispose();
+    stairMez.flagstoneFloorGeo.dispose();
+    stairMez.wornStairTreadGeo.dispose();
+    stairMez.galleryInteriorGeo.dispose();
+    stairMez.brassGeo.dispose();
+    stairMez.ironGeo.dispose();
+    stairMez.waxGeo.dispose();
+    stairMez.flameGeo.dispose();
+  }
+});
+
 
