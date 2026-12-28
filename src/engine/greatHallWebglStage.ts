@@ -12,6 +12,8 @@
  */
 
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import type { SubjectId } from '../types/curriculum';
 import {
   CATHEDRAL_ARCH_APEX_Y,
@@ -165,6 +167,12 @@ export interface GreatHallMaterialUrls {
   roseWindowStainedGlass?: string;
   scholarWindowsLeft?: string;
   scholarWindowsRight?: string;
+  dracoDecoderPath?: string;
+  apseStatues?: {
+    euclid: string;
+    alKhwarizmi: string;
+    mendel: string;
+  };
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -2296,14 +2304,18 @@ export function mountGreatHallWebglStage(
   doorPlinth.position.set(0, 0.12, -0.18);
   backWallGroup.add(doorPlinth);
 
-  // Molded limestone dado, Mezzanine floor stringcourse (`y = 8.42m`), & Mezzanine dado rail (`y = 9.48m`)
-  const backDadoRail = new THREE.Mesh(track(new THREE.BoxGeometry(14.6, 0.16, 0.28)), trimStoneMat);
-  backDadoRail.position.set(0, 1.48, -0.12);
+  // Molded limestone dado flanking the oak entrance doors (`|x| = 2.26..7.30m`, zero bar crossing the doors!),
+  // Mezzanine floor stringcourse (`y = 8.42m`), & Mezzanine dado rail (`y = 9.48m`)
+  const backDadoFlankGeo = track(new THREE.BoxGeometry(5.04, 0.16, 0.28));
+  const backDadoLeft = new THREE.Mesh(backDadoFlankGeo, trimStoneMat);
+  backDadoLeft.position.set(-4.78, 1.48, -0.12);
+  const backDadoRight = new THREE.Mesh(backDadoFlankGeo, trimStoneMat);
+  backDadoRight.position.set(4.78, 1.48, -0.12);
   const backMezzanineCornice = new THREE.Mesh(track(new THREE.BoxGeometry(14.6, 0.20, 0.32)), trimStoneMat);
   backMezzanineCornice.position.set(0, CATHEDRAL_GALLERY_FLOOR_Y + 0.02, -0.14);
   const backMezzanineDadoRail = new THREE.Mesh(track(new THREE.BoxGeometry(14.6, 0.14, 0.26)), trimStoneMat);
   backMezzanineDadoRail.position.set(0, CATHEDRAL_GALLERY_FLOOR_Y + 1.06, -0.12);
-  backWallGroup.add(backDadoRail, backMezzanineCornice, backMezzanineDadoRail);
+  backWallGroup.add(backDadoLeft, backDadoRight, backMezzanineCornice, backMezzanineDadoRail);
 
   const backFlankGroup = new THREE.Group();
   backFlankGroup.rotation.y = Math.PI;
@@ -2385,12 +2397,16 @@ export function mountGreatHallWebglStage(
       strap.position.set(sideSign * 1.15, hy, -0.205);
       backWallGroup.add(strap);
     }
-    const pullPlate = new THREE.Mesh(track(new THREE.CylinderGeometry(0.12, 0.12, 0.03, 12)), antiqueBrassMat);
+    // Offset brass pull plate cleanly proud of the oak muntin front face (`z = -0.205`) to eliminate Z-fighting!
+    const pullPlate = new THREE.Mesh(track(new THREE.CylinderGeometry(0.12, 0.125, 0.032, 12)), antiqueBrassMat);
     pullPlate.rotation.x = Math.PI * 0.5;
-    pullPlate.position.set(sideSign * 0.34, 2.22, -0.19);
-    const ringPull = new THREE.Mesh(track(new THREE.TorusGeometry(0.14, 0.025, 8, 18)), antiqueBrassMat);
-    ringPull.position.set(sideSign * 0.34, 2.22, -0.22);
-    backWallGroup.add(pullPlate, ringPull);
+    pullPlate.position.set(sideSign * 0.34, 2.22, -0.222);
+    const pullBoss = new THREE.Mesh(track(new THREE.CylinderGeometry(0.038, 0.044, 0.028, 8)), antiqueBrassMat);
+    pullBoss.rotation.x = Math.PI * 0.5;
+    pullBoss.position.set(sideSign * 0.34, 2.26, -0.246);
+    const ringPull = new THREE.Mesh(track(new THREE.TorusGeometry(0.135, 0.023, 8, 18)), antiqueBrassMat);
+    ringPull.position.set(sideSign * 0.34, 2.18, -0.262);
+    backWallGroup.add(pullPlate, pullBoss, ringPull);
 
     // Live beeswax pillar candle wall sconces flanking the Rose Window on the Mezzanine Balcony!
     const mBracket = new THREE.Mesh(track(new THREE.BoxGeometry(0.055, 0.055, 0.28)), wroughtIronMat);
@@ -3532,6 +3548,167 @@ export function mountGreatHallWebglStage(
   odysseusContactShadowMesh.position.set(0, 0.017, HALL_START_Z);
   odysseusContactShadowMesh.renderOrder = 2;
   scene.add(odysseusContactShadowMesh);
+
+  // ── 7b. Monument Scholar Statues on the Raised Apse Dais (`y = 0.44m`, `z = -33.42m`: Euclid · Al-Khwarizmi · Mendel) ─
+  if (hallTextureUrls.apseStatues && typeof window !== 'undefined') {
+    const apseStatuesGroup = new THREE.Group();
+    apseStatuesGroup.name = 'ApseDaisScholarStatues';
+    scene.add(apseStatuesGroup);
+
+    const statueContactGeo = track(new THREE.PlaneGeometry(1.75, 1.45));
+    const statueContactMat = track(
+      new THREE.MeshBasicMaterial({
+        map: odysseusShadowTex,
+        transparent: true,
+        opacity: isSoftwareVisuals || !fireTv.enableRealtimeShadows ? 0.34 : 0.24,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      })
+    );
+
+    const statueSlots: Array<{ key: string; url: string; x: number; z: number; targetH: number }> = [
+      { key: 'Euclid', url: hallTextureUrls.apseStatues.euclid, x: -2.85, z: -33.42, targetH: 3.10 },
+      { key: 'Al-Khwarizmi', url: hallTextureUrls.apseStatues.alKhwarizmi, x: 0.0, z: -33.42, targetH: 3.10 },
+      { key: 'Mendel', url: hallTextureUrls.apseStatues.mendel, x: 2.85, z: -33.42, targetH: 3.10 },
+    ];
+
+    for (const slot of statueSlots) {
+      const aoDisc = new THREE.Mesh(statueContactGeo, statueContactMat);
+      aoDisc.rotation.x = -Math.PI * 0.5;
+      aoDisc.position.set(slot.x, 0.446, slot.z);
+      aoDisc.renderOrder = 2;
+      apseStatuesGroup.add(aoDisc);
+    }
+
+    const statueDraco = new DRACOLoader();
+    statueDraco.setDecoderPath(hallTextureUrls.dracoDecoderPath ?? './draco/');
+    statueDraco.setWorkerLimit(1);
+    disposables.push(statueDraco);
+
+    const statueLoader = new GLTFLoader();
+    statueLoader.setDRACOLoader(statueDraco);
+
+    const disposeObjectTree = (root: THREE.Object3D) => {
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry?.dispose();
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          if (!m) continue;
+          const std = m as THREE.MeshStandardMaterial;
+          std.map?.dispose();
+          std.normalMap?.dispose();
+          std.roughnessMap?.dispose();
+          std.metalnessMap?.dispose();
+          std.aoMap?.dispose();
+          m.dispose();
+        }
+      });
+    };
+
+    const downscaleStatueTextureIfFireTv = (tex: THREE.Texture | null | undefined, maxDim: number) => {
+      if (!tex || !fireTv.isFireTv || typeof document === 'undefined') return;
+      const img = tex.image as
+        | (HTMLImageElement & { width: number; height: number })
+        | (ImageBitmap & { close?: () => void })
+        | undefined;
+      if (!img || !img.width || !img.height) return;
+      if (img.width <= maxDim && img.height <= maxDim) return;
+      const scale = maxDim / Math.max(img.width, img.height);
+      const cw = Math.max(64, Math.round(img.width * scale));
+      const ch = Math.max(64, Math.round(img.height * scale));
+      const c = document.createElement('canvas');
+      c.width = cw;
+      c.height = ch;
+      const cx = c.getContext('2d');
+      if (cx) {
+        cx.imageSmoothingEnabled = true;
+        cx.imageSmoothingQuality = 'medium';
+        cx.drawImage(img as CanvasImageSource, 0, 0, cw, ch);
+      }
+      if ('close' in img && typeof img.close === 'function') {
+        try {
+          img.close();
+        } catch {
+          // Ignore
+        }
+      }
+      tex.image = c;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+    };
+
+    void (async () => {
+      // Load sequentially so mobile/Fire TV never spikes RAM decoding 3 Draco+2K WebP models simultaneously.
+      for (const slot of statueSlots) {
+        if (disposed) break;
+        try {
+          const gltf = await statueLoader.loadAsync(slot.url);
+          if (disposed) {
+            disposeObjectTree(gltf.scene);
+            break;
+          }
+          const root = gltf.scene;
+          root.name = `ApseStatue_${slot.key}`;
+          root.updateMatrixWorld(true);
+          const rawBox = new THREE.Box3().setFromObject(root);
+          const rawH = Math.max(0.1, rawBox.max.y - rawBox.min.y);
+          const uniScale = slot.targetH / rawH;
+          root.scale.setScalar(uniScale);
+          root.updateMatrixWorld(true);
+          const scaledBox = new THREE.Box3().setFromObject(root);
+          root.position.set(
+            slot.x - (scaledBox.min.x + scaledBox.max.x) * 0.5,
+            0.44 - scaledBox.min.y,
+            slot.z - (scaledBox.min.z + scaledBox.max.z) * 0.5
+          );
+
+          const seenTex = new Set<THREE.Texture>();
+          root.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            mesh.castShadow = !isSoftwareVisuals && !fireTv.isFireTv && fireTv.enableRealtimeShadows;
+            mesh.receiveShadow = !isSoftwareVisuals;
+            if (mesh.geometry) disposables.push(mesh.geometry);
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const m of mats) {
+              if (!m) continue;
+              disposables.push(m);
+              const std = m as THREE.MeshStandardMaterial;
+              if (std.isMeshStandardMaterial) {
+                // Calibrated dielectric IBL for sculpted white marble (crisp drapery relief without highlight blowout)
+                std.envMapIntensity = fireTv.isFireTv ? 0.95 : 1.05;
+                for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.aoMap]) {
+                  if (tex && !seenTex.has(tex)) {
+                    seenTex.add(tex);
+                    disposables.push(tex);
+                    tex.anisotropy = maxAniso;
+                    downscaleStatueTextureIfFireTv(tex, fireTv.maxAvatarColorTexSize);
+                  }
+                }
+                std.needsUpdate = true;
+              }
+            }
+          });
+
+          apseStatuesGroup.add(root);
+          requestRender();
+        } catch (err) {
+          console.warn(`[great-hall] Failed to load monument statue ${slot.key}:`, err);
+        }
+      }
+      // Once all 3 static statues are decoded, release Draco WASM worker memory promptly.
+      try {
+        statueDraco.dispose();
+      } catch {
+        // Ignore
+      }
+    })();
+  }
 
   const staffGlintTex = track(createStaffWetFloorGlintTexture());
   const staffGlintGeo = track(new THREE.PlaneGeometry(0.95, 2.15));

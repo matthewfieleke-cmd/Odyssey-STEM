@@ -31,6 +31,12 @@ import innerNebulaLagoonImg from '../assets/images/inner_nebula_lagoon_179641041
 
 export type SpatialWorldVariant = 'subtopics' | 'lessons';
 
+export interface GreatHallStatueUrls {
+  euclid: string;
+  alKhwarizmi: string;
+  mendel: string;
+}
+
 export interface GreatHallTextureUrls {
   limestoneFlagstones: string;
   gothicAshlarStone: string;
@@ -39,6 +45,8 @@ export interface GreatHallTextureUrls {
   roseWindowStainedGlass?: string;
   scholarWindowsLeft?: string;
   scholarWindowsRight?: string;
+  dracoDecoderPath?: string;
+  apseStatues?: GreatHallStatueUrls;
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -72,6 +80,16 @@ export const BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL = resolveBuiltInAssetUrl(
 /** Verified fallback Odysseus v4 player model bundled in `public/assets/models/Odysseus-Explorer-v4.glb`. */
 export const ODYSSEUS_V4_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v4.glb';
 export const BUILT_IN_ODYSSEUS_V4_MODEL_URL = resolveBuiltInAssetUrl(ODYSSEUS_V4_ASSET_REL_PATH);
+
+/** Self-hosted Three.js Draco WASM/JS decoder directory (`public/draco/`) for compressed GLB props. */
+export const BUILT_IN_DRACO_DECODER_PATH = `${resolveBuiltInAssetUrl('draco').replace(/\/+$/, '')}/`;
+
+/** Three monument white-marble scholar statues standing on the Great Hall apse dais (Left -> Center -> Right). */
+export const GREAT_HALL_APSE_STATUE_URLS: GreatHallStatueUrls = {
+  euclid: resolveBuiltInAssetUrl('assets/models/statues/Euclid-Marble-Compass.glb'),
+  alKhwarizmi: resolveBuiltInAssetUrl('assets/models/statues/Al-Khwarizmi-Marble.glb'),
+  mendel: resolveBuiltInAssetUrl('assets/models/statues/Mendel-Marble.glb'),
+};
 
 /**
  * Returns `BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL` strictly on Fire TV / Android TV devices
@@ -111,6 +129,8 @@ export const GREAT_HALL_TEXTURE_URLS: GreatHallTextureUrls = {
   roseWindowStainedGlass: hallRoseWindowImg,
   scholarWindowsLeft: hallScholarWindowsLeftImg,
   scholarWindowsRight: hallScholarWindowsRightImg,
+  dracoDecoderPath: BUILT_IN_DRACO_DECODER_PATH,
+  apseStatues: GREAT_HALL_APSE_STATUE_URLS,
   gothicFiligreeStone: hallGothicFiligreeStoneImg,
   gothicFlutedColumnStone: hallGothicFlutedColumnStoneImg,
 };

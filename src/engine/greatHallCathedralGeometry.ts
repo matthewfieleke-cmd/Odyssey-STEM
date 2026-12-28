@@ -848,27 +848,39 @@ function buildCurvedGableCellPath(
 
   if (tMid - bMid < 0.22 || tIn - bIn < 0.14 || tOut - bOut < 0.10) return null;
 
-  const xL = sx === 1 ? absXInner : -absXOuter;
-  const xM = sx * absMid;
-  const xR = sx === 1 ? absXOuter : -absXInner;
-  const bL = sx === 1 ? bIn : bOut;
-  const bR = sx === 1 ? bOut : bIn;
-  const tL = sx === 1 ? tIn : tOut;
-  const tR = sx === 1 ? tOut : tIn;
-  const peakX = sx === 1 ? xL + (xR - xL) * 0.36 : xR - (xR - xL) * 0.36;
-  const peakY = Math.max(tL, tMid) + 0.02;
-  const springL = bL + (tL - bL) * 0.52;
-  const springR = bR + (tR - bR) * 0.48;
-  const cuspX = xM + (sx === 1 ? 0.03 : -0.03);
+  // Build the canonical pointed Gothic cusped tracery cell strictly in +X space (`absXInner .. absXOuter`),
+  // then mirror every point & quadratic control point cleanly (`-x`, reversed traversal) for `sx === -1`
+  // so both wings of every portal gable are 100% mathematically symmetrical with matching hole winding!
+  const xIn = absXInner;
+  const xMid = absMid;
+  const xOut = absXOuter;
+  const peakX = xIn + (xOut - xIn) * 0.36;
+  const peakY = Math.max(tIn, tMid) + 0.02;
+  const springIn = bIn + (tIn - bIn) * 0.52;
+  const springOut = bOut + (tOut - bOut) * 0.48;
+  const cuspX = xMid + 0.03;
   const cuspY = bMid + (peakY - bMid) * 0.56;
+  const cTopInX = xIn + (peakX - xIn) * 0.35;
+  const cTopInY = peakY - 0.04;
+  const cCuspX = xMid + (xOut - xMid) * 0.22;
+  const cOutY = springOut + 0.06;
 
   const path = new THREE.Path();
-  path.moveTo(xL, bL);
-  path.lineTo(xL, springL);
-  path.quadraticCurveTo(xL + (peakX - xL) * 0.35, peakY - 0.04, peakX, peakY);
-  path.quadraticCurveTo(xM + (xR - xM) * 0.22, tMid, cuspX, cuspY);
-  path.quadraticCurveTo(xR, springR + 0.06, xR, bR);
-  path.quadraticCurveTo(xM, bMid, xL, bL);
+  if (sx === 1) {
+    path.moveTo(xIn, bIn);
+    path.lineTo(xIn, springIn);
+    path.quadraticCurveTo(cTopInX, cTopInY, peakX, peakY);
+    path.quadraticCurveTo(cCuspX, tMid, cuspX, cuspY);
+    path.quadraticCurveTo(xOut, cOutY, xOut, bOut);
+    path.quadraticCurveTo(xMid, bMid, xIn, bIn);
+  } else {
+    path.moveTo(-xIn, bIn);
+    path.quadraticCurveTo(-xMid, bMid, -xOut, bOut);
+    path.quadraticCurveTo(-xOut, cOutY, -cuspX, cuspY);
+    path.quadraticCurveTo(-cCuspX, tMid, -peakX, peakY);
+    path.quadraticCurveTo(-cTopInX, cTopInY, -xIn, springIn);
+    path.lineTo(-xIn, bIn);
+  }
   path.closePath();
   return path;
 }
@@ -1220,8 +1232,10 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
   );
 
   for (const sx of [-1, 1] as const) {
-    const jx = sx * (CATHEDRAL_ARCH_HALF_W + 0.16); // ±2.20m (meets clustered pier outer shaft seamlessly!)
-    const jambR = 0.145;
+    // Seat jamb shaft & foliate bell capital cleanly OUTSIDE the `±2.04m` glowing golden portal opening:
+    // abacus outer radius = `0.120 * 1.02 * 1.92 = 0.235m` -> inner edge lands at `2.28 - 0.235 = 2.045m > 2.04m`!
+    const jx = sx * (CATHEDRAL_ARCH_HALF_W + 0.24); // ±2.28m
+    const jambR = 0.120;
     const shaftBot = 0.88;
     const shaftTop = 4.02;
     const jambH = shaftTop - shaftBot;
@@ -1441,30 +1455,35 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
     const spShape = new THREE.Shape();
     const xStart = 0.62;
     const xEnd = 2.34;
+    const spSteps = 12;
     if (sx === 1) {
       spShape.moveTo(xStart, 8.38);
-      for (let xi = xStart; xi <= xEnd + 1e-4; xi += 0.14) {
-        spShape.lineTo(Math.min(xEnd, xi), Math.min(8.34, sampleYAtAbsX(gableSamples, Math.min(xEnd, xi))));
+      for (let si = 0; si <= spSteps; si++) {
+        const xi = xStart + (xEnd - xStart) * (si / spSteps);
+        spShape.lineTo(xi, Math.min(8.34, sampleYAtAbsX(gableSamples, xi)));
       }
       spShape.lineTo(xEnd, 8.38);
     } else {
       spShape.moveTo(-xEnd, 8.38);
-      for (let xi = xEnd; xi >= xStart - 1e-4; xi -= 0.14) {
-        spShape.lineTo(-Math.max(xStart, xi), Math.min(8.34, sampleYAtAbsX(gableSamples, Math.max(xStart, xi))));
+      for (let si = spSteps; si >= 0; si--) {
+        const xi = xStart + (xEnd - xStart) * (si / spSteps);
+        spShape.lineTo(-xi, Math.min(8.34, sampleYAtAbsX(gableSamples, xi)));
       }
       spShape.lineTo(-xStart, 8.38);
     }
     spShape.closePath();
 
-    const spLights: Array<{ absCx: number; hw: number; botY: number; topY: number }> = [
-      { absCx: 1.24, hw: 0.16, botY: 7.64, topY: 8.24 },
-      { absCx: 1.66, hw: 0.17, botY: 6.94, topY: 8.24 },
-      { absCx: 2.08, hw: 0.17, botY: 7.06, topY: 8.24 },
-      { absCx: 2.08, hw: 0.17, botY: 5.76, topY: 6.90 },
+    // Every spandrel lancet hole sits strictly inside the triangular stone spandrel (>= 0.16m above gable rake!)
+    const spLights: Array<{ absCx: number; hw: number; topY: number }> = [
+      { absCx: 1.56, hw: 0.14, topY: 8.22 },
+      { absCx: 2.02, hw: 0.16, topY: 8.22 },
     ];
     for (const sl of spLights) {
-      const springY = sl.botY + (sl.topY - sl.botY) * 0.56;
-      spShape.holes.push(buildCuspedTrefoilPath(sx * sl.absCx, sl.hw, sl.botY, springY, sl.topY));
+      const innerEdgeY = sampleYAtAbsX(gableSamples, sl.absCx - sl.hw);
+      const safeBotY = innerEdgeY + 0.16;
+      if (sl.topY - safeBotY < 0.42) continue;
+      const springY = safeBotY + (sl.topY - safeBotY) * 0.56;
+      spShape.holes.push(buildCuspedTrefoilPath(sx * sl.absCx, sl.hw, safeBotY, springY, sl.topY));
     }
 
     const spGeo = scaleShapeGeometryUvs(
@@ -1484,15 +1503,18 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
     stoneParts.push(spGeo);
 
     const spBackShape = new THREE.Shape();
+    const backSteps = 10;
     if (sx === 1) {
       spBackShape.moveTo(xStart + 0.04, 8.34);
-      for (let xi = xStart + 0.04; xi <= xEnd - 0.03; xi += 0.18) {
+      for (let si = 0; si <= backSteps; si++) {
+        const xi = xStart + 0.04 + (xEnd - xStart - 0.08) * (si / backSteps);
         spBackShape.lineTo(xi, Math.min(8.30, sampleYAtAbsX(gableSamples, xi) + 0.04));
       }
       spBackShape.lineTo(xEnd - 0.04, 8.34);
     } else {
       spBackShape.moveTo(-xEnd + 0.04, 8.34);
-      for (let xi = xEnd - 0.04; xi >= xStart + 0.03; xi -= 0.18) {
+      for (let si = backSteps; si >= 0; si--) {
+        const xi = xStart + 0.04 + (xEnd - xStart - 0.08) * (si / backSteps);
         spBackShape.lineTo(-xi, Math.min(8.30, sampleYAtAbsX(gableSamples, xi) + 0.04));
       }
       spBackShape.lineTo(-xStart - 0.04, 8.34);

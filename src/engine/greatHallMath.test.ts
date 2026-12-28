@@ -767,6 +767,7 @@ test('Portal gable masonry never projects diagonal stone triangles across the op
     for (const [label, geo] of [
       ['stoneGeo', tracery.stoneGeo],
       ['warmRecessGeo', tracery.warmRecessGeo],
+      ['filigreePanelGeo', tracery.filigreePanelGeo],
     ] as const) {
       const pos = geo.attributes.position;
       const idx = geo.index;
@@ -787,7 +788,7 @@ test('Portal gable masonry never projects diagonal stone triangles across the op
         const x1 = pos.getX(i1), y1 = pos.getY(i1);
         const x2 = pos.getX(i2), y2 = pos.getY(i2);
 
-        // Sample centroid + edge midpoints to catch any diagonal triangle spanning across the portal void
+        // Sample centroid + edge midpoints to catch any diagonal triangle or jamb capital protruding inside the golden rim
         const samples: Array<[number, number]> = [
           [(x0 + x1 + x2) / 3, (y0 + y1 + y2) / 3],
           [(x0 + x1) * 0.5, (y0 + y1) * 0.5],
@@ -796,8 +797,8 @@ test('Portal gable masonry never projects diagonal stone triangles across the op
         ];
         for (const [sx, sy] of samples) {
           const ax = Math.abs(sx);
-          // Clear of the carved jamb column abacus lip (`|x| >= 1.90`) and inner arch bevel
-          if (ax < 1.88 && sy > 0.15 && sy < archCurveYAtX(ax) - 0.06) {
+          // Portal clear opening is ±2.04m — even jamb capitals must remain strictly outside `|x| >= 2.02m`!
+          if (ax < 2.02 && sy > 0.15 && sy < archCurveYAtX(ax) - 0.06) {
             intrudingTris++;
             break;
           }
@@ -807,7 +808,36 @@ test('Portal gable masonry never projects diagonal stone triangles across the op
       assert.equal(
         intrudingTris,
         0,
-        `Bay ${label} (lowPoly=${lowPoly}) must have ZERO triangles intruding into the open portal arch (found ${intrudingTris})`
+        `Bay ${label} (lowPoly=${lowPoly}) must have ZERO triangles intruding inside the ±2.02m open portal arch (found ${intrudingTris})`
+      );
+    }
+
+    // Verify triangulation-invariant 100% left/right mirror symmetry of the pierced portal gable & spandrel screens
+    // (area-weighted X center-of-mass across `y in [5.2, 8.6], z in [0.04, 0.30]` must be ~0.000m!)
+    {
+      const pos = tracery.stoneGeo.attributes.position;
+      const idx = tracery.stoneGeo.index;
+      const triCount = idx ? idx.count / 3 : pos.count / 3;
+      let totalArea = 0;
+      let momentX = 0;
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx ? idx.getX(t * 3) : t * 3;
+        const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        const cx = (pos.getX(i0) + pos.getX(i1) + pos.getX(i2)) / 3;
+        const cy = (pos.getY(i0) + pos.getY(i1) + pos.getY(i2)) / 3;
+        const cz = (pos.getZ(i0) + pos.getZ(i1) + pos.getZ(i2)) / 3;
+        if (cz < 0.04 || cz > 0.30 || cy < 5.2 || cy > 8.6) continue;
+        const ux = pos.getX(i1) - pos.getX(i0), uy = pos.getY(i1) - pos.getY(i0), uz = pos.getZ(i1) - pos.getZ(i0);
+        const vx = pos.getX(i2) - pos.getX(i0), vy = pos.getY(i2) - pos.getY(i0), vz = pos.getZ(i2) - pos.getZ(i0);
+        const area = 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+        totalArea += area;
+        momentX += area * cx;
+      }
+      const meanX = momentX / Math.max(1e-4, totalArea);
+      assert.ok(
+        Math.abs(meanX) < 0.005,
+        `Portal gable & spandrels (lowPoly=${lowPoly}) must be mirror-symmetric around x=0 (got meanX=${meanX.toFixed(4)}m)`
       );
     }
 
