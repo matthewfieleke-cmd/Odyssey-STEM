@@ -3172,7 +3172,20 @@ export function mountSubjectChamberWebglStage(
       }
       for (const g of disposables.geos) g.dispose();
       for (const m of disposables.mats) m.dispose();
-      for (const t of disposables.texs) t.dispose();
+      for (const t of disposables.texs) {
+        const img = t.image as HTMLCanvasElement | (ImageBitmap & { close?: () => void }) | null | undefined;
+        t.dispose();
+        if (img && typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
+          img.width = 0;
+          img.height = 0;
+        } else if (img && typeof (img as ImageBitmap).close === 'function') {
+          try {
+            (img as ImageBitmap).close();
+          } catch {
+            // Ignore
+          }
+        }
+      }
       renderer.dispose();
       if (!wasLost) {
         try {
@@ -3181,6 +3194,8 @@ export function mountSubjectChamberWebglStage(
           // Ignore
         }
       }
+      renderer.domElement.width = 0;
+      renderer.domElement.height = 0;
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }

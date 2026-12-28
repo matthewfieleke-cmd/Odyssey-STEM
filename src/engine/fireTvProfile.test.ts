@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DESKTOP_DEFAULT_PROFILE,
+  DESKTOP_GPU_BUDGET,
   FIRE_TV_4K_MAX_PROFILE,
   FIRE_TV_STANDARD_PROFILE,
+  MOBILE_HANDHELD_GPU_BUDGET,
   computeFireTvRendererPixelRatio,
   resolveFireTvProfile,
+  resolveMobileGpuBudget,
 } from './fireTvProfile';
 
 test('Desktop Chrome, Safari, and Mobile phones receive untouched full-quality profile', () => {
@@ -269,3 +272,58 @@ test('public/manifest.webmanifest and microsoft-store/store-assets meet all PWAB
     }
   }
 });
+
+test('Mobile handheld GPU budget protects iPhone, iPadOS, and Android Safari/Chrome from WebGL VRAM OOM while keeping Desktop untouched', () => {
+  // 1. iPhone Safari receives mobile handheld GPU memory budget (~75% VRAM reduction)
+  const iphone = resolveMobileGpuBudget({
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    maxTouchPoints: 5,
+  });
+  assert.deepEqual(iphone, MOBILE_HANDHELD_GPU_BUDGET);
+  assert.equal(iphone.isMobileGpu, true);
+  assert.equal(iphone.maxPixelRatio, 1.5);
+  assert.equal(iphone.shadowMapSize, 1024);
+  assert.equal(iphone.medallionColorSize, 1024);
+  assert.equal(iphone.medallionDetailSize, 512);
+  assert.equal(iphone.wornStairTexSize, 512);
+  assert.equal(iphone.scholarAtlasSize, 1024);
+  assert.equal(iphone.maxGlbColorTexSize, 1024);
+  assert.equal(iphone.maxGlbDetailTexSize, 512);
+
+  // 2. iPadOS desktop-class UA (Macintosh + maxTouchPoints > 1) also receives mobile GPU budget
+  const ipadDesktopMode = resolveMobileGpuBudget({
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+    maxTouchPoints: 5,
+  });
+  assert.deepEqual(ipadDesktopMode, MOBILE_HANDHELD_GPU_BUDGET);
+
+  // 3. Android phone Chrome receives mobile GPU budget
+  const androidPhone = resolveMobileGpuBudget({
+    userAgent:
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+    maxTouchPoints: 5,
+  });
+  assert.deepEqual(androidPhone, MOBILE_HANDHELD_GPU_BUDGET);
+
+  // 4. Desktop macOS/Windows always keeps full 2K HQ desktop GPU budget
+  const macDesktop = resolveMobileGpuBudget({
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    maxTouchPoints: 0,
+  });
+  assert.deepEqual(macDesktop, DESKTOP_GPU_BUDGET);
+  assert.equal(macDesktop.isMobileGpu, false);
+
+  // 5. Explicit ?hq=1 forces full desktop budget, and ?mobilegpu=1 forces mobile budget for QA testing
+  assert.deepEqual(
+    resolveMobileGpuBudget({ userAgent: 'iPhone', maxTouchPoints: 5, search: '?autostart=1&hq=1' }),
+    DESKTOP_GPU_BUDGET
+  );
+  assert.deepEqual(
+    resolveMobileGpuBudget({ userAgent: 'Mozilla/5.0 (Windows NT 10.0)', search: '?mobilegpu=1' }),
+    MOBILE_HANDHELD_GPU_BUDGET
+  );
+});
+

@@ -217,3 +217,142 @@ export function getFireTvProfile(): FireTvProfile {
   cachedProfile = resolveFireTvProfile({ userAgent: ua, search, hash });
   return cachedProfile;
 }
+
+export interface MobileGpuBudget {
+  /** True on iPhones, iPads, and Android handhelds (never on Fire TV or explicit `?hq=1`). */
+  isMobileGpu: boolean;
+  /** Capped renderer DPR (`1.5` on mobile/iOS vs `2` on desktop -> saves ~44% MSAA FBO VRAM). */
+  maxPixelRatio: number;
+  /** Directional realtime shadow map width/height (`1024` mobile vs `2048` desktop). */
+  shadowMapSize: number;
+  /** Maximum texture anisotropy (`4` mobile vs `16` desktop). */
+  maxAnisotropy: number;
+  /** Central floor medallion color canvas resolution (`1024` mobile vs `2048` desktop). */
+  medallionColorSize: number;
+  /** Central floor medallion roughness/metalness/bump resolution (`512` mobile vs `1024` desktop). */
+  medallionDetailSize: number;
+  /** Worn limestone stair PBR texture resolution (`512` mobile vs `1024` desktop). */
+  wornStairTexSize: number;
+  /** Mid-landing U-turn wear overlay resolution (`256` mobile vs `512` desktop). */
+  midLandingWearSize: number;
+  /** 2nd-level scholar stained-glass 4x2 atlas resolution (`1024` mobile vs `2048` desktop). */
+  scholarAtlasSize: number;
+  /** Rear Rose Window stained-glass canvas resolution (`512` mobile vs `1024` desktop). */
+  roseWindowSize: number;
+  /** Portal vista canvas resolution multiplier (`0.65` mobile vs `1.0` desktop). */
+  portalVistaScale: number;
+  /** Weathered pale limestone grading canvas dimension (`512` mobile vs `768` desktop). */
+  stoneGradeSize: number;
+  /** Embedded GLB primary color/emissive texture cap (`1024` mobile vs `2048` desktop). */
+  maxGlbColorTexSize: number;
+  /** Embedded GLB secondary PBR (normal/roughness/metalness/ao) texture cap (`512` mobile vs `2048` desktop). */
+  maxGlbDetailTexSize: number;
+}
+
+export interface MobileGpuDetectInput {
+  userAgent: string;
+  maxTouchPoints?: number;
+  search?: string;
+  hash?: string;
+  isFireTv?: boolean;
+}
+
+const MOBILE_HANDHELD_UA_RE =
+  /iPhone|iPod|iPad|Android.*Mobile|Mobile\s+Safari|Windows\s+Phone|IEMobile|Opera\s+Mini/i;
+
+export const DESKTOP_GPU_BUDGET: Readonly<MobileGpuBudget> = Object.freeze({
+  isMobileGpu: false,
+  maxPixelRatio: 2,
+  shadowMapSize: 2048,
+  maxAnisotropy: 16,
+  medallionColorSize: 2048,
+  medallionDetailSize: 1024,
+  wornStairTexSize: 1024,
+  midLandingWearSize: 512,
+  scholarAtlasSize: 2048,
+  roseWindowSize: 1024,
+  portalVistaScale: 1.0,
+  stoneGradeSize: 768,
+  maxGlbColorTexSize: 2048,
+  maxGlbDetailTexSize: 2048,
+});
+
+export const MOBILE_HANDHELD_GPU_BUDGET: Readonly<MobileGpuBudget> = Object.freeze({
+  isMobileGpu: true,
+  maxPixelRatio: 1.5,
+  shadowMapSize: 1024,
+  maxAnisotropy: 4,
+  medallionColorSize: 1024,
+  medallionDetailSize: 512,
+  wornStairTexSize: 512,
+  midLandingWearSize: 256,
+  scholarAtlasSize: 1024,
+  roseWindowSize: 512,
+  portalVistaScale: 0.65,
+  stoneGradeSize: 512,
+  maxGlbColorTexSize: 1024,
+  maxGlbDetailTexSize: 512,
+});
+
+/**
+ * Pure classifier resolving a safe mobile handheld GPU/VRAM budget for iPhones, iPads,
+ * and Android phones so WebGL stays comfortably below iOS Safari's JetSam memory kill threshold
+ * (~175–210 MB vs ~850 MB desktop) while preserving full PBR materials, shadows, and crisp phone visuals.
+ */
+export function resolveMobileGpuBudget(input: MobileGpuDetectInput): MobileGpuBudget {
+  if (input.isFireTv) {
+    return { ...DESKTOP_GPU_BUDGET };
+  }
+  const combined = `${input.search || ''}&${
+    input.hash && input.hash.includes('?') ? input.hash.slice(input.hash.indexOf('?') + 1) : ''
+  }`;
+  if (/(?:^|[?&])hq=1(?:&|$)/i.test(combined)) {
+    return { ...DESKTOP_GPU_BUDGET };
+  }
+  const mobileOverride = combined.match(/(?:^|[?&])mobilegpu=(1|0|true|false)(?:&|$)/i);
+  if (mobileOverride) {
+    const val = mobileOverride[1].toLowerCase();
+    return val === '1' || val === 'true'
+      ? { ...MOBILE_HANDHELD_GPU_BUDGET }
+      : { ...DESKTOP_GPU_BUDGET };
+  }
+
+  const ua = input.userAgent || '';
+  const isIpadDesktopUa = /Macintosh/i.test(ua) && (input.maxTouchPoints ?? 0) > 1;
+  if (isIpadDesktopUa || MOBILE_HANDHELD_UA_RE.test(ua)) {
+    return { ...MOBILE_HANDHELD_GPU_BUDGET };
+  }
+  return { ...DESKTOP_GPU_BUDGET };
+}
+
+let cachedMobileBudget: MobileGpuBudget | null = null;
+let cachedMobileKey: string | null = null;
+
+/**
+ * Cached browser runtime accessor for the active mobile handheld GPU memory budget.
+ * Returns `DESKTOP_GPU_BUDGET` in SSR / Node test environments.
+ */
+export function getMobileGpuBudget(): MobileGpuBudget {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return { ...DESKTOP_GPU_BUDGET };
+  }
+  const fireTv = getFireTvProfile();
+  const ua = navigator.userAgent || '';
+  const maxTouchPoints = navigator.maxTouchPoints ?? 0;
+  const search = window.location?.search || '';
+  const hash = window.location?.hash || '';
+  const key = `${fireTv.isFireTv ? 1 : 0}|${ua}|${maxTouchPoints}|${search}|${hash}`;
+  if (cachedMobileBudget && cachedMobileKey === key) {
+    return cachedMobileBudget;
+  }
+  cachedMobileKey = key;
+  cachedMobileBudget = resolveMobileGpuBudget({
+    userAgent: ua,
+    maxTouchPoints,
+    search,
+    hash,
+    isFireTv: fireTv.isFireTv,
+  });
+  return cachedMobileBudget;
+}
+

@@ -113,6 +113,7 @@ import {
 import {
   computeFireTvRendererPixelRatio,
   getFireTvProfile,
+  getMobileGpuBudget,
 } from './fireTvProfile';
 import {
   createOdie3DRig,
@@ -1124,6 +1125,7 @@ export function mountGreatHallWebglStage(
     new URLSearchParams(window.location.search || '').get('hq') === '1';
   const isSoftwareVisuals = isSoftwareGl && !forceDesktopHqVisuals;
   const fireTv = getFireTvProfile();
+  const mobileGpu = getMobileGpuBudget();
 
   let disposed = false;
   let stageLoopReady = false;
@@ -1132,6 +1134,37 @@ export function mountGreatHallWebglStage(
   const track = <T extends { dispose: () => void }>(res: T): T => {
     disposables.push(res);
     return res;
+  };
+  const disposeTextureFully = (tex: THREE.Texture | null | undefined): void => {
+    if (!tex) return;
+    const img = tex.image as
+      | (HTMLCanvasElement & { width: number; height: number })
+      | (ImageBitmap & { close?: () => void })
+      | HTMLImageElement
+      | null
+      | undefined;
+    try {
+      tex.dispose();
+    } catch {
+      // Ignore
+    }
+    if (img) {
+      if (typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
+        img.width = 0;
+        img.height = 0;
+      } else if (typeof (img as ImageBitmap).close === 'function') {
+        try {
+          (img as ImageBitmap).close();
+        } catch {
+          // Ignore
+        }
+      }
+    }
+  };
+  const computeStagePixelRatio = (w: number, h: number): number => {
+    if (isSoftwareGl) return 1;
+    const raw = computeFireTvRendererPixelRatio(w, h, window.devicePixelRatio || 1, fireTv);
+    return !fireTv.isFireTv && mobileGpu.isMobileGpu ? Math.min(raw, mobileGpu.maxPixelRatio) : raw;
   };
 
   const initW = Math.max(320, container.clientWidth || window.innerWidth);
@@ -1142,11 +1175,7 @@ export function mountGreatHallWebglStage(
     powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
     alpha: false,
   });
-  renderer.setPixelRatio(
-    isSoftwareGl
-      ? 1
-      : computeFireTvRendererPixelRatio(initW, initH, window.devicePixelRatio || 1, fireTv)
-  );
+  renderer.setPixelRatio(computeStagePixelRatio(initW, initH));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = fireTv.isFireTv ? 1.12 : 1.06;
@@ -1200,14 +1229,17 @@ export function mountGreatHallWebglStage(
   const camera = new THREE.PerspectiveCamera(46, initW / initH, 0.15, 115);
   const maxAniso = isSoftwareVisuals
     ? 1
-    : Math.min(renderer.capabilities.getMaxAnisotropy(), fireTv.maxAnisotropy);
+    : Math.min(
+        renderer.capabilities.getMaxAnisotropy(),
+        fireTv.isFireTv ? fireTv.maxAnisotropy : mobileGpu.maxAnisotropy
+      );
   const texLoader = new THREE.TextureLoader();
 
   // ── 1. Weathered Pale Grey-Buff Cathedral Limestone Flagstones & High-Gothic Ashlar PBR Materials (`0:55`) ─
   const floorMicro = createPaleLimestoneMicroMaps(maxAniso, 5, 21);
   track(floorMicro.fallbackAlbedo);
-  track(floorMicro.bump);
-  track(floorMicro.roughness);
+  disposeTextureFully(floorMicro.bump);
+  disposeTextureFully(floorMicro.roughness);
 
   const useMicroDetailMaps = !isSoftwareVisuals && !fireTv.isFireTv;
 
@@ -1263,8 +1295,8 @@ export function mountGreatHallWebglStage(
 
   const stoneMicro = createPaleLimestoneMicroMaps(maxAniso, 1, 1);
   track(stoneMicro.fallbackAlbedo);
-  track(stoneMicro.bump);
-  track(stoneMicro.roughness);
+  disposeTextureFully(stoneMicro.bump);
+  disposeTextureFully(stoneMicro.roughness);
 
   const pierStoneMat = track(
     makeHallSurfaceMat({
@@ -1281,8 +1313,8 @@ export function mountGreatHallWebglStage(
 
   const vaultMicro = createPaleLimestoneMicroMaps(maxAniso, 5, 14);
   track(vaultMicro.fallbackAlbedo);
-  track(vaultMicro.bump);
-  track(vaultMicro.roughness);
+  disposeTextureFully(vaultMicro.bump);
+  disposeTextureFully(vaultMicro.roughness);
 
   const vaultStoneMat = track(
     makeHallSurfaceMat({
@@ -1530,7 +1562,7 @@ export function mountGreatHallWebglStage(
     contrast = 0.88
   ): HTMLCanvasElement | null => {
     const out = document.createElement('canvas');
-    const dim = fireTv.isFireTv ? 512 : 768;
+    const dim = fireTv.isFireTv ? 512 : mobileGpu.stoneGradeSize;
     out.width = dim;
     out.height = dim;
     const cx = out.getContext('2d');
@@ -1579,14 +1611,20 @@ export function mountGreatHallWebglStage(
     cx.scale(1, -1);
     cx.drawImage(img, 0, bandY, sw, bandH, 0, 0, 512, 256);
     cx.restore();
-    return buildWeatheredPaleLimestoneCanvas(out, 0.54, 0.90) ?? out;
+    const graded = buildWeatheredPaleLimestoneCanvas(out, 0.54, 0.90);
+    if (graded) {
+      out.width = 0;
+      out.height = 0;
+      return graded;
+    }
+    return out;
   };
 
   loadHallTexture(hallTextureUrls.limestoneFlagstones, THREE.RepeatWrapping, (tex, srcImg) => {
     const paleFloorCanvas = srcImg ? buildWeatheredPaleLimestoneCanvas(srcImg, 0.44, 0.94) : null;
     let baseFloorTex: THREE.Texture;
     if (paleFloorCanvas) {
-      tex.dispose();
+      disposeTextureFully(tex);
       const paleFloorTex = new THREE.CanvasTexture(paleFloorCanvas);
       paleFloorTex.colorSpace = THREE.SRGBColorSpace;
       paleFloorTex.wrapS = THREE.RepeatWrapping;
@@ -1641,6 +1679,7 @@ export function mountGreatHallWebglStage(
         }
       }
     }
+    disposeTextureFully(floorMicro.fallbackAlbedo);
     floorMat.needsUpdate = true;
     upperFlagstoneMat.needsUpdate = true;
     requestRender();
@@ -1650,7 +1689,7 @@ export function mountGreatHallWebglStage(
     const paleStoneCanvas = srcImg ? buildWeatheredPaleLimestoneCanvas(srcImg, 0.58, 0.86) : null;
     let tex: THREE.Texture = rawTex;
     if (paleStoneCanvas) {
-      rawTex.dispose();
+      disposeTextureFully(rawTex);
       const gradedTex = new THREE.CanvasTexture(paleStoneCanvas);
       gradedTex.colorSpace = THREE.SRGBColorSpace;
       gradedTex.wrapS = THREE.RepeatWrapping;
@@ -1705,6 +1744,7 @@ export function mountGreatHallWebglStage(
       }
       vaultStoneMat.needsUpdate = true;
     }
+    disposeTextureFully(vaultMicro.fallbackAlbedo);
     requestRender();
   });
 
@@ -1721,6 +1761,7 @@ export function mountGreatHallWebglStage(
         englishOakMat.bumpMap = oakBump;
       }
     }
+    disposeTextureFully(oakMicro.fallbackAlbedo);
     englishOakMat.needsUpdate = true;
     requestRender();
   });
@@ -1743,8 +1784,13 @@ export function mountGreatHallWebglStage(
               const fy = Math.round(sh * 0.365);
               const fh = Math.max(16, Math.round(sh * 0.255));
               ccx.drawImage(srcImg, 0, fy, sw, fh, 0, 0, 512, 256);
-              const gradedCap = buildWeatheredPaleLimestoneCanvas(capRaw, 0.56, 0.94) ?? capRaw;
-              const capTex = new THREE.CanvasTexture(gradedCap);
+              const gradedCap = buildWeatheredPaleLimestoneCanvas(capRaw, 0.56, 0.94);
+              const capCanvas = gradedCap ?? capRaw;
+              if (gradedCap) {
+                capRaw.width = 0;
+                capRaw.height = 0;
+              }
+              const capTex = new THREE.CanvasTexture(capCanvas);
               capTex.colorSpace = THREE.SRGBColorSpace;
               capTex.wrapS = THREE.RepeatWrapping;
               capTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -1752,7 +1798,7 @@ export function mountGreatHallWebglStage(
               track(capTex);
               foliateCapitalMat.map = capTex;
               if (useMicroDetailMaps && foliateCapitalMat instanceof THREE.MeshStandardMaterial) {
-                const capBump = buildLuminanceBumpTexture(gradedCap, 1.0, 1.0, THREE.RepeatWrapping);
+                const capBump = buildLuminanceBumpTexture(capCanvas, 1.0, 1.0, THREE.RepeatWrapping);
                 if (capBump) {
                   capBump.wrapT = THREE.ClampToEdgeWrapping;
                   track(capBump);
@@ -1767,7 +1813,7 @@ export function mountGreatHallWebglStage(
 
         const cleanCanvas = srcImg ? buildCleanFlutedShaftCanvas(srcImg) : null;
         if (cleanCanvas) {
-          tex.dispose();
+          disposeTextureFully(tex);
           const cleanTex = new THREE.CanvasTexture(cleanCanvas);
           cleanTex.colorSpace = THREE.SRGBColorSpace;
           cleanTex.wrapS = THREE.RepeatWrapping;
@@ -1952,14 +1998,19 @@ export function mountGreatHallWebglStage(
 
   // Flush circular Celestial Compass Rose & Gothic Scrollwork floor medallion centered beneath the monument ring
   const MONUMENT_FLOOR_Y = 0.007;
-  const medallionTexSize = fireTv.isFireTv ? 1024 : 2048;
-  const medallionPbr = createCelestialCompassMedallionTextures(medallionTexSize, maxAniso);
+  const medallionColorSize = fireTv.isFireTv ? 1024 : mobileGpu.medallionColorSize;
+  const medallionDetailSize = fireTv.isFireTv ? 256 : mobileGpu.medallionDetailSize;
+  const medallionPbr = createCelestialCompassMedallionTextures(
+    medallionColorSize,
+    maxAniso,
+    medallionDetailSize
+  );
   if (medallionPbr) {
     track(medallionPbr.colorMap);
     if (fireTv.isFireTv) {
-      medallionPbr.roughnessMap.dispose();
-      medallionPbr.metalnessMap.dispose();
-      medallionPbr.bumpMap.dispose();
+      disposeTextureFully(medallionPbr.roughnessMap);
+      disposeTextureFully(medallionPbr.metalnessMap);
+      disposeTextureFully(medallionPbr.bumpMap);
     } else {
       track(medallionPbr.roughnessMap);
       track(medallionPbr.metalnessMap);
@@ -2313,18 +2364,22 @@ export function mountGreatHallWebglStage(
   const apseImg = new Image();
   apseImg.crossOrigin = 'anonymous';
   apseImg.onload = () => {
-    if (disposed) return;
+    if (disposed) {
+      apseImg.src = '';
+      return;
+    }
+    const leanApse = fireTv.isFireTv || mobileGpu.isMobileGpu;
     for (const entry of apseLancetMats) {
-      const richTex = track(
-        createApseTripletStainedGlassTexture(entry.idx, maxAniso, apseImg, fireTv.isFireTv)
-      );
+      const prevTex = entry.mat.map;
+      const richTex = track(createApseTripletStainedGlassTexture(entry.idx, maxAniso, apseImg, leanApse));
       entry.mat.map = richTex;
       entry.mat.emissiveMap = richTex;
       entry.mat.needsUpdate = true;
+      if (prevTex && prevTex !== richTex) {
+        disposeTextureFully(prevTex);
+      }
     }
-    if (fireTv.isFireTv) {
-      apseImg.src = '';
-    }
+    apseImg.src = '';
     requestRender();
   };
   apseImg.src = hallTextureUrls.farStainedGlassApse;
@@ -2583,8 +2638,11 @@ export function mountGreatHallWebglStage(
     const roseImg = new Image();
     roseImg.crossOrigin = 'anonymous';
     roseImg.onload = () => {
-      if (disposed) return;
-      const dim = fireTv.isFireTv ? 512 : 1024;
+      if (disposed) {
+        roseImg.src = '';
+        return;
+      }
+      const dim = fireTv.isFireTv ? 512 : mobileGpu.roseWindowSize;
       const sw = roseImg.naturalWidth || roseImg.width || dim;
       const sh = roseImg.naturalHeight || roseImg.height || dim;
       const padX = Math.round(sw * 0.025);
@@ -2676,22 +2734,37 @@ export function mountGreatHallWebglStage(
         emTex.anisotropy = maxAniso;
         track(emTex);
 
+        const prevRoseTex = roseWindowGlassMat.map;
         roseWindowGlassMat.map = albTex;
+        let usedBmp = false;
         if (roseWindowGlassMat instanceof THREE.MeshStandardMaterial) {
           roseWindowGlassMat.emissiveMap = emTex;
-          if (useMicroDetailMaps) {
+          if (useMicroDetailMaps && !mobileGpu.isMobileGpu) {
             const bmpTex = new THREE.CanvasTexture(bmpCanvas);
             bmpTex.anisotropy = maxAniso;
             track(bmpTex);
             roseWindowGlassMat.bumpMap = bmpTex;
             roseWindowGlassMat.bumpScale = 0.056;
+            usedBmp = true;
           }
         }
+        if (!usedBmp) {
+          bmpCanvas.width = 0;
+          bmpCanvas.height = 0;
+        }
+        if (prevRoseTex && prevRoseTex !== albTex) {
+          disposeTextureFully(prevRoseTex);
+        }
         roseWindowGlassMat.needsUpdate = true;
+      } else {
+        albCanvas.width = 0;
+        albCanvas.height = 0;
+        emCanvas.width = 0;
+        emCanvas.height = 0;
+        bmpCanvas.width = 0;
+        bmpCanvas.height = 0;
       }
-      if (fireTv.isFireTv) {
-        roseImg.src = '';
-      }
+      roseImg.src = '';
       requestRender();
     };
     roseImg.src = hallTextureUrls.roseWindowStainedGlass;
@@ -2889,8 +2962,11 @@ export function mountGreatHallWebglStage(
     const sImg = new Image();
     sImg.crossOrigin = 'anonymous';
     sImg.onload = () => {
-      if (disposed) return;
-      const atlasDim = fireTv.isFireTv ? 1024 : 2048;
+      if (disposed) {
+        sImg.src = '';
+        return;
+      }
+      const atlasDim = fireTv.isFireTv ? 1024 : mobileGpu.scholarAtlasSize;
       const c = document.createElement('canvas');
       c.width = atlasDim;
       c.height = atlasDim;
@@ -2900,9 +2976,7 @@ export function mountGreatHallWebglStage(
         cx.imageSmoothingQuality = fireTv.isFireTv ? 'medium' : 'high';
         cx.drawImage(sImg, 0, 0, atlasDim, atlasDim);
       }
-      if (fireTv.isFireTv) {
-        sImg.src = '';
-      }
+      sImg.src = '';
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = maxAniso;
@@ -3066,13 +3140,16 @@ export function mountGreatHallWebglStage(
     track(stairMez.flameGeo);
 
     // Dedicated centuries-worn dressed limestone stair tread PBR material (satin-polished center trough vs matte chiseled edges)
-    const wornStairPbr = createWornStairLimestoneTextures(fireTv.isFireTv ? 512 : 1024, maxAniso);
+    const wornStairPbr = createWornStairLimestoneTextures(
+      fireTv.isFireTv ? 512 : mobileGpu.wornStairTexSize,
+      maxAniso
+    );
     let wornStairMat: THREE.Material = upperFlagstoneMat;
     if (wornStairPbr) {
       track(wornStairPbr.colorMap);
       if (fireTv.isFireTv) {
-        wornStairPbr.roughnessMap.dispose();
-        wornStairPbr.bumpMap.dispose();
+        disposeTextureFully(wornStairPbr.roughnessMap);
+        disposeTextureFully(wornStairPbr.bumpMap);
       } else {
         track(wornStairPbr.roughnessMap);
         track(wornStairPbr.bumpMap);
@@ -3110,11 +3187,14 @@ export function mountGreatHallWebglStage(
     );
 
     // Subtle generational U-turn foot-wear patina overlays flush on both Left & Right sunlit Mid-Landings (`y = 4.205m`)
-    const midWearPbr = createMidLandingWearOverlayTexture(fireTv.isFireTv ? 256 : 512, maxAniso);
+    const midWearPbr = createMidLandingWearOverlayTexture(
+      fireTv.isFireTv ? 256 : mobileGpu.midLandingWearSize,
+      maxAniso
+    );
     if (midWearPbr) {
       track(midWearPbr.colorMap);
       if (fireTv.isFireTv) {
-        midWearPbr.roughnessMap.dispose();
+        disposeTextureFully(midWearPbr.roughnessMap);
       } else {
         track(midWearPbr.roughnessMap);
       }
@@ -3438,15 +3518,12 @@ export function mountGreatHallWebglStage(
       img.crossOrigin = 'anonymous';
       img.onload = () => {
         if (disposed) {
-          if (fireTv.isFireTv) img.src = '';
+          img.src = '';
           return;
         }
-        const potW = fireTv.isFireTv
-          ? Math.round(PORTAL_VISTA_CANVAS_W * 0.5)
-          : PORTAL_VISTA_CANVAS_W;
-        const potH = fireTv.isFireTv
-          ? Math.round(PORTAL_VISTA_CANVAS_H * 0.5)
-          : PORTAL_VISTA_CANVAS_H;
+        const vistaScale = fireTv.isFireTv ? 0.5 : mobileGpu.portalVistaScale;
+        const potW = Math.round(PORTAL_VISTA_CANVAS_W * vistaScale);
+        const potH = Math.round(PORTAL_VISTA_CANVAS_H * vistaScale);
         const c = document.createElement('canvas');
         c.width = potW;
         c.height = potH;
@@ -3473,9 +3550,7 @@ export function mountGreatHallWebglStage(
           cx.restore();
           paintSubjectVistaOverlay(cx, arch.subjectId, potW, potH);
         }
-        if (fireTv.isFireTv) {
-          img.src = '';
-        }
+        img.src = '';
         const potTex = new THREE.CanvasTexture(c);
         potTex.colorSpace = THREE.SRGBColorSpace;
         potTex.anisotropy = maxAniso;
@@ -3645,7 +3720,7 @@ export function mountGreatHallWebglStage(
   sunKeyLight.target.position.set(-0.9, 0, HALL_START_Z + 1.0);
   scene.add(sunKeyLight.target);
   if (!isSoftwareVisuals && fireTv.enableRealtimeShadows) {
-    const hallShadowMapSize = fireTv.isFireTv ? fireTv.shadowMapSize : 2048;
+    const hallShadowMapSize = fireTv.isFireTv ? fireTv.shadowMapSize : mobileGpu.shadowMapSize;
     sunKeyLight.castShadow = true;
     sunKeyLight.shadow.mapSize.width = hallShadowMapSize;
     sunKeyLight.shadow.mapSize.height = hallShadowMapSize;
@@ -3781,18 +3856,22 @@ export function mountGreatHallWebglStage(
         for (const m of mats) {
           if (!m) continue;
           const std = m as THREE.MeshStandardMaterial;
-          std.map?.dispose();
-          std.normalMap?.dispose();
-          std.roughnessMap?.dispose();
-          std.metalnessMap?.dispose();
-          std.aoMap?.dispose();
+          disposeTextureFully(std.map);
+          disposeTextureFully(std.normalMap);
+          disposeTextureFully(std.roughnessMap);
+          disposeTextureFully(std.metalnessMap);
+          disposeTextureFully(std.aoMap);
           m.dispose();
         }
       });
     };
 
-    const downscaleStatueTextureIfFireTv = (tex: THREE.Texture | null | undefined, maxDim: number) => {
-      if (!tex || !fireTv.isFireTv || typeof document === 'undefined') return;
+    const downscaleStatueTextureForBudget = (
+      tex: THREE.Texture | null | undefined,
+      maxDim: number,
+      disableMipmaps: boolean
+    ) => {
+      if (!tex || (!fireTv.isFireTv && !mobileGpu.isMobileGpu) || typeof document === 'undefined') return;
       const img = tex.image as
         | (HTMLImageElement & { width: number; height: number })
         | (ImageBitmap & { close?: () => void })
@@ -3808,7 +3887,7 @@ export function mountGreatHallWebglStage(
       const cx = c.getContext('2d');
       if (cx) {
         cx.imageSmoothingEnabled = true;
-        cx.imageSmoothingQuality = 'medium';
+        cx.imageSmoothingQuality = fireTv.isFireTv ? 'medium' : 'high';
         cx.drawImage(img as CanvasImageSource, 0, 0, cw, ch);
       }
       if ('close' in img && typeof img.close === 'function') {
@@ -3819,8 +3898,10 @@ export function mountGreatHallWebglStage(
         }
       }
       tex.image = c;
-      tex.generateMipmaps = false;
-      tex.minFilter = THREE.LinearFilter;
+      if (disableMipmaps) {
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.LinearFilter;
+      }
       tex.needsUpdate = true;
     };
 
@@ -3851,6 +3932,8 @@ export function mountGreatHallWebglStage(
           );
 
           const seenTex = new Set<THREE.Texture>();
+          const statueColorCap = fireTv.isFireTv ? fireTv.maxAvatarColorTexSize : mobileGpu.maxGlbColorTexSize;
+          const statueDetailCap = fireTv.isFireTv ? fireTv.maxAvatarTexSize : mobileGpu.maxGlbDetailTexSize;
           root.traverse((obj) => {
             const mesh = obj as THREE.Mesh;
             if (!mesh.isMesh) return;
@@ -3865,12 +3948,19 @@ export function mountGreatHallWebglStage(
               if (std.isMeshStandardMaterial) {
                 // Calibrated dielectric IBL for sculpted white marble (crisp drapery relief without highlight blowout)
                 std.envMapIntensity = fireTv.isFireTv ? 0.95 : 1.05;
-                for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.aoMap]) {
+                const texEntries: Array<[THREE.Texture | null | undefined, number]> = [
+                  [std.map, statueColorCap],
+                  [std.normalMap, statueDetailCap],
+                  [std.roughnessMap, statueDetailCap],
+                  [std.metalnessMap, statueDetailCap],
+                  [std.aoMap, statueDetailCap],
+                ];
+                for (const [tex, cap] of texEntries) {
                   if (tex && !seenTex.has(tex)) {
                     seenTex.add(tex);
                     disposables.push(tex);
                     tex.anisotropy = maxAniso;
-                    downscaleStatueTextureIfFireTv(tex, fireTv.maxAvatarColorTexSize);
+                    downscaleStatueTextureForBudget(tex, cap, fireTv.isFireTv);
                   }
                 }
                 std.needsUpdate = true;
@@ -4118,9 +4208,7 @@ export function mountGreatHallWebglStage(
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     if (!isSoftwareGl) {
-      renderer.setPixelRatio(
-        computeFireTvRendererPixelRatio(w, h, window.devicePixelRatio || 1, fireTv)
-      );
+      renderer.setPixelRatio(computeStagePixelRatio(w, h));
     }
     renderer.setSize(w, h, false);
     requestRender();
@@ -5243,11 +5331,7 @@ export function mountGreatHallWebglStage(
     onRestored: () => {
       const w = Math.max(320, container.clientWidth || window.innerWidth);
       const h = Math.max(320, container.clientHeight || window.innerHeight);
-      renderer.setPixelRatio(
-        isSoftwareGl
-          ? 1
-          : computeFireTvRendererPixelRatio(w, h, window.devicePixelRatio || 1, fireTv)
-      );
+      renderer.setPixelRatio(computeStagePixelRatio(w, h));
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -5697,11 +5781,16 @@ export function mountGreatHallWebglStage(
       }
       for (const d of disposables) {
         try {
-          d.dispose();
+          if ((d as THREE.Texture).isTexture) {
+            disposeTextureFully(d as THREE.Texture);
+          } else {
+            d.dispose();
+          }
         } catch {
           // Ignore
         }
       }
+      disposables.length = 0;
       renderer.dispose();
       if (!wasLost) {
         try {
@@ -5710,6 +5799,8 @@ export function mountGreatHallWebglStage(
           // Ignore
         }
       }
+      renderer.domElement.width = 0;
+      renderer.domElement.height = 0;
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }

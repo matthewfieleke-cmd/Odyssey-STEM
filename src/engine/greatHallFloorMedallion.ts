@@ -42,26 +42,36 @@ function makeSeededRng(seed: number): () => number {
  */
 export function createCelestialCompassMedallionTextures(
   size: number,
-  anisotropy: number
+  anisotropy: number,
+  detailSize?: number
 ): FloorMedallionPbrTextures | null {
   if (typeof document === 'undefined') return null;
 
   const res = Math.max(512, Math.min(2048, Math.round(size)));
-  const makeLayer = (): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null => {
+  const detailRes = Math.max(256, Math.min(res, Math.round(detailSize ?? res)));
+  const detailScale = detailRes / res;
+
+  const makeLayer = (
+    dim: number,
+    scale: number
+  ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null => {
     const canvas = document.createElement('canvas');
-    canvas.width = res;
-    canvas.height = res;
+    canvas.width = dim;
+    canvas.height = dim;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
+    if (scale !== 1) {
+      ctx.scale(scale, scale);
+    }
     return { canvas, ctx };
   };
 
-  const colorLayer = makeLayer();
-  const roughLayer = makeLayer();
-  const metalLayer = makeLayer();
-  const bumpLayer = makeLayer();
+  const colorLayer = makeLayer(res, 1);
+  const roughLayer = makeLayer(detailRes, detailScale);
+  const metalLayer = makeLayer(detailRes, detailScale);
+  const bumpLayer = makeLayer(detailRes, detailScale);
   if (!colorLayer || !roughLayer || !metalLayer || !bumpLayer) return null;
 
   const cCtx = colorLayer.ctx;

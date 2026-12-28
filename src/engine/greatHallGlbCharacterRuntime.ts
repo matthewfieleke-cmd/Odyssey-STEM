@@ -117,7 +117,7 @@ import {
   withTimeout,
   type BundledAssetLoadState,
 } from './odysseusV4Release';
-import { getFireTvProfile } from './fireTvProfile';
+import { getFireTvProfile, getMobileGpuBudget } from './fireTvProfile';
 
 export type CanTestGesturesMap = Record<Gesture, boolean>;
 export type CanTriggerReviewActionsMap = Record<ReviewAction, boolean>;
@@ -711,17 +711,23 @@ function synthesizeFireTvLiteMorphStubs(gltf: GLTF): void {
 }
 
 /**
- * Strictly on Amazon Fire TV / Fire Stick (`isFireTv === true`), downscales embedded `2048x2048`+
- * GLB textures to `fireTv.maxAvatarColorTexSize`, closes the original decoded `ImageBitmap`s,
- * and replaces heavy GGX `MeshStandardMaterial` shaders on Odysseus with bright, fast per-vertex
- * `THREE.MeshLambertMaterial`s so streaming-stick GPUs render skeletal skinning at 30-60 FPS.
- * Complete no-op on Desktop and Mobile.
+ * Downscales oversized embedded `2048x2048`+ GLB textures and immediately closes original decoded
+ * `ImageBitmap`s on constrained GPUs:
+ *   • Amazon Fire TV (`isFireTv === true`): caps primary color maps to `fireTv.maxAvatarColorTexSize`,
+ *     strips secondary PBR maps, and converts to fast per-vertex `MeshLambertMaterial`.
+ *   • Mobile handhelds (`isMobileGpu === true`, iPhone/iPad/Android): keeps full PBR `MeshStandardMaterial`
+ *     shading & mipmaps intact while capping primary color/emissive maps to `1024px` and secondary PBR
+ *     (`normalMap`/`roughnessMap`/`metalnessMap`/`aoMap`) maps to `512px` (~192 MB RAM/VRAM saved on iOS!).
+ *   • Desktop (`!isFireTv && !isMobileGpu`): complete no-op (full 2K PBR preserved untouched).
  */
 function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
   const fireTv = getFireTvProfile();
-  if (!fireTv.isFireTv || typeof document === 'undefined') return;
+  const mobileGpu = getMobileGpuBudget();
+  if ((!fireTv.isFireTv && !mobileGpu.isMobileGpu) || typeof document === 'undefined') return;
 
+  const isFireTv = fireTv.isFireTv;
   const textureMaxCaps = new Map<THREE.Texture, number>();
+  const strippedTextures = new Set<THREE.Texture>();
   const convertedMaterials = new Map<THREE.Material, THREE.Material>();
 
   root.traverse((obj) => {
@@ -737,11 +743,16 @@ function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
         if (val && typeof val === 'object' && (val as THREE.Texture).isTexture) {
           const tex = val as THREE.Texture;
           const isPrimaryColorSlot = slot === 'map' || slot === 'emissiveMap';
-          if (!isPrimaryColorSlot) {
+          if (isFireTv && !isPrimaryColorSlot) {
             rec[slot] = null;
+            strippedTextures.add(tex);
             continue;
           }
-          const slotCap = fireTv.maxAvatarColorTexSize;
+          const slotCap = isFireTv
+            ? fireTv.maxAvatarColorTexSize
+            : isPrimaryColorSlot
+              ? mobileGpu.maxGlbColorTexSize
+              : mobileGpu.maxGlbDetailTexSize;
           const prevCap = textureMaxCaps.get(tex) ?? 0;
           if (slotCap > prevCap) {
             textureMaxCaps.set(tex, slotCap);
@@ -749,36 +760,38 @@ function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
         }
       }
 
-      const std = mat as THREE.MeshStandardMaterial;
-      if (std.isMeshStandardMaterial) {
-        const hasOwnEmissive =
-          Boolean(std.emissiveMap) ||
-          Boolean(
-            std.emissive &&
-              (std.emissive.r > 1e-3 || std.emissive.g > 1e-3 || std.emissive.b > 1e-3)
-          );
-        const lambert = new THREE.MeshLambertMaterial({
-          name: std.name,
-          color: std.color.clone(),
-          map: std.map ?? null,
-          emissive: hasOwnEmissive
-            ? std.emissive
-              ? std.emissive.clone()
-              : new THREE.Color(0x000000)
-            : std.map
-              ? new THREE.Color(0xffffff)
-              : std.color.clone().multiplyScalar(0.22),
-          emissiveMap: hasOwnEmissive ? (std.emissiveMap ?? null) : (std.map ?? null),
-          emissiveIntensity: hasOwnEmissive ? (std.emissiveIntensity ?? 1) : 0.28,
-          vertexColors: std.vertexColors,
-          side: std.side,
-          transparent: std.transparent,
-          opacity: std.opacity,
-          alphaTest: std.alphaTest,
-          depthWrite: std.depthWrite,
-        });
-        convertedMaterials.set(mat, lambert);
-        return lambert;
+      if (isFireTv) {
+        const std = mat as THREE.MeshStandardMaterial;
+        if (std.isMeshStandardMaterial) {
+          const hasOwnEmissive =
+            Boolean(std.emissiveMap) ||
+            Boolean(
+              std.emissive &&
+                (std.emissive.r > 1e-3 || std.emissive.g > 1e-3 || std.emissive.b > 1e-3)
+            );
+          const lambert = new THREE.MeshLambertMaterial({
+            name: std.name,
+            color: std.color.clone(),
+            map: std.map ?? null,
+            emissive: hasOwnEmissive
+              ? std.emissive
+                ? std.emissive.clone()
+                : new THREE.Color(0x000000)
+              : std.map
+                ? new THREE.Color(0xffffff)
+                : std.color.clone().multiplyScalar(0.22),
+            emissiveMap: hasOwnEmissive ? (std.emissiveMap ?? null) : (std.map ?? null),
+            emissiveIntensity: hasOwnEmissive ? (std.emissiveIntensity ?? 1) : 0.28,
+            vertexColors: std.vertexColors,
+            side: std.side,
+            transparent: std.transparent,
+            opacity: std.opacity,
+            alphaTest: std.alphaTest,
+            depthWrite: std.depthWrite,
+          });
+          convertedMaterials.set(mat, lambert);
+          return lambert;
+        }
       }
 
       convertedMaterials.set(mat, mat);
@@ -790,11 +803,27 @@ function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
       : convertOne(mesh.material);
   });
 
+  // Dispose any textures stripped exclusively on Fire TV
+  strippedTextures.forEach((tex) => {
+    if (textureMaxCaps.has(tex)) return;
+    const src = tex.image as { close?: () => void } | null | undefined;
+    try {
+      src?.close?.();
+    } catch {
+      // Ignore
+    }
+    tex.dispose();
+  });
+
   textureMaxCaps.forEach((maxDim, tex) => {
-    tex.generateMipmaps = false;
-    tex.minFilter = THREE.LinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 1;
+    if (isFireTv) {
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = 1;
+    } else {
+      tex.anisotropy = Math.min(tex.anisotropy || 1, mobileGpu.maxAnisotropy);
+    }
 
     const src = tex.image as
       | (CanvasImageSource & {
