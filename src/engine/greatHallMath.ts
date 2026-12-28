@@ -646,40 +646,48 @@ export function clampToGreatHallFloor(
 }
 
 const STAIR_MID_LANDING_MAX_Z = 2.92; // >= 0.66m clear of rear stairwell wall (`z = 3.58m`)
+// Clear U-turn passage behind the mid-landing newel post (`u = 9.73m, z = +1.85m`, cap reaches `+2.02m`):
+// `2.60 - 1.85 = 0.75m` center-to-center (`0.58m` clear of stone cap, `0.85m` clear of Flight 2 banister end at `+1.75m`).
+const STAIR_MID_TURN_MIN_Z = 2.60;
+// Clear passage north of the upper Flight 2 top newel post (`u = 9.73m, z = -4.65m`, cap reaches `-4.82m`)
+// and lower inner Flight 1 newel post (`u = 7.73m, z = -4.65m`): `-4.65 - 0.75 = -5.40m` (`0.58m` clear of stone cap).
+const STAIR_UPPER_TURN_MAX_Z = -5.40;
 
 const STAIR_LOWER_LOCAL_RECTS: readonly WalkRectXZ[] = [
-  // Lower entry landing connecting nave mouth (`u = 5.20..9.02`) into Flight 1 base (`z = -4.55`)
-  { minX: 5.2, maxX: HALL_STAIR_FLIGHT1_MAX_X, minZ: -6.78, maxZ: HALL_STAIR_FLIGHT_START_Z },
-  // Flight 1 ascending southward (`+Z`) from y = 0.00m (`-4.55`) to y = 4.20m (`+1.75`)
-  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT1_MAX_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_STAIR_FLIGHT_END_Z },
-  // Sunlit stone mid-landing (`y = 4.20m`, wide turn across both widened stair lanes with >= 0.64m rear/outer clearance!)
-  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_END_Z, maxZ: STAIR_MID_LANDING_MAX_Z },
+  // Lower entry arch mouth (`u = 5.20..8.30`, kept north of `-5.36` so Odysseus clears the inner newel post at `7.73, -4.65`)
+  { minX: 5.2, maxX: HALL_STAIR_FLIGHT1_MIN_X, minZ: -6.62, maxZ: STAIR_UPPER_TURN_MAX_Z },
+  // Continuous Flight 1 lower landing, steps (`y = 0 -> 4.20m`), and mid-landing Flight 1 apron (`u = 8.30..9.02`,
+  // strictly >= 0.71m clear of the central spine newel posts at `u = 9.73` and >= 0.58m clear of the spine wall!)
+  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT1_MAX_X, minZ: -6.62, maxZ: STAIR_MID_LANDING_MAX_Z },
+  // Sunlit stone mid-landing U-turn crossway behind the mid-landing newel post & Flight 2 banister (`z = 2.56..2.92`)
+  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: STAIR_MID_TURN_MIN_Z, maxZ: STAIR_MID_LANDING_MAX_Z },
 ];
 
 const STAIR_UPPER_LOCAL_RECTS: readonly WalkRectXZ[] = [
-  // Sunlit stone mid-landing (`y = 4.20m`)
-  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_END_Z, maxZ: STAIR_MID_LANDING_MAX_Z },
-  // Flight 2 ascending northward (`-Z`) along the widened outer sunlit window wall (`y = 4.20m -> 8.40m`)
-  { minX: HALL_STAIR_FLIGHT2_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_STAIR_FLIGHT_END_Z },
-  // Upper arrival terrace connecting Flight 2 seamlessly onto the 2nd-level gallery (`y = 8.40m`)
-  { minX: HALL_GALLERY_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: -7.25, maxZ: HALL_STAIR_FLIGHT_START_Z },
+  // Sunlit stone mid-landing U-turn crossway strictly behind the mid-landing newel post & Flight 2 banister (`z = 2.56..2.92`)
+  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: STAIR_MID_TURN_MIN_Z, maxZ: STAIR_MID_LANDING_MAX_Z },
+  // Continuous Flight 2 mid-landing apron, steps (`y = 4.20 -> 8.40m`), and upper Flight 2 landing (`u = 10.44..11.22`,
+  // strictly >= 0.64m clear of the sloped Flight 2 balustrade at `u = 9.80` and >= 0.71m clear of both spine newel posts!)
+  { minX: HALL_STAIR_FLIGHT2_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: -7.25, maxZ: STAIR_MID_LANDING_MAX_Z },
+  // Upper 2nd-level arrival terrace crossway north of the top Flight 2 newel post (`z = -7.25..-5.36`)
+  { minX: HALL_GALLERY_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: -7.25, maxZ: STAIR_UPPER_TURN_MAX_Z },
 ];
 
 const GALLERY_PROMENADE_RECTS: readonly WalkRectXZ[] = [
-  // Left & Right Main 2nd-Level Side Galleries (`z = -33.0 .. -7.20`, >= 0.60m clear of every bay passage jamb & bench!)
+  // Left & Right Main 2nd-Level Side Galleries (`z = -33.0 .. -7.15`, >= 0.60m clear of every bay passage jamb & bench!)
   { minX: -HALL_GALLERY_MAX_X, maxX: -HALL_GALLERY_MIN_X, minZ: HALL_GALLERY_MIN_Z, maxZ: -7.15 },
   { minX: HALL_GALLERY_MIN_X, maxX: HALL_GALLERY_MAX_X, minZ: HALL_GALLERY_MIN_Z, maxZ: -7.15 },
-  // Left & Right Upper Stairwell Arrival Terraces (`z = -7.25 .. -4.55`, wide funnel into Flight 2!)
-  { minX: -HALL_STAIR_FLIGHT2_MAX_X, maxX: -HALL_GALLERY_MIN_X, minZ: -7.25, maxZ: HALL_STAIR_FLIGHT_START_Z },
-  { minX: HALL_GALLERY_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: -7.25, maxZ: HALL_STAIR_FLIGHT_START_Z },
-  // Left & Right Upper Vestibule Overlook Walkways (protected by stone balustrades above Flight 1)
-  { minX: -9.04, maxX: -HALL_GALLERY_MIN_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_MEZZANINE_MAX_Z },
-  { minX: HALL_GALLERY_MIN_X, maxX: 9.04, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_MEZZANINE_MAX_Z },
+  // Left & Right Upper Stairwell Arrival Terraces (`z = -7.25 .. -5.36`, strictly north of top Flight 2 newel post at `-4.65`)
+  { minX: -HALL_STAIR_FLIGHT2_MAX_X, maxX: -HALL_GALLERY_MIN_X, minZ: -7.25, maxZ: STAIR_UPPER_TURN_MAX_Z },
+  { minX: HALL_GALLERY_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: -7.25, maxZ: STAIR_UPPER_TURN_MAX_Z },
+  // Left & Right Upper Vestibule Overlook Walkways (protected by overlook drop rail at `9.64m` & top newel post at `9.73m`)
+  { minX: -9.02, maxX: -HALL_GALLERY_MIN_X, minZ: STAIR_UPPER_TURN_MAX_Z, maxZ: HALL_MEZZANINE_MAX_Z },
+  { minX: HALL_GALLERY_MIN_X, maxX: 9.02, minZ: STAIR_UPPER_TURN_MAX_Z, maxZ: HALL_MEZZANINE_MAX_Z },
   // Grand Rear Rose Window Mezzanine Balcony spanning cleanly from Left to Right overlooking the entire Great Hall!
-  { minX: -9.04, maxX: 9.04, minZ: HALL_MEZZANINE_MIN_Z, maxZ: HALL_MEZZANINE_MAX_Z },
-  // Smooth descent funnel into top of Flight 2 on both sides (`z = -4.55 .. -4.18`, clear of spine `9.86`)
-  { minX: -HALL_STAIR_FLIGHT2_MAX_X, maxX: -9.88, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: -4.18 },
-  { minX: 9.88, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: -4.18 },
+  { minX: -9.02, maxX: 9.02, minZ: HALL_MEZZANINE_MIN_Z, maxZ: HALL_MEZZANINE_MAX_Z },
+  // Smooth descent corridor into top of Flight 2 (`|x| = 10.44..11.22`, >= 0.64m clear of Flight 2 banister `9.80` & top newel `9.73`)
+  { minX: -HALL_STAIR_FLIGHT2_MAX_X, maxX: -HALL_STAIR_FLIGHT2_MIN_X, minZ: STAIR_UPPER_TURN_MAX_Z, maxZ: -4.18 },
+  { minX: HALL_STAIR_FLIGHT2_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: STAIR_UPPER_TURN_MAX_Z, maxZ: -4.18 },
 ];
 
 export interface StairwellSurfaceProfile {
@@ -803,7 +811,7 @@ export function clampToGreatHallWalkable(
         insidePortalArchway: null,
       };
     }
-    if (u >= 9.72 && z >= HALL_STAIR_FLIGHT_END_Z - 0.04) {
+    if (u >= 9.72 && z >= STAIR_MID_TURN_MIN_Z - 0.04) {
       return {
         x: wx,
         y: HALL_STAIR_MID_Y,
@@ -832,7 +840,7 @@ export function clampToGreatHallWalkable(
     const z = proj.z;
     const wx = u * side;
 
-    if (u <= 9.54 && z >= HALL_STAIR_FLIGHT_END_Z - 0.04) {
+    if (u <= 9.54 && z >= STAIR_MID_TURN_MIN_Z - 0.04) {
       return {
         x: wx,
         y: HALL_STAIR_MID_Y,
@@ -869,7 +877,7 @@ export function clampToGreatHallWalkable(
   const wz = proj.z;
   const absX = Math.abs(wx);
 
-  if (absX >= 9.88 && wz >= HALL_STAIR_FLIGHT_START_Z + 0.03) {
+  if (absX >= HALL_STAIR_FLIGHT2_MIN_X - 0.04 && wz >= HALL_STAIR_FLIGHT_START_Z + 0.03) {
     const side: -1 | 1 = wx < 0 ? -1 : 1;
     const t = clampHall((HALL_STAIR_FLIGHT_END_Z - wz) / flightRun, 0, 1);
     const safeU = clampHall(absX, HALL_STAIR_FLIGHT2_MIN_X, HALL_STAIR_FLIGHT2_MAX_X);

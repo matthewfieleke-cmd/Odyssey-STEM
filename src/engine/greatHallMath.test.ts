@@ -1519,4 +1519,145 @@ test('Stair treads sculpt realistic 3D concave center wear hollows above risers 
   }
 });
 
+test('Odysseus can never walk through or clip any stairwell banister, central spine wall, or newel post on either left or right staircase', () => {
+  // Exact 3D obstacle footprints from `createVestibuleStairwayAndMezzanineGeometries` (local u = |x|, z):
+  //   • Newel Post #1 (Flight 1 inner bottom): (7.73, -4.65), cap half-width 0.17m
+  //   • Newel Post #2 (Flight 1 spine bottom): (9.73, -4.65), cap half-width 0.17m
+  //   • Newel Post #3 (Mid-Landing spine post & Flight 2 banister end): (9.73, +1.85), cap half-width 0.17m
+  //   • Newel Post #4 (Upper Flight 2 top / Overlook drop-rail corner): (9.73, -4.65), cap half-width 0.17m
+  //   • Central dividing spine & Flight 2 sloped balustrade: u in [9.60..9.92], z in [-4.55..+1.75]
+  //   • Upper Overlook drop rail: u in [9.52..9.76], z in [-4.51..+3.47]
+  const MIN_CAP_CLEARANCE = 0.50; // Strict minimum clear air outside every 0.34m stone newel cap
+
+  for (const side of [-1, 1] as const) {
+    // 1. Dense sweep across the mid-landing (`z = 1.40 .. 2.95`, `u = 8.20 .. 11.30`) on BOTH `stairs-lower` and `stairs-upper`
+    for (const lvl of ['stairs-lower', 'stairs-upper'] as const) {
+      for (let uz = 1.40; uz <= 2.95; uz += 0.10) {
+        for (let uu = 8.20; uu <= 11.30; uu += 0.12) {
+          const res = clampToGreatHallWalkable(side * uu, uz, lvl, side);
+          const uOut = Math.abs(res.x);
+          const zOut = res.z;
+
+          // Must NEVER land inside or within 0.50m of the Mid-Landing Newel Post cap (9.73 ± 0.17, 1.85 ± 0.17)
+          const dxCap = Math.max(0, Math.abs(uOut - 9.73) - 0.17);
+          const dzCap = Math.max(0, Math.abs(zOut - 1.85) - 0.17);
+          const capDist = Math.hypot(dxCap, dzCap);
+          assert.ok(
+            capDist >= MIN_CAP_CLEARANCE - 1e-4,
+            `Mid-landing (${lvl}, side=${side}) clipped mid-landing newel post from (${uu.toFixed(2)}, ${uz.toFixed(2)}) -> (${uOut.toFixed(2)}, ${zOut.toFixed(2)}), capDist=${capDist.toFixed(3)}m`
+          );
+
+          // Must NEVER overlap the Flight 2 sloped banister / central spine (`z <= 1.75`, `u in (9.02, 10.44)`)
+          if (zOut <= 1.75 + 1e-4) {
+            assert.ok(
+              uOut <= HALL_STAIR_FLIGHT1_MAX_X + 1e-4 || uOut >= HALL_STAIR_FLIGHT2_MIN_X - 1e-4,
+              `Stair banister/spine breached at (${uOut.toFixed(2)}, ${zOut.toFixed(2)}) on ${lvl}`
+            );
+          }
+        }
+      }
+    }
+
+    // 2. Dense sweep across the lower entry landing (`stairs-lower`, `z = -6.6 .. -4.2`, `u = 6.8 .. 10.2`)
+    for (let uz = -6.6; uz <= -4.2; uz += 0.12) {
+      for (let uu = 6.8; uu <= 10.2; uu += 0.14) {
+        const res = clampToGreatHallWalkable(side * uu, uz, 'stairs-lower', side);
+        const uOut = Math.abs(res.x);
+        const zOut = res.z;
+        // Clear of lower inner newel post (7.73, -4.65) and lower spine newel post (9.73, -4.65)
+        const dInner = Math.hypot(Math.max(0, Math.abs(uOut - 7.73) - 0.17), Math.max(0, Math.abs(zOut - -4.65) - 0.17));
+        const dSpine = Math.hypot(Math.max(0, Math.abs(uOut - 9.73) - 0.17), Math.max(0, Math.abs(zOut - -4.65) - 0.17));
+        assert.ok(
+          dInner >= 0.39,
+          `Lower inner newel post clipped at (${uOut.toFixed(2)}, ${zOut.toFixed(2)}), dist=${dInner.toFixed(3)}m`
+        );
+        assert.ok(
+          dSpine >= MIN_CAP_CLEARANCE - 1e-4,
+          `Lower spine newel post clipped at (${uOut.toFixed(2)}, ${zOut.toFixed(2)}), dist=${dSpine.toFixed(3)}m`
+        );
+      }
+    }
+
+    // 3. Dense sweep across the 2nd-level upper arrival terrace & top of Flight 2 (`stairs-upper` & `gallery`)
+    for (const lvl of ['stairs-upper', 'gallery'] as const) {
+      for (let uz = -6.2; uz <= -3.8; uz += 0.12) {
+        for (let uu = 8.6; uu <= 11.2; uu += 0.12) {
+          const res = clampToGreatHallWalkable(side * uu, uz, lvl, lvl === 'stairs-upper' ? side : 0);
+          const uOut = Math.abs(res.x);
+          const zOut = res.z;
+          const dTopNewel = Math.hypot(
+            Math.max(0, Math.abs(uOut - 9.73) - 0.17),
+            Math.max(0, Math.abs(zOut - -4.65) - 0.17)
+          );
+          assert.ok(
+            dTopNewel >= MIN_CAP_CLEARANCE - 1e-4,
+            `Upper Flight 2 top newel post (${lvl}, side=${side}) clipped at (${uOut.toFixed(2)}, ${zOut.toFixed(2)}), dist=${dTopNewel.toFixed(3)}m`
+          );
+          if (zOut >= -4.55 - 1e-4) {
+            assert.ok(
+              uOut <= 9.02 + 1e-4 || uOut >= HALL_STAIR_FLIGHT2_MIN_X - 1e-4,
+              `Upper overlook drop-rail / Flight 2 banister breached at (${uOut.toFixed(2)}, ${zOut.toFixed(2)}) on ${lvl}`
+            );
+          }
+        }
+      }
+    }
+
+    // 4. Simulate holding stick straight sideways from the top of Flight 1 (`u = 8.80, z = 1.90`) toward the mid-landing banister:
+    //    Odysseus must NEVER clip the newel post or Flight 2 banister on any frame — he must clear `z >= 2.60` before crossing!
+    const st = createGreatHallNavigationState();
+    st.floorLevel = 'stairs-lower';
+    st.stairSide = side;
+    st.wizardX = side * 8.80;
+    st.wizardZ = 1.90;
+    st.wizardY = HALL_STAIR_MID_Y;
+    st.targetWizardX = st.wizardX;
+    st.targetWizardZ = st.wizardZ;
+    // Face directly toward the mid-landing banister (+u)
+    st.gazeYaw = side === 1 ? -Math.PI * 0.5 : Math.PI * 0.5;
+    st.targetGazeYaw = st.gazeYaw;
+    for (let step = 0; step < 60; step++) {
+      applyGreatHallStickMove(st, 0, 1, 1 / 60, null);
+      stepGreatHallState(st, 1 / 60);
+      const uNow = Math.abs(st.wizardX);
+      const zNow = st.wizardZ;
+      const capDist = Math.hypot(
+        Math.max(0, Math.abs(uNow - 9.73) - 0.17),
+        Math.max(0, Math.abs(zNow - 1.85) - 0.17)
+      );
+      assert.ok(
+        capDist >= MIN_CAP_CLEARANCE - 1e-4,
+        `Frame ${step} walking into mid-landing banister (side=${side}) clipped newel post at (${uNow.toFixed(3)}, ${zNow.toFixed(3)}), capDist=${capDist.toFixed(3)}m`
+      );
+      if (zNow < 2.60 - 1e-4) {
+        assert.ok(
+          uNow <= HALL_STAIR_FLIGHT1_MAX_X + 1e-4 || uNow >= HALL_STAIR_FLIGHT2_MIN_X - 1e-4,
+          `Frame ${step} breached mid-landing banister before clearing z>=2.60: (${uNow.toFixed(3)}, ${zNow.toFixed(3)})`
+        );
+      }
+    }
+
+    // 5. Mid-flight push straight into the central spine/banister (`z = 0.0`) must hold strictly at `u <= 9.02`
+    const stMid = createGreatHallNavigationState();
+    stMid.floorLevel = 'stairs-lower';
+    stMid.stairSide = side;
+    stMid.wizardX = side * 8.80;
+    stMid.wizardZ = 0.0;
+    stMid.wizardY = clampToGreatHallWalkable(stMid.wizardX, stMid.wizardZ, 'stairs-lower', side).y;
+    stMid.targetWizardX = stMid.wizardX;
+    stMid.targetWizardZ = stMid.wizardZ;
+    stMid.gazeYaw = side === 1 ? -Math.PI * 0.5 : Math.PI * 0.5;
+    stMid.targetGazeYaw = stMid.gazeYaw;
+    for (let step = 0; step < 60; step++) {
+      applyGreatHallStickMove(stMid, 0, 1, 1 / 60, null);
+      stepGreatHallState(stMid, 1 / 60);
+      assert.ok(
+        Math.abs(stMid.wizardX) <= HALL_STAIR_FLIGHT1_MAX_X + 1e-4,
+        `Mid-flight push into central spine/banister (side=${side}) must hold u<=${HALL_STAIR_FLIGHT1_MAX_X}, got ${Math.abs(stMid.wizardX).toFixed(3)}`
+      );
+    }
+  }
+});
+
+
 
