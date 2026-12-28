@@ -6,13 +6,21 @@ import {
   GREAT_HALL_ARCHWAYS,
   HALL_BAY_OPENING_HALF_WIDTH_Z,
   HALL_GALLERY_FLOOR_Y,
+  HALL_GALLERY_MAX_X,
   HALL_GALLERY_MIN_X,
   HALL_MAX_Z,
+  HALL_MEZZANINE_MAX_Z,
+  HALL_MEZZANINE_MIN_Z,
   HALL_MIN_Z,
   HALL_NAVE_HALF_WIDTH_X,
   HALL_PIER_COLLISION_RADIUS_M,
   HALL_PIER_X_ABS,
   HALL_PIER_Z_POSITIONS,
+  HALL_STAIR_ENTRY_HALF_Z,
+  HALL_STAIR_FLIGHT1_MAX_X,
+  HALL_STAIR_FLIGHT1_MIN_X,
+  HALL_STAIR_FLIGHT2_MAX_X,
+  HALL_STAIR_FLIGHT2_MIN_X,
   HALL_STAIR_MID_Y,
   PORTAL_GLIDE_DURATION_SEC,
   PORTAL_VISTA_APEX_Y_M,
@@ -34,6 +42,7 @@ import {
   createGreatHallNavigationState,
   engageArchwayAutoGlide,
   resolveAimedArchway,
+  sampleStairwellSurfaceProfile,
   sampleTernToWizardFrame,
   sampleWizardToTernFrame,
   setGreatHallCursorSteer,
@@ -42,6 +51,7 @@ import {
 import {
   CATHEDRAL_ARCH_APEX_Y,
   CATHEDRAL_ARCH_HALF_W,
+  CATHEDRAL_ARCH_SPRING_Y,
   CATHEDRAL_GALLERY_FLOOR_Y,
   CLERESTORY_LANCET_SPECS,
   OUTER_GALLERY_WINDOW_SPECS,
@@ -53,6 +63,8 @@ import {
   createOrnateGothicBayTraceryGeometries,
   createOrnateGothicPierCapitalGeometry,
   createPointedArchPortalVistaGeometry,
+  createRoundedGothicArchCurve3,
+  createSculptedTeardropFlameGeometry,
   createVestibuleStairwayAndMezzanineGeometries,
 } from './greatHallCathedralGeometry';
 
@@ -704,7 +716,301 @@ test('Odysseus smoothly ascends Twin Entrance Stairways (0m -> 4.2m -> 8.4m), ro
     mezFrame.camera.camZ <= 3.35,
     `Mezzanine camera Z must stay strictly inside the rear Rose Window wall (<= 3.35m), got camZ=${mezFrame.camera.camZ.toFixed(2)}`
   );
+  // Dispose check for waxGeo on stairMez is verified in dedicated test below.
 });
+
+test('Portal gable masonry never projects diagonal stone triangles across the open Gothic portal arch', () => {
+  const archCurve = createRoundedGothicArchCurve3(
+    1,
+    CATHEDRAL_ARCH_HALF_W,
+    CATHEDRAL_ARCH_SPRING_Y,
+    CATHEDRAL_ARCH_APEX_Y,
+    0
+  );
+  const curvePts = Array.from({ length: 101 }, (_, i) => archCurve.getPoint(i / 100));
+  const archCurveYAtX = (absX: number): number => {
+    if (absX >= CATHEDRAL_ARCH_HALF_W) return CATHEDRAL_ARCH_SPRING_Y;
+    for (let i = 0; i < curvePts.length - 1; i++) {
+      const a = curvePts[i];
+      const b = curvePts[i + 1];
+      if (absX <= a.x + 1e-5 && absX >= b.x - 1e-5) {
+        return a.y + (b.y - a.y) * ((a.x - absX) / Math.max(1e-6, a.x - b.x));
+      }
+    }
+    return CATHEDRAL_ARCH_APEX_Y;
+  };
+
+  for (const lowPoly of [false, true]) {
+    const tracery = createOrnateGothicBayTraceryGeometries(lowPoly);
+    for (const [label, geo] of [
+      ['stoneGeo', tracery.stoneGeo],
+      ['warmRecessGeo', tracery.warmRecessGeo],
+    ] as const) {
+      const pos = geo.attributes.position;
+      const idx = geo.index;
+      const triCount = idx ? idx.count / 3 : pos.count / 3;
+      let intrudingTris = 0;
+
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx ? idx.getX(t * 3) : t * 3;
+        const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+
+        // Only inspect triangles near the portal plane (z in [-0.22, +0.46])
+        const zMin = Math.min(pos.getZ(i0), pos.getZ(i1), pos.getZ(i2));
+        const zMax = Math.max(pos.getZ(i0), pos.getZ(i1), pos.getZ(i2));
+        if (zMax < -0.22 || zMin > 0.46) continue;
+
+        const x0 = pos.getX(i0), y0 = pos.getY(i0);
+        const x1 = pos.getX(i1), y1 = pos.getY(i1);
+        const x2 = pos.getX(i2), y2 = pos.getY(i2);
+
+        // Sample centroid + edge midpoints to catch any diagonal triangle spanning across the portal void
+        const samples: Array<[number, number]> = [
+          [(x0 + x1 + x2) / 3, (y0 + y1 + y2) / 3],
+          [(x0 + x1) * 0.5, (y0 + y1) * 0.5],
+          [(x1 + x2) * 0.5, (y1 + y2) * 0.5],
+          [(x2 + x0) * 0.5, (y2 + y0) * 0.5],
+        ];
+        for (const [sx, sy] of samples) {
+          const ax = Math.abs(sx);
+          // Clear of the carved jamb column abacus lip (`|x| >= 1.90`) and inner arch bevel
+          if (ax < 1.88 && sy > 0.15 && sy < archCurveYAtX(ax) - 0.06) {
+            intrudingTris++;
+            break;
+          }
+        }
+      }
+
+      assert.equal(
+        intrudingTris,
+        0,
+        `Bay ${label} (lowPoly=${lowPoly}) must have ZERO triangles intruding into the open portal arch (found ${intrudingTris})`
+      );
+    }
+
+    tracery.stoneGeo.dispose();
+    tracery.warmRecessGeo.dispose();
+    tracery.filigreePanelGeo.dispose();
+    tracery.darkGalleryBackGeo.dispose();
+    tracery.galleryFloorGeo.dispose();
+  }
+});
+
+test('Vaulted stairwell ribs anchor strictly on solid masonry piers and live candle sconces provide wax & teardrop flame geometry', () => {
+  // Open stairwell arch/window Z centers that transverse ribs must NEVER float over
+  const forbiddenZones: Array<[number, number]> = [
+    [-7.1, -4.7], // entry arch & outer lancet window around -5.9
+    [-1.4, 1.3],  // outer lancet windows around -0.55 and +0.42
+    [2.1, 3.05],  // outer landing window around +2.58
+  ];
+
+  for (const lowPoly of [false, true]) {
+    const stairMez = createVestibuleStairwayAndMezzanineGeometries(lowPoly);
+    assert.ok(stairMez.stairVaultRibZPositions.length >= 4, 'Expected at least 4 transverse barrel-vault ribs');
+    for (const rz of stairMez.stairVaultRibZPositions) {
+      for (const [zA, zB] of forbiddenZones) {
+        assert.ok(
+          rz < zA || rz > zB,
+          `Stairwell vault rib at z=${rz} must rest on solid pier masonry, never float across opening [${zA}, ${zB}]`
+        );
+      }
+    }
+
+    assert.ok(stairMez.waxGeo.attributes.position.count > 100, 'Wall sconces & stands must include beeswax pillar candles');
+    assert.ok(stairMez.sconceFlameAnchors.length >= 10, 'Stairwell & mezzanine must expose live candle flame anchors');
+
+    const flameGeo = createSculptedTeardropFlameGeometry(lowPoly);
+    flameGeo.computeBoundingBox();
+    const fbb = flameGeo.boundingBox!;
+    assert.ok(fbb.min.y >= -0.005 && fbb.max.y >= 0.18 && fbb.max.y <= 0.24, `Teardrop flame height out of range: [${fbb.min.y}, ${fbb.max.y}]`);
+    assert.ok(fbb.max.x <= 0.06 && fbb.min.x >= -0.06, 'Teardrop flame radius should stay refined and realistic');
+
+    flameGeo.dispose();
+    stairMez.pierStoneGeo.dispose();
+    stairMez.trimStoneGeo.dispose();
+    stairMez.foliateCapGeo.dispose();
+    stairMez.flagstoneFloorGeo.dispose();
+    stairMez.galleryInteriorGeo.dispose();
+    stairMez.brassGeo.dispose();
+    stairMez.ironGeo.dispose();
+    stairMez.waxGeo.dispose();
+    stairMez.flameGeo.dispose();
+  }
+});
+
+test('Widened stairwell, 2nd-level gallery, and mezzanine maintain >= 0.56m lateral clearance for Odysseus robes and staff', () => {
+  const INNER_RAIL_X = 7.73;
+  const SPINE_INNER_X = 9.60;
+  const SPINE_OUTER_X = 9.86;
+  const OUTER_WALL_X = 11.86;
+  const PASSAGE_INNER_JAMB_X = 8.04;
+  const PASSAGE_OUTER_JAMB_X = 11.36;
+  const BENCH_FRONT_X = 11.55;
+  const MEZ_BALUSTRADE_Z = 0.90;
+  const MEZ_REAR_WALL_Z = 3.50;
+
+  assert.ok(HALL_STAIR_FLIGHT1_MIN_X - INNER_RAIL_X >= 0.56, 'Flight 1 inner rail clearance');
+  assert.ok(SPINE_INNER_X - HALL_STAIR_FLIGHT1_MAX_X >= 0.56, 'Flight 1 central spine clearance');
+  assert.ok(HALL_STAIR_FLIGHT2_MIN_X - SPINE_OUTER_X >= 0.56, 'Flight 2 central spine clearance');
+  assert.ok(OUTER_WALL_X - HALL_STAIR_FLIGHT2_MAX_X >= 0.56, 'Flight 2 outer wall clearance');
+  assert.ok(HALL_GALLERY_MIN_X - PASSAGE_INNER_JAMB_X >= 0.58, 'Gallery inner passage jamb clearance');
+  assert.ok(PASSAGE_OUTER_JAMB_X - HALL_GALLERY_MAX_X >= 0.58, 'Gallery outer passage jamb clearance');
+  assert.ok(BENCH_FRONT_X - HALL_GALLERY_MAX_X >= 0.75, 'Gallery outer stone bench clearance');
+  assert.ok(HALL_MEZZANINE_MIN_Z - MEZ_BALUSTRADE_Z >= 0.62, 'Mezzanine front balustrade clearance');
+  assert.ok(MEZ_REAR_WALL_Z - HALL_MEZZANINE_MAX_Z >= 0.60, 'Mezzanine rear wall clearance');
+  assert.ok(HALL_STAIR_ENTRY_HALF_Z <= 0.92, 'Stair entry arch Z half-bound maintains jamb clearance');
+});
+
+test('Downhill stair camera stays above uphill steps, preserves corner head clearance, smoothly damps follow distance, and offers soft stairwell follow-yaw assist', () => {
+  // 1. Downhill walk along Flight 2 (southward, z = -4.2 -> +1.7) and Flight 1 (northward, z = +1.7 -> -4.2)
+  const downhillCases: Array<{
+    level: 'stairs-upper' | 'stairs-lower';
+    x: number;
+    zValues: number[];
+    yaws: number[];
+  }> = [
+    {
+      level: 'stairs-upper',
+      x: 10.82,
+      zValues: [-4.2, -3.0, -1.5, 0.0, 1.2, 1.7],
+      yaws: [Math.PI, Math.PI * 0.92, Math.PI * 1.08, Math.PI * 0.5, 0],
+    },
+    {
+      level: 'stairs-lower',
+      x: 8.66,
+      zValues: [1.7, 0.5, -0.8, -2.2, -3.5, -4.2],
+      yaws: [0, 0.25, -0.25, Math.PI * 0.5, Math.PI],
+    },
+  ];
+
+  for (const tc of downhillCases) {
+    for (const z of tc.zValues) {
+      for (const yaw of tc.yaws) {
+        const st = createGreatHallNavigationState();
+        st.floorLevel = tc.level;
+        st.stairSide = 1;
+        const clamped = clampToGreatHallWalkable(tc.x, z, tc.level, 1);
+        st.wizardX = clamped.x;
+        st.wizardZ = clamped.z;
+        st.wizardY = clamped.y;
+        st.targetWizardX = clamped.x;
+        st.targetWizardZ = clamped.z;
+        st.gazeYaw = yaw;
+        st.targetGazeYaw = yaw;
+        st.gazePitch = -0.18;
+        st.targetGazePitch = -0.18;
+        st.camFollowDistSmoothed = 2.6;
+
+        const out = stepGreatHallState(st, 1 / 60);
+        const camU = Math.abs(out.camera.camX);
+        const surf = sampleStairwellSurfaceProfile(camU, out.camera.camZ, tc.level);
+        assert.ok(
+          out.camera.camY >= surf.floorY + 0.55,
+          `Camera dipped too close/under stairs on ${tc.level} at z=${z}, yaw=${yaw.toFixed(2)}: camY=${out.camera.camY.toFixed(2)} vs floorY=${surf.floorY.toFixed(2)}`
+        );
+        assert.ok(
+          out.camera.camY <= surf.ceilingY - 0.22,
+          `Camera clipped overhead ceiling/soffit on ${tc.level} at z=${z}, yaw=${yaw.toFixed(2)}: camY=${out.camera.camY.toFixed(2)} vs ceilingY=${surf.ceilingY.toFixed(2)}`
+        );
+
+        const headDist = Math.hypot(
+          out.camera.camX - st.wizardX,
+          out.camera.camY - (st.wizardY + 1.66),
+          out.camera.camZ - st.wizardZ
+        );
+        assert.ok(
+          headDist >= 0.88,
+          `Camera penetrated Odysseus head clearance on ${tc.level} at z=${z}, yaw=${yaw.toFixed(2)}: headDist=${headDist.toFixed(2)}m`
+        );
+      }
+    }
+  }
+
+  // 2. Mid-landing tight corners across 16 yaw angles — never clips inside hat/beard
+  const cornerSpots: Array<[number, number, 'stairs-lower' | 'stairs-upper']> = [
+    [HALL_STAIR_FLIGHT1_MIN_X, 2.92, 'stairs-lower'],
+    [HALL_STAIR_FLIGHT2_MAX_X, 2.92, 'stairs-upper'],
+  ];
+  for (const [cx, cz, lvl] of cornerSpots) {
+    for (let i = 0; i < 16; i++) {
+      const yaw = (i / 16) * Math.PI * 2 - Math.PI;
+      const st = createGreatHallNavigationState();
+      st.floorLevel = lvl;
+      st.stairSide = 1;
+      const clamped = clampToGreatHallWalkable(cx, cz, lvl, 1);
+      st.wizardX = clamped.x;
+      st.wizardZ = clamped.z;
+      st.wizardY = clamped.y;
+      st.targetWizardX = clamped.x;
+      st.targetWizardZ = clamped.z;
+      st.gazeYaw = yaw;
+      st.targetGazeYaw = yaw;
+      st.camFollowDistSmoothed = 2.6;
+
+      const out = stepGreatHallState(st, 1 / 60);
+      const headDist = Math.hypot(
+        out.camera.camX - st.wizardX,
+        out.camera.camY - (st.wizardY + 1.66),
+        out.camera.camZ - st.wizardZ
+      );
+      assert.ok(
+        headDist >= 0.88,
+        `Corner camera at (${cx}, ${cz}) yaw=${yaw.toFixed(2)} breached head clearance: ${headDist.toFixed(2)}m`
+      );
+    }
+  }
+
+  // 3. Smooth follow-distance damping when stepping across main -> stairs-lower (zero abrupt >0.5m single-frame zoom snap)
+  const dampState = createGreatHallNavigationState();
+  dampState.wizardX = 6.5;
+  dampState.wizardZ = -5.9;
+  dampState.targetWizardX = 6.5;
+  dampState.targetWizardZ = -5.9;
+  stepGreatHallState(dampState, 1 / 60);
+  const distBefore = dampState.camFollowDistSmoothed ?? 0;
+
+  dampState.floorLevel = 'stairs-lower';
+  dampState.stairSide = 1;
+  dampState.wizardX = 8.4;
+  dampState.targetWizardX = 8.4;
+  stepGreatHallState(dampState, 1 / 60);
+  const singleFrameDrop = distBefore - (dampState.camFollowDistSmoothed ?? distBefore);
+  assert.ok(
+    singleFrameDrop > 0 && singleFrameDrop < 0.35,
+    `Follow distance should damp smoothly on stair entry, got single-frame drop=${singleFrameDrop.toFixed(3)}m`
+  );
+
+  // 4. Gentle follow-yaw assist on stairs aligns while walking, and immediately yields to manual look input
+  const assistState = createGreatHallNavigationState();
+  assistState.floorLevel = 'stairs-lower';
+  assistState.stairSide = 1;
+  assistState.wizardX = 8.66;
+  assistState.wizardZ = -2.2;
+  assistState.wizardY = clampToGreatHallWalkable(8.66, -2.2, 'stairs-lower', 1).y;
+  assistState.targetWizardX = 8.66;
+  assistState.targetWizardZ = -2.2;
+  assistState.gazeYaw = Math.PI * 0.72; // slightly off-axis from climbing south (PI)
+  assistState.targetGazeYaw = Math.PI * 0.72;
+  assistState.manualLookIdleSec = 1.0;
+
+  const initialYawErr = Math.abs(Math.PI - assistState.gazeYaw);
+  for (let k = 0; k < 25; k++) {
+    // Walk forward along current facing (which advances south up Flight 1)
+    applyGreatHallStickMove(assistState, 0, 1, 1 / 60, null);
+    stepGreatHallState(assistState, 1 / 60);
+  }
+  const afterAssistErr = Math.abs(Math.PI - assistState.gazeYaw);
+  assert.ok(
+    afterAssistErr < initialYawErr - 0.04,
+    `Stairwell follow-yaw assist should gently align camera toward climb direction (before=${initialYawErr.toFixed(3)}, after=${afterAssistErr.toFixed(3)})`
+  );
+
+  // Manual drag immediately resets idle timer so user has full uncontested 360° camera control
+  applyGreatHallLookDelta(assistState, 0.3, 0);
+  assert.equal(assistState.manualLookIdleSec, 0, 'Manual camera look must immediately pause stairwell follow-yaw assist');
+});
+
 
 
 

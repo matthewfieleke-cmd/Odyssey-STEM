@@ -28,18 +28,18 @@ export const HALL_BAY_PITCH_Z = 6.4; // True film-proportioned pier-to-pier Goth
 export const HALL_GALLERY_FLOOR_Y = 8.4; // Walkable 2nd-level flagstone promenade & rear Rose Window mezzanine height
 export const HALL_STAIR_MID_Y = 4.2; // Sunlit mid-landing turn height between Flight 1 and Flight 2
 export const HALL_STAIR_ENTRY_Z = -5.9; // Center Z of both Left & Right Entrance Vestibule Stairway entry portals
-export const HALL_STAIR_ENTRY_HALF_Z = 1.05; // Clear walk-in Z opening between vestibule piers (-8.2m & -3.6m)
+export const HALL_STAIR_ENTRY_HALF_Z = 0.88; // Clear walk-in Z opening inside widened 2.84m entry arch (>= 0.54m jamb clearance)
 export const HALL_STAIR_FLIGHT_START_Z = -4.55; // Bottom of Flight 1 (`y = 0`) and top of Flight 2 (`y = 8.40m`)
 export const HALL_STAIR_FLIGHT_END_Z = 1.75; // Top of Flight 1 (`y = 4.20m`) and bottom of Flight 2 (`y = 4.20m`)
-export const HALL_STAIR_FLIGHT1_MIN_X = 7.76; // Inner flight lane (visible through nave staircase arcade!)
-export const HALL_STAIR_FLIGHT1_MAX_X = 8.96;
-export const HALL_STAIR_FLIGHT2_MIN_X = 9.34; // Outer sunlit window flight lane
-export const HALL_STAIR_FLIGHT2_MAX_X = 10.52;
-export const HALL_GALLERY_MIN_X = 7.88; // Nave-side balustrade clearance on 2nd-level side galleries
-export const HALL_GALLERY_MAX_X = 10.52; // Outer window bench clearance on 2nd-level side galleries
+export const HALL_STAIR_FLIGHT1_MIN_X = 8.30; // Inner flight lane (>= 0.57m from inner handrail, >= 0.68m from nave wall!)
+export const HALL_STAIR_FLIGHT1_MAX_X = 9.02; // >= 0.58m from central masonry spine wall (`9.60m`)
+export const HALL_STAIR_FLIGHT2_MIN_X = 10.44; // Outer sunlit window flight lane (>= 0.58m from spine `9.86m`, >= 0.64m from balustrade)
+export const HALL_STAIR_FLIGHT2_MAX_X = 11.22; // >= 0.64m from widened outer stained-glass wall (`11.86m`)
+export const HALL_GALLERY_MIN_X = 8.64; // >= 0.60m from inner passage jamb (`8.04m`) & >= 1.02m from arcade wall
+export const HALL_GALLERY_MAX_X = 10.74; // >= 0.62m from outer passage jamb (`11.36m`) & >= 0.81m from stone bench (`11.55m`)
 export const HALL_GALLERY_MIN_Z = -33.0; // Far apse overlook end of 2nd-level side galleries
-export const HALL_MEZZANINE_MIN_Z = 1.12; // Front balustrade rail clearance of rear Rose Window mezzanine balcony
-export const HALL_MEZZANINE_MAX_Z = 3.18; // Rear wall clearance beneath the Rose Window
+export const HALL_MEZZANINE_MIN_Z = 1.56; // >= 0.66m clear of front balustrade rail (`z = 0.90m`)
+export const HALL_MEZZANINE_MAX_Z = 2.88; // >= 0.62m clear of rear Rose Window wall blind arches (`z = 3.50m`)
 
 export type GreatHallFloorLevel = 'main' | 'stairs-lower' | 'stairs-upper' | 'gallery';
 
@@ -520,37 +520,98 @@ export function clampToGreatHallFloor(
   return { x: clampedX, z: clampedZ, insidePortalArchway, enteredStairSide };
 }
 
+const STAIR_MID_LANDING_MAX_Z = 2.92; // >= 0.66m clear of rear stairwell wall (`z = 3.58m`)
+
 const STAIR_LOWER_LOCAL_RECTS: readonly WalkRectXZ[] = [
-  // Lower entry landing connecting nave mouth (`u = 5.20..8.96`) into Flight 1 base (`z = -4.55`)
-  { minX: 5.2, maxX: HALL_STAIR_FLIGHT1_MAX_X, minZ: -6.85, maxZ: HALL_STAIR_FLIGHT_START_Z },
+  // Lower entry landing connecting nave mouth (`u = 5.20..9.02`) into Flight 1 base (`z = -4.55`)
+  { minX: 5.2, maxX: HALL_STAIR_FLIGHT1_MAX_X, minZ: -6.78, maxZ: HALL_STAIR_FLIGHT_START_Z },
   // Flight 1 ascending southward (`+Z`) from y = 0.00m (`-4.55`) to y = 4.20m (`+1.75`)
   { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT1_MAX_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_STAIR_FLIGHT_END_Z },
-  // Sunlit stone mid-landing (`y = 4.20m`, wide turn across both stair lanes)
-  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_END_Z, maxZ: 3.22 },
+  // Sunlit stone mid-landing (`y = 4.20m`, wide turn across both widened stair lanes with >= 0.64m rear/outer clearance!)
+  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_END_Z, maxZ: STAIR_MID_LANDING_MAX_Z },
 ];
 
 const STAIR_UPPER_LOCAL_RECTS: readonly WalkRectXZ[] = [
   // Sunlit stone mid-landing (`y = 4.20m`)
-  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_END_Z, maxZ: 3.22 },
-  // Flight 2 ascending northward (`-Z`) along the outer sunlit window wall (`y = 4.20m -> 8.40m`)
+  { minX: HALL_STAIR_FLIGHT1_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_END_Z, maxZ: STAIR_MID_LANDING_MAX_Z },
+  // Flight 2 ascending northward (`-Z`) along the widened outer sunlit window wall (`y = 4.20m -> 8.40m`)
   { minX: HALL_STAIR_FLIGHT2_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_STAIR_FLIGHT_END_Z },
-  // Upper arrival landing connecting straight onto the 2nd-level gallery (`y = 8.40m`)
-  { minX: HALL_GALLERY_MIN_X, maxX: HALL_GALLERY_MAX_X, minZ: -5.25, maxZ: HALL_STAIR_FLIGHT_START_Z },
+  // Upper arrival terrace connecting Flight 2 seamlessly onto the 2nd-level gallery (`y = 8.40m`)
+  { minX: HALL_GALLERY_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: -7.25, maxZ: HALL_STAIR_FLIGHT_START_Z },
 ];
 
 const GALLERY_PROMENADE_RECTS: readonly WalkRectXZ[] = [
-  // Left & Right Main 2nd-Level Side Galleries (`z = -33.0 .. -4.55`, full bay-to-bay arcade)
-  { minX: -HALL_GALLERY_MAX_X, maxX: -HALL_GALLERY_MIN_X, minZ: HALL_GALLERY_MIN_Z, maxZ: HALL_STAIR_FLIGHT_START_Z },
-  { minX: HALL_GALLERY_MIN_X, maxX: HALL_GALLERY_MAX_X, minZ: HALL_GALLERY_MIN_Z, maxZ: HALL_STAIR_FLIGHT_START_Z },
+  // Left & Right Main 2nd-Level Side Galleries (`z = -33.0 .. -7.20`, >= 0.60m clear of every bay passage jamb & bench!)
+  { minX: -HALL_GALLERY_MAX_X, maxX: -HALL_GALLERY_MIN_X, minZ: HALL_GALLERY_MIN_Z, maxZ: -7.15 },
+  { minX: HALL_GALLERY_MIN_X, maxX: HALL_GALLERY_MAX_X, minZ: HALL_GALLERY_MIN_Z, maxZ: -7.15 },
+  // Left & Right Upper Stairwell Arrival Terraces (`z = -7.25 .. -4.55`, wide funnel into Flight 2!)
+  { minX: -HALL_STAIR_FLIGHT2_MAX_X, maxX: -HALL_GALLERY_MIN_X, minZ: -7.25, maxZ: HALL_STAIR_FLIGHT_START_Z },
+  { minX: HALL_GALLERY_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: -7.25, maxZ: HALL_STAIR_FLIGHT_START_Z },
   // Left & Right Upper Vestibule Overlook Walkways (protected by stone balustrades above Flight 1)
-  { minX: -8.94, maxX: -HALL_GALLERY_MIN_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_MEZZANINE_MAX_Z },
-  { minX: HALL_GALLERY_MIN_X, maxX: 8.94, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_MEZZANINE_MAX_Z },
+  { minX: -9.04, maxX: -HALL_GALLERY_MIN_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_MEZZANINE_MAX_Z },
+  { minX: HALL_GALLERY_MIN_X, maxX: 9.04, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: HALL_MEZZANINE_MAX_Z },
   // Grand Rear Rose Window Mezzanine Balcony spanning cleanly from Left to Right overlooking the entire Great Hall!
-  { minX: -8.94, maxX: 8.94, minZ: HALL_MEZZANINE_MIN_Z, maxZ: HALL_MEZZANINE_MAX_Z },
-  // Smooth descent lips into top of Flight 2 on both sides (`z = -4.55 .. -4.18`)
-  { minX: -HALL_STAIR_FLIGHT2_MAX_X, maxX: -HALL_STAIR_FLIGHT2_MIN_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: -4.18 },
-  { minX: HALL_STAIR_FLIGHT2_MIN_X, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: -4.18 },
+  { minX: -9.04, maxX: 9.04, minZ: HALL_MEZZANINE_MIN_Z, maxZ: HALL_MEZZANINE_MAX_Z },
+  // Smooth descent funnel into top of Flight 2 on both sides (`z = -4.55 .. -4.18`, clear of spine `9.86`)
+  { minX: -HALL_STAIR_FLIGHT2_MAX_X, maxX: -9.88, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: -4.18 },
+  { minX: 9.88, maxX: HALL_STAIR_FLIGHT2_MAX_X, minZ: HALL_STAIR_FLIGHT_START_Z, maxZ: -4.18 },
 ];
+
+export interface StairwellSurfaceProfile {
+  floorY: number;
+  ceilingY: number;
+}
+
+/**
+ * Evaluates the exact physical floor elevation and overhead ceiling/soffit height at any
+ * corridor point `(u = x * side, z)` for camera floor- & soffit-avoidance collision.
+ */
+export function sampleStairwellSurfaceProfile(
+  u: number,
+  z: number,
+  level: GreatHallFloorLevel
+): StairwellSurfaceProfile {
+  const flightRun = HALL_STAIR_FLIGHT_END_Z - HALL_STAIR_FLIGHT_START_Z; // 6.30m
+  const vaultFrac = clampHall((u - 7.46) / 4.46, 0, 1);
+  const vaultCeilY = 12.56 + 0.76 * Math.sin(vaultFrac * Math.PI);
+
+  // Floor height at `(u, z)`
+  let floorY = 0;
+  if (z < HALL_STAIR_FLIGHT_START_Z) {
+    floorY = level === 'stairs-lower' ? 0 : HALL_GALLERY_FLOOR_Y;
+  } else if (z > HALL_STAIR_FLIGHT_END_Z) {
+    floorY = level === 'gallery' ? HALL_GALLERY_FLOOR_Y : HALL_STAIR_MID_Y;
+  } else if (level === 'gallery') {
+    floorY = HALL_GALLERY_FLOOR_Y;
+  } else if (u < 9.73) {
+    // Flight 1 sloped stairs (`z: -4.55 -> +1.75`, `y: 0 -> 4.20m`)
+    const t1 = clampHall((z - HALL_STAIR_FLIGHT_START_Z) / flightRun, 0, 1);
+    floorY = t1 * HALL_STAIR_MID_Y;
+  } else {
+    // Flight 2 sloped stairs (`z: +1.75 -> -4.55`, `y: 4.20 -> 8.40m`)
+    const t2 = clampHall((HALL_STAIR_FLIGHT_END_Z - z) / flightRun, 0, 1);
+    floorY = HALL_STAIR_MID_Y + t2 * (HALL_GALLERY_FLOOR_Y - HALL_STAIR_MID_Y);
+  }
+
+  // Overhead ceiling / soffit clearance at `(u, z)`
+  let ceilingY = vaultCeilY;
+  if (level === 'stairs-lower') {
+    if (z < HALL_STAIR_FLIGHT_START_Z) {
+      // Beneath the 2nd-level arrival terrace slab (`y = 8.40m`, thickness `0.24m`)
+      ceilingY = Math.min(ceilingY, HALL_GALLERY_FLOOR_Y - 0.28);
+    } else if (u < 9.73) {
+      // Beneath the 2nd-level upper overlook deck above Flight 1 & inner mid-landing (`y = 8.40m`)
+      ceilingY = Math.min(ceilingY, HALL_GALLERY_FLOOR_Y - 0.28);
+    } else if (z <= HALL_STAIR_FLIGHT_END_Z) {
+      // Beneath Flight 2 sloped soffit if camera ever peeks toward outer side while on lower floor
+      const t2 = clampHall((HALL_STAIR_FLIGHT_END_Z - z) / flightRun, 0, 1);
+      const flight2SoffitY = HALL_STAIR_MID_Y + t2 * (HALL_GALLERY_FLOOR_Y - HALL_STAIR_MID_Y) - 0.52;
+      ceilingY = Math.min(ceilingY, Math.max(floorY + 1.8, flight2SoffitY));
+    }
+  }
+
+  return { floorY, ceilingY };
+}
 
 export interface GreatHallWalkableClampResult {
   x: number;
@@ -617,7 +678,7 @@ export function clampToGreatHallWalkable(
         insidePortalArchway: null,
       };
     }
-    if (u >= 9.25 && z >= HALL_STAIR_FLIGHT_END_Z - 0.04) {
+    if (u >= 9.72 && z >= HALL_STAIR_FLIGHT_END_Z - 0.04) {
       return {
         x: wx,
         y: HALL_STAIR_MID_Y,
@@ -646,7 +707,7 @@ export function clampToGreatHallWalkable(
     const z = proj.z;
     const wx = u * side;
 
-    if (u <= 9.05 && z >= HALL_STAIR_FLIGHT_END_Z - 0.04) {
+    if (u <= 9.54 && z >= HALL_STAIR_FLIGHT_END_Z - 0.04) {
       return {
         x: wx,
         y: HALL_STAIR_MID_Y,
@@ -683,11 +744,12 @@ export function clampToGreatHallWalkable(
   const wz = proj.z;
   const absX = Math.abs(wx);
 
-  if (absX >= HALL_STAIR_FLIGHT2_MIN_X - 0.06 && wz >= HALL_STAIR_FLIGHT_START_Z + 0.03) {
+  if (absX >= 9.88 && wz >= HALL_STAIR_FLIGHT_START_Z + 0.03) {
     const side: -1 | 1 = wx < 0 ? -1 : 1;
     const t = clampHall((HALL_STAIR_FLIGHT_END_Z - wz) / flightRun, 0, 1);
+    const safeU = clampHall(absX, HALL_STAIR_FLIGHT2_MIN_X, HALL_STAIR_FLIGHT2_MAX_X);
     return {
-      x: wx,
+      x: safeU * side,
       y: HALL_STAIR_MID_Y + t * (HALL_GALLERY_FLOOR_Y - HALL_STAIR_MID_Y),
       z: wz,
       floorLevel: 'stairs-upper',
@@ -781,6 +843,10 @@ export interface GreatHallNavigationState {
   /** Live desktop scroll-wheel travel sign (+1 forward, -1 backward, 0 inactive) for mid-walk steering & crisp stop. */
   desktopWheelSteerSign?: -1 | 0 | 1;
   desktopWheelAgeSec?: number;
+  /** Smoothly damped third-person camera follow distance (prevents instant zoom snaps when entering stairs/gallery). */
+  camFollowDistSmoothed?: number;
+  /** Elapsed seconds since the player's last manual camera look input (gates gentle stairwell follow-yaw assist). */
+  manualLookIdleSec?: number;
 }
 
 export interface GreatHallCameraPose {
@@ -1199,6 +1265,9 @@ export function applyGreatHallLookDelta(
     state.targetWizardZ = state.wizardZ;
   }
   state.targetGazeYaw += dYawRad;
+  if (Math.abs(dYawRad) > 1e-4 || Math.abs(dPitchRad) > 1e-4) {
+    state.manualLookIdleSec = 0;
+  }
   if (Math.abs(dPitchRad) > 1e-6) {
     state.pitchDrivenByCursor = false;
     state.targetGazePitch = clampHall(
@@ -1761,70 +1830,238 @@ export function stepGreatHallState(
     ? 0
     : clampHall(state.walkSpeedMps / (TOTK_JOG_MPS * 0.72), 0, 1);
 
-  // 5. Tears of the Kingdom floor- & gallery-safe spherical camera (unbounded 360° yaw + -58°..+72° pitch)
+  // 5. Gentle AAA Stairwell Follow-Yaw Assist + Floor/Soffit-Safe Spring-Arm Spherical Camera
   const level = state.floorLevel ?? 'main';
   const onUpperOrStairs = level !== 'main';
+  const onStairFlights = level === 'stairs-lower' || level === 'stairs-upper';
+
+  // Track time since last manual look input so gentle stairwell follow-camera never fights the player
+  const cursorActivelyTurning =
+    state.cursorSteerX !== null && Math.abs(state.cursorSteerX) > 0.12;
+  state.manualLookIdleSec = cursorActivelyTurning
+    ? 0
+    : Math.min(99, (state.manualLookIdleSec ?? 99) + dt);
+
+  // While walking up/down the twin stairways without active manual orbiting, softly align camera yaw
+  // behind Odysseus's travel direction (makes rounding the hairpin mid-landing effortless with one stick!)
+  if (
+    onStairFlights &&
+    !state.crossingSubjectId &&
+    state.walkSpeedMps > 0.35 &&
+    (state.manualLookIdleSec ?? 0) > 0.45 &&
+    dt > 1e-5
+  ) {
+    const yawDiff = shortestAngleDelta(state.targetGazeYaw, state.wizardBodyYaw);
+    if (Math.abs(yawDiff) < 2.25) {
+      state.targetGazeYaw = dampAngle(state.targetGazeYaw, state.wizardBodyYaw, 2.2, dt);
+      state.gazeYaw = dampAngle(state.gazeYaw, state.targetGazeYaw, 9.5, dt);
+    }
+  }
+
   const onRearMezzanine =
-    level === 'gallery' && state.wizardZ >= HALL_MEZZANINE_MIN_Z - 0.15 && Math.abs(state.wizardX) <= 9.05;
-  const baseFollowDist = onUpperOrStairs
+    level === 'gallery' &&
+    state.wizardZ >= HALL_MEZZANINE_MIN_Z - 0.25 &&
+    Math.abs(state.wizardX) <= 9.15;
+  const targetFollowDist = onUpperOrStairs
     ? onRearMezzanine
       ? isPortrait
         ? 3.45
         : 4.15
       : isPortrait
-        ? 2.85
-        : 3.35
+        ? 2.95
+        : 3.45
     : isPortrait
       ? 4.85
       : 6.25;
+
+  // Exponentially damp camera follow distance so entering/leaving stairways NEVER snaps the zoom!
+  if (state.camFollowDistSmoothed === undefined || dt <= 1e-5) {
+    state.camFollowDistSmoothed = targetFollowDist;
+  } else {
+    state.camFollowDistSmoothed = dampHall(state.camFollowDistSmoothed, targetFollowDist, 4.5, dt);
+  }
+  const baseFollowDist = state.camFollowDistSmoothed;
   const baseCamHeight = isPortrait ? 1.72 : 1.52;
   const walkCamBob = reducedMotion
     ? 0
     : Math.abs(Math.sin(state.stridePhaseRad)) * (0.022 + state.sprintBlend01 * 0.014) * strideAmplitude01;
 
   const maxCamAbsX = state.crossingSubjectId ? 6.45 : 5.72;
-  const sphericalCam = computeTotkSphericalCamera({
-    anchorX: state.wizardX,
-    anchorY: state.wizardY ?? 0,
-    anchorZ: state.wizardZ,
-    yawRad: state.gazeYaw,
-    pitchRad: state.gazePitch,
-    baseFollowDist,
-    baseCamHeight,
-    walkCamBob,
-    parallaxX: state.parallaxX,
-    parallaxY: state.parallaxY,
-    clampCamXZ: (cx, cz) => {
-      if (!onUpperOrStairs) {
-        return {
-          x: clampHall(cx, -maxCamAbsX, maxCamAbsX),
-          // Keep camera strictly inside the rear English-oak entrance wall (`backWallGroup` at z=+3.60)
-          z: clampHall(cz, HALL_MIN_Z - 1.5, 2.35),
-        };
+  let sphericalCam: Omit<GreatHallCameraPose, 'fovDeg'>;
+
+  if (!onUpperOrStairs) {
+    sphericalCam = computeTotkSphericalCamera({
+      anchorX: state.wizardX,
+      anchorY: state.wizardY ?? 0,
+      anchorZ: state.wizardZ,
+      yawRad: state.gazeYaw,
+      pitchRad: state.gazePitch,
+      baseFollowDist,
+      baseCamHeight,
+      walkCamBob,
+      parallaxX: state.parallaxX,
+      parallaxY: state.parallaxY,
+      clampCamXZ: (cx, cz) => ({
+        x: clampHall(cx, -maxCamAbsX, maxCamAbsX),
+        // Keep camera strictly inside the rear English-oak entrance wall (`backWallGroup` at z=+3.60)
+        z: clampHall(cz, HALL_MIN_Z - 1.5, 2.35),
+      }),
+    });
+  } else {
+    // ── AAA Spring-Arm Stairwell & 2nd-Level Gallery Camera ────────────────────────────────────
+    // 1. Compute desired unclipped third-person spherical pose
+    const rawCam = computeTotkSphericalCamera({
+      anchorX: state.wizardX,
+      anchorY: state.wizardY ?? 0,
+      anchorZ: state.wizardZ,
+      yawRad: state.gazeYaw,
+      pitchRad: state.gazePitch,
+      baseFollowDist,
+      baseCamHeight,
+      walkCamBob,
+      parallaxX: state.parallaxX,
+      parallaxY: state.parallaxY,
+    });
+
+    const wizardY = state.wizardY ?? 0;
+    const pivotX = state.wizardX;
+    const pivotY = wizardY + 1.48;
+    const pivotZ = state.wizardZ;
+    const corridorSide: -1 | 1 =
+      (state.stairSide ?? 0) !== 0
+        ? (state.stairSide as -1 | 1)
+        : state.wizardX < 0
+          ? -1
+          : 1;
+
+    // 2. Architectural enclosing box for true 2D ray-shortening (prevents off-axis corner crushing!)
+    let boxMinX: number;
+    let boxMaxX: number;
+    let boxMinZ: number;
+    let boxMaxZ: number;
+
+    if (onRearMezzanine) {
+      boxMinX = -11.45;
+      boxMaxX = 11.45;
+      boxMinZ = -2.5;
+      boxMaxZ = 3.28;
+    } else {
+      // Smoothly allow camera to remain inside the nave when stepping through the ground-floor stair arch
+      const entryNaveBlend =
+        level === 'stairs-lower' && state.wizardZ < -3.6
+          ? smoothstepHall01(1 - clampHall(wizardY / 1.15, 0, 1))
+          : 0;
+      let uMin = lerpHall(7.82, 3.2, entryNaveBlend);
+      let uMax = 11.58;
+
+      // Respect the solid central masonry spine wall (`u = 9.60..9.86`) between Flight 1 & Flight 2
+      if (level === 'stairs-lower' && state.wizardZ < 1.55) {
+        const midBlend = smoothstepHall01((state.wizardZ - 0.95) / 0.65);
+        uMax = lerpHall(9.42, 11.58, midBlend);
+      } else if (level === 'stairs-upper' && state.wizardZ < 1.55 && wizardY < 7.75) {
+        const endBlend = Math.max(
+          smoothstepHall01((state.wizardZ - 0.95) / 0.65),
+          smoothstepHall01((-3.65 - state.wizardZ) / 0.90)
+        );
+        uMin = lerpHall(10.02, 7.82, endBlend);
       }
-      if (onRearMezzanine) {
-        return {
-          x: clampHall(cx, -10.45, 10.45),
-          z: clampHall(cz, -2.5, 3.28),
-        };
+
+      boxMinX = corridorSide === 1 ? uMin : -uMax;
+      boxMaxX = corridorSide === 1 ? uMax : -uMin;
+      boxMinZ = level === 'gallery' ? HALL_GALLERY_MIN_Z - 0.45 : -7.90;
+      boxMaxZ = 3.30;
+    }
+
+    // Ray-segment slab clipping from `(pivotX, pivotZ)` -> `(rawCam.camX, rawCam.camZ)`
+    const dxRay = rawCam.camX - pivotX;
+    const dzRay = rawCam.camZ - pivotZ;
+    let tHit = 1.0;
+    if (dxRay > 1e-5 && rawCam.camX > boxMaxX) {
+      tHit = Math.min(tHit, Math.max(0, (boxMaxX - pivotX) / dxRay));
+    } else if (dxRay < -1e-5 && rawCam.camX < boxMinX) {
+      tHit = Math.min(tHit, Math.max(0, (boxMinX - pivotX) / dxRay));
+    }
+    if (dzRay > 1e-5 && rawCam.camZ > boxMaxZ) {
+      tHit = Math.min(tHit, Math.max(0, (boxMaxZ - pivotZ) / dzRay));
+    } else if (dzRay < -1e-5 && rawCam.camZ < boxMinZ) {
+      tHit = Math.min(tHit, Math.max(0, (boxMinZ - pivotZ) / dzRay));
+    }
+
+    let camX = clampHall(pivotX + dxRay * tHit, boxMinX, boxMaxX);
+    let camZ = clampHall(pivotZ + dzRay * tHit, boxMinZ, boxMaxZ);
+    let camY = pivotY + (rawCam.camY - pivotY) * Math.max(0.55, tHit);
+
+    // 3. Stair-Surface & Overhead Soffit Elevation Safety (NEVER goes beneath uphill stairs or above ceiling!)
+    let minSafeCamY = wizardY + 0.42;
+    let maxSafeCamY = onRearMezzanine ? 17.6 : 12.22;
+    if (!onRearMezzanine) {
+      const surface = sampleStairwellSurfaceProfile(camX * corridorSide, camZ, level);
+      // Sample midpoint along the spring arm too so the lens never slices through a stair nose or landing lip!
+      const midU = ((camX + pivotX) * 0.5) * corridorSide;
+      const midZ = (camZ + pivotZ) * 0.5;
+      const midSurface = sampleStairwellSurfaceProfile(midU, midZ, level);
+      const effectiveFloorY = Math.max(surface.floorY, midSurface.floorY - 0.18);
+      const effectiveCeilY = Math.min(surface.ceilingY, midSurface.ceilingY + 0.15);
+      minSafeCamY = Math.max(wizardY + 0.42, effectiveFloorY + 0.68);
+      maxSafeCamY = Math.max(minSafeCamY + 0.15, effectiveCeilY - 0.34);
+    }
+    const liftedByFloor = camY < minSafeCamY;
+    camY = clampHall(camY, minSafeCamY, maxSafeCamY);
+
+    // 4. Minimum Head Clearance Guarantee (`>= 0.96m` so camera NEVER enters Odysseus's head/beard in corners!)
+    const headY = wizardY + 1.66;
+    const minHeadDist = 0.96;
+    const headDistNow = Math.hypot(camX - pivotX, camY - headY, camZ - pivotZ);
+    if (headDistNow < minHeadDist) {
+      // Shift gently along whichever lateral/Z direction inside the box has the most room + slight vertical lift
+      const roomRight = boxMaxX - camX;
+      const roomLeft = camX - boxMinX;
+      const roomBack = boxMaxZ - camZ;
+      const roomFront = camZ - boxMinZ;
+      const prefX = roomRight >= roomLeft ? 1 : -1;
+      const prefZ = roomBack >= roomFront ? 1 : -1;
+      const needed = minHeadDist - headDistNow + 0.06;
+
+      const candX = clampHall(camX + prefX * Math.min(needed * 0.72, Math.max(roomRight, roomLeft)), boxMinX, boxMaxX);
+      const candZ = clampHall(camZ + prefZ * Math.min(needed * 0.72, Math.max(roomBack, roomFront)), boxMinZ, boxMaxZ);
+      camX = candX;
+      camZ = candZ;
+      const afterXZ = Math.hypot(camX - pivotX, camY - headY, camZ - pivotZ);
+      if (afterXZ < minHeadDist) {
+        // Re-evaluate floor/ceiling at nudged XZ and lift vertically to guarantee `>= minHeadDist`
+        const riseNeeded = Math.sqrt(
+          Math.max(0, minHeadDist * minHeadDist - Math.hypot(camX - pivotX, camZ - pivotZ) ** 2)
+        );
+        const targetLiftY = headY + Math.max(0.28, riseNeeded);
+        camY = clampHall(Math.max(camY, targetLiftY), minSafeCamY, maxSafeCamY);
       }
-      const corridorSide: -1 | 1 = state.wizardX < 0 ? -1 : 1;
-      const uCam = cx * corridorSide;
-      const clampedU = clampHall(uCam, level === 'stairs-lower' && state.wizardY < 0.8 ? 4.8 : 7.38, 10.62);
-      return {
-        x: clampedU * corridorSide,
-        z: clampHall(cz, HALL_GALLERY_MIN_Z - 0.55, 3.30),
-      };
-    },
-    clampCamY: (cy) => {
-      if (!onUpperOrStairs) return cy;
-      if (onRearMezzanine) {
-        return clampHall(cy, HALL_GALLERY_FLOOR_Y + 0.36, 17.6);
+      // Final floor safety re-check after corner escape nudge
+      if (!onRearMezzanine) {
+        const postSurf = sampleStairwellSurfaceProfile(camX * corridorSide, camZ, level);
+        const postMinY = Math.max(wizardY + 0.42, postSurf.floorY + 0.68);
+        const postMaxY = Math.max(postMinY + 0.12, postSurf.ceilingY - 0.34);
+        camY = clampHall(camY, postMinY, postMaxY);
       }
-      // Keep camera strictly beneath the curved ribbed 2nd-level gallery ceiling (`12.60 .. 13.30m`)
-      return clampHall(cy, (state.wizardY ?? 0) + 0.36, 12.18);
-    },
-  });
+    }
+
+    // 5. Re-anchored Look-At: keep Odysseus & the descending/ascending steps cleanly framed whenever
+    //    the spring arm shortens in a corner or lifts above uphill steps!
+    const compress01 = clampHall(1 - tHit, 0, 1);
+    const liftExcess = Math.max(0, camY - rawCam.camY);
+    const reframe01 = clampHall(Math.max(compress01 * 0.85, liftExcess * 0.65), 0, 0.92);
+    const forwardX = -Math.sin(state.gazeYaw);
+    const forwardZ = -Math.cos(state.gazeYaw);
+    const anchorLookX = pivotX + forwardX * 5.2;
+    const anchorLookZ = pivotZ + forwardZ * 5.2;
+    const anchorLookY =
+      pivotY - (liftedByFloor ? clampHall(liftExcess * 0.48, 0.15, 0.85) : 0.08) + Math.sin(state.gazePitch) * 3.8;
+
+    const lookX = lerpHall(rawCam.lookX, anchorLookX, reframe01);
+    const lookY = lerpHall(rawCam.lookY, anchorLookY, reframe01);
+    const lookZ = lerpHall(rawCam.lookZ, anchorLookZ, reframe01);
+
+    sphericalCam = { camX, camY, camZ, lookX, lookY, lookZ };
+  }
 
   const baseFov = isPortrait ? 66 : 46;
   const speedFovKick = clampHall(state.walkSpeedMps * 0.55, 0, 3.2) + state.sprintBlend01 * 3.8;

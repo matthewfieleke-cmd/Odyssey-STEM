@@ -29,6 +29,7 @@ import {
   createInnerPortalGoldRimGeometry,
   createOrnateGothicBayTraceryGeometries,
   createPointedArchPortalVistaGeometry,
+  createSculptedTeardropFlameGeometry,
   createSoaringGothicVaultGeometry,
   createVestibuleStairwayAndMezzanineGeometries,
   tracePointedTriforiumOpeningPath,
@@ -1818,6 +1819,69 @@ export function mountGreatHallWebglStage(
     })
   );
 
+  // Rich vertical multi-tone teardrop candle flame texture (cobalt wick base -> incandescent core -> amber tip)
+  const createLiveCandleFlameTexture = (): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      // Canvas Y=0 is top (`v = 1`, flame tip); Canvas Y=128 is bottom (`v = 0`, wick base)
+      const grad = ctx.createLinearGradient(0, 128, 0, 0);
+      grad.addColorStop(0.0, 'rgba(66, 130, 255, 0.72)');
+      grad.addColorStop(0.11, 'rgba(182, 224, 255, 0.94)');
+      grad.addColorStop(0.24, 'rgba(255, 252, 226, 1.0)');
+      grad.addColorStop(0.48, 'rgba(255, 236, 152, 1.0)');
+      grad.addColorStop(0.76, 'rgba(255, 174, 54, 0.97)');
+      grad.addColorStop(0.93, 'rgba(255, 106, 22, 0.88)');
+      grad.addColorStop(1.0, 'rgba(255, 76, 12, 0.55)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 64, 128);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  const liveCandleFlameTex = track(createLiveCandleFlameTexture());
+  const liveCandleFlameMat = track(
+    new THREE.MeshBasicMaterial({
+      map: liveCandleFlameTex,
+      transparent: true,
+      opacity: 0.97,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  const liveSconceFlameAnchors: Array<{
+    x: number;
+    y: number;
+    z: number;
+    scale: number;
+    phase: number;
+    haloIndex: number;
+  }> = [];
+  let sconceFlameSeed = 0;
+  const pushLiveSconceFlame = (
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+    haloSx: number,
+    haloSy: number
+  ) => {
+    const haloIndex = staticHaloAnchors.length;
+    staticHaloAnchors.push({ x, y: y + 0.09 * scale, z, sx: haloSx, sy: haloSy });
+    liveSconceFlameAnchors.push({
+      x,
+      y,
+      z,
+      scale,
+      phase: (sconceFlameSeed++ * 1.91) % (Math.PI * 2),
+      haloIndex,
+    });
+  };
+
   const clerestoryGlassTex = track(createClerestoryLancetTexture(maxAniso));
   const rightClerestoryMat = track(
     makeHallSurfaceMat({
@@ -2325,15 +2389,19 @@ export function mountGreatHallWebglStage(
     ringPull.position.set(sideSign * 0.34, 2.22, -0.22);
     backWallGroup.add(pullPlate, ringPull);
 
-    // Warm wrought-iron & brass Mezzanine Balcony wall torches flanking the Rose Window!
+    // Live beeswax pillar candle wall sconces flanking the Rose Window on the Mezzanine Balcony!
     const mBracket = new THREE.Mesh(track(new THREE.BoxGeometry(0.055, 0.055, 0.28)), wroughtIronMat);
     mBracket.position.set(sideSign * 3.36, 10.62, -0.16);
-    const mCup = new THREE.Mesh(track(new THREE.CylinderGeometry(0.105, 0.046, 0.18, 8)), antiqueBrassMat);
-    mCup.position.set(sideSign * 3.36, 10.74, -0.26);
-    const mFlame = new THREE.Mesh(track(new THREE.ConeGeometry(0.062, 0.20, 7)), flameMat);
-    mFlame.position.set(sideSign * 3.36, 10.94, -0.26);
-    backWallGroup.add(mBracket, mCup, mFlame);
-    staticHaloAnchors.push({ x: sideSign * 3.36, y: 10.98, z: 3.34, sx: 1.15, sy: 1.15 });
+    const mCup = new THREE.Mesh(track(new THREE.CylinderGeometry(0.102, 0.046, 0.14, 8)), antiqueBrassMat);
+    mCup.position.set(sideSign * 3.36, 10.72, -0.26);
+    const mBobeche = new THREE.Mesh(track(new THREE.CylinderGeometry(0.118, 0.098, 0.026, 8)), antiqueBrassMat);
+    mBobeche.position.set(sideSign * 3.36, 10.795, -0.26);
+    const mCandle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.036, 0.040, 0.22, 8)), beeswaxMat);
+    mCandle.position.set(sideSign * 3.36, 10.91, -0.26);
+    const mWick = new THREE.Mesh(track(new THREE.CylinderGeometry(0.005, 0.006, 0.026, 5)), wroughtIronMat);
+    mWick.position.set(sideSign * 3.36, 11.03, -0.26);
+    backWallGroup.add(mBracket, mCup, mBobeche, mCandle, mWick);
+    pushLiveSconceFlame(sideSign * 3.36, 11.035, 3.34, 1.0, 1.15, 1.15);
   }
   const centerMullion = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 4.86, 0.24)), trimStoneMat);
   centerMullion.position.set(0, 2.54, -0.14);
@@ -2534,8 +2602,10 @@ export function mountGreatHallWebglStage(
   track(clusteredPierGeos.foliateCapsGeo);
   const sconceBracketGeo = track(new THREE.BoxGeometry(0.30, 0.055, 0.055));
   const sconceBraceGeo = track(new THREE.TorusGeometry(0.125, 0.020, fireTv.isFireTv ? 4 : 6, fireTv.isFireTv ? 8 : 12, Math.PI));
-  const sconceCupGeo = track(new THREE.CylinderGeometry(0.105, 0.046, 0.185, fireTv.isFireTv ? 6 : 8));
-  const sconceFlameGeo = track(new THREE.ConeGeometry(0.064, 0.21, fireTv.isFireTv ? 5 : 7));
+  const sconceCupGeo = track(new THREE.CylinderGeometry(0.102, 0.046, 0.145, fireTv.isFireTv ? 6 : 8));
+  const sconceBobecheGeo = track(new THREE.CylinderGeometry(0.120, 0.098, 0.026, fireTv.isFireTv ? 6 : 8));
+  const sconceCandleGeo = track(new THREE.CylinderGeometry(0.036, 0.040, 0.22, fireTv.isFireTv ? 6 : 8));
+  const sconceWickGeo = track(new THREE.CylinderGeometry(0.005, 0.006, 0.026, 5));
 
   const ribCurveLeft = new THREE.QuadraticBezierCurve3(
     new THREE.Vector3(-7.02, 13.15, 0),
@@ -2565,24 +2635,29 @@ export function mountGreatHallWebglStage(
       const foliateCapsMesh = new THREE.Mesh(clusteredPierGeos.foliateCapsGeo, foliateCapitalMat);
       pierGroup.add(bundledShaftsMesh, mouldedBasesCapsMesh, foliateCapsMesh);
 
-      // Ornate wrought-iron & antique-brass Gothic torch sconce mounted cleanly off the central respond shaft (`ox = 0.38, r = 0.225`)
+      // Ornate wrought-iron, antique-brass & live beeswax pillar candle sconce on each clustered nave pier
       if (pz < 2.5) {
         const bracket = new THREE.Mesh(sconceBracketGeo, wroughtIronMat);
         bracket.position.set(0.56, 3.60, 0);
         const brace = new THREE.Mesh(sconceBraceGeo, wroughtIronMat);
         brace.position.set(0.56, 3.47, 0);
         const cup = new THREE.Mesh(sconceCupGeo, antiqueBrassMat);
-        cup.position.set(0.69, 3.72, 0);
-        const torchFlame = new THREE.Mesh(sconceFlameGeo, flameMat);
-        torchFlame.position.set(0.69, 3.92, 0);
-        pierGroup.add(bracket, brace, cup, torchFlame);
-        staticHaloAnchors.push({
-          x: sideSign * PIER_ARCADE_X + inwardDir * 0.69,
-          y: 3.95,
-          z: pz,
-          sx: 1.15,
-          sy: 1.15,
-        });
+        cup.position.set(0.69, 3.70, 0);
+        const bobeche = new THREE.Mesh(sconceBobecheGeo, antiqueBrassMat);
+        bobeche.position.set(0.69, 3.775, 0);
+        const candle = new THREE.Mesh(sconceCandleGeo, beeswaxMat);
+        candle.position.set(0.69, 3.89, 0);
+        const wick = new THREE.Mesh(sconceWickGeo, wroughtIronMat);
+        wick.position.set(0.69, 4.01, 0);
+        pierGroup.add(bracket, brace, cup, bobeche, candle, wick);
+        pushLiveSconceFlame(
+          sideSign * PIER_ARCADE_X + inwardDir * 0.69,
+          4.015,
+          pz,
+          1.04,
+          1.18,
+          1.18
+        );
       }
 
       staticArchGroup.add(pierGroup);
@@ -2692,9 +2767,9 @@ export function mountGreatHallWebglStage(
       }
       staticArchGroup.add(bayGlassGroup);
 
-      // 2. Sunlit Outer 2nd-Level Gallery Twin Lancet Glass (`|x| = 11.02m`, cleanly behind the sculpted outer stone embrasures!)
+      // 2. Sunlit Outer 2nd-Level Gallery Twin Lancet Glass (`|x| = 12.04m`, behind widened outer stone embrasures!)
       const outerGalGlassGroup = new THREE.Group();
-      outerGalGlassGroup.position.set(sideSign * 11.02, 0, bz);
+      outerGalGlassGroup.position.set(sideSign * 12.04, 0, bz);
       outerGalGlassGroup.rotation.y = bayRotY;
       for (const ogg of outerGalleryWindowGlassGeos) {
         outerGalGlassGroup.add(new THREE.Mesh(ogg, glassMat));
@@ -2730,21 +2805,21 @@ export function mountGreatHallWebglStage(
     }
   }
 
-  // Seal the far-apse end (`z = -33.82m`) of both walkable 2nd-level side galleries with sculpted Gothic blind wall panels!
-  const apseGalleryEndSealGeo = track(new THREE.BoxGeometry(3.62, 4.92, 0.24));
+  // Seal the far-apse end (`z = -33.82m`) of both widened walkable 2nd-level side galleries with sculpted Gothic blind panels!
+  const apseGalleryEndSealGeo = track(new THREE.BoxGeometry(4.66, 4.98, 0.24));
   for (const sideSign of [-1, 1] as const) {
     const endSeal = new THREE.Mesh(apseGalleryEndSealGeo, darkGalleryRecessMat);
-    endSeal.position.set(sideSign * 9.15, 10.72, -33.82);
+    endSeal.position.set(sideSign * 9.67, 10.74, -33.82);
     staticArchGroup.add(endSeal);
 
     const endBlindGroup = new THREE.Group();
-    endBlindGroup.position.set(sideSign * 9.15, 0, -33.70);
+    endBlindGroup.position.set(sideSign * 9.67, 0, -33.70);
     addSculptedBlindArch(endBlindGroup, {
       cx: 0,
-      halfW: 0.96,
+      halfW: 1.18,
       baseY: CATHEDRAL_GALLERY_FLOOR_Y + 0.08,
       springY: 10.75,
-      apexY: 12.18,
+      apexY: 12.22,
       zFront: 0.01,
       twinLights: true,
     });
@@ -2761,6 +2836,7 @@ export function mountGreatHallWebglStage(
     track(stairMez.galleryInteriorGeo);
     track(stairMez.brassGeo);
     track(stairMez.ironGeo);
+    track(stairMez.waxGeo);
     track(stairMez.flameGeo);
 
     const stairFloorMesh = new THREE.Mesh(stairMez.flagstoneFloorGeo, upperFlagstoneMat);
@@ -2773,7 +2849,7 @@ export function mountGreatHallWebglStage(
       new THREE.Mesh(stairMez.galleryInteriorGeo, darkGalleryRecessMat),
       new THREE.Mesh(stairMez.brassGeo, antiqueBrassMat),
       new THREE.Mesh(stairMez.ironGeo, wroughtIronMat),
-      new THREE.Mesh(stairMez.flameGeo, flameMat)
+      new THREE.Mesh(stairMez.waxGeo, beeswaxMat)
     );
 
     // Mount sunlit leaded Gothic lancet glass cleanly inside EVERY stairwell & vestibule clerestory opening!
@@ -2789,8 +2865,18 @@ export function mountGreatHallWebglStage(
       staticArchGroup.add(gMesh);
     }
 
-    for (const anchor of stairMez.torchHaloAnchors) {
-      staticHaloAnchors.push(anchor);
+    // Register every stairwell & mezzanine beeswax sconce for live animated flickering flames + synchronized halos!
+    for (let si = 0; si < stairMez.sconceFlameAnchors.length; si++) {
+      const sf = stairMez.sconceFlameAnchors[si];
+      const halo = stairMez.torchHaloAnchors[si];
+      pushLiveSconceFlame(
+        sf.x,
+        sf.y,
+        sf.z,
+        sf.scale,
+        halo?.sx ?? 1.05,
+        halo?.sy ?? 1.05
+      );
     }
 
     // Pier-to-pier quadripartite diagonal vault ribs over the Stairway Entry Bay (`-5.9`) and Mezzanine Bay (`-0.1`)
@@ -2930,46 +3016,40 @@ export function mountGreatHallWebglStage(
       ornateGalleryFloorMesh
     );
 
-    // Warm wrought-iron & brass wall torch sconce bolted solidly onto the outer 2nd-level limestone pier
-    // dead-center between each bay's twin sunlit outer lancet windows (ZERO floating mid-doorway torches!)
+    // Live beeswax pillar candle wall sconces bolted flush onto the widened outer 2nd-level limestone pier
+    // (`worldX = ±11.86m`, dead-center between each bay's twin sunlit outer lancet windows)
     if (!fireTv.isFireTv) {
-      const outerWallX = sideSign * 3.70; // worldX = ±(7.20 + 3.70) = ±10.90m (flush against outer gallery wall!)
-      const cupX = sideSign * 3.46;
+      const cupX = sideSign * 4.44; // worldX = ±(7.20 + 4.44) = ±11.64m (0.22m inward from outer wall ±11.86m)
       const gtBracket = new THREE.Mesh(sconceBracketGeo, wroughtIronMat);
-      gtBracket.position.set(sideSign * 3.58, 10.24, 0);
+      gtBracket.position.set(sideSign * 4.56, 10.24, 0);
       const gtBrace = new THREE.Mesh(sconceBraceGeo, wroughtIronMat);
-      gtBrace.position.set(sideSign * 3.58, 10.11, 0);
+      gtBrace.position.set(sideSign * 4.56, 10.11, 0);
       const gtCup = new THREE.Mesh(sconceCupGeo, antiqueBrassMat);
-      gtCup.position.set(cupX, 10.35, 0);
-      const gtFlame = new THREE.Mesh(sconceFlameGeo, flameMat);
-      gtFlame.position.set(cupX, 10.54, 0);
-      archGroup.add(gtBracket, gtBrace, gtCup, gtFlame);
-      staticHaloAnchors.push({
-        x: arch.worldX + cupX,
-        y: 10.57,
-        z: arch.worldZ,
-        sx: 1.05,
-        sy: 1.05,
-      });
+      gtCup.position.set(cupX, 10.33, 0);
+      const gtBobeche = new THREE.Mesh(sconceBobecheGeo, antiqueBrassMat);
+      gtBobeche.position.set(cupX, 10.405, 0);
+      const gtCandle = new THREE.Mesh(sconceCandleGeo, beeswaxMat);
+      gtCandle.position.set(cupX, 10.52, 0);
+      const gtWick = new THREE.Mesh(sconceWickGeo, wroughtIronMat);
+      gtWick.position.set(cupX, 10.64, 0);
+      archGroup.add(gtBracket, gtBrace, gtCup, gtBobeche, gtCandle, gtWick);
+      pushLiveSconceFlame(arch.worldX + cupX, 10.645, arch.worldZ, 1.0, 1.08, 1.08);
 
-      // Secondary wrought-iron sconce bolted flush into the solid inner arcade pier cheek (`|x| = 7.90m`, `z_local = +2.74m`)
+      // Secondary wrought-iron & live beeswax candle sconce bolted flush into the solid inner arcade pier cheek
       const cheekX = sideSign * 0.70;
       const cheekBracket = new THREE.Mesh(sconceBracketGeo, wroughtIronMat);
       cheekBracket.rotation.y = Math.PI * 0.5;
       cheekBracket.position.set(cheekX, 10.22, 2.86);
       const cheekCup = new THREE.Mesh(sconceCupGeo, antiqueBrassMat);
-      cheekCup.position.set(cheekX, 10.33, 2.74);
-      const cheekFlame = new THREE.Mesh(sconceFlameGeo, flameMat);
-      cheekFlame.position.set(cheekX, 10.52, 2.74);
-      archGroup.add(cheekBracket, cheekCup, cheekFlame);
-      staticHaloAnchors.push({
-        x: arch.worldX + cheekX,
-        y: 10.55,
-        z: arch.worldZ + 2.74,
-        sx: 0.95,
-        sy: 0.95,
-      });
-      void outerWallX;
+      cheekCup.position.set(cheekX, 10.31, 2.74);
+      const cheekBobeche = new THREE.Mesh(sconceBobecheGeo, antiqueBrassMat);
+      cheekBobeche.position.set(cheekX, 10.385, 2.74);
+      const cheekCandle = new THREE.Mesh(sconceCandleGeo, beeswaxMat);
+      cheekCandle.position.set(cheekX, 10.50, 2.74);
+      const cheekWick = new THREE.Mesh(sconceWickGeo, wroughtIronMat);
+      cheekWick.position.set(cheekX, 10.62, 2.74);
+      archGroup.add(cheekBracket, cheekCup, cheekBobeche, cheekCandle, cheekWick);
+      pushLiveSconceFlame(arch.worldX + cheekX, 10.625, arch.worldZ + 2.74, 0.94, 0.98, 0.98);
     }
 
     // Single merged molten-gold inner portal rim (`#FFD67A`) per archway (`dynamic = true` for individual focus pulse)
@@ -3174,8 +3254,12 @@ export function mountGreatHallWebglStage(
   const NAVE_CANDLE_COUNT = fireTv.isFireTv ? 20 : 56;
   const GALLERY_CANDLE_COUNT = fireTv.isFireTv ? 8 : 24;
   const FLOATING_CANDLE_COUNT = NAVE_CANDLE_COUNT + GALLERY_CANDLE_COUNT;
+  const SCONCE_FLAME_COUNT = liveSconceFlameAnchors.length;
+  const TOTAL_LIVE_FLAME_COUNT = FLOATING_CANDLE_COUNT + SCONCE_FLAME_COUNT;
+
   const floatBodyGeo = track(new THREE.CylinderGeometry(0.025, 0.029, 0.45, fireTv.isFireTv ? 6 : 8));
-  const floatFlameGeo = track(new THREE.ConeGeometry(0.036, 0.13, fireTv.isFireTv ? 5 : 7));
+  // Sculpted 3D teardrop flame (`LatheGeometry`) shared by ALL floating candles & ALL wall-sconce candles (1 single draw call!)
+  const sculptedFlameGeo = track(createSculptedTeardropFlameGeometry(fireTv.isFireTv));
   const candleHaloMat = track(
     new THREE.MeshBasicMaterial({
       map: candleHaloTex,
@@ -3195,9 +3279,9 @@ export function mountGreatHallWebglStage(
     FLOATING_CANDLE_COUNT
   );
   const floatingFlamesMesh = new THREE.InstancedMesh(
-    floatFlameGeo,
-    flameMat,
-    FLOATING_CANDLE_COUNT
+    sculptedFlameGeo,
+    liveCandleFlameMat,
+    TOTAL_LIVE_FLAME_COUNT
   );
   const floatingHalosMesh = new THREE.InstancedMesh(
     floatHaloGeo,
@@ -3225,14 +3309,14 @@ export function mountGreatHallWebglStage(
     const scale = 0.84 + cRand() * 0.34;
     candleAnchors.push({ x, y, z, phase: cRand() * Math.PI * 2, scale });
   }
-  // Floating lit candles hovering gracefully OVERHEAD inside each walkable 2nd-level gallery bay (`y = 10.95..12.15m`)
+  // Floating lit candles hovering gracefully OVERHEAD inside each widened walkable 2nd-level gallery bay (`y = 10.95..12.15m`)
   // safely above Odysseus's hat (`y = 10.25m`) while glowing visibly through the open upper arches from the nave!
   const perGalleryCandles = fireTv.isFireTv ? 1 : 3;
   for (const bz of bayCentersZ) {
     for (const sideSign of [-1, 1] as const) {
       for (let gi = 0; gi < perGalleryCandles; gi++) {
         const zOff = perGalleryCandles === 1 ? 0 : (gi - 1) * 1.25 + (cRand() - 0.5) * 0.25;
-        const xDepth = 7.62 + (gi % 2) * 0.82 + cRand() * 0.45;
+        const xDepth = 8.15 + (gi % 2) * 1.15 + cRand() * 0.55;
         const gy = 10.95 + ((gi * 0.42 + cRand() * 0.55) % 1.20);
         candleAnchors.push({
           x: sideSign * xDepth,
@@ -3246,6 +3330,10 @@ export function mountGreatHallWebglStage(
   }
   scene.add(floatingCandlesMesh, floatingFlamesMesh, floatingHalosMesh);
 
+  // Map staticHaloIndex -> live sconce flicker pulse so every sconce halo breathes in lockstep with its live flame!
+  const haloFlickerPulse = new Float32Array(staticHaloAnchors.length);
+  haloFlickerPulse.fill(1);
+
   const updateFloatingCandles = (timeSec: number, reduced: boolean, camYaw = 0) => {
     for (let i = 0; i < FLOATING_CANDLE_COUNT; i++) {
       const a = candleAnchors[i];
@@ -3256,25 +3344,58 @@ export function mountGreatHallWebglStage(
       _dummyObj.updateMatrix();
       floatingCandlesMesh.setMatrixAt(i, _dummyObj.matrix);
 
-      const flickerScale = reduced
-        ? a.scale
-        : a.scale * (0.92 + 0.16 * Math.sin(timeSec * 9.5 + a.phase * 3));
-      _dummyObj.position.set(a.x, a.y + bob + 0.28 * a.scale, a.z);
-      _dummyObj.scale.set(flickerScale, flickerScale, flickerScale);
+      const fWave = reduced
+        ? 0
+        : Math.sin(timeSec * 8.2 + a.phase * 2.7) * 0.65 +
+          Math.sin(timeSec * 15.1 + a.phase * 4.3) * 0.35;
+      const flameSy = a.scale * 0.84 * (1.0 + fWave * 0.14);
+      const flameSx = a.scale * 0.82 * (1.0 - fWave * 0.06);
+      const swayZ = reduced ? 0 : Math.sin(timeSec * 5.4 + a.phase * 1.9) * 0.075;
+      const swayX = reduced ? 0 : Math.cos(timeSec * 4.7 + a.phase * 1.3) * 0.055;
+      _dummyObj.position.set(a.x, a.y + bob + 0.22 * a.scale, a.z);
+      _dummyObj.rotation.set(swayX, 0, swayZ);
+      _dummyObj.scale.set(flameSx, flameSy, flameSx);
       _dummyObj.updateMatrix();
       floatingFlamesMesh.setMatrixAt(i, _dummyObj.matrix);
 
-      _dummyObj.position.set(a.x, a.y + bob + 0.29 * a.scale, a.z);
+      const haloScale = a.scale * (0.94 + fWave * 0.12);
+      _dummyObj.position.set(a.x, a.y + bob + 0.31 * a.scale, a.z);
       _dummyObj.rotation.set(0, camYaw, 0);
-      _dummyObj.scale.set(flickerScale, flickerScale, 1);
+      _dummyObj.scale.set(haloScale, haloScale, 1);
       _dummyObj.updateMatrix();
       floatingHalosMesh.setMatrixAt(i, _dummyObj.matrix);
     }
+
+    // Live animated wall-sconce & mezzanine candle flames (organic flicker + draft sway + synchronized warm halos!)
+    for (let si = 0; si < SCONCE_FLAME_COUNT; si++) {
+      const sf = liveSconceFlameAnchors[si];
+      const fWave = reduced
+        ? 0
+        : Math.sin(timeSec * 7.4 + sf.phase * 2.3) * 0.62 +
+          Math.sin(timeSec * 14.3 + sf.phase * 3.7) * 0.38;
+      const flameSy = sf.scale * (0.98 + fWave * 0.16);
+      const flameSx = sf.scale * (1.02 - fWave * 0.07);
+      const swayZ = reduced
+        ? 0
+        : Math.sin(timeSec * 5.2 + sf.phase * 1.4) * 0.095 +
+          Math.cos(timeSec * 11.7 + sf.phase) * 0.035;
+      const swayX = reduced ? 0 : Math.cos(timeSec * 4.6 + sf.phase * 0.9) * 0.070;
+
+      _dummyObj.position.set(sf.x, sf.y, sf.z);
+      _dummyObj.rotation.set(swayX, 0, swayZ);
+      _dummyObj.scale.set(flameSx, flameSy, flameSx);
+      _dummyObj.updateMatrix();
+      floatingFlamesMesh.setMatrixAt(FLOATING_CANDLE_COUNT + si, _dummyObj.matrix);
+
+      haloFlickerPulse[sf.haloIndex] = 0.95 + fWave * 0.14;
+    }
+
     for (let s = 0; s < staticHaloAnchors.length; s++) {
       const sh = staticHaloAnchors[s];
+      const pulse = haloFlickerPulse[s];
       _dummyObj.position.set(sh.x, sh.y, sh.z);
       _dummyObj.rotation.set(0, camYaw, 0);
-      _dummyObj.scale.set(sh.sx, sh.sy, 1);
+      _dummyObj.scale.set(sh.sx * pulse, sh.sy * pulse, 1);
       _dummyObj.updateMatrix();
       floatingHalosMesh.setMatrixAt(FLOATING_CANDLE_COUNT + s, _dummyObj.matrix);
     }
@@ -4446,6 +4567,12 @@ export function mountGreatHallWebglStage(
               )
           : { hatClear: false, wideClear: false };
 
+      // Defense-in-depth near-camera head clipping guard (spring-arm already enforces >= 0.96m head clearance!)
+      const camHeadDist = Math.hypot(
+        activeCameraPose.camX - navState.wizardX,
+        activeCameraPose.camY - (navState.wizardY + 1.66),
+        activeCameraPose.camZ - navState.wizardZ
+      );
       const glbTick = devGlbRuntime.stepSimulationTick({
         simDtSec,
         horizontalWorldDistance: simDtSec > 0 ? frameMovedDist : 0,
@@ -4469,7 +4596,7 @@ export function mountGreatHallWebglStage(
         transfigureSpread01: live3DWizardSpread01,
         odie01: live3DOdie01,
         effectClockSec: navState.timeSec,
-        onStage: true,
+        onStage: camHeadDist >= 0.68,
       });
       devGlbSnapshot = glbTick.snapshot;
     }
@@ -4527,7 +4654,8 @@ export function mountGreatHallWebglStage(
     bayLights[2].position.set(-1.8, bayLightY, clampHall(baseBayZ - 14.8, -33, -17));
     bayLights[3].position.set(1.8, bayLightY, clampHall(baseBayZ - 21.2, -33, -24));
 
-    if (!reduced && !fireTv.isFireTv) {
+    // Animate all live wall-sconce & floating candle flames + synchronized halos (1 instanced draw call!)
+    if (!reduced) {
       updateFloatingCandles(navState.timeSec, false, navState.gazeYaw);
     }
 
