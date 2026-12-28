@@ -34,6 +34,7 @@ import {
   createVestibuleStairwayAndMezzanineGeometries,
   tracePointedTriforiumOpeningPath,
   traceRoundedGothicArchPath,
+  traceScholarLancetOpeningPath,
 } from './greatHallCathedralGeometry';
 import {
   GREAT_HALL_ARCHWAYS,
@@ -162,6 +163,8 @@ export interface GreatHallMaterialUrls {
   weatheredOakWood: string;
   farStainedGlassApse: string;
   roseWindowStainedGlass?: string;
+  scholarWindowsLeft?: string;
+  scholarWindowsRight?: string;
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -2698,13 +2701,107 @@ export function mountGreatHallWebglStage(
 
   const diagRibGeos = buildBayDiagRibs(3.2);
 
-  // High Cross-Vault Clerestory Lunette glass (`y = 13.42..15.96m`) + Sunlit Outer 2nd-Level Gallery Lancet glass (`y = 8.92..12.02m`)
+  // High Cross-Vault Clerestory Lunette glass (`y = 13.42..15.96m`)
   const clerestoryGlassGeos = CLERESTORY_LANCET_SPECS.map((spec) =>
     track(createNormalizedPointedGlassGeo(spec, 0.62, 0.72, fireTv.isFireTv ? 8 : 12))
   );
-  const outerGalleryWindowGlassGeos = OUTER_GALLERY_WINDOW_SPECS.map((spec) =>
-    track(createNormalizedPointedGlassGeo(spec, 0.62, 0.72, fireTv.isFireTv ? 8 : 12))
-  );
+
+  // 16 Subject-Matched Backlit Stained-Glass Scholar Windows along the 2nd-Level Side Galleries (`2048x2048` 4×2 atlases):
+  //   Left Gallery (`sideSign = -1`):  Bay 0 Big History (Galileo, Darwin) · Bay 1 Chemistry (Mendeleev, Curie)
+  //                                    Bay 2 ElecEng (Faraday, Maxwell)   · Bay 3 CS (Ada Lovelace, Alan Turing)
+  //   Right Gallery (`sideSign = +1`): Bay 0 Biology (Franklin, Watson & Crick) · Bay 1 Physics (Einstein, Bohr)
+  //                                    Bay 2 CompEng (Shannon, von Neumann)     · Bay 3 Math (Newton, Leibniz)
+  const createScholarWindowAtlasGlassGeo = (
+    spec: { cx: number; halfW: number; baseY: number; springY: number; apexY: number },
+    slotIdx: number,
+    curveSegments = 16
+  ): THREE.ShapeGeometry => {
+    const padRim = 0.014;
+    const shape = new THREE.Shape();
+    traceScholarLancetOpeningPath(shape, {
+      cx: spec.cx,
+      halfW: spec.halfW + padRim,
+      baseY: spec.baseY - padRim,
+      springY: spec.springY,
+      apexY: spec.apexY + padRim,
+    });
+    const geo = new THREE.ShapeGeometry(shape, curveSegments);
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    const invW = 1 / (spec.halfW * 2);
+    const invH = 1 / (spec.apexY - spec.baseY);
+    const col = slotIdx % 4;
+    const rowFromBot = 1 - Math.floor(slotIdx / 4);
+    const padU = 2.5 / 2048;
+    const padV = 2.5 / 2048;
+    const uMin = col * 0.25 + padU;
+    const uSpan = 0.25 - padU * 2;
+    const vMin = rowFromBot * 0.5 + padV;
+    const vSpan = 0.5 - padV * 2;
+    for (let vi = 0; vi < pos.count; vi++) {
+      const uLocal = Math.min(1, Math.max(0, (pos.getX(vi) - (spec.cx - spec.halfW)) * invW));
+      const vLocal = Math.min(1, Math.max(0, (pos.getY(vi) - spec.baseY) * invH));
+      uv.setXY(vi, uMin + uLocal * uSpan, vMin + vLocal * vSpan);
+    }
+    uv.needsUpdate = true;
+    return geo;
+  };
+
+  const makeScholarAtlasGlassMat = () =>
+    track(
+      new THREE.MeshStandardMaterial({
+        color: 0x16120e,
+        map: clerestoryGlassTex,
+        emissive: 0xfff5e4,
+        emissiveMap: clerestoryGlassTex,
+        emissiveIntensity: 0.94,
+        roughness: 0.22,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+      })
+    );
+  const leftScholarGlassMat = makeScholarAtlasGlassMat();
+  const rightScholarGlassMat = makeScholarAtlasGlassMat();
+
+  const loadScholarAtlasIntoMat = (url: string | undefined, targetMat: THREE.MeshStandardMaterial) => {
+    if (!url) return;
+    const sImg = new Image();
+    sImg.crossOrigin = 'anonymous';
+    sImg.onload = () => {
+      if (disposed) return;
+      const atlasDim = fireTv.isFireTv ? 1024 : 2048;
+      const c = document.createElement('canvas');
+      c.width = atlasDim;
+      c.height = atlasDim;
+      const cx = c.getContext('2d');
+      if (cx) {
+        cx.imageSmoothingEnabled = true;
+        cx.imageSmoothingQuality = fireTv.isFireTv ? 'medium' : 'high';
+        cx.drawImage(sImg, 0, 0, atlasDim, atlasDim);
+      }
+      if (fireTv.isFireTv) {
+        sImg.src = '';
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAniso;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      if (fireTv.isFireTv) {
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.LinearFilter;
+      }
+      track(tex);
+      targetMat.map = tex;
+      targetMat.emissiveMap = tex;
+      targetMat.needsUpdate = true;
+      requestRender();
+    };
+    sImg.src = url;
+  };
+  loadScholarAtlasIntoMat(hallTextureUrls.scholarWindowsLeft, leftScholarGlassMat);
+  loadScholarAtlasIntoMat(hallTextureUrls.scholarWindowsRight, rightScholarGlassMat);
+
   const sunbeamTex = track(createFeatheredSunbeamTexture());
   const upperSunbeamGeo = track(new THREE.PlaneGeometry(4.8, 17.2));
   const gallerySunbeamGeo = track(new THREE.PlaneGeometry(4.2, 12.6));
@@ -2740,7 +2837,8 @@ export function mountGreatHallWebglStage(
     })
   );
 
-  for (const bz of bayCentersZ) {
+  for (let bayIdx = 0; bayIdx < bayCentersZ.length; bayIdx++) {
+    const bz = bayCentersZ[bayIdx];
     const xRibGroup = new THREE.Group();
     xRibGroup.position.set(0, 0, bz);
     for (const dGeo of diagRibGeos) {
@@ -2753,6 +2851,7 @@ export function mountGreatHallWebglStage(
 
     for (const sideSign of [-1, 1] as const) {
       const glassMat = sideSign === 1 ? rightClerestoryMat : leftClerestoryMat;
+      const scholarMat = sideSign === 1 ? rightScholarGlassMat : leftScholarGlassMat;
       const bayRotY = sideSign === -1 ? Math.PI * 0.5 : -Math.PI * 0.5;
 
       // 1. High Cross-Vault Clerestory Triplet Glass (`|x| = 7.36m`, recessed cleanly inside the `0.48m` stone lunette cutouts)
@@ -2764,12 +2863,20 @@ export function mountGreatHallWebglStage(
       }
       staticArchGroup.add(bayGlassGroup);
 
-      // 2. Sunlit Outer 2nd-Level Gallery Twin Lancet Glass (`|x| = 12.04m`, behind widened outer stone embrasures!)
+      // 2. Backlit 1:2 Scholar Stained-Glass Twin Lancets (`|x| = 12.04m`, recessed cleanly inside stone embrasures!)
       const outerGalGlassGroup = new THREE.Group();
       outerGalGlassGroup.position.set(sideSign * 12.04, 0, bz);
       outerGalGlassGroup.rotation.y = bayRotY;
-      for (const ogg of outerGalleryWindowGlassGeos) {
-        outerGalGlassGroup.add(new THREE.Mesh(ogg, glassMat));
+      for (let wIdx = 0; wIdx < OUTER_GALLERY_WINDOW_SPECS.length; wIdx++) {
+        const slotIdx = bayIdx * 2 + wIdx;
+        const sgGeo = track(
+          createScholarWindowAtlasGlassGeo(
+            OUTER_GALLERY_WINDOW_SPECS[wIdx],
+            slotIdx,
+            fireTv.isFireTv ? 10 : 18
+          )
+        );
+        outerGalGlassGroup.add(new THREE.Mesh(sgGeo, scholarMat));
       }
       staticArchGroup.add(outerGalGlassGroup);
 

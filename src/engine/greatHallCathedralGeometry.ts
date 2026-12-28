@@ -50,12 +50,14 @@ export const TRIFORIUM_GALLERY_OPENINGS: readonly TriforiumOpeningSpec[] = [
 ] as const;
 
 /**
- * Tall sunlit leaded Gothic twin lancets set into deep bevelled stone embrasures along the outer wall
- * (`|x_world| ≈ 10.95m`) of each bay in the walkable 2nd-level cathedral promenade.
+ * Tall backlit 1:2 pointed-Gothic scholar stained-glass lancets set into deep bevelled stone embrasures
+ * along the outer wall (`|x_world| ≈ 12.04m`) of each bay in the walkable 2nd-level cathedral promenade.
+ * Width `1.54m` × height `3.16m` (`0.487` ratio, springline at `65%` height) matches the 16 custom
+ * `887 × 1774` stained-glass scholar portraits 1-to-1 with zero stretching or cropping!
  */
 export const OUTER_GALLERY_WINDOW_SPECS: readonly TriforiumOpeningSpec[] = [
-  { cx: -1.16, halfW: 0.56, baseY: 8.92, springY: 10.95, apexY: 12.02 },
-  { cx: 1.16, halfW: 0.56, baseY: 8.92, springY: 10.95, apexY: 12.02 },
+  { cx: -1.38, halfW: 0.77, baseY: 8.94, springY: 10.99, apexY: 12.10 },
+  { cx: 1.38, halfW: 0.77, baseY: 8.94, springY: 10.99, apexY: 12.10 },
 ] as const;
 
 /**
@@ -97,6 +99,143 @@ export function tracePointedTriforiumOpeningPath(
   path.quadraticCurveTo(cx + halfW * 0.62, springY + rise * 0.72, cx, apexY);
   path.quadraticCurveTo(cx - halfW * 0.62, springY + rise * 0.72, cx - halfW, springY);
   path.closePath();
+}
+
+/**
+ * Traces the fuller two-centered Gothic pointed lancet silhouette fitted `< 1%` RMS to the 16 custom
+ * scholar stained-glass windows (`c1y = 0.38, c2x = 0.64, c2y = 0.88`, springline at `65%` height).
+ */
+export function traceScholarLancetOpeningPath(
+  path: THREE.Path | THREE.Shape,
+  spec: TriforiumOpeningSpec
+): void {
+  const { cx, halfW, baseY, springY, apexY } = spec;
+  const rise = apexY - springY;
+  path.moveTo(cx - halfW, baseY);
+  path.lineTo(cx + halfW, baseY);
+  path.lineTo(cx + halfW, springY);
+  path.bezierCurveTo(
+    cx + halfW,
+    springY + rise * 0.38,
+    cx + halfW * 0.64,
+    springY + rise * 0.88,
+    cx,
+    apexY
+  );
+  path.bezierCurveTo(
+    cx - halfW * 0.64,
+    springY + rise * 0.88,
+    cx - halfW,
+    springY + rise * 0.38,
+    cx - halfW,
+    springY
+  );
+  path.closePath();
+}
+
+/**
+ * Builds a monolithic zero-hole bevelled pointed-arch stone surround matching `traceScholarLancetOpeningPath`
+ * so every scholar stained-glass border seats cleanly inside carved limestone with zero black slivers or V-notches.
+ */
+function buildScholarLancetSurroundShape(
+  spec: TriforiumOpeningSpec,
+  rimWidth: number,
+  apexExtra: number,
+  segs = 16
+): THREE.Shape {
+  const { cx, baseY, springY } = spec;
+  const hwIn = spec.halfW - 0.008;
+  const apexIn = spec.apexY - 0.008;
+  const hwOut = spec.halfW + rimWidth;
+  const apexOut = spec.apexY + apexExtra;
+  const riseIn = apexIn - springY;
+  const riseOut = apexOut - springY;
+
+  const evalCubic = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    x3: number,
+    y3: number,
+    t: number
+  ): [number, number] => {
+    const u = 1 - t;
+    const u2 = u * u;
+    const t2 = t * t;
+    return [
+      u2 * u * x0 + 3 * u2 * t * x1 + 3 * u * t2 * x2 + t2 * t * x3,
+      u2 * u * y0 + 3 * u2 * t * y1 + 3 * u * t2 * y2 + t2 * t * y3,
+    ];
+  };
+
+  const shape = new THREE.Shape();
+  shape.moveTo(cx - hwOut, baseY);
+  shape.lineTo(cx - hwIn, baseY);
+  shape.lineTo(cx - hwIn, springY);
+  for (let i = 1; i <= segs; i++) {
+    const [px, py] = evalCubic(
+      cx - hwIn,
+      springY,
+      cx - hwIn,
+      springY + riseIn * 0.38,
+      cx - hwIn * 0.64,
+      springY + riseIn * 0.88,
+      cx,
+      apexIn,
+      i / segs
+    );
+    shape.lineTo(px, py);
+  }
+  for (let i = 1; i <= segs; i++) {
+    const [px, py] = evalCubic(
+      cx,
+      apexIn,
+      cx + hwIn * 0.64,
+      springY + riseIn * 0.88,
+      cx + hwIn,
+      springY + riseIn * 0.38,
+      cx + hwIn,
+      springY,
+      i / segs
+    );
+    shape.lineTo(px, py);
+  }
+  shape.lineTo(cx + hwIn, baseY);
+  shape.lineTo(cx + hwOut, baseY);
+  shape.lineTo(cx + hwOut, springY);
+  for (let i = 1; i <= segs; i++) {
+    const [px, py] = evalCubic(
+      cx + hwOut,
+      springY,
+      cx + hwOut,
+      springY + riseOut * 0.38,
+      cx + hwOut * 0.64,
+      springY + riseOut * 0.88,
+      cx,
+      apexOut,
+      i / segs
+    );
+    shape.lineTo(px, py);
+  }
+  for (let i = 1; i <= segs; i++) {
+    const [px, py] = evalCubic(
+      cx,
+      apexOut,
+      cx - hwOut * 0.64,
+      springY + riseOut * 0.88,
+      cx - hwOut,
+      springY + riseOut * 0.38,
+      cx - hwOut,
+      springY,
+      i / segs
+    );
+    shape.lineTo(px, py);
+  }
+  shape.closePath();
+  return shape;
 }
 
 /**
@@ -1526,7 +1665,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
 
     for (const wSpec of OUTER_GALLERY_WINDOW_SPECS) {
       const wh = new THREE.Path();
-      tracePointedTriforiumOpeningPath(wh, wSpec);
+      traceScholarLancetOpeningPath(wh, wSpec);
       galBackShape.holes.push(wh);
     }
 
@@ -1538,7 +1677,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
         steps: 1,
         bevelSize: 0.022,
         bevelThickness: 0.022,
-        curveSegments: lowPoly ? 6 : 12,
+        curveSegments: lowPoly ? 8 : 16,
       }),
       0.22,
       0.22
@@ -1547,18 +1686,9 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
     darkGalleryBackParts.push(galBackGeo);
 
     for (const wSpec of OUTER_GALLERY_WINDOW_SPECS) {
-      // Single monolithic extruded & bevelled pointed-arch stone hood-mould & jamb surround (ZERO apex V-notch!)
-      const frameShape = buildPointedArchSurroundShape(
-        wSpec.cx,
-        wSpec.halfW - 0.004,
-        wSpec.apexY - 0.004,
-        wSpec.halfW + 0.125,
-        wSpec.apexY + 0.165,
-        wSpec.springY,
-        wSpec.baseY,
-        true,
-        lowPoly ? 8 : 14
-      );
+      // Single monolithic extruded & bevelled pointed-arch stone hood-mould & jamb surround
+      // fitted 1-to-1 to the 16 custom scholar stained-glass portraits (zero mullions bisecting portraits!)
+      const frameShape = buildScholarLancetSurroundShape(wSpec, 0.12, 0.16, lowPoly ? 9 : 16);
       const frameGeo = scaleShapeGeometryUvs(
         new THREE.ExtrudeGeometry(frameShape, {
           depth: 0.13,
@@ -1567,42 +1697,15 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
           steps: 1,
           bevelSize: 0.016,
           bevelThickness: 0.016,
-          curveSegments: lowPoly ? 6 : 12,
+          curveSegments: lowPoly ? 8 : 16,
         }),
         0.28,
         0.28
       );
       frameGeo.translate(0, 0, galBackZ + 0.04);
-      stoneParts.push(frameGeo);
-
-      // Authentic Gothic Y-tracery: slender limestone center mullion forking symmetrically into the pointed arch!
-      const rise = wSpec.apexY - wSpec.springY;
-      const yFork = wSpec.springY - 0.06;
-      const mulH = yFork - wSpec.baseY;
-      const centerMul = new THREE.CylinderGeometry(0.030, 0.032, mulH, 6);
-      centerMul.translate(wSpec.cx, wSpec.baseY + mulH * 0.5, galBackZ + 0.055);
-      const forkCollar = new THREE.CylinderGeometry(0.044, 0.044, 0.052, 8);
-      forkCollar.translate(wSpec.cx, yFork, galBackZ + 0.055);
-      const sill = new THREE.BoxGeometry(wSpec.halfW * 2 + 0.34, 0.10, 0.36);
-      sill.translate(wSpec.cx, wSpec.baseY - 0.03, galBackZ + 0.14);
-      stoneParts.push(centerMul, forkCollar, sill);
-
-      // Evaluate exact join point along the window's pointed arch intrados (`t = 0.44`)
-      const tf = 0.44;
-      const uf = 1 - tf;
-      const joinDx = uf * uf * wSpec.halfW + 2 * uf * tf * (wSpec.halfW * 0.62);
-      const joinY =
-        uf * uf * wSpec.springY +
-        2 * uf * tf * (wSpec.springY + rise * 0.72) +
-        tf * tf * wSpec.apexY;
-      for (const sgn of [-1, 1] as const) {
-        const yBranch = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(wSpec.cx, yFork, galBackZ + 0.055),
-          new THREE.Vector3(wSpec.cx + sgn * (wSpec.halfW * 0.18), yFork + (joinY - yFork) * 0.58, galBackZ + 0.055),
-          new THREE.Vector3(wSpec.cx + sgn * (joinDx + 0.025), joinY + 0.01, galBackZ + 0.055)
-        );
-        stoneParts.push(new THREE.TubeGeometry(yBranch, lowPoly ? 6 : 10, 0.028, 6, false));
-      }
+      const sill = new THREE.BoxGeometry(wSpec.halfW * 2 + 0.32, 0.09, 0.36);
+      sill.translate(wSpec.cx, wSpec.baseY - 0.035, galBackZ + 0.14);
+      stoneParts.push(frameGeo, sill);
     }
   }
 

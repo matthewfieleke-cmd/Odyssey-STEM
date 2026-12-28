@@ -545,6 +545,28 @@ test('Film-matched High-Gothic 6.40m bays, monolithic bevelled gables, walkable 
   assert.ok(Math.abs(UPPER_GALLERY_OPENING_SPEC.baseY - CATHEDRAL_GALLERY_FLOOR_Y) < 1e-6);
   assert.ok(UPPER_GALLERY_OPENING_SPEC.apexY < 13.15, 'Upper gallery arch clears 13.24m clerestory string-course');
   assert.equal(OUTER_GALLERY_WINDOW_SPECS.length, 2);
+  for (const ws of OUTER_GALLERY_WINDOW_SPECS) {
+    const w = ws.halfW * 2;
+    const h = ws.apexY - ws.baseY;
+    const aspect = w / h;
+    const springFrac = (ws.springY - ws.baseY) / h;
+    assert.ok(
+      aspect >= 0.47 && aspect <= 0.52,
+      `Scholar outer gallery window must match 1:2 stained-glass ratio (got ${aspect.toFixed(3)})`
+    );
+    assert.ok(
+      Math.abs(springFrac - 0.65) <= 0.02,
+      `Scholar outer gallery window arch must spring at ~65% height (got ${springFrac.toFixed(3)})`
+    );
+    assert.ok(
+      Math.abs(ws.cx) + ws.halfW + 0.14 < 2.95,
+      `Scholar window outer surround must clear ±2.98m transverse bay piers`
+    );
+    assert.ok(
+      Math.abs(ws.cx) - ws.halfW - 0.14 > 0.35,
+      `Twin scholar windows must leave generous stone wall between them for the centered candle sconce`
+    );
+  }
 
   // 2. High cross-vault clerestory lunette rises from 13.15m at piers to 16.30m at bay center, framing all 3 tall lancets
   assert.ok(Math.abs(computeCathedralLunetteWallHeight(3.2, 3.2, 3.15) - 13.15) < 1e-6);
