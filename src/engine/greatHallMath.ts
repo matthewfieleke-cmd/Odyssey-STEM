@@ -27,7 +27,7 @@ export const HALL_ARCHWAY_X = 7.2; // Left (-7.2m) & Right (+7.2m) open Gothic p
 export const HALL_PIER_X_ABS = 6.6;
 export const HALL_PIER_Z_POSITIONS = [3.1, 0.5, -7.0, -17.8, -28.6, -39.4, -50.2] as const;
 export const HALL_PIER_COLLISION_RADIUS_M = 1.74;
-export const HALL_BAY_OPENING_HALF_WIDTH_Z = 2.04;
+export const HALL_BAY_OPENING_HALF_WIDTH_Z = 2.62;
 
 /** Tears of the Kingdom brisk traversal speeds (m/s) + legacy constant for compatibility. */
 export const TOTK_JOG_MPS = 4.4;
@@ -1689,11 +1689,11 @@ export function sampleTernToWizardFrame(
 
 /**
  * Canonical 3D world-space dimensions of the Gothic Portal Vista mesh (`createPointedArchPortalVistaGeometry`),
- * matching `halfWidth = CATHEDRAL_ARCH_HALF_W + 0.16` (`2.62m` -> `5.24m` wide) and
- * `apexY = CATHEDRAL_ARCH_APEX_Y + 0.14` (`6.66m` tall) so portal canvas textures map 1:1 with zero vertical stretch.
+ * matching `halfWidth = CATHEDRAL_ARCH_HALF_W + 0.16` (`3.28m` -> `6.56m` wide) and
+ * `apexY = CATHEDRAL_ARCH_APEX_Y + 0.14` (`6.86m` tall) so portal canvas textures map 1:1 with zero vertical stretch.
  */
-export const PORTAL_VISTA_HALF_W_M = 2.46 + 0.16;
-export const PORTAL_VISTA_APEX_Y_M = 6.52 + 0.14;
+export const PORTAL_VISTA_HALF_W_M = 3.12 + 0.16;
+export const PORTAL_VISTA_APEX_Y_M = 6.72 + 0.14;
 export const PORTAL_VISTA_ASPECT = (PORTAL_VISTA_HALF_W_M * 2) / PORTAL_VISTA_APEX_Y_M;
 export const PORTAL_VISTA_CANVAS_W = 600;
 export const PORTAL_VISTA_CANVAS_H = Math.round(PORTAL_VISTA_CANVAS_W / PORTAL_VISTA_ASPECT);

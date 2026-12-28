@@ -410,8 +410,8 @@ test('Initial 0:55 spawn camera pose gives unobstructed 16:9 perspective sightli
   const archHalfZ = CATHEDRAL_ARCH_HALF_W;
   const archApexY = CATHEDRAL_ARCH_APEX_Y;
   assert.ok(
-    archApexY > archHalfZ * 2 * 1.25,
-    `Gothic portal archways must be markedly taller than they are wide (${archApexY}m > ${(archHalfZ * 2 * 1.25).toFixed(2)}m)`
+    archApexY > archHalfZ * 2 * 1.05,
+    `Gothic portal archways must be taller than they are wide (${archApexY}m > ${(archHalfZ * 2 * 1.05).toFixed(2)}m)`
   );
   const bayPiersBefore = [-7.0, -17.8, -28.6, -39.4];
 
@@ -519,11 +519,11 @@ test('Portal archway vista canvas and computePortalVistaCoverCrop preserve exact
 });
 
 test('Film-matched High-Gothic open 3D upper galleries, crocketed gables, cross-vault lunettes, and bundled clustered piers maintain crisp architectural bounds', () => {
-  // 1. Wide open 3D upper gallery archway (`7.12m` wide × `5.14m` tall) sits cleanly above the `6.96m` gallery string-course
+  // 1. Wide open walkable 3D upper gallery archway (`7.16m` wide × `4.78m` tall) sits cleanly above the `7.40m` gallery sill
   assert.equal(TRIFORIUM_GALLERY_OPENINGS.length, 1);
   assert.ok(UPPER_GALLERY_OPENING_SPEC.halfW * 2 > 7.0, 'Upper 3D gallery arch spans > 7m wide per bay');
-  assert.ok(Math.abs(UPPER_GALLERY_OPENING_SPEC.baseY - 7.04) < 1e-6);
-  assert.ok(UPPER_GALLERY_OPENING_SPEC.apexY < 12.6, 'Upper gallery arch clears 12.74m clerestory string-course');
+  assert.ok(Math.abs(UPPER_GALLERY_OPENING_SPEC.baseY - 7.46) < 1e-6);
+  assert.ok(UPPER_GALLERY_OPENING_SPEC.apexY < 12.6, 'Upper gallery arch clears 12.76m clerestory string-course');
   assert.equal(OUTER_GALLERY_WINDOW_SPECS.length, 3);
 
   // 2. High cross-vault clerestory lunette rises from 13.15m at piers to 16.40m at bay center, framing all 3 tall lancets
@@ -531,19 +531,19 @@ test('Film-matched High-Gothic open 3D upper galleries, crocketed gables, cross-
   assert.ok(Math.abs(computeCathedralLunetteWallHeight(0, 5.4, 3.25) - 16.40) < 1e-6);
   assert.equal(CLERESTORY_LANCET_SPECS.length, 3);
   for (const ls of CLERESTORY_LANCET_SPECS) {
-    assert.ok(ls.baseY > 12.80, `Clerestory base ${ls.baseY} must sit above 12.74m upper cornice`);
+    assert.ok(ls.baseY > 12.80, `Clerestory base ${ls.baseY} must sit above 12.76m upper cornice`);
     assert.ok(ls.apexY < 16.20, `Clerestory apex ${ls.apexY} must fit inside 16.34m lunette formeret`);
   }
 
   for (const lowPoly of [false, true]) {
     const tracery = createOrnateGothicBayTraceryGeometries(lowPoly);
     assert.ok(tracery.stoneGeo.attributes.position.count > 400);
+    assert.ok(tracery.filigreePanelGeo.attributes.position.count > 100, 'Carved foliate capitals must be populated');
     assert.ok(tracery.darkGalleryBackGeo.attributes.position.count > 20);
-    // Verify the 3D vaulted upper gallery chamber genuinely extends > 3.0m deep behind the nave wall (`z_local <= -3.5m`)
+    // Verify the walkable 3D vaulted upper gallery corridor extends > 3.0m deep behind the nave wall (`z_local <= -3.5m`)
     tracery.darkGalleryBackGeo.computeBoundingBox();
     const galBb = tracery.darkGalleryBackGeo.boundingBox!;
     assert.ok(galBb.min.z < -3.5, `Expected 3D upper gallery depth < -3.5m, got min.z=${galBb.min.z.toFixed(2)}`);
-    assert.equal(tracery.filigreePanelGeo.attributes.position.count, 0);
     tracery.stoneGeo.dispose();
     tracery.filigreePanelGeo.dispose();
     tracery.warmRecessGeo.dispose();
@@ -554,11 +554,13 @@ test('Film-matched High-Gothic open 3D upper galleries, crocketed gables, cross-
     pier.mouldedTrimGeo.computeBoundingBox();
     const trimBb = pier.mouldedTrimGeo.boundingBox!;
     assert.ok(
-      trimBb.max.x <= 0.59 && trimBb.max.z - trimBb.min.z >= 2.1,
-      `Clustered pier base must stay compact in X (${trimBb.max.x.toFixed(2)}m <= 0.59m) while spanning >= 2.1m along Z`
+      trimBb.max.x <= 0.59 && trimBb.max.z - trimBb.min.z >= 2.8,
+      `Clustered pier base must stay compact in X (${trimBb.max.x.toFixed(2)}m <= 0.59m) while spanning >= 2.8m along Z`
     );
+    assert.ok(pier.foliateCapsGeo.attributes.position.count > 100);
     pier.flutedShaftsGeo.dispose();
     pier.mouldedTrimGeo.dispose();
+    pier.foliateCapsGeo.dispose();
 
     const capGeo = createOrnateGothicPierCapitalGeometry(lowPoly);
     capGeo.computeBoundingBox();
