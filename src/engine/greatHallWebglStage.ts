@@ -40,9 +40,13 @@ import {
 } from './greatHallCathedralGeometry';
 import {
   GREAT_HALL_ARCHWAYS,
+  GREAT_HALL_CENTRAL_MONUMENTS,
   HALL_BAY_PITCH_Z,
   HALL_MAX_Z,
   HALL_MIN_Z,
+  HALL_MONUMENT_CENTER_X,
+  HALL_MONUMENT_CENTER_Z,
+  HALL_MONUMENT_FLOOR_OUTER_RADIUS_M,
   HALL_PIER_X_ABS,
   HALL_PIER_Z_POSITIONS,
   HALL_START_Z,
@@ -58,6 +62,7 @@ import {
   engageArchwayAutoGlide,
   getArchwayBySubjectId,
   setGreatHallCursorSteer,
+  steerGoalAroundCentralMonuments,
   stepGreatHallState,
   type AimedArchwayMatch,
   type ExplorerMotionAdapter,
@@ -67,6 +72,7 @@ import {
   type PortalNeonIconId,
   type V4GreatHallTravelAdapter,
 } from './greatHallMath';
+import { createCelestialCompassMedallionTextures } from './greatHallFloorMedallion';
 import { getDevGlbSessionState, isDevGlbSessionActive } from './devGlbTestSession';
 import {
   GreatHallGlbCharacterRuntime,
@@ -1945,6 +1951,49 @@ export function mountGreatHallWebglStage(
   floorMesh.receiveShadow = !isSoftwareVisuals;
   scene.add(floorMesh);
 
+  // Flush circular Celestial Compass Rose & Gothic Scrollwork floor medallion centered beneath the monument ring
+  const MONUMENT_FLOOR_Y = 0.007;
+  const medallionTexSize = fireTv.isFireTv ? 1024 : 2048;
+  const medallionPbr = createCelestialCompassMedallionTextures(medallionTexSize, maxAniso);
+  if (medallionPbr) {
+    track(medallionPbr.colorMap);
+    if (fireTv.isFireTv) {
+      medallionPbr.roughnessMap.dispose();
+      medallionPbr.metalnessMap.dispose();
+      medallionPbr.bumpMap.dispose();
+    } else {
+      track(medallionPbr.roughnessMap);
+      track(medallionPbr.metalnessMap);
+      track(medallionPbr.bumpMap);
+    }
+    const medallionMat = track(
+      makeHallSurfaceMat({
+        color: 0xffffff,
+        fireTvColor: 0xeeece6,
+        map: medallionPbr.colorMap,
+        roughnessMap: fireTv.isFireTv ? null : medallionPbr.roughnessMap,
+        metalnessMap: fireTv.isFireTv ? null : medallionPbr.metalnessMap,
+        bumpMap: fireTv.isFireTv || !useMicroDetailMaps ? null : medallionPbr.bumpMap,
+        bumpScale: 0.028,
+        roughness: 1.0,
+        metalness: 1.0,
+        envMapIntensity: 1.12,
+      })
+    );
+    medallionMat.polygonOffset = true;
+    medallionMat.polygonOffsetFactor = -1;
+    medallionMat.polygonOffsetUnits = -1;
+    const medallionGeo = track(
+      new THREE.CircleGeometry(HALL_MONUMENT_FLOOR_OUTER_RADIUS_M, fireTv.isFireTv ? 72 : 128)
+    );
+    const medallionMesh = new THREE.Mesh(medallionGeo, medallionMat);
+    medallionMesh.name = 'GreatHallCentralCompassMedallion';
+    medallionMesh.rotation.x = -Math.PI * 0.5;
+    medallionMesh.position.set(HALL_MONUMENT_CENTER_X, MONUMENT_FLOOR_Y, HALL_MONUMENT_CENTER_Z);
+    medallionMesh.receiveShadow = !isSoftwareVisuals;
+    scene.add(medallionMesh);
+  }
+
   const vaultShellGeo = track(createSoaringGothicVaultGeometry(42, fireTv.isFireTv, -16.0));
   const vaultShellMesh = new THREE.Mesh(vaultShellGeo, vaultStoneMat);
   vaultShellMesh.position.set(0, 0, -16.0);
@@ -3549,18 +3598,18 @@ export function mountGreatHallWebglStage(
   odysseusContactShadowMesh.renderOrder = 2;
   scene.add(odysseusContactShadowMesh);
 
-  // ── 7b. Monument Scholar Statues on the Raised Apse Dais (`y = 0.44m`, `z = -33.42m`: Euclid · Al-Khwarizmi · Mendel) ─
+  // ── 7b. Central Great Hall White-Marble Monument Ring (`z = -21.0m`, `R = 2.55m`, facing radially outward) ─
   if (hallTextureUrls.apseStatues && typeof window !== 'undefined') {
-    const apseStatuesGroup = new THREE.Group();
-    apseStatuesGroup.name = 'ApseDaisScholarStatues';
-    scene.add(apseStatuesGroup);
+    const centralMonumentsGroup = new THREE.Group();
+    centralMonumentsGroup.name = 'CentralGreatHallScholarMonuments';
+    scene.add(centralMonumentsGroup);
 
     const statueContactGeo = track(new THREE.PlaneGeometry(1.75, 1.45));
     const statueContactMat = track(
       new THREE.MeshBasicMaterial({
         map: odysseusShadowTex,
         transparent: true,
-        opacity: isSoftwareVisuals || !fireTv.enableRealtimeShadows ? 0.34 : 0.24,
+        opacity: isSoftwareVisuals || !fireTv.enableRealtimeShadows ? 0.34 : 0.26,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -3568,18 +3617,20 @@ export function mountGreatHallWebglStage(
       })
     );
 
-    const statueSlots: Array<{ key: string; url: string; x: number; z: number; targetH: number }> = [
-      { key: 'Euclid', url: hallTextureUrls.apseStatues.euclid, x: -2.85, z: -33.42, targetH: 3.10 },
-      { key: 'Al-Khwarizmi', url: hallTextureUrls.apseStatues.alKhwarizmi, x: 0.0, z: -33.42, targetH: 3.10 },
-      { key: 'Mendel', url: hallTextureUrls.apseStatues.mendel, x: 2.85, z: -33.42, targetH: 3.10 },
-    ];
+    const statueUrlByKey = hallTextureUrls.apseStatues;
+    const statueSlots = GREAT_HALL_CENTRAL_MONUMENTS.map((spec) => ({
+      ...spec,
+      url: statueUrlByKey[spec.key],
+    }));
 
     for (const slot of statueSlots) {
       const aoDisc = new THREE.Mesh(statueContactGeo, statueContactMat);
+      aoDisc.rotation.order = 'YXZ';
+      aoDisc.rotation.y = slot.facingYawRad;
       aoDisc.rotation.x = -Math.PI * 0.5;
-      aoDisc.position.set(slot.x, 0.446, slot.z);
+      aoDisc.position.set(slot.x, MONUMENT_FLOOR_Y + 0.005, slot.z);
       aoDisc.renderOrder = 2;
-      apseStatuesGroup.add(aoDisc);
+      centralMonumentsGroup.add(aoDisc);
     }
 
     const statueDraco = new DRACOLoader();
@@ -3653,17 +3704,18 @@ export function mountGreatHallWebglStage(
             break;
           }
           const root = gltf.scene;
-          root.name = `ApseStatue_${slot.key}`;
+          root.name = `CentralMonument_${slot.label}`;
           root.updateMatrixWorld(true);
           const rawBox = new THREE.Box3().setFromObject(root);
           const rawH = Math.max(0.1, rawBox.max.y - rawBox.min.y);
           const uniScale = slot.targetH / rawH;
           root.scale.setScalar(uniScale);
+          root.rotation.y = slot.facingYawRad;
           root.updateMatrixWorld(true);
           const scaledBox = new THREE.Box3().setFromObject(root);
           root.position.set(
             slot.x - (scaledBox.min.x + scaledBox.max.x) * 0.5,
-            0.44 - scaledBox.min.y,
+            MONUMENT_FLOOR_Y - scaledBox.min.y,
             slot.z - (scaledBox.min.z + scaledBox.max.z) * 0.5
           );
 
@@ -3695,10 +3747,10 @@ export function mountGreatHallWebglStage(
             }
           });
 
-          apseStatuesGroup.add(root);
+          centralMonumentsGroup.add(root);
           requestRender();
         } catch (err) {
-          console.warn(`[great-hall] Failed to load monument statue ${slot.key}:`, err);
+          console.warn(`[great-hall] Failed to load monument statue ${slot.label}:`, err);
         }
       }
       // Once all 3 static statues are decoded, release Draco WASM worker memory promptly.
@@ -4318,12 +4370,15 @@ export function mountGreatHallWebglStage(
                 if (returnAutoWalkActive) {
                   returnAutoWalkElapsedSec += dtStep;
                 }
+                const steer = steerGoalAroundCentralMonuments(wx, wz, v4GoalTarget.x, v4GoalTarget.z);
+                const steerDx = steer.x - wx;
+                const steerDz = steer.z - wz;
                 const step = v4Travel.step({
                   dt: dtStep,
                   now: nowSec,
                   mode: 'goal',
-                  x: dx,
-                  z: dz,
+                  x: steerDx,
+                  z: steerDz,
                   remaining: distWorld / v4UnitsPerModelM,
                   measured: returnAutoWalkActive ? false : v4MeasuredPace,
                   maxPace:

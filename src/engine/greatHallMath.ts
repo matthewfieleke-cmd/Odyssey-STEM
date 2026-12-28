@@ -52,6 +52,105 @@ export const HALL_PIER_Z_POSITIONS = [3.4, -3.6, -8.2, -14.6, -21.0, -27.4, -33.
 export const HALL_PIER_COLLISION_RADIUS_M = 1.44;
 export const HALL_BAY_OPENING_HALF_WIDTH_Z = 1.72;
 
+/**
+ * Canonical Central Great Hall Monument Rotunda constants shared 1-to-1 with `greatHallWebglStage.ts`:
+ *   • Dead center of the 4 portal bays (`z = -21.0m`, midpoint between Bay 1 `-17.8m` & Bay 2 `-24.2m`).
+ *   • Open-front circular ring (`R = 2.55m`, sized to comfortably hold 3–6 statues) facing strictly radially outward:
+ *       - Euclid (front-left, `-60°` from `+Z`)
+ *       - Gregor Mendel (front-right, `+60°` from `+Z`)
+ *       - Al-Khwarizmi (back-center, `180°` facing outward toward the stained-glass apse)
+ *   • Leaves ~2.34m clear walkable gaps between every pair of monuments, ~3.0m open walkable interior over
+ *     the flush inlaid Celestial Compass Rose medallion (`R = 4.25m`), and ~2.30m clear outer aisles beside portals.
+ */
+export const HALL_MONUMENT_CENTER_X = 0;
+export const HALL_MONUMENT_CENTER_Z = -21.0;
+export const HALL_MONUMENT_RING_RADIUS_M = 2.55;
+export const HALL_MONUMENT_FLOOR_OUTER_RADIUS_M = 4.25;
+export const HALL_MONUMENT_PLINTH_COLLISION_RADIUS_M = 1.04;
+export const HALL_MONUMENT_TARGET_HEIGHT_M = 3.10;
+
+export type GreatHallMonumentSlotKey = 'euclid' | 'alKhwarizmi' | 'mendel';
+
+export interface GreatHallMonumentSpec {
+  key: GreatHallMonumentSlotKey;
+  label: string;
+  /** World X center of the marble plinth. */
+  x: number;
+  /** World Z center of the marble plinth. */
+  z: number;
+  /** Y-axis rotation (radians) rotating the statue's native `+Z` front strictly radially outward from the ring center. */
+  facingYawRad: number;
+  /** Target standing monument height in meters. */
+  targetH: number;
+  /** Walkable circular plinth collision radius around `(x, z)` in meters. */
+  collisionRadiusM: number;
+}
+
+function buildOutwardMonumentSpec(
+  key: GreatHallMonumentSlotKey,
+  label: string,
+  outwardAngleFromPlusZRad: number
+): GreatHallMonumentSpec {
+  return {
+    key,
+    label,
+    x: HALL_MONUMENT_CENTER_X + HALL_MONUMENT_RING_RADIUS_M * Math.sin(outwardAngleFromPlusZRad),
+    z: HALL_MONUMENT_CENTER_Z + HALL_MONUMENT_RING_RADIUS_M * Math.cos(outwardAngleFromPlusZRad),
+    facingYawRad: outwardAngleFromPlusZRad,
+    targetH: HALL_MONUMENT_TARGET_HEIGHT_M,
+    collisionRadiusM: HALL_MONUMENT_PLINTH_COLLISION_RADIUS_M,
+  };
+}
+
+export const GREAT_HALL_CENTRAL_MONUMENTS: readonly GreatHallMonumentSpec[] = [
+  buildOutwardMonumentSpec('euclid', 'Euclid', -Math.PI / 3),
+  buildOutwardMonumentSpec('mendel', 'Mendel', Math.PI / 3),
+  buildOutwardMonumentSpec('alKhwarizmi', 'Al-Khwarizmi', Math.PI),
+];
+
+/**
+ * Returns a smooth tangent waypoint around the nearest central monument plinth whenever a straight
+ * goal-seeking path from `(wx, wz)` to `(gx, gz)` would otherwise clip into a marble plinth.
+ */
+export function steerGoalAroundCentralMonuments(
+  wx: number,
+  wz: number,
+  gx: number,
+  gz: number
+): { x: number; z: number } {
+  const segX = gx - wx;
+  const segZ = gz - wz;
+  const segLenSq = segX * segX + segZ * segZ;
+  if (segLenSq < 1e-4) return { x: gx, z: gz };
+  const segLen = Math.sqrt(segLenSq);
+  const dirX = segX / segLen;
+  const dirZ = segZ / segLen;
+  const perpX = -dirZ;
+  const perpZ = dirX;
+
+  let bestProj = Infinity;
+  let wayX = gx;
+  let wayZ = gz;
+  for (let i = 0; i < GREAT_HALL_CENTRAL_MONUMENTS.length; i++) {
+    const mon = GREAT_HALL_CENTRAL_MONUMENTS[i];
+    const clearR = mon.collisionRadiusM + 0.24;
+    const toMonX = mon.x - wx;
+    const toMonZ = mon.z - wz;
+    const proj = toMonX * dirX + toMonZ * dirZ;
+    if (proj <= 0.02 || proj >= segLen - 0.02) continue;
+    const signedOffset = -(toMonX * perpX + toMonZ * perpZ);
+    if (Math.abs(signedOffset) >= clearR) continue;
+    if (proj < bestProj) {
+      bestProj = proj;
+      const sideSign = signedOffset < -1e-4 ? -1 : 1;
+      const offsetR = clearR + 0.14;
+      wayX = mon.x + perpX * sideSign * offsetR;
+      wayZ = mon.z + perpZ * sideSign * offsetR;
+    }
+  }
+  return { x: wayX, z: wayZ };
+}
+
 /** Tears of the Kingdom brisk traversal speeds (m/s) + legacy constant for compatibility. */
 export const TOTK_JOG_MPS = 4.4;
 export const TOTK_SPRINT_MPS = 7.2;
@@ -495,7 +594,33 @@ export function clampToGreatHallFloor(
     }
   }
 
-  // Re-enforce end-wall bounds if a pier deflection nudged Z past the entrance or far apse dais
+  // Deflect smoothly around each individual central marble monument plinth (`R = 2.55m` ring centered at `z = -21.0m`),
+  // keeping all ~2.3m walk-through gaps between statues and the ~3.0m interior compass rose completely walkable!
+  for (let i = 0; i < GREAT_HALL_CENTRAL_MONUMENTS.length; i++) {
+    const mon = GREAT_HALL_CENTRAL_MONUMENTS[i];
+    let dx = clampedX - mon.x;
+    let dz = clampedZ - mon.z;
+    const d = Math.hypot(dx, dz);
+    if (d < mon.collisionRadiusM) {
+      if (d > 1e-5) {
+        // Gentle rounded-shoulder slide when approaching dead-center along X or Z so straight-aisle
+        // walking or bay auto-navigation glides smoothly around the plinth without a lateral speed spike.
+        if (Math.abs(dx) < 0.06 * d) {
+          dx = (dx < 0 ? -1 : 1) * 0.08 * d;
+        } else if (Math.abs(dz) < 0.06 * d) {
+          dz = (dz < 0 ? -1 : 1) * 0.08 * d;
+        }
+        const dAdj = Math.hypot(dx, dz);
+        const s = mon.collisionRadiusM / dAdj;
+        clampedX = mon.x + dx * s;
+        clampedZ = mon.z + dz * s;
+      } else {
+        clampedX = mon.x + mon.collisionRadiusM;
+      }
+    }
+  }
+
+  // Re-enforce end-wall bounds if a pier or monument deflection nudged Z past the entrance or far apse dais
   clampedZ = clampHall(clampedZ, HALL_MIN_Z, HALL_MAX_Z);
 
   const enteredStairSide: -1 | 0 | 1 =

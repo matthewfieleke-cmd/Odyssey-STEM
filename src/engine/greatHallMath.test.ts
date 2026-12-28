@@ -4,6 +4,7 @@ import {
   CAMERA_MAX_PITCH_RAD,
   CAMERA_MIN_PITCH_RAD,
   GREAT_HALL_ARCHWAYS,
+  GREAT_HALL_CENTRAL_MONUMENTS,
   HALL_BAY_OPENING_HALF_WIDTH_Z,
   HALL_GALLERY_FLOOR_Y,
   HALL_GALLERY_MAX_X,
@@ -12,6 +13,11 @@ import {
   HALL_MEZZANINE_MAX_Z,
   HALL_MEZZANINE_MIN_Z,
   HALL_MIN_Z,
+  HALL_MONUMENT_CENTER_X,
+  HALL_MONUMENT_CENTER_Z,
+  HALL_MONUMENT_FLOOR_OUTER_RADIUS_M,
+  HALL_MONUMENT_PLINTH_COLLISION_RADIUS_M,
+  HALL_MONUMENT_RING_RADIUS_M,
   HALL_NAVE_HALF_WIDTH_X,
   HALL_PIER_COLLISION_RADIUS_M,
   HALL_PIER_X_ABS,
@@ -46,6 +52,7 @@ import {
   sampleTernToWizardFrame,
   sampleWizardToTernFrame,
   setGreatHallCursorSteer,
+  steerGoalAroundCentralMonuments,
   stepGreatHallState,
 } from './greatHallMath';
 import {
@@ -1207,3 +1214,111 @@ test('Staircase entry arch has zero gable intrusion, gallery floors butt-joint w
     stairMez.flameGeo.dispose();
   }
 });
+
+test('Central Great Hall monument circle faces strictly radially outward, keeps interior & inter-statue gaps freely walkable, and deflects smoothly around each plinth', () => {
+  // 1. Dead center of the 4 portal bays (`z = -21.0m`), medallion stays comfortably inside nave floor width
+  assert.equal(HALL_MONUMENT_CENTER_X, 0);
+  assert.equal(HALL_MONUMENT_CENTER_Z, -21.0);
+  assert.ok(
+    HALL_MONUMENT_FLOOR_OUTER_RADIUS_M < HALL_NAVE_HALF_WIDTH_X - 1.0,
+    'Circular floor medallion must fit well inside the nave flagstones with clear flanking aisles'
+  );
+  assert.equal(GREAT_HALL_CENTRAL_MONUMENTS.length, 3);
+
+  // 2. Every monument stands on `R = HALL_MONUMENT_RING_RADIUS_M` and faces strictly radially OUTWARD
+  for (const mon of GREAT_HALL_CENTRAL_MONUMENTS) {
+    const rx = mon.x - HALL_MONUMENT_CENTER_X;
+    const rz = mon.z - HALL_MONUMENT_CENTER_Z;
+    const distFromCenter = Math.hypot(rx, rz);
+    assert.ok(
+      Math.abs(distFromCenter - HALL_MONUMENT_RING_RADIUS_M) < 1e-6,
+      `${mon.label} must sit exactly on R=${HALL_MONUMENT_RING_RADIUS_M}m (got ${distFromCenter})`
+    );
+    // Native statue forward is `+Z`, rotated by `rotation.y = facingYawRad` -> `(sin(yaw), cos(yaw))`
+    const fwdX = Math.sin(mon.facingYawRad);
+    const fwdZ = Math.cos(mon.facingYawRad);
+    const outwardDot = (rx * fwdX + rz * fwdZ) / distFromCenter;
+    assert.ok(
+      outwardDot > 0.9999,
+      `${mon.label} must face strictly radially outward from the ring center (dot=${outwardDot})`
+    );
+    assert.equal(mon.targetH, 3.1);
+  }
+
+  // 3. Interior center over the compass star `(0, -21.0)` and interior ring (`r <= 1.2m`) are completely unobstructed
+  for (const [ix, iz] of [
+    [HALL_MONUMENT_CENTER_X, HALL_MONUMENT_CENTER_Z],
+    [HALL_MONUMENT_CENTER_X + 0.9, HALL_MONUMENT_CENTER_Z],
+    [HALL_MONUMENT_CENTER_X - 0.9, HALL_MONUMENT_CENTER_Z],
+    [HALL_MONUMENT_CENTER_X, HALL_MONUMENT_CENTER_Z + 1.0],
+    [HALL_MONUMENT_CENTER_X, HALL_MONUMENT_CENTER_Z - 1.0],
+  ]) {
+    const clamped = clampToGreatHallFloor(ix, iz);
+    assert.ok(
+      Math.hypot(clamped.x - ix, clamped.z - iz) < 1e-6,
+      `Interior point (${ix}, ${iz}) must be freely walkable without deflection`
+    );
+  }
+
+  // 4. Midpoints between EVERY pair of adjacent monuments (all 3 walk-through gateways!) are freely walkable
+  for (let i = 0; i < GREAT_HALL_CENTRAL_MONUMENTS.length; i++) {
+    const a = GREAT_HALL_CENTRAL_MONUMENTS[i];
+    const b = GREAT_HALL_CENTRAL_MONUMENTS[(i + 1) % GREAT_HALL_CENTRAL_MONUMENTS.length];
+    const clearGap = Math.hypot(a.x - b.x, a.z - b.z) - (a.collisionRadiusM + b.collisionRadiusM);
+    assert.ok(
+      clearGap >= 2.0,
+      `Walk-through gap between ${a.label} and ${b.label} must be >= 2.0m wide (got ${clearGap.toFixed(2)}m)`
+    );
+    // Test walking radially straight through the gap midpoint from outside to inside
+    const midX = (a.x + b.x) * 0.5;
+    const midZ = (a.z + b.z) * 0.5;
+    const clampedMid = clampToGreatHallFloor(midX, midZ);
+    assert.ok(
+      Math.hypot(clampedMid.x - midX, clampedMid.z - midZ) < 1e-6,
+      `Gateway midpoint between ${a.label} and ${b.label} must be completely unobstructed`
+    );
+  }
+
+  // 5. Outer nave aisles beside left & right portals remain freely walkable
+  for (const side of [-1, 1]) {
+    const aisleX = side * 4.5;
+    const aisleZ = HALL_MONUMENT_CENTER_Z;
+    const clamped = clampToGreatHallFloor(aisleX, aisleZ);
+    assert.ok(
+      Math.hypot(clamped.x - aisleX, clamped.z - aisleZ) < 1e-6,
+      `Outer aisle (${aisleX}, ${aisleZ}) must stay clear of monument plinths`
+    );
+  }
+
+  // 6. Solid per-plinth collision blocks clipping into any marble plinth AND glides around dead-center approach
+  for (const mon of GREAT_HALL_CENTRAL_MONUMENTS) {
+    const inside = clampToGreatHallFloor(mon.x + 0.25, mon.z - 0.15);
+    const dist = Math.hypot(inside.x - mon.x, inside.z - mon.z);
+    assert.ok(
+      dist >= HALL_MONUMENT_PLINTH_COLLISION_RADIUS_M - 1e-4,
+      `Player must be pushed strictly outside ${mon.label}'s plinth (dist=${dist.toFixed(3)})`
+    );
+  }
+  const alK = GREAT_HALL_CENTRAL_MONUMENTS.find((m) => m.key === 'alKhwarizmi')!;
+  const headOn = clampToGreatHallFloor(alK.x, alK.z + 0.85);
+  assert.ok(
+    Math.abs(headOn.x - alK.x) > 0.05,
+    'Head-on centerline contact with Al-Khwarizmi plinth must apply gentle shoulder-slide so straight-aisle travel never snags'
+  );
+  assert.ok(
+    Math.hypot(headOn.x - alK.x, headOn.z - alK.z) >= alK.collisionRadiusM - 1e-4,
+    'Shoulder-slide must still maintain exact plinth collision radius'
+  );
+
+  // 7. Auto-walk goal steering curves smoothly around Al-Khwarizmi when navigating from ring center to CS & Math
+  const csSteer = steerGoalAroundCentralMonuments(0, -20.6, 0, -27.0);
+  assert.ok(
+    Math.abs(csSteer.x - alK.x) > alK.collisionRadiusM + 0.2,
+    `Goal walk from ring center to CS & Math must steer clear of Al-Khwarizmi's plinth (got x=${csSteer.x.toFixed(2)})`
+  );
+  // Open front gateway walk from spawn to ring center (`ElecEng & CompEng`) stays dead straight along x = 0
+  const centerSteer = steerGoalAroundCentralMonuments(0, -5.6, 0, -20.6);
+  assert.equal(centerSteer.x, 0);
+  assert.equal(centerSteer.z, -20.6);
+});
+

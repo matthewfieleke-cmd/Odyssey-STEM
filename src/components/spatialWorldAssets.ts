@@ -84,7 +84,7 @@ export const BUILT_IN_ODYSSEUS_V4_MODEL_URL = resolveBuiltInAssetUrl(ODYSSEUS_V4
 /** Self-hosted Three.js Draco WASM/JS decoder directory (`public/draco/`) for compressed GLB props. */
 export const BUILT_IN_DRACO_DECODER_PATH = `${resolveBuiltInAssetUrl('draco').replace(/\/+$/, '')}/`;
 
-/** Three monument white-marble scholar statues standing on the Great Hall apse dais (Left -> Center -> Right). */
+/** Three monument white-marble scholar statues arranged in the central Great Hall outward-facing ring. */
 export const GREAT_HALL_APSE_STATUE_URLS: GreatHallStatueUrls = {
   euclid: resolveBuiltInAssetUrl('assets/models/statues/Euclid-Marble-Compass.glb'),
   alKhwarizmi: resolveBuiltInAssetUrl('assets/models/statues/Al-Khwarizmi-Marble.glb'),
