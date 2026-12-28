@@ -23,8 +23,9 @@ export default defineConfig(() => {
           await ensureOdysseusModels({rootDir: __dirname});
         },
         configureServer(server): void {
+          const includeV4 = process.env.ENSURE_ODYSSEUS_V4 === '1';
           let readyV5Promise = ensureOdysseusV5Model({rootDir: __dirname});
-          let readyV4Promise = ensureOdysseusV4Model({rootDir: __dirname});
+          let readyV4Promise = includeV4 ? ensureOdysseusV4Model({rootDir: __dirname}) : null;
           server.middlewares.use((req, _res, next) => {
             if (req.url && req.url.includes('Odysseus-Explorer-v5-rev3.glb')) {
               const modelPath = path.resolve(__dirname, ODYSSEUS_V5_REL_OUTPUT_PATH);
@@ -37,12 +38,12 @@ export default defineConfig(() => {
               readyV5Promise.then(() => next()).catch((err) => next(err));
               return;
             }
-            if (req.url && req.url.includes('Odysseus-Explorer-v4.glb')) {
+            if (includeV4 && req.url && req.url.includes('Odysseus-Explorer-v4.glb')) {
               const modelPath = path.resolve(__dirname, ODYSSEUS_V4_REL_OUTPUT_PATH);
               const present =
                 fs.existsSync(modelPath) &&
                 fs.statSync(modelPath).size === EXPECTED_ODYSSEUS_V4_BYTES;
-              if (!present) {
+              if (!present || !readyV4Promise) {
                 readyV4Promise = ensureOdysseusV4Model({rootDir: __dirname});
               }
               readyV4Promise.then(() => next()).catch((err) => next(err));
@@ -80,11 +81,13 @@ export default defineConfig(() => {
             'dist/assets/models/Odysseus-Explorer-v5-rev3.glb',
             EXPECTED_ODYSSEUS_V5_BYTES
           );
-          copyVerifiedIfNeeded(
-            ODYSSEUS_V4_REL_OUTPUT_PATH,
-            'dist/assets/models/Odysseus-Explorer-v4.glb',
-            EXPECTED_ODYSSEUS_V4_BYTES
-          );
+          if (process.env.ENSURE_ODYSSEUS_V4 === '1') {
+            copyVerifiedIfNeeded(
+              ODYSSEUS_V4_REL_OUTPUT_PATH,
+              'dist/assets/models/Odysseus-Explorer-v4.glb',
+              EXPECTED_ODYSSEUS_V4_BYTES
+            );
+          }
         },
       },
       react(),

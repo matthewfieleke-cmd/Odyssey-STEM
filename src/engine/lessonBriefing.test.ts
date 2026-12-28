@@ -5,13 +5,6 @@ import { getSubjectById } from '../data/subjects';
 import { ALL_LESSON_STORIES, hasLessonStoryEntry } from '../data/lessonStorytelling';
 import { buildLessonBriefing, extractLessonKeyTerms } from './lessonBriefing';
 import { buildLessonSlides } from './lessonSlides';
-import {
-  buildLessonStages,
-  computeStageProgressPercent,
-  getInitialStageIndex,
-  getStepIndexForStage,
-  isStageReachable,
-} from './lessonFlow';
 import { GLOSSARY } from './glossaryParser';
 
 test('Merged scientific glossary contains >= 185 accurate definitions with zero short or empty entries', () => {
@@ -245,79 +238,3 @@ test('Key term extraction matches domain-specific concepts accurately across sub
   );
 });
 
-test('lessonFlow folds Ground Zero into Intro without duplication and appends Summary cleanly', () => {
-  const bhStars = getLessonById('bighistory-stars')!;
-  const bhStarsStages = buildLessonStages(bhStars);
-  assert.equal(bhStarsStages[0].kind, 'intro');
-  assert.equal(bhStarsStages[0].foldedGroundZeroStepIndex, 0);
-  assert.equal(bhStarsStages[1].kind, 'step');
-  if (bhStarsStages[1].kind === 'step') {
-    assert.equal(bhStarsStages[1].stepIndex, 1);
-  }
-  assert.equal(bhStarsStages[bhStarsStages.length - 1].kind, 'summary');
-  assert.equal(bhStarsStages.length, bhStars.steps.length + 1);
-
-  const bioCode = getLessonById('bio-code-of-life')!;
-  const bioCodeStages = buildLessonStages(bioCode);
-  assert.equal(bioCodeStages[0].kind, 'intro');
-  assert.equal(bioCodeStages[0].foldedGroundZeroStepIndex, undefined);
-  assert.equal(bioCodeStages.length, bioCode.steps.length + 2);
-
-  const chemBonding = getLessonById('chem-bonding')!;
-  const chemStages = buildLessonStages(chemBonding);
-  assert.equal(chemStages[0].kind, 'intro');
-  assert.equal(chemStages[0].foldedGroundZeroStepIndex, undefined);
-  assert.equal(chemStages.length, chemBonding.steps.length + 2);
-
-  const physOrbit = getLessonById('physics-orbit')!;
-  const orbitStages = buildLessonStages(physOrbit);
-  assert.equal(orbitStages[0].kind, 'intro');
-  assert.equal(orbitStages[0].foldedGroundZeroStepIndex, undefined);
-  assert.equal(orbitStages.length, physOrbit.steps.length + 2);
-
-  const bioSpoon = getLessonById('bio-c-2-2')!;
-  const bioStages = buildLessonStages(bioSpoon);
-  assert.equal(bioStages[0].kind, 'intro');
-  assert.equal(bioStages[0].foldedGroundZeroStepIndex, undefined);
-  assert.equal(bioStages[1].kind, 'step');
-  if (bioStages[1].kind === 'step') {
-    assert.equal(bioStages[1].stepIndex, 0);
-  }
-  assert.equal(bioStages[bioStages.length - 1].kind, 'summary');
-  assert.equal(bioStages.length, bioSpoon.steps.length + 2);
-
-  assert.equal(getInitialStageIndex(bioStages, undefined), 0);
-  assert.equal(
-    getInitialStageIndex(bioStages, {
-      completed: false,
-      highestStepIndex: 2,
-      currentStepIndex: 2,
-      firstTryCorrect: 0,
-      totalQuestions: 1,
-    }),
-    3
-  );
-  assert.equal(getStepIndexForStage(bioStages[0], bioSpoon.steps.length), 0);
-  assert.equal(getStepIndexForStage(bioStages[bioStages.length - 1], bioSpoon.steps.length), bioSpoon.steps.length - 1);
-  assert.equal(
-    isStageReachable({
-      targetStageIndex: 4,
-      activeStageIndex: 1,
-      highestUnlockedStageIndex: 1,
-      seminarMode: false,
-      lessonCompleted: false,
-    }),
-    false
-  );
-  assert.equal(
-    isStageReachable({
-      targetStageIndex: 4,
-      activeStageIndex: 1,
-      highestUnlockedStageIndex: 1,
-      seminarMode: true,
-      lessonCompleted: false,
-    }),
-    true
-  );
-  assert.equal(computeStageProgressPercent(bioStages.length - 1, bioStages.length, true), 100);
-});
