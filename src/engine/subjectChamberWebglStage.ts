@@ -1529,6 +1529,7 @@ export function mountSubjectChamberWebglStage(
     stoneBumpMap: isSoftwareVisuals || fireTv.isFireTv ? null : floorMicro.bump,
     maxAnisotropy: maxAniso,
     isSoftwareGl: isSoftwareVisuals || fireTv.isFireTv,
+    cathedralMaterials: cathedralVaultOverrides,
   });
   scene.add(landmarksGroup);
 
