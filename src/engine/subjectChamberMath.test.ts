@@ -12,6 +12,7 @@ import {
   CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M,
   CHAMBER_ODYSSEUS_ROBE_CLEARANCE_M,
   CHAMBER_RETURN_ARCH_Z,
+  CHAMBER_SIGIL_X,
   CHAMBER_SIGIL_Z,
   CHAMBER_SPAWN_Z,
   CHAMBER_VAULT_CENTER_Z,
@@ -57,6 +58,8 @@ test('Subject Chamber places card shrine ~19.2m ahead at ~1/10th screen size', (
 });
 
 test('Brisk jog forward onto the Central Floor Sigil triggers Odysseus staff-wave card conjuring', () => {
+  assert.equal(CHAMBER_SIGIL_X, 0, 'Central Floor Sigil must stay centered at arena X = 0');
+  assert.equal(CHAMBER_SIGIL_Z, 0, 'Central Floor Sigil must stay centered at arena Z = 0 inside concentric brass rings');
   const st = createSubjectChamberNavigationState();
   let triggered = false;
   let peakStaffRaise = 0;

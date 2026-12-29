@@ -933,28 +933,38 @@ export function mountSubjectChamberWebglStage(
       emissive: new THREE.Color(0x4e3308),
       emissiveIntensity: 0.16,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     })
   );
+  const inlayFloorY = 0.008;
   for (const r of [5.2, 10.6, 16.8, 23.45]) {
     const ring = new THREE.Mesh(
       trackGeo(new THREE.RingGeometry(r - 0.055, r + 0.055, fireTv.isFireTv ? 36 : 72)),
       inlayBrassMat
     );
     ring.rotation.x = -Math.PI * 0.5;
-    ring.position.y = 0.016;
+    ring.position.y = inlayFloorY;
     staticFloorInlaysGroup.add(ring);
   }
 
-  for (const xOff of [-1.38, 1.38]) {
-    const runner = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(0.07, 17.4)),
-      inlayBrassMat
-    );
-    runner.rotation.x = -Math.PI * 0.5;
-    runner.position.set(xOff, 0.018, 0.7);
-    staticFloorInlaysGroup.add(runner);
+  // Symmetrical north & south brass walkway runners anchored cleanly into the mid-band of
+  // the outer sigil bezel (`r = 2.18..2.34m`) and the `r = 10.6m` concentric ring (never slicing across the sigil!)
+  const sigilOuterBezelR = 2.34;
+  const sigilMidBezelR = 2.26;
+  const runnerXAbs = 1.38;
+  const runnerInnerZ = Math.sqrt(sigilMidBezelR * sigilMidBezelR - runnerXAbs * runnerXAbs);
+  const runnerOuterZ = Math.sqrt(10.6 * 10.6 - runnerXAbs * runnerXAbs);
+  const runnerSegLen = runnerOuterZ - runnerInnerZ;
+  const runnerSegCenterZ = (runnerInnerZ + runnerOuterZ) * 0.5;
+  const runnerSegGeo = trackGeo(new THREE.PlaneGeometry(0.07, runnerSegLen));
+  for (const xOff of [-runnerXAbs, runnerXAbs]) {
+    for (const zSign of [-1, 1]) {
+      const runner = new THREE.Mesh(runnerSegGeo, inlayBrassMat);
+      runner.rotation.x = -Math.PI * 0.5;
+      runner.position.set(xOff, inlayFloorY - 0.0006, zSign * runnerSegCenterZ);
+      staticFloorInlaysGroup.add(runner);
+    }
   }
 
   // ============================================================================
@@ -972,7 +982,7 @@ export function mountSubjectChamberWebglStage(
   scene.add(landmarksGroup);
 
   // ============================================================================
-  // 4. CENTRAL FLOOR SIGIL (`(0, 0.026, +1.4m)`) + CONJURE SHOCKWAVE RING
+  // 4. CENTRAL FLOOR SIGIL (`(0, 0.011, 0m)`) + FLUSH INLAID BRASS MEDALLION + SHOCKWAVE
   // ============================================================================
   const sigilTex = trackTex(createCentralFloorSigilTexture(maxAniso));
   const sigilDiscMat = trackMat(
@@ -983,22 +993,32 @@ export function mountSubjectChamberWebglStage(
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
     })
   );
-  const sigilDisc = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(2.22, 48)), sigilDiscMat);
+  const sigilDisc = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(2.18, 48)), sigilDiscMat);
   sigilDisc.rotation.x = -Math.PI * 0.5;
-  sigilDisc.position.set(CHAMBER_SIGIL_X, 0.026, CHAMBER_SIGIL_Z);
+  sigilDisc.position.set(CHAMBER_SIGIL_X, 0.011, CHAMBER_SIGIL_Z);
   scene.add(sigilDisc);
 
-  const sigilBezel = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(2.24, 0.055, 12, 48)),
+  // Flush inlaid double-band antique-brass medallion border (replaces raised 8.7cm pipe torus
+  // so Odysseus's boots & robe glide smoothly over the floor inlay with zero clipping!)
+  const sigilSegs = fireTv.isFireTv ? 48 : 72;
+  const sigilBezelOuter = new THREE.Mesh(
+    trackGeo(new THREE.RingGeometry(2.18, sigilOuterBezelR, sigilSegs)),
     inlayBrassMat
   );
-  sigilBezel.rotation.x = Math.PI * 0.5;
-  sigilBezel.position.set(CHAMBER_SIGIL_X, 0.032, CHAMBER_SIGIL_Z);
-  staticFloorInlaysGroup.add(sigilBezel);
+  sigilBezelOuter.rotation.x = -Math.PI * 0.5;
+  sigilBezelOuter.position.set(CHAMBER_SIGIL_X, inlayFloorY, CHAMBER_SIGIL_Z);
+
+  const sigilBezelInner = new THREE.Mesh(
+    trackGeo(new THREE.RingGeometry(2.05, 2.1, sigilSegs)),
+    inlayBrassMat
+  );
+  sigilBezelInner.rotation.x = -Math.PI * 0.5;
+  sigilBezelInner.position.set(CHAMBER_SIGIL_X, inlayFloorY, CHAMBER_SIGIL_Z);
+  staticFloorInlaysGroup.add(sigilBezelOuter, sigilBezelInner);
 
   const shockwaveMat = trackMat(
     new THREE.MeshBasicMaterial({

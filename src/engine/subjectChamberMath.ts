@@ -47,9 +47,9 @@ export const CHAMBER_PORTAL_JAMB_OFFSET_X_M = 2.05;
 export const CHAMBER_PORTAL_JAMB_COLLISION_RADIUS_M = 1.08;
 export const CHAMBER_CARD_PLINTH_COLLISION_RADIUS_M = 1.12;
 
-/** Central Floor Sigil (`+1.4m`) where Odysseus waves his sun-staff to conjure the 3D Subtopic cards. */
+/** Central Floor Sigil (`(0m, 0m)`) centered dead-on inside the concentric brass floor rings where Odysseus waves his sun-staff to conjure the 3D Subtopic cards. */
 export const CHAMBER_SIGIL_X = 0;
-export const CHAMBER_SIGIL_Z = 1.4;
+export const CHAMBER_SIGIL_Z = 0;
 export const CHAMBER_SIGIL_TRIGGER_RADIUS_M = 2.55;
 export const CHAMBER_CONJURE_DURATION_SEC = 1.25;
 
