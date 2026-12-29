@@ -39,6 +39,7 @@ import {
   createOrnateGothicBayTraceryGeometries,
   createPointedArchPortalVistaGeometry,
   createSculptedGothicFleuronFinialGeometry,
+  createSculptedGothicGableFinialGeometry,
   createSculptedTeardropFlameGeometry,
   createSoaringGothicVaultGeometry,
   createVestibuleStairwayAndMezzanineGeometries,
@@ -1407,11 +1408,12 @@ export function mountGreatHallWebglStage(
           const nHigh = tileNoise(u, v, 64, 3);
           const grain = hash2(px, py, 7);
           const fleck = grain > 0.965 ? -0.10 : grain < 0.03 ? 0.05 : 0;
-          const shade = 0.89 + (nLow - 0.5) * 0.08 + (nMid - 0.5) * 0.07 + (nHigh - 0.5) * 0.06 + (grain - 0.5) * 0.045 + fleck;
+          const shade = 1.0 + (nLow - 0.5) * 0.08 + (nMid - 0.5) * 0.07 + (nHigh - 0.5) * 0.06 + (grain - 0.5) * 0.045 + fleck;
           const idx = (py * size + px) * 4;
-          cData[idx] = Math.min(255, Math.max(0, Math.round(228 * shade)));
-          cData[idx + 1] = Math.min(255, Math.max(0, Math.round(208 * shade)));
-          cData[idx + 2] = Math.min(255, Math.max(0, Math.round(176 * shade)));
+          // Exact stone-only sRGB mean of `hall_gothic_ashlar_stone` (`184, 163, 134`) with mortar seams removed
+          cData[idx] = Math.min(255, Math.max(0, Math.round(184 * shade)));
+          cData[idx + 1] = Math.min(255, Math.max(0, Math.round(163 * shade)));
+          cData[idx + 2] = Math.min(255, Math.max(0, Math.round(134 * shade)));
           cData[idx + 3] = 255;
 
           const bVal = Math.min(
@@ -1447,16 +1449,16 @@ export function mountGreatHallWebglStage(
   track(carvedLimestoneTex.bump);
   const carvedFinialLimestoneMat = track(
     makeHallSurfaceMat({
-      color: 0xe8dfd0,
-      fireTvColor: 0xf0e7d8,
+      color: 0xd6d1c7,
+      fireTvColor: 0xdfdbd1,
       map: carvedLimestoneTex.albedo,
       bumpMap: fireTv.isFireTv ? null : carvedLimestoneTex.bump,
-      bumpScale: 0.015,
-      emissive: 0x16120c,
+      bumpScale: 0.016,
+      emissive: 0x151310,
       emissiveIntensity: 0.06,
-      roughness: 0.78,
-      metalness: 0.02,
-      envMapIntensity: 0.28,
+      roughness: 0.68,
+      metalness: 0.04,
+      envMapIntensity: 0.36,
     })
   );
   carvedFinialLimestoneMat.vertexColors = true;
@@ -3562,6 +3564,7 @@ export function mountGreatHallWebglStage(
       y: gf.y,
       z: arch.worldZ + sideSign * gf.x,
       heightM: gf.heightM,
+      rotationY: Math.PI * 0.5,
       kind: 'subject-gable',
     });
 
@@ -4036,35 +4039,52 @@ export function mountGreatHallWebglStage(
       });
     };
 
-    // Museum-grade carved Cotswold-limestone Gothic fleuron finials (photo-2.jpg match: stepped square plinth,
-    // concave scotia waist, double-bevelled collar, 8-fluted pointed bud & 4 thick chiseled sweeping leaves)
-    // instanced synchronously in ONE single GPU draw call across all 22 non-candlestick cathedral locations!
-    if (gothicFinialAnchors.length > 0) {
-      const finialGeo = track(createSculptedGothicFleuronFinialGeometry(fireTv.isFireTv));
-      const finialInstances = new THREE.InstancedMesh(
-        finialGeo,
-        carvedFinialLimestoneMat,
-        gothicFinialAnchors.length
-      );
-      finialInstances.name = 'GreatHallSculptedGothicFinials';
-      finialInstances.castShadow = false;
-      finialInstances.receiveShadow = !isSoftwareVisuals;
-      finialInstances.frustumCulled = false;
+    // Museum-grade carved Cotswold-limestone Gothic finials color-matched to `trimStoneMat`:
+    //   • Open balustrade newel posts (8): broad stepped-plinth fleuron (`photo-2.jpg` match)
+    //   • Subject & stairwell gable peaks (10): slender spire fleuron with integrated coping-width V-saddle (zero overhang!)
+    const mountFinialInstances = (
+      anchors: GothicFinialMountAnchor[],
+      geo: THREE.BufferGeometry,
+      name: string
+    ) => {
+      if (anchors.length === 0) {
+        geo.dispose();
+        return;
+      }
+      track(geo);
+      const instances = new THREE.InstancedMesh(geo, carvedFinialLimestoneMat, anchors.length);
+      instances.name = name;
+      instances.castShadow = false;
+      instances.receiveShadow = !isSoftwareVisuals;
+      instances.frustumCulled = false;
 
       const dummy = new THREE.Object3D();
-      for (let fi = 0; fi < gothicFinialAnchors.length; fi++) {
-        const anchor = gothicFinialAnchors[fi];
+      for (let fi = 0; fi < anchors.length; fi++) {
+        const anchor = anchors[fi];
         dummy.position.set(anchor.x, anchor.y, anchor.z);
         dummy.rotation.set(0, anchor.rotationY ?? 0, 0);
         dummy.scale.setScalar(anchor.heightM);
         dummy.updateMatrix();
-        finialInstances.setMatrixAt(fi, dummy.matrix);
+        instances.setMatrixAt(fi, dummy.matrix);
       }
-      finialInstances.instanceMatrix.needsUpdate = true;
-      finialInstances.computeBoundingSphere();
-      disposables.push(finialInstances);
-      scene.add(finialInstances);
-    }
+      instances.instanceMatrix.needsUpdate = true;
+      instances.computeBoundingSphere();
+      disposables.push(instances);
+      scene.add(instances);
+    };
+
+    const newelFinialAnchors = gothicFinialAnchors.filter((a) => a.kind === 'newel-post');
+    const gableFinialAnchors = gothicFinialAnchors.filter((a) => a.kind !== 'newel-post');
+    mountFinialInstances(
+      newelFinialAnchors,
+      createSculptedGothicFleuronFinialGeometry(fireTv.isFireTv),
+      'GreatHallSculptedNewelFinials'
+    );
+    mountFinialInstances(
+      gableFinialAnchors,
+      createSculptedGothicGableFinialGeometry(fireTv.isFireTv),
+      'GreatHallSculptedGableFinials'
+    );
 
     const portraitsGroup = new THREE.Group();
     portraitsGroup.name = 'GreatHallStairwellPortraits';

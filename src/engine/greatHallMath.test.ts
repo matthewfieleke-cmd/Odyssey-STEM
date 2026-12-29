@@ -83,6 +83,7 @@ import {
   createPointedArchPortalVistaGeometry,
   createRoundedGothicArchCurve3,
   createSculptedGothicFleuronFinialGeometry,
+  createSculptedGothicGableFinialGeometry,
   createSculptedTeardropFlameGeometry,
   createVestibuleStairwayAndMezzanineGeometries,
 } from './greatHallCathedralGeometry';
@@ -915,7 +916,7 @@ test('Vaulted stairwell ribs anchor strictly on solid masonry piers and live can
 });
 
 test('Widened stairwell, 2nd-level gallery, and mezzanine maintain >= 0.56m lateral clearance for Odysseus robes and staff', () => {
-  const INNER_RAIL_X = 7.73;
+  const INNER_RAIL_X = 7.80;
   const SPINE_INNER_X = 9.60;
   const SPINE_OUTER_X = 9.86;
   const OUTER_WALL_X = 11.86;
@@ -1897,25 +1898,24 @@ test('Ornate Gothic Wall Sconce builder generates sleek straight-sided plaque, s
   }
 });
 
-test('Sculpted Gothic Fleuron Finial builds photo-2.jpg plinth/8-fluted bud/4 sweeping leaves with outward normals, baked crevice AO, and mounts across all 22 non-candlestick locations', () => {
+test('Sculpted Gothic Newel & Slender V-Saddle Gable Finials build outward normals, neutral stone AO, and mount across all 18 wall-clear cathedral locations', () => {
   for (const lowPoly of [false, true]) {
-    const geo = createSculptedGothicFleuronFinialGeometry(lowPoly);
-    const pos = geo.attributes.position;
-    const nrm = geo.attributes.normal;
-    const uv = geo.attributes.uv;
-    const col = geo.attributes.color;
-    assert.ok(pos && pos.count >= (lowPoly ? 1500 : 6000), `Expected sculpted finial vertices (lowPoly=${lowPoly}), got ${pos?.count}`);
+    // 1. Broad stepped-plinth balustrade newel finial (`photo-2.jpg` match)
+    const newelGeo = createSculptedGothicFleuronFinialGeometry(lowPoly);
+    const pos = newelGeo.attributes.position;
+    const nrm = newelGeo.attributes.normal;
+    const uv = newelGeo.attributes.uv;
+    const col = newelGeo.attributes.color;
+    assert.ok(pos && pos.count >= (lowPoly ? 1500 : 6000), `Expected sculpted newel finial vertices (lowPoly=${lowPoly}), got ${pos?.count}`);
     assert.equal(nrm.count, pos.count);
     assert.equal(uv.count, pos.count);
     assert.equal(col.count, pos.count);
 
-    geo.computeBoundingBox();
-    const bb = geo.boundingBox!;
-    assert.ok(Math.abs(bb.min.y) < 1e-5, `Finial base should sit flush at y=0, got ${bb.min.y}`);
-    assert.ok(Math.abs(bb.max.y - 1.0) < 1e-4, `Finial should normalize to height 1.0, got ${bb.max.y}`);
-    assert.ok(Math.abs(bb.min.x + bb.max.x) < 1e-4, 'Finial must be symmetric in X');
-    assert.ok(Math.abs(bb.min.z + bb.max.z) < 1e-4, 'Finial must be symmetric in Z');
-    assert.ok(bb.max.x >= 0.40 && bb.max.x <= 0.50, `Expected sweeping fleuron leaf flare, got max.x=${bb.max.x.toFixed(3)}`);
+    newelGeo.computeBoundingBox();
+    const bb = newelGeo.boundingBox!;
+    assert.ok(Math.abs(bb.min.y) < 1e-5, `Newel finial base should sit flush at y=0, got ${bb.min.y}`);
+    assert.ok(Math.abs(bb.max.y - 1.0) < 1e-4, `Newel finial should normalize to height 1.0, got ${bb.max.y}`);
+    assert.ok(Math.abs(bb.min.x + bb.max.x) < 1e-4 && Math.abs(bb.min.z + bb.max.z) < 1e-4);
 
     let vol6 = 0;
     for (let i = 0; i < pos.count; i += 3) {
@@ -1924,29 +1924,58 @@ test('Sculpted Gothic Fleuron Finial builds photo-2.jpg plinth/8-fluted bud/4 sw
       const cx = pos.getX(i + 2), cy = pos.getY(i + 2), cz = pos.getZ(i + 2);
       vol6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
     }
-    assert.ok(vol6 > 0.35, `Expected strictly positive CCW outward signed volume, got ${vol6.toFixed(4)}`);
-
+    assert.ok(vol6 > 0.35, `Expected strictly positive CCW outward signed volume for newel finial, got ${vol6.toFixed(4)}`);
     for (let i = 0; i < nrm.count; i++) {
-      const len = Math.hypot(nrm.getX(i), nrm.getY(i), nrm.getZ(i));
-      assert.ok(Math.abs(len - 1) < 1e-3, `Vertex ${i} normal not unit length: ${len}`);
-      assert.ok(col.getX(i) >= 0.55 && col.getX(i) <= 1.08, `AO vertex color out of bounds: ${col.getX(i)}`);
+      assert.ok(Math.abs(Math.hypot(nrm.getX(i), nrm.getY(i), nrm.getZ(i)) - 1) < 1e-3);
+      assert.ok(col.getX(i) >= 0.65 && col.getX(i) <= 1.04);
     }
-    geo.dispose();
+    newelGeo.dispose();
+
+    // 2. Slender gable finial with integrated V-saddle pedestal (`y = -0.18 .. 1.00`, zero rear overhang!)
+    const gableGeo = createSculptedGothicGableFinialGeometry(lowPoly);
+    const gPos = gableGeo.attributes.position;
+    const gNrm = gableGeo.attributes.normal;
+    assert.ok(gPos && gPos.count >= (lowPoly ? 1500 : 6000));
+    gableGeo.computeBoundingBox();
+    const gbb = gableGeo.boundingBox!;
+    assert.ok(gbb.min.y <= -0.16 && gbb.min.y >= -0.20, `Gable V-saddle should extend down into apex, got min.y=${gbb.min.y}`);
+    assert.ok(Math.abs(gbb.max.y - 1.0) < 1e-4);
+    assert.ok(gbb.max.x <= 0.35 && gbb.max.z <= 0.35, `Gable finial leaves should remain sleek & narrow, got max=${gbb.max.x.toFixed(3)}`);
+    let gVol6 = 0;
+    for (let i = 0; i < gPos.count; i += 3) {
+      const ax = gPos.getX(i), ay = gPos.getY(i), az = gPos.getZ(i);
+      const bx = gPos.getX(i + 1), by = gPos.getY(i + 1), bz = gPos.getZ(i + 1);
+      const cx = gPos.getX(i + 2), cy = gPos.getY(i + 2), cz = gPos.getZ(i + 2);
+      gVol6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+    }
+    assert.ok(gVol6 > 0.25, `Expected positive CCW outward volume for gable finial, got ${gVol6.toFixed(4)}`);
+    for (let i = 0; i < gNrm.count; i++) {
+      assert.ok(Math.abs(Math.hypot(gNrm.getX(i), gNrm.getY(i), gNrm.getZ(i)) - 1) < 1e-3);
+    }
+    gableGeo.dispose();
   }
 
-  // Verify all 22 non-candlestick finial anchors (14 stairwell/outer-mezzanine + 8 subject archway gables)
+  // Verify all 18 wall-clear finial anchors (8 open newel posts + 2 stairwell gables + 8 subject archway gables)
   const stairMez = createVestibuleStairwayAndMezzanineGeometries(false);
-  assert.equal(stairMez.finialAnchors.length, 14, 'Expected 10 stairwell newels + 2 outer mezzanine newels + 2 stairwell gables');
+  assert.equal(stairMez.finialAnchors.length, 10, 'Expected 6 open stairwell newels + 2 outer mezzanine newels + 2 stairwell gables');
   const stairwellGables = stairMez.finialAnchors.filter((a) => a.kind === 'stairwell-gable');
   const newelPosts = stairMez.finialAnchors.filter((a) => a.kind === 'newel-post');
   assert.equal(stairwellGables.length, 2);
-  assert.equal(newelPosts.length, 12);
-  // Inner mezzanine newel posts at ±2.42m hold brass candlesticks and must NOT spawn overlapping stone finials
-  for (const a of stairMez.finialAnchors) {
-    assert.ok(
-      !(Math.abs(Math.abs(a.x) - 2.42) < 0.05 && Math.abs(a.z - 0.90) < 0.05),
-      `Inner candlestick mezzanine newel at (${a.x}, ${a.z}) must not overlap with a stone finial`
-    );
+  assert.equal(newelPosts.length, 8);
+  for (const g of stairwellGables) {
+    assert.ok(Math.abs((g.rotationY ?? 0) - Math.PI * 0.5) < 1e-4, 'Stairwell gable V-saddle must align along Z gable plane');
+  }
+  for (const a of newelPosts) {
+    // Zero finials on lower Flight 1 (`y < 2.0`) where walls clip!
+    assert.ok(a.y >= 4.0, `Ground-level wall-adjacent posts must not spawn finials, got y=${a.y}`);
+    // Zero finials on inner mezzanine candlestick posts (`±2.42, 0.90`)
+    assert.ok(!(Math.abs(Math.abs(a.x) - 2.42) < 0.05 && Math.abs(a.z - 0.90) < 0.05));
+    // Rear upper overlook newels clear `stairRearWall` (`z = 3.59`) by >= 0.25m
+    assert.ok(a.z <= 3.34, `Rear overlook finial at z=${a.z} too close to rear wall (3.59m)`);
+    // Outer mezzanine newels clear arcade wall (`|x| = 7.16`) by >= 0.25m
+    if (Math.abs(a.z - 0.90) < 0.05) {
+      assert.ok(Math.abs(a.x) <= 6.91, `Outer mezzanine finial at x=${a.x} too close to arcade wall (7.16m)`);
+    }
   }
   stairMez.pierStoneGeo.dispose();
   stairMez.trimStoneGeo.dispose();
@@ -1960,9 +1989,9 @@ test('Sculpted Gothic Fleuron Finial builds photo-2.jpg plinth/8-fluted bud/4 sw
   stairMez.flameGeo.dispose();
 
   const bay = createOrnateGothicBayTraceryGeometries(false);
-  assert.ok(bay.gableFinialLocalOffset.y >= 9.30 && bay.gableFinialLocalOffset.y <= 9.45);
-  assert.ok(bay.gableFinialLocalOffset.heightM >= 0.72 && bay.gableFinialLocalOffset.heightM <= 0.88);
-  assert.equal(stairMez.finialAnchors.length + GREAT_HALL_ARCHWAYS.length, 22);
+  assert.ok(bay.gableFinialLocalOffset.y >= 9.30 && bay.gableFinialLocalOffset.y <= 9.42);
+  assert.ok(bay.gableFinialLocalOffset.heightM >= 0.72 && bay.gableFinialLocalOffset.heightM <= 0.84);
+  assert.equal(stairMez.finialAnchors.length + GREAT_HALL_ARCHWAYS.length, 18);
   bay.stoneGeo.dispose();
   bay.filigreePanelGeo.dispose();
   bay.warmRecessGeo.dispose();
