@@ -1244,12 +1244,7 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
   const pierFinialSpireGeo = trackGeo(new THREE.ConeGeometry(0.62, 2.35, 8));
   const bossMedallionGeo = trackGeo(new THREE.OctahedronGeometry(0.58, 0));
 
-  // Optional domain-specific 3D vault ceiling geometry (Chemistry hanging 3D crystal stalactites / EE 3D plasma arcs)
-  const chemShaftGeo =
-    subjectId === 'chemistry' ? trackGeo(new THREE.CylinderGeometry(0.22, 0.52, 2.6, 6)) : null;
-  const chemTipGeo =
-    subjectId === 'chemistry' ? trackGeo(new THREE.ConeGeometry(0.52, 1.45, 6)) : null;
-
+  // Optional domain-specific 3D vault ceiling geometry (EE 3D plasma arcs)
   let eeVaultArcGeo: THREE.BufferGeometry | null = null;
   if (subjectId === 'ee') {
     const hiPt = sampleObservatoryVaultRibPoint(0, 0.76);
@@ -1322,39 +1317,6 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
     hiBoss.position.set(0, hiPt.y, hiPt.z - OBSERVATORY_VAULT_CENTER_Z_M);
 
     bay.add(shadow, plinth, shaft, midPierCollar, capital, pinnacle, midBoss, hiBoss);
-
-    // Chemistry: Real 3D Hanging Bioluminescent Hexagonal Crystal Stalactite Clusters suspended from the vault!
-    if (subjectId === 'chemistry' && chemShaftGeo && chemTipGeo) {
-      for (const [ptSample, scaleS, useSecondary] of [
-        [midPt, 1.05, idx % 2 === 1],
-        [hiPt, 0.86, idx % 3 === 0],
-      ] as const) {
-        const stalactite = new THREE.Group();
-        stalactite.position.set(
-          idx % 2 === 0 ? 0.9 : -0.9,
-          ptSample.y - 0.3,
-          (ptSample.z - OBSERVATORY_VAULT_CENTER_Z_M) * 0.94
-        );
-        stalactite.rotation.set(0.12, idx * 0.7, idx % 2 === 0 ? -0.14 : 0.14);
-        stalactite.scale.setScalar(scaleS);
-
-        const cMat = useSecondary ? secondaryCelestialMat : accentCelestialMat;
-        const cShaft = new THREE.Mesh(chemShaftGeo, cMat);
-        cShaft.position.y = -1.3;
-        const cTip = new THREE.Mesh(chemTipGeo, cMat);
-        cTip.rotation.x = Math.PI;
-        cTip.position.y = -3.32;
-
-        // Flanking mini crystal sprout
-        const sideTip = new THREE.Mesh(chemTipGeo, gildedBrassVaultMat);
-        sideTip.rotation.set(Math.PI * 0.88, 0.4, 0.28);
-        sideTip.scale.setScalar(0.55);
-        sideTip.position.set(0.42, -1.5, 0.2);
-
-        stalactite.add(cShaft, cTip, sideTip);
-        bay.add(stalactite);
-      }
-    }
 
     // Electrical Engineering: Real 3D Luminous Plasma Arcs jumping from upper purlin bosses to the zenith oculus!
     if (subjectId === 'ee' && eeVaultArcGeo && idx % 2 === 0) {
@@ -2025,12 +1987,16 @@ export function buildSubjectPerimeterLandmarksGroup(options: {
     subjectId,
     trackGeo,
     trackMat,
+    trackTex,
     brushedGoldMat,
     darkGraniteMat,
     carvedLimestoneMat,
     accentGlowMat,
     secondaryGlowMat,
     detailMappedMat,
+    stoneAlbedoMap,
+    stoneBumpMap,
+    maxAnisotropy,
     moldedPlinthGeo,
     plinthBrassCollarGeo,
     contactShadowGeo,
@@ -2055,16 +2021,516 @@ export function buildSubjectPerimeterLandmarksGroup(options: {
   return container;
 }
 
+interface CrystalMineralColorProfile {
+  rootHex: number;
+  midHex: number;
+  shoulderHex: number;
+  tipHex: number;
+}
+
+/**
+ * Generates procedural mineral growth-striation bump, roughness, and internal phantom-vein
+ * maps for the Chemistry faceted crystal spires (`512x512` tiled cleanly around prism faces).
+ */
+function createChemistryCrystalTextureSet(maxAnisotropy: number): {
+  veins: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const rand = createSeededRng(914273);
+
+  // 1. Horizontal quartz/beryl crystal growth-striation bump map
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d')!;
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Fine horizontal c-axis growth step bands
+  for (let i = 0; i < 240; i++) {
+    const y = rand() * size;
+    const h = 0.8 + rand() * 3.2;
+    const lum = Math.round(92 + rand() * 88);
+    bCtx.fillStyle = `rgba(${lum}, ${lum}, ${lum}, ${(0.18 + rand() * 0.34).toFixed(3)})`;
+    bCtx.fillRect(0, y, size, h);
+    // Crisp dark shadow groove right beneath thicker crystal growth steps
+    if (h > 2.2) {
+      bCtx.fillStyle = `rgba(48, 48, 48, ${(0.16 + rand() * 0.22).toFixed(3)})`;
+      bCtx.fillRect(0, y + h, size, 1.0);
+    }
+  }
+  // Subtle diagonal internal cleavage fractures
+  for (let i = 0; i < 26; i++) {
+    const x0 = rand() * size;
+    const y0 = rand() * size;
+    const dx = (rand() - 0.5) * 160;
+    const dy = (rand() - 0.5) * 180;
+    bCtx.strokeStyle = `rgba(${rand() > 0.5 ? 205 : 68}, ${rand() > 0.5 ? 205 : 68}, ${rand() > 0.5 ? 205 : 68}, 0.22)`;
+    bCtx.lineWidth = 0.9 + rand() * 1.4;
+    bCtx.beginPath();
+    bCtx.moveTo(x0, y0);
+    bCtx.lineTo(x0 + dx, y0 + dy);
+    bCtx.stroke();
+  }
+
+  // 2. Roughness map: glassy clear crystal body broken by frosty growth bands & rougher mineral root
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+  const rGrad = rCtx.createLinearGradient(0, 0, 0, size);
+  // Canvas y=0 -> UV v=1 (crystal apex, mirror-glassy); y=size -> UV v=0 (mineral root, frosty)
+  rGrad.addColorStop(0.0, '#181818');
+  rGrad.addColorStop(0.58, '#262626');
+  rGrad.addColorStop(0.84, '#444444');
+  rGrad.addColorStop(1.0, '#969696');
+  rCtx.fillStyle = rGrad;
+  rCtx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 140; i++) {
+    const y = rand() * size;
+    const h = 1.0 + rand() * 3.8;
+    const shade = Math.round(34 + rand() * 58);
+    rCtx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${(0.18 + rand() * 0.26).toFixed(3)})`;
+    rCtx.fillRect(0, y, size, h);
+  }
+
+  // 3. Neutral mineral veil & internal phantom-growth albedo modulation map
+  const veinCanvas = document.createElement('canvas');
+  veinCanvas.width = size;
+  veinCanvas.height = size;
+  const vCtx = veinCanvas.getContext('2d')!;
+  const vGrad = vCtx.createLinearGradient(0, 0, 0, size);
+  vGrad.addColorStop(0.0, '#ffffff');
+  vGrad.addColorStop(0.65, '#eaeaea');
+  vGrad.addColorStop(0.88, '#c8c8c8');
+  vGrad.addColorStop(1.0, '#8e8e8e');
+  vCtx.fillStyle = vGrad;
+  vCtx.fillRect(0, 0, size, size);
+
+  // Delicate cloudy mineral phantoms & sparkling inclusion streaks
+  for (let i = 0; i < 65; i++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const radX = 18 + rand() * 68;
+    const radY = 8 + rand() * 28;
+    const g = vCtx.createRadialGradient(cx, cy, 2, cx, cy, radX);
+    const bright = rand() > 0.35;
+    g.addColorStop(0, bright ? 'rgba(255,255,255,0.22)' : 'rgba(130,130,130,0.22)');
+    g.addColorStop(1, 'rgba(220,220,220,0)');
+    vCtx.save();
+    vCtx.translate(cx, cy);
+    vCtx.scale(1, radY / radX);
+    vCtx.translate(-cx, -cy);
+    vCtx.fillStyle = g;
+    vCtx.fillRect(cx - radX, cy - radX, radX * 2, radX * 2);
+    vCtx.restore();
+  }
+  for (let i = 0; i < 110; i++) {
+    const y = rand() * size;
+    vCtx.fillStyle =
+      rand() > 0.45 ? 'rgba(255,255,255,0.14)' : 'rgba(110,110,110,0.14)';
+    vCtx.fillRect(0, y, size, 1.0 + rand() * 2.0);
+  }
+
+  const configureTex = (canvas: HTMLCanvasElement, isSrgb: boolean): THREE.CanvasTexture => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.anisotropy = maxAnisotropy;
+    if (isSrgb) {
+      tex.colorSpace = THREE.SRGBColorSpace;
+    }
+    return tex;
+  };
+
+  return {
+    veins: configureTex(veinCanvas, true),
+    bump: configureTex(bumpCanvas, false),
+    roughness: configureTex(roughCanvas, false),
+  };
+}
+
+/**
+ * Builds an explicit non-indexed, flat-faceted natural hexagonal crystal prism with:
+ * - Organic asymmetric prism face widths (no uniform lathe cylinder!)
+ * - Crisp micro-beveled vertical corner ridges & shoulder chamfer facets that catch gem highlights
+ * - Staggered natural rhombohedral shoulder heights converging to an asymmetric crystal apex
+ * - Base-to-tip linear vertex color gradient + subtle per-facet tonal separation
+ */
+function createNaturalFacetedCrystalGeometry(opts: {
+  rad: number;
+  shaftH: number;
+  tipH: number;
+  seed: number;
+  profile: CrystalMineralColorProfile;
+  radialScale?: number;
+  yOffset?: number;
+  bevelFrac?: number;
+}): THREE.BufferGeometry {
+  const {
+    rad,
+    shaftH,
+    tipH,
+    seed,
+    profile,
+    radialScale = 1,
+    yOffset = 0,
+    bevelFrac = 0.088,
+  } = opts;
+  const rand = createSeededRng(seed);
+
+  // 6 organic hexagonal corners (consistent for outer shell & scaled inner core when sharing `seed`)
+  const cornerXZ: Array<[number, number]> = [];
+  const cornerShoulderY: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const ang = (i * Math.PI) / 3 + (rand() - 0.5) * 0.14;
+    const r = rad * (0.88 + rand() * 0.22) * radialScale;
+    cornerXZ.push([Math.cos(ang) * r, -Math.sin(ang) * r]);
+    cornerShoulderY.push(shaftH * (0.91 + rand() * 0.16));
+  }
+  const apexX = (rand() - 0.5) * rad * 0.22 * radialScale;
+  const apexZ = (rand() - 0.5) * rad * 0.22 * radialScale;
+  const totalH = shaftH + tipH;
+
+  // Split each corner into a crisp micro-bevel pair -> 12 ring vertices:
+  // Even indices `2*i -> 2*i+1` = wide flat crystal face; odd `2*i+1 -> 2*i+2` = narrow beveled ridge!
+  const ringXZ: Array<[number, number]> = [];
+  const ringShoulderY: number[] = [];
+  const ringU: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const curr = cornerXZ[i];
+    const next = cornerXZ[(i + 1) % 6];
+    // Corner exit (start of main face i)
+    const rx = curr[0] + (next[0] - curr[0]) * bevelFrac;
+    const rz = curr[1] + (next[1] - curr[1]) * bevelFrac;
+    // Next corner approach (end of main face i)
+    const lx = next[0] + (curr[0] - next[0]) * bevelFrac;
+    const lz = next[1] + (curr[1] - next[1]) * bevelFrac;
+    ringXZ.push([rx, rz], [lx, lz]);
+    ringShoulderY.push(cornerShoulderY[i], cornerShoulderY[(i + 1) % 6]);
+    ringU.push((i + bevelFrac) / 3, (i + 1 - bevelFrac) / 3);
+  }
+
+  const chamferH = Math.min(0.055, tipH * 0.085);
+  const segCount = ringXZ.length; // 12
+
+  // 4 vertical rings + apex: Root(0), Mid-Shaft(1), Staggered Shoulder(2), Micro-Chamfer(3)
+  const makeRing = (
+    scaleR: number,
+    yFn: (idx: number) => number
+  ): Array<{ p: THREE.Vector3; v: number }> =>
+    ringXZ.map(([x, z], idx) => {
+      const y = yFn(idx);
+      return {
+        p: new THREE.Vector3(x * scaleR, y + yOffset, z * scaleR),
+        v: Math.max(0, Math.min(1, y / totalH)),
+      };
+    });
+
+  const ring0 = makeRing(0.95, () => 0);
+  const ring1 = makeRing(1.015, () => shaftH * 0.5);
+  const ring2 = makeRing(1.0, (idx) => ringShoulderY[idx]);
+  const ring3 = makeRing(0.942, (idx) => ringShoulderY[idx] + chamferH);
+  const apexPt = new THREE.Vector3(apexX, totalH + yOffset, apexZ);
+
+  const rootCol = new THREE.Color(profile.rootHex);
+  const midCol = new THREE.Color(profile.midHex);
+  const shoulderCol = new THREE.Color(profile.shoulderHex);
+  const tipCol = new THREE.Color(profile.tipHex);
+  const tmpCol = new THREE.Color();
+
+  const sampleHeightColor = (v: number, faceTint: number, isBevel: boolean): [number, number, number] => {
+    if (v < 0.32) {
+      tmpCol.copy(rootCol).lerp(midCol, v / 0.32);
+    } else if (v < 0.76) {
+      tmpCol.copy(midCol).lerp(shoulderCol, (v - 0.32) / 0.44);
+    } else {
+      tmpCol.copy(shoulderCol).lerp(tipCol, (v - 0.76) / 0.24);
+    }
+    if (isBevel) {
+      tmpCol.lerp(tipCol, 0.26);
+    }
+    tmpCol.multiplyScalar(faceTint);
+    return [tmpCol.r, tmpCol.g, tmpCol.b];
+  };
+
+  // Precompute crisp deterministic face tonal separation so adjacent crystal facets gleam distinctly
+  const faceTints: number[] = [];
+  for (let i = 0; i < segCount; i++) {
+    faceTints.push(0.84 + rand() * 0.32);
+  }
+
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const faceN = new THREE.Vector3();
+
+  const pushTri = (
+    a: THREE.Vector3,
+    b: THREE.Vector3,
+    c: THREE.Vector3,
+    ua: number,
+    va: number,
+    ub: number,
+    vb: number,
+    uc: number,
+    vc: number,
+    ca: [number, number, number],
+    cb: [number, number, number],
+    cc: [number, number, number]
+  ) => {
+    ab.subVectors(b, a);
+    ac.subVectors(c, a);
+    faceN.crossVectors(ab, ac).normalize();
+    if (faceN.lengthSq() < 1e-8) return;
+
+    positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    normals.push(
+      faceN.x, faceN.y, faceN.z,
+      faceN.x, faceN.y, faceN.z,
+      faceN.x, faceN.y, faceN.z
+    );
+    uvs.push(ua, va, ub, vb, uc, vc);
+    colors.push(
+      ca[0], ca[1], ca[2],
+      cb[0], cb[1], cb[2],
+      cc[0], cc[1], cc[2]
+    );
+  };
+
+  const pushBand = (
+    lower: Array<{ p: THREE.Vector3; v: number }>,
+    upper: Array<{ p: THREE.Vector3; v: number }>,
+    bandTintBoost: number,
+    forceBevelHighlight: boolean
+  ) => {
+    for (let i = 0; i < segCount; i++) {
+      const next = (i + 1) % segCount;
+      const isBevel = forceBevelHighlight || i % 2 === 1;
+      const tint = faceTints[i] * bandTintBoost;
+      const u0 = ringU[i];
+      const u1 = next === 0 ? 2.0 + bevelFrac / 3 : ringU[next];
+      const cA = sampleHeightColor(lower[i].v, tint, isBevel);
+      const cB = sampleHeightColor(lower[next].v, tint, isBevel);
+      const cC = sampleHeightColor(upper[next].v, tint, isBevel);
+      const cD = sampleHeightColor(upper[i].v, tint, isBevel);
+      pushTri(lower[i].p, lower[next].p, upper[next].p, u0, lower[i].v, u1, lower[next].v, u1, upper[next].v, cA, cB, cC);
+      pushTri(lower[i].p, upper[next].p, upper[i].p, u0, lower[i].v, u1, upper[next].v, u0, upper[i].v, cA, cC, cD);
+    }
+  };
+
+  pushBand(ring0, ring1, 1.0, false);
+  pushBand(ring1, ring2, 1.03, false);
+  pushBand(ring2, ring3, 1.18, true);
+
+  // Asymmetric faceted pyramidal termination meeting at apexPt
+  for (let i = 0; i < segCount; i++) {
+    const next = (i + 1) % segCount;
+    const isBevel = i % 2 === 1;
+    const tint = faceTints[i] * (isBevel ? 1.2 : 1.08);
+    const u0 = ringU[i];
+    const u1 = next === 0 ? 2.0 + bevelFrac / 3 : ringU[next];
+    const uMid = (u0 + u1) * 0.5;
+    const cA = sampleHeightColor(ring3[i].v, tint, isBevel);
+    const cB = sampleHeightColor(ring3[next].v, tint, isBevel);
+    const cApex = sampleHeightColor(1.0, tint * 1.08, isBevel);
+    pushTri(ring3[i].p, ring3[next].p, apexPt, u0, ring3[i].v, u1, ring3[next].v, uMid, 1.0, cA, cB, cApex);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Merges pre-transformed non-indexed crystal BufferGeometries (position/normal/uv/color) into
+ * one shared BufferGeometry so dense druzy base needle clusters render in a single draw call.
+ */
+function mergeTransformedCrystalGeometries(
+  entries: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }>
+): THREE.BufferGeometry {
+  let totalVerts = 0;
+  for (const e of entries) {
+    totalVerts += e.geo.attributes.position.count;
+  }
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const colors = new Float32Array(totalVerts * 3);
+  const normalMat = new THREE.Matrix3();
+  const v = new THREE.Vector3();
+
+  let offset = 0;
+  for (const { geo, matrix } of entries) {
+    normalMat.getNormalMatrix(matrix);
+    const posAttr = geo.attributes.position;
+    const normAttr = geo.attributes.normal;
+    const uvAttr = geo.attributes.uv;
+    const colAttr = geo.attributes.color;
+    const count = posAttr.count;
+    for (let i = 0; i < count; i++) {
+      const dst3 = (offset + i) * 3;
+      const dst2 = (offset + i) * 2;
+      v.fromBufferAttribute(posAttr, i).applyMatrix4(matrix);
+      positions[dst3] = v.x;
+      positions[dst3 + 1] = v.y;
+      positions[dst3 + 2] = v.z;
+
+      v.fromBufferAttribute(normAttr, i).applyMatrix3(normalMat).normalize();
+      normals[dst3] = v.x;
+      normals[dst3 + 1] = v.y;
+      normals[dst3 + 2] = v.z;
+
+      uvs[dst2] = uvAttr.getX(i);
+      uvs[dst2 + 1] = uvAttr.getY(i);
+
+      colors[dst3] = colAttr.getX(i);
+      colors[dst3 + 1] = colAttr.getY(i);
+      colors[dst3 + 2] = colAttr.getZ(i);
+    }
+    offset += count;
+    geo.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/**
+ * Builds a high-detail fractured volcanic basalt geode rock bed tucked cleanly INSIDE the
+ * octagonal antique-brass specimen bezel (`r <= 1.46m` at `y = 1.04m`, rising in craggy mineral
+ * strata to `y = 2.02m`) so there is zero rim clipping and rich rocky material contrast.
+ */
+function createBasaltGeodeMatrixGeometry(seed: number): THREE.BufferGeometry {
+  const rand = createSeededRng(seed);
+  const segs = 24;
+  const ringDefs = [
+    { y: 1.04, r: 1.42, jitterR: 0.03, jitterY: 0.01 },
+    { y: 1.24, r: 1.4, jitterR: 0.06, jitterY: 0.04 },
+    { y: 1.44, r: 1.32, jitterR: 0.08, jitterY: 0.06 },
+    { y: 1.62, r: 1.18, jitterR: 0.09, jitterY: 0.075 },
+    { y: 1.78, r: 0.94, jitterR: 0.085, jitterY: 0.07 },
+    { y: 1.91, r: 0.62, jitterR: 0.065, jitterY: 0.055 },
+    { y: 1.99, r: 0.3, jitterR: 0.04, jitterY: 0.035 },
+  ];
+
+  const rings: THREE.Vector3[][] = ringDefs.map((rd, rIdx) => {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i < segs; i++) {
+      const ang = (i / segs) * Math.PI * 2 + (rIdx % 2) * (Math.PI / segs) * 0.42;
+      const ridge =
+        Math.sin(ang * 4 + 0.5) * 0.04 +
+        Math.cos(ang * 7 - 0.8) * 0.032 +
+        (rand() - 0.5) * 2 * rd.jitterR;
+      const rad = rIdx === 0 ? Math.min(1.46, rd.r + ridge * 0.45) : rd.r + ridge;
+      const y = rd.y + (rand() - 0.5) * 2 * rd.jitterY;
+      pts.push(new THREE.Vector3(Math.cos(ang) * rad, y, -Math.sin(ang) * rad));
+    }
+    return pts;
+  });
+  const apex = new THREE.Vector3(0, 2.02, 0);
+
+  const basaltShadow = new THREE.Color(0x1f2833);
+  const basaltRidge = new THREE.Color(0x3a4758);
+  const mineralPatina = new THREE.Color(0x154a42);
+  const tmpCol = new THREE.Color();
+
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const faceN = new THREE.Vector3();
+
+  const pushRockTri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => {
+    ab.subVectors(b, a);
+    ac.subVectors(c, a);
+    faceN.crossVectors(ab, ac).normalize();
+    if (faceN.lengthSq() < 1e-8) return;
+
+    // Rich mineral-slate tonal variation across fractured basalt cliff facets
+    const upward = Math.max(0, faceN.y);
+    const avgY = (a.y + b.y + c.y) / 3;
+    const heightFrac = Math.max(0, Math.min(1, (avgY - 1.04) / 0.98));
+    const shade = 0.78 + rand() * 0.4;
+    tmpCol.copy(basaltShadow).lerp(basaltRidge, upward * 0.65 + heightFrac * 0.25);
+    if (upward > 0.36 && heightFrac > 0.35 && rand() > 0.34) {
+      tmpCol.lerp(mineralPatina, 0.42);
+    }
+    tmpCol.multiplyScalar(shade);
+
+    positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    normals.push(
+      faceN.x, faceN.y, faceN.z,
+      faceN.x, faceN.y, faceN.z,
+      faceN.x, faceN.y, faceN.z
+    );
+    uvs.push(
+      a.x * 0.62 + 0.5, a.y * 0.72 + a.z * 0.28,
+      b.x * 0.62 + 0.5, b.y * 0.72 + b.z * 0.28,
+      c.x * 0.62 + 0.5, c.y * 0.72 + c.z * 0.28
+    );
+    colors.push(
+      tmpCol.r, tmpCol.g, tmpCol.b,
+      tmpCol.r, tmpCol.g, tmpCol.b,
+      tmpCol.r, tmpCol.g, tmpCol.b
+    );
+  };
+
+  for (let r = 0; r < rings.length - 1; r++) {
+    const lo = rings[r];
+    const hi = rings[r + 1];
+    for (let i = 0; i < segs; i++) {
+      const next = (i + 1) % segs;
+      pushRockTri(lo[i], lo[next], hi[next]);
+      pushRockTri(lo[i], hi[next], hi[i]);
+    }
+  }
+  const topRing = rings[rings.length - 1];
+  for (let i = 0; i < segs; i++) {
+    const next = (i + 1) % segs;
+    pushRockTri(topRing[i], topRing[next], apex);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 function buildSubjectMonumentBuilder(ctx: {
   subjectId: SubjectId;
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
   trackMat: <T extends THREE.Material>(m: T) => T;
+  trackTex: <T extends THREE.Texture>(t: T) => T;
   brushedGoldMat: THREE.MeshStandardMaterial;
   darkGraniteMat: THREE.MeshStandardMaterial;
   carvedLimestoneMat: THREE.MeshStandardMaterial;
   accentGlowMat: THREE.MeshStandardMaterial;
   secondaryGlowMat: THREE.MeshStandardMaterial;
   detailMappedMat: THREE.MeshStandardMaterial;
+  stoneAlbedoMap: THREE.Texture;
+  stoneBumpMap: THREE.Texture | null;
+  maxAnisotropy: number;
   moldedPlinthGeo: THREE.BufferGeometry;
   plinthBrassCollarGeo: THREE.BufferGeometry;
   contactShadowGeo: THREE.BufferGeometry;
@@ -2075,12 +2541,16 @@ function buildSubjectMonumentBuilder(ctx: {
     subjectId,
     trackGeo,
     trackMat,
+    trackTex,
     brushedGoldMat,
     darkGraniteMat,
     carvedLimestoneMat,
     accentGlowMat,
     secondaryGlowMat,
     detailMappedMat,
+    stoneAlbedoMap,
+    stoneBumpMap,
+    maxAnisotropy,
     moldedPlinthGeo,
     plinthBrassCollarGeo,
     contactShadowGeo,
@@ -2596,88 +3066,399 @@ function buildSubjectMonumentBuilder(ctx: {
     }
 
     case 'chemistry': {
-      // ALCHEMICAL GEODE SHRINE & MOLECULAR ASTROLABE CLUSTER (16 parts)
-      const amethystGlowMat = trackMat(
+      // MUSEUM-GRADE ALCHEMICAL GEODE & FACETED MINERAL CLUSTER SHRINE
+      type MineralKind = 'emerald' | 'aqua' | 'amethyst';
+
+      const crystalTex = createChemistryCrystalTextureSet(maxAnisotropy);
+      trackTex(crystalTex.veins);
+      trackTex(crystalTex.bump);
+      trackTex(crystalTex.roughness);
+
+      const shellProfiles: Record<MineralKind, CrystalMineralColorProfile> = {
+        emerald: {
+          rootHex: 0x021711,
+          midHex: 0x03543a,
+          shoulderHex: 0x058f5e,
+          tipHex: 0x2de09c,
+        },
+        aqua: {
+          rootHex: 0x031824,
+          midHex: 0x06566e,
+          shoulderHex: 0x0898b0,
+          tipHex: 0x45e3f7,
+        },
+        amethyst: {
+          rootHex: 0x120424,
+          midHex: 0x431282,
+          shoulderHex: 0x7328e0,
+          tipHex: 0xc084fc,
+        },
+      };
+
+      const coreProfiles: Record<MineralKind, CrystalMineralColorProfile> = {
+        emerald: {
+          rootHex: 0x011f16,
+          midHex: 0x059669,
+          shoulderHex: 0x10cf8a,
+          tipHex: 0x5ef5bd,
+        },
+        aqua: {
+          rootHex: 0x022430,
+          midHex: 0x0891b2,
+          shoulderHex: 0x22d3ee,
+          tipHex: 0x7ceefb,
+        },
+        amethyst: {
+          rootHex: 0x1e073d,
+          midHex: 0x7e22ce,
+          shoulderHex: 0xa855f7,
+          tipHex: 0xd8b4fe,
+        },
+      };
+
+      const makeCrystalShellMat = (
+        emissiveHex: number,
+        sheenHex: number,
+        opacity: number,
+        opaqueDruzy: boolean
+      ) =>
+        trackMat(
+          isSoftwareGl
+            ? new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                vertexColors: true,
+                map: crystalTex.veins,
+                roughness: opaqueDruzy ? 0.16 : 0.14,
+                metalness: 0.12,
+                emissive: new THREE.Color(emissiveHex),
+                emissiveIntensity: opaqueDruzy ? 0.32 : 0.26,
+                transparent: !opaqueDruzy,
+                opacity: opaqueDruzy ? 1.0 : Math.min(0.88, opacity + 0.04),
+                depthWrite: opaqueDruzy,
+              })
+            : new THREE.MeshPhysicalMaterial({
+                color: 0xffffff,
+                vertexColors: true,
+                map: crystalTex.veins,
+                bumpMap: crystalTex.bump,
+                bumpScale: 0.034,
+                roughnessMap: crystalTex.roughness,
+                roughness: opaqueDruzy ? 0.16 : 0.12,
+                metalness: 0.05,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.03,
+                ior: 1.58,
+                reflectivity: 1.0,
+                sheen: 0.48,
+                sheenRoughness: 0.18,
+                sheenColor: new THREE.Color(sheenHex),
+                emissive: new THREE.Color(emissiveHex),
+                emissiveIntensity: opaqueDruzy ? 0.3 : 0.24,
+                transparent: !opaqueDruzy,
+                opacity: opaqueDruzy ? 1.0 : opacity,
+                depthWrite: opaqueDruzy,
+                side: THREE.FrontSide,
+              })
+        );
+
+      const makeCrystalCoreMat = (emissiveHex: number, emissiveIntensity: number) =>
+        trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            vertexColors: true,
+            roughness: 0.22,
+            metalness: 0.04,
+            emissive: new THREE.Color(emissiveHex),
+            emissiveIntensity,
+          })
+        );
+
+      const shellMats: Record<MineralKind, THREE.Material> = {
+        emerald: makeCrystalShellMat(0x044c36, 0x34d399, 0.82, false),
+        aqua: makeCrystalShellMat(0x085266, 0x67e8f9, 0.82, false),
+        amethyst: makeCrystalShellMat(0x3b0f7a, 0xc084fc, 0.84, false),
+      };
+      const druzyMats: Record<MineralKind, THREE.Material> = {
+        emerald: makeCrystalShellMat(0x044c36, 0x34d399, 1.0, true),
+        aqua: makeCrystalShellMat(0x085266, 0x67e8f9, 1.0, true),
+        amethyst: makeCrystalShellMat(0x3b0f7a, 0xc084fc, 1.0, true),
+      };
+      const coreMats: Record<MineralKind, THREE.Material> = {
+        emerald: makeCrystalCoreMat(0x059669, 0.82),
+        aqua: makeCrystalCoreMat(0x0ea5c6, 0.78),
+        amethyst: makeCrystalCoreMat(0x9333ea, 0.78),
+      };
+      const makeNodeJewelMat = (colorHex: number, emissiveHex: number) =>
+        trackMat(
+          new THREE.MeshStandardMaterial({
+            color: colorHex,
+            roughness: 0.12,
+            metalness: 0.14,
+            flatShading: true,
+            emissive: new THREE.Color(emissiveHex),
+            emissiveIntensity: 0.88,
+          })
+        );
+      const nodeJewelMats: Record<MineralKind, THREE.Material> = {
+        emerald: makeNodeJewelMat(0x10b981, 0x059669),
+        aqua: makeNodeJewelMat(0x22d3ee, 0x0891b2),
+        amethyst: makeNodeJewelMat(0xa855f7, 0x7e22ce),
+      };
+
+      const basaltMatrixMat = trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0xc084fc,
-          roughness: 0.16,
-          metalness: 0.24,
-          emissive: new THREE.Color(0x7e22ce),
-          emissiveIntensity: 0.52,
+          color: 0xffffff,
+          vertexColors: true,
+          map: stoneAlbedoMap,
+          bumpMap: stoneBumpMap,
+          bumpScale: 0.062,
+          roughness: 0.84,
+          metalness: 0.08,
+          emissive: new THREE.Color(0x112126),
+          emissiveIntensity: 0.3,
         })
       );
 
-      // True hexagonal crystal prism + pyramidal termination (`LatheGeometry` with `6` segments!)
-      const buildCrystalGeo = (rad: number, shaftH: number, tipH: number) =>
-        trackGeo(
-          new THREE.LatheGeometry(
-            [
-              new THREE.Vector2(0, 0),
-              new THREE.Vector2(rad * 0.92, 0),
-              new THREE.Vector2(rad, shaftH),
-              new THREE.Vector2(0, shaftH + tipH),
-            ],
-            6
-          )
-        );
+      // 1. Fractured Volcanic Basalt Geode Matrix Bed + Full-Perimeter Octagonal Brass Specimen Bezel
+      //    Bezel inscribed radius (`1.64 * cos(PI/8) = 1.515m`) cleanly encloses the basalt base (`<= 1.46m`)!
+      const basaltMatrixGeo = trackGeo(createBasaltGeodeMatrixGeometry(73419));
+      const plinthBezelGeo = trackGeo(new THREE.CylinderGeometry(1.64, 1.7, 0.13, 8));
 
-      const crystalSpecs = [
-        { geo: buildCrystalGeo(0.54, 4.1, 1.35), x: 0, z: 0, rx: 0.03, rz: -0.02, mat: 'accent' },
-        { geo: buildCrystalGeo(0.4, 3.0, 1.05), x: -0.78, z: 0.34, rx: 0.14, rz: 0.24, mat: 'accent' },
-        { geo: buildCrystalGeo(0.42, 3.2, 1.1), x: 0.82, z: -0.26, rx: -0.12, rz: -0.25, mat: 'amethyst' },
-        { geo: buildCrystalGeo(0.33, 2.35, 0.85), x: 0.24, z: 0.82, rx: 0.26, rz: -0.08, mat: 'accent' },
-        { geo: buildCrystalGeo(0.31, 2.15, 0.78), x: -0.35, z: -0.82, rx: -0.24, rz: 0.14, mat: 'secondary' },
-        { geo: buildCrystalGeo(0.25, 1.55, 0.62), x: 0.98, z: 0.55, rx: 0.22, rz: -0.34, mat: 'amethyst' },
-        { geo: buildCrystalGeo(0.24, 1.48, 0.58), x: -0.96, z: -0.45, rx: -0.2, rz: 0.34, mat: 'accent' },
-      ] as const;
+      // 2. 8 Dual-Layer Hero & Secondary Faceted Natural Crystal Spires
+      //    Every spire's outer surface stays <= 1.52m radially at orbital height (y >= 3.65m),
+      //    leaving >= 0.38m clean air gap inside the horizontal R=2.04..2.16m astrolabe orbital ring!
+      const heroSpireDefs: Array<{
+        rad: number;
+        shaftH: number;
+        tipH: number;
+        x: number;
+        y: number;
+        z: number;
+        rx: number;
+        ry: number;
+        rz: number;
+        kind: MineralKind;
+        seed: number;
+      }> = [
+        // Hero central emerald monolith
+        { rad: 0.45, shaftH: 3.92, tipH: 1.38, x: 0.0, y: 1.18, z: 0.0, rx: 0.03, ry: 0.18, rz: -0.025, kind: 'emerald', seed: 1011 },
+        // Tall flanking emerald spire (back-right)
+        { rad: 0.34, shaftH: 3.08, tipH: 1.12, x: 0.56, y: 1.14, z: -0.26, rx: -0.085, ry: 0.84, rz: -0.135, kind: 'emerald', seed: 2023 },
+        // Tall flanking aquamarine spire (front-left)
+        { rad: 0.32, shaftH: 2.82, tipH: 1.04, x: -0.54, y: 1.14, z: 0.3, rx: 0.105, ry: 1.62, rz: 0.135, kind: 'aqua', seed: 3037 },
+        // Mid royal amethyst accent spire (front-right)
+        { rad: 0.29, shaftH: 2.38, tipH: 0.9, x: 0.32, y: 1.12, z: 0.58, rx: 0.16, ry: 2.38, rz: -0.08, kind: 'amethyst', seed: 4051 },
+        // Mid emerald spire (back-left)
+        { rad: 0.27, shaftH: 2.14, tipH: 0.82, x: -0.38, y: 1.12, z: -0.54, rx: -0.155, ry: 3.15, rz: 0.095, kind: 'emerald', seed: 5063 },
+        // Lower flanking aquamarine spire (right)
+        { rad: 0.22, shaftH: 1.58, tipH: 0.64, x: 0.72, y: 1.08, z: 0.28, rx: 0.11, ry: 4.02, rz: -0.22, kind: 'aqua', seed: 6079 },
+        // Lower royal amethyst spire (left)
+        { rad: 0.21, shaftH: 1.5, tipH: 0.6, x: -0.7, y: 1.08, z: -0.28, rx: -0.1, ry: 4.88, rz: 0.22, kind: 'amethyst', seed: 7093 },
+        // Front center-left emerald spire
+        { rad: 0.21, shaftH: 1.44, tipH: 0.56, x: -0.14, y: 1.1, z: 0.68, rx: 0.21, ry: 5.54, rz: 0.04, kind: 'emerald', seed: 8111 },
+      ];
 
-      const retortCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(1.52, 0.96, 0),
-        new THREE.Vector3(1.78, 1.65, 0),
-        new THREE.Vector3(1.24, 2.15, 0),
+      const heroSpireMeshes = heroSpireDefs.map((sp) => ({
+        ...sp,
+        shellGeo: trackGeo(
+          createNaturalFacetedCrystalGeometry({
+            rad: sp.rad,
+            shaftH: sp.shaftH,
+            tipH: sp.tipH,
+            seed: sp.seed,
+            profile: shellProfiles[sp.kind],
+          })
+        ),
+        coreGeo: trackGeo(
+          createNaturalFacetedCrystalGeometry({
+            rad: sp.rad,
+            shaftH: sp.shaftH * 0.86,
+            tipH: sp.tipH * 0.82,
+            seed: sp.seed,
+            profile: coreProfiles[sp.kind],
+            radialScale: 0.62,
+            yOffset: 0.14,
+            bevelFrac: 0.06,
+          })
+        ),
+      }));
+
+      // 3. 18 Multi-Scale Base Druzy Crystal Needles erupting organically out of the basalt matrix
+      //    Merged per mineral kind (just 3 draw calls total!) for rich silhouette density at low GPU cost.
+      const druzyBuckets: Record<
+        MineralKind,
+        Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }>
+      > = {
+        emerald: [],
+        aqua: [],
+        amethyst: [],
+      };
+      const druzyRand = createSeededRng(428917);
+      const druzyKinds: MineralKind[] = ['emerald', 'emerald', 'aqua', 'emerald', 'amethyst', 'aqua'];
+      const druzyObj = new THREE.Object3D();
+      for (let d = 0; d < 18; d++) {
+        const ang = (d / 18) * Math.PI * 2 + (druzyRand() - 0.5) * 0.2;
+        const ringR = 0.72 + (d % 3) * 0.15 + druzyRand() * 0.12;
+        const px = Math.cos(ang) * ringR;
+        const pz = -Math.sin(ang) * ringR;
+        const py = 1.24 + (1.12 - ringR) * 0.45;
+        const rad = 0.09 + druzyRand() * 0.085;
+        const shaftH = 0.42 + druzyRand() * 0.64;
+        const tipH = 0.24 + druzyRand() * 0.34;
+        const kind = druzyKinds[d % druzyKinds.length];
+        const geo = createNaturalFacetedCrystalGeometry({
+          rad,
+          shaftH,
+          tipH,
+          seed: 9400 + d * 131,
+          profile: shellProfiles[kind],
+          bevelFrac: 0.095,
+        });
+        // Tilt radially outward from geode center (`up` -> outward angle `0.28..0.58 rad`)
+        const lean = 0.28 + druzyRand() * 0.3;
+        druzyObj.position.set(px, py, pz);
+        druzyObj.rotation.set(0, ang, 0);
+        druzyObj.rotateZ(-lean);
+        druzyObj.rotateY(druzyRand() * Math.PI * 2);
+        druzyObj.updateMatrix();
+        druzyBuckets[kind].push({ geo, matrix: druzyObj.matrix.clone() });
+      }
+      const mergedDruzyGeos: Record<MineralKind, THREE.BufferGeometry> = {
+        emerald: trackGeo(mergeTransformedCrystalGeometries(druzyBuckets.emerald)),
+        aqua: trackGeo(mergeTransformedCrystalGeometries(druzyBuckets.aqua)),
+        amethyst: trackGeo(mergeTransformedCrystalGeometries(druzyBuckets.amethyst)),
+      };
+
+      // 4. 4 Anchored Gothic-Alchemical Brass Geode Cradle Clasps (ZERO floating severed pipe ends!)
+      //    Each taut arch rises from a riveted base shoe on the plinth collar (`r=1.64, y=0.98`),
+      //    hugs the basalt rock ridge tightly via a beveled clamp plate (`r=1.20, y=1.60`), and
+      //    seats cleanly deep inside solid basalt rock (`r=0.92, y=1.40`).
+      const claspCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.64, 0.98, 0),
+        new THREE.Vector3(1.66, 1.24, 0),
+        new THREE.Vector3(1.44, 1.54, 0),
+        new THREE.Vector3(1.2, 1.6, 0),
+        new THREE.Vector3(0.92, 1.4, 0),
       ]);
-      const retortTubeGeo = trackGeo(new THREE.TubeGeometry(retortCurve, 14, 0.055, 8, false));
-      const orbitalRingGeo = trackGeo(new THREE.TorusGeometry(1.72, 0.05, 10, 36));
-      const atomOrbGeo = trackGeo(new THREE.SphereGeometry(0.18, 12, 10));
+      const claspArchGeo = trackGeo(new THREE.TubeGeometry(claspCurve, 18, 0.05, 8, false));
+      const claspShoeGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.14, 0.2));
+      const claspClawGeo = trackGeo(new THREE.OctahedronGeometry(0.105, 0));
+      const claspRivetGeo = trackGeo(new THREE.SphereGeometry(0.05, 8, 6));
+
+      // 5. Enlarged, Horizontally Oriented Dual-Band Molecular Astrolabe Orbital Ring
+      //    `TorusGeometry` is rotated flat into XZ (`rotateX(Math.PI * 0.5)`) so the ring orbits
+      //    cleanly AROUND the crystal cluster (zero vertical crystal slicing!) and all 3 jeweled
+      //    valence bezel nodes lock 100% onto the ring circumference!
+      const orbitOuterR = 2.16;
+      const orbitInnerR = 2.04;
+      const orbitalOuterGeo = trackGeo(new THREE.TorusGeometry(orbitOuterR, 0.038, 12, 56));
+      orbitalOuterGeo.rotateX(Math.PI * 0.5);
+      const orbitalInnerGeo = trackGeo(new THREE.TorusGeometry(orbitInnerR, 0.015, 8, 48));
+      orbitalInnerGeo.rotateX(Math.PI * 0.5);
+      const orbitalPinGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.012, orbitOuterR - orbitInnerR, 6));
+      orbitalPinGeo.rotateZ(Math.PI * 0.5);
+      const nodeBezelGeo = trackGeo(new THREE.TorusGeometry(0.145, 0.022, 8, 22));
+      const nodeJewelGeo = trackGeo(new THREE.OctahedronGeometry(0.105, 0));
+      const nodeKinds: MineralKind[] = ['emerald', 'aqua', 'amethyst'];
 
       return (index: number) => {
         const g = new THREE.Group();
         addGroundedBase(g, false);
 
-        for (const sp of crystalSpecs) {
-          const mat =
-            sp.mat === 'amethyst'
-              ? amethystGlowMat
-              : sp.mat === 'secondary'
-                ? secondaryGlowMat
-                : accentGlowMat;
-          const mesh = new THREE.Mesh(sp.geo, mat);
-          mesh.position.set(sp.x, 1.02, sp.z);
-          mesh.rotation.set(sp.rx, index * 0.65, sp.rz);
-          g.add(mesh);
+        // Full-perimeter beveled octagonal antique-brass specimen bezel framing the basalt bed
+        const bezel = new THREE.Mesh(plinthBezelGeo, brushedGoldMat);
+        bezel.position.y = 1.07;
+        bezel.rotation.y = Math.PI / 8;
+        g.add(bezel);
+
+        // Fractured volcanic basalt geode rock bed
+        const rockBed = new THREE.Mesh(basaltMatrixGeo, basaltMatrixMat);
+        rockBed.rotation.y = index * 0.72;
+        g.add(rockBed);
+
+        // Cluster root rotated subtly per monument so all 10 perimeter shrines look distinct
+        const clusterRoot = new THREE.Group();
+        clusterRoot.rotation.y = index * 0.68;
+
+        // Dense base druzy crystal needle collar (opaque clearcoat faceted shards)
+        for (const kind of ['emerald', 'aqua', 'amethyst'] as const) {
+          const druzyMesh = new THREE.Mesh(mergedDruzyGeos[kind], druzyMats[kind]);
+          druzyMesh.renderOrder = 0;
+          clusterRoot.add(druzyMesh);
         }
 
-        // 4 Alchemical Brass Retort Manifolds anchoring the crystal cluster
+        // 8 Dual-Layer Translucent Hero & Secondary Crystal Spires (opaque inner core + glassy outer shell)
+        for (const sp of heroSpireMeshes) {
+          const spireGroup = new THREE.Group();
+          spireGroup.position.set(sp.x, sp.y, sp.z);
+          spireGroup.rotation.set(sp.rx, sp.ry, sp.rz);
+
+          const innerCore = new THREE.Mesh(sp.coreGeo, coreMats[sp.kind]);
+          innerCore.renderOrder = 0;
+          const outerShell = new THREE.Mesh(sp.shellGeo, shellMats[sp.kind]);
+          outerShell.renderOrder = 2;
+
+          spireGroup.add(innerCore, outerShell);
+          clusterRoot.add(spireGroup);
+        }
+        g.add(clusterRoot);
+
+        // 4 Anchored Gothic-Alchemical Brass Geode Cradle Clasps gripping the basalt matrix
         for (let q = 0; q < 4; q++) {
           const arm = new THREE.Group();
           arm.rotation.y = q * Math.PI * 0.5 + Math.PI * 0.25;
-          arm.add(new THREE.Mesh(retortTubeGeo, brushedGoldMat));
+
+          const shoe = new THREE.Mesh(claspShoeGeo, brushedGoldMat);
+          shoe.position.set(1.64, 1.0, 0);
+
+          const arch = new THREE.Mesh(claspArchGeo, brushedGoldMat);
+
+          const claw = new THREE.Mesh(claspClawGeo, brushedGoldMat);
+          claw.position.set(1.22, 1.59, 0);
+          claw.scale.set(1.2, 0.68, 1.05);
+
+          const rivet = new THREE.Mesh(claspRivetGeo, brushedGoldMat);
+          rivet.position.set(1.65, 1.24, 0);
+
+          arm.add(shoe, arch, claw, rivet);
           g.add(arm);
         }
 
-        // Tilted Molecular Electron-Shell Orbital Ring + Bonded Valence Spheres
+        // Elevated Dual-Band Molecular Astrolabe Orbital Ring + 3 Bezel-Mounted Jewel Electron Nodes
         const orbitWrap = new THREE.Group();
-        orbitWrap.position.y = 3.85;
-        orbitWrap.rotation.set(0.48, index * 0.5, -0.32);
-        orbitWrap.add(new THREE.Mesh(orbitalRingGeo, brushedGoldMat));
+        orbitWrap.position.y = 4.38;
+        orbitWrap.rotation.set(0.28, index * 0.55, -0.18);
+
+        orbitWrap.add(
+          new THREE.Mesh(orbitalOuterGeo, brushedGoldMat),
+          new THREE.Mesh(orbitalInnerGeo, brushedGoldMat)
+        );
+
+        const pinMidR = (orbitOuterR + orbitInnerR) * 0.5;
+        for (let p = 0; p < 12; p++) {
+          const pa = (p / 12) * Math.PI * 2;
+          const pin = new THREE.Mesh(orbitalPinGeo, brushedGoldMat);
+          pin.position.set(Math.cos(pa) * pinMidR, 0, Math.sin(pa) * pinMidR);
+          pin.rotation.y = -pa;
+          orbitWrap.add(pin);
+        }
+
         for (let a = 0; a < 3; a++) {
           const ang = (a / 3) * Math.PI * 2;
-          const atom = new THREE.Mesh(
-            atomOrbGeo,
-            a === 0 ? secondaryGlowMat : accentGlowMat
-          );
-          atom.position.set(Math.cos(ang) * 1.72, 0, Math.sin(ang) * 1.72);
-          orbitWrap.add(atom);
+          const nx = Math.cos(ang) * orbitOuterR;
+          const nz = Math.sin(ang) * orbitOuterR;
+          const kind = nodeKinds[(a + index) % nodeKinds.length];
+
+          const nodeWrap = new THREE.Group();
+          nodeWrap.position.set(nx, 0, nz);
+          nodeWrap.rotation.y = -ang;
+
+          const bezelRing = new THREE.Mesh(nodeBezelGeo, brushedGoldMat);
+          const jewel = new THREE.Mesh(nodeJewelGeo, nodeJewelMats[kind]);
+          jewel.rotation.set(0.35, 0.6, 0.2);
+
+          nodeWrap.add(bezelRing, jewel);
+          orbitWrap.add(nodeWrap);
         }
         g.add(orbitWrap);
 
