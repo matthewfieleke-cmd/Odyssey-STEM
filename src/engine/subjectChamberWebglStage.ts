@@ -1801,23 +1801,23 @@ export function mountSubjectChamberWebglStage(
   };
 
   const portalHalfW = 1.34;
-  const portalSpringY = 3.24;
-  const portalApexY = 5.26;
-  const portalEaveY = 5.64;
-  const portalGableApexY = 8.62;
+  const portalSpringY = 2.66;
+  const portalApexY = 4.40;
+  const portalEaveY = 4.76;
+  const portalGableApexY = 7.18;
   const portalOuterHalfW = 2.42;
   const portalLowPoly = isSoftwareVisuals || fireTv.isFireTv;
   const innerArchPts = sampleCathedralArchCurve(portalHalfW, portalSpringY, portalApexY, 16);
   const midArchPts = sampleCathedralArchCurve(
     portalHalfW + 0.14,
     portalSpringY,
-    portalApexY + 0.16,
+    portalApexY + 0.15,
     16
   );
   const hoodArchPts = sampleCathedralArchCurve(
     portalHalfW + 0.30,
     portalSpringY,
-    portalApexY + 0.34,
+    portalApexY + 0.30,
     16
   );
 
@@ -1845,14 +1845,14 @@ export function mountSubjectChamberWebglStage(
 
   // 2. Clustered 9-Part High-Gothic Cathedral Buttress Jamb Piers (`x = ±2.05m`, aligned 1-to-1 with colliders!)
   //    Crowned with real Great Hall Ornate Foliate Capitals & Openwork Gothic Pinnacle Tabernacles + Fleuron Finials!
-  const pierPlinth1Geo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.44, 0.22, 1.54)));
-  const pierPlinth2Geo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.26, 0.20, 1.36)));
+  const pierPlinth1Geo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.44, 0.20, 1.54)));
+  const pierPlinth2Geo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.26, 0.18, 1.36)));
   const pierPlinth3Geo = trackGeo(
-    applyMetricCylinderUvs(new THREE.CylinderGeometry(0.56, 0.64, 0.20, 8))
+    applyMetricCylinderUvs(new THREE.CylinderGeometry(0.56, 0.64, 0.18, 8))
   );
-  // Shafts terminate cleanly at `y = 4.62m` right inside the astragal necking of the blooming foliate bell capital!
-  const pierShaftH = 4.00;
-  const pierShaftMidY = 0.62 + pierShaftH * 0.5;
+  // Shafts terminate cleanly at `y = 3.80m` right inside the astragal necking of the blooming foliate bell capital!
+  const pierShaftH = 3.24;
+  const pierShaftMidY = 0.56 + pierShaftH * 0.5;
   const pierCoreGeo = trackGeo(
     applyMetricCylinderUvs(new THREE.CylinderGeometry(0.43, 0.46, pierShaftH, 8))
   );
@@ -1862,24 +1862,24 @@ export function mountSubjectChamberWebglStage(
   const nookColGeo = trackGeo(
     applyMetricCylinderUvs(new THREE.CylinderGeometry(0.088, 0.095, pierShaftH, 8))
   );
-  const pierCollarGeo = trackGeo(new THREE.TorusGeometry(0.60, 0.044, 8, 24));
+  const pierCollarGeo = trackGeo(new THREE.TorusGeometry(0.60, 0.042, 8, 24));
   // Continuous 360° brass annulet bands (`r = 0.615m`) wrapping cleanly around ALL 9 clustered shafts (zero broken bars!)
-  const pierShaftBandGeo = trackGeo(new THREE.TorusGeometry(0.615, 0.036, 8, 28));
-  const pierAbacusLowerGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.22, 0.14, 1.32)));
-  const pierAbacusUpperGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.38, 0.16, 1.48)));
-  const pierAbacusBrassGeo = trackGeo(new THREE.BoxGeometry(1.42, 0.045, 1.52));
+  const pierShaftBandGeo = trackGeo(new THREE.TorusGeometry(0.615, 0.034, 8, 28));
+  const pierAbacusLowerGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.22, 0.12, 1.32)));
+  const pierAbacusUpperGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.38, 0.14, 1.48)));
+  const pierAbacusBrassGeo = trackGeo(new THREE.BoxGeometry(1.42, 0.042, 1.52));
 
-  // Openwork Gothic Corner Pinnacle Tabernacle Geometries (`y = 5.76 .. 8.85m`, framing the gable from outside!)
-  const pinPlinthGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.88, 0.24, 0.88)));
-  const pinCoreGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.42, 0.94, 0.42)));
+  // Openwork Gothic Corner Pinnacle Tabernacle Geometries (`y = 4.86 .. 7.47m`, framing the gable from outside!)
+  const pinPlinthGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.86, 0.20, 0.86)));
+  const pinCoreGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.40, 0.76, 0.40)));
   const pinCornerShaftGeo = trackGeo(
-    applyMetricCylinderUvs(new THREE.CylinderGeometry(0.068, 0.072, 0.94, 8))
+    applyMetricCylinderUvs(new THREE.CylinderGeometry(0.064, 0.068, 0.76, 8))
   );
-  const pinMiniRingGeo = trackGeo(new THREE.TorusGeometry(0.088, 0.022, 6, 12));
-  const pinCorniceGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.96, 0.16, 0.96)));
-  const pinBrassBandGeo = trackGeo(new THREE.BoxGeometry(1.00, 0.048, 1.00));
+  const pinMiniRingGeo = trackGeo(new THREE.TorusGeometry(0.084, 0.020, 6, 12));
+  const pinCorniceGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.94, 0.14, 0.94)));
+  const pinBrassBandGeo = trackGeo(new THREE.BoxGeometry(0.98, 0.042, 0.98));
   const pinSpireGeo = trackGeo(
-    applyMetricCylinderUvs(new THREE.CylinderGeometry(0.075, 0.36, 0.98, 8))
+    applyMetricCylinderUvs(new THREE.CylinderGeometry(0.070, 0.34, 0.80, 8))
   );
 
   // Real Great Hall sculpted capital + fleuron finial geometries
@@ -1893,16 +1893,16 @@ export function mountSubjectChamberWebglStage(
     pier.position.set(jx, 0, 0);
 
     const p1 = new THREE.Mesh(pierPlinth1Geo, cathedralAshlarMat);
-    p1.position.y = 0.11;
+    p1.position.y = 0.10;
     const p2 = new THREE.Mesh(pierPlinth2Geo, cathedralTrimStoneMat);
-    p2.position.y = 0.32;
+    p2.position.y = 0.29;
     const p3 = new THREE.Mesh(pierPlinth3Geo, cathedralAshlarMat);
-    p3.position.y = 0.52;
+    p3.position.y = 0.47;
     p3.rotation.y = Math.PI / 8;
 
     const baseCollar = new THREE.Mesh(pierCollarGeo, cathedralAntiqueBrassMat);
     baseCollar.rotation.x = Math.PI * 0.5;
-    baseCollar.position.y = 0.62;
+    baseCollar.position.y = 0.56;
 
     const core = new THREE.Mesh(pierCoreGeo, cathedralAshlarMat);
     core.position.y = pierShaftMidY;
@@ -1924,60 +1924,60 @@ export function mountSubjectChamberWebglStage(
     }
 
     // 2 continuous 360° molded antique-brass shaft-band annulets binding all 9 clustered shafts cleanly
-    for (const bandY of [1.88, 3.42]) {
+    for (const bandY of [1.54, 2.86]) {
       const band = new THREE.Mesh(pierShaftBandGeo, cathedralAntiqueBrassMat);
       band.rotation.x = Math.PI * 0.5;
       band.position.y = bandY;
       pier.add(band);
     }
 
-    // Real Great Hall Ornate High-Gothic Foliate Bell Capital (`y = 4.54 .. 5.50m`) blooming cleanly from all 9 shafts!
+    // Real Great Hall Ornate High-Gothic Foliate Bell Capital (`y = 3.74 .. 4.58m`) blooming cleanly from all 9 shafts!
     const foliateCap = new THREE.Mesh(portalPierCapitalGeo, cathedralFoliateCapMat);
-    foliateCap.position.set(0, 4.54, 0);
-    foliateCap.scale.set(1.16, 0.90, 0.92);
+    foliateCap.position.set(0, 3.74, 0);
+    foliateCap.scale.set(1.12, 0.78, 0.90);
 
     const abacusLow = new THREE.Mesh(pierAbacusLowerGeo, cathedralTrimStoneMat);
-    abacusLow.position.y = 5.51;
+    abacusLow.position.y = 4.62;
     const abacusHigh = new THREE.Mesh(pierAbacusUpperGeo, cathedralAshlarMat);
-    abacusHigh.position.y = 5.66;
+    abacusHigh.position.y = 4.75;
     const abacusBrass = new THREE.Mesh(pierAbacusBrassGeo, cathedralAntiqueBrassMat);
-    abacusBrass.position.y = 5.755;
+    abacusBrass.position.y = 4.84;
 
-    // Soaring Openwork Gothic Corner Pinnacle Tabernacle (`x_world = ±2.12m`, inner edge `±1.68m`)
+    // Soaring Openwork Gothic Corner Pinnacle Tabernacle (`x_world = ±2.12m`, inner edge `±1.69m`)
     const pinnacle = new THREE.Group();
-    pinnacle.position.set(side * 0.07, 5.76, 0);
+    pinnacle.position.set(side * 0.07, 4.86, 0);
     const pinPlinth = new THREE.Mesh(pinPlinthGeo, cathedralAshlarMat);
-    pinPlinth.position.y = 0.12;
+    pinPlinth.position.y = 0.10;
     const pinCore = new THREE.Mesh(pinCoreGeo, cathedralRecessStoneMat);
-    pinCore.position.y = 0.71;
+    pinCore.position.y = 0.58;
     pinnacle.add(pinPlinth, pinCore);
 
     for (const [cx, cz] of [
-      [-0.31, -0.31],
-      [0.31, -0.31],
-      [-0.31, 0.31],
-      [0.31, 0.31],
+      [-0.30, -0.30],
+      [0.30, -0.30],
+      [-0.30, 0.30],
+      [0.30, 0.30],
     ] as const) {
       const shaft = new THREE.Mesh(pinCornerShaftGeo, cathedralTrimStoneMat);
-      shaft.position.set(cx, 0.71, cz);
+      shaft.position.set(cx, 0.58, cz);
       const ring = new THREE.Mesh(pinMiniRingGeo, cathedralAntiqueBrassMat);
       ring.rotation.x = Math.PI * 0.5;
-      ring.position.set(cx, 0.71, cz);
+      ring.position.set(cx, 0.58, cz);
       pinnacle.add(shaft, ring);
     }
 
     const pinCornice = new THREE.Mesh(pinCorniceGeo, cathedralTrimStoneMat);
-    pinCornice.position.y = 1.26;
+    pinCornice.position.y = 1.03;
     const pinBrass = new THREE.Mesh(pinBrassBandGeo, cathedralAntiqueBrassMat);
-    pinBrass.position.y = 1.36;
+    pinBrass.position.y = 1.12;
     const pinSpire = new THREE.Mesh(pinSpireGeo, cathedralTrimStoneMat);
-    pinSpire.position.y = 1.86;
+    pinSpire.position.y = 1.54;
     pinSpire.rotation.y = Math.PI / 8;
 
     // Real Great Hall Sculpted Cotswold-Limestone Fleuron Finial crowning each corner pinnacle!
     const pinFinial = new THREE.Mesh(portalPinnacleFinialGeo, cathedralFinialMat);
-    pinFinial.position.y = 2.30;
-    pinFinial.scale.setScalar(0.84);
+    pinFinial.position.y = 1.91;
+    pinFinial.scale.setScalar(0.70);
     pinnacle.add(pinCornice, pinBrass, pinSpire, pinFinial);
 
     pier.add(p1, p2, p3, baseCollar, core, foliateCap, abacusLow, abacusHigh, abacusBrass, pinnacle);
@@ -2019,7 +2019,7 @@ export function mountSubjectChamberWebglStage(
 
   // Order 1 — Proud Outer Stepped Gothic Pointed-Arch Surround Reveal on BOTH Front (`-Z`) & Rear (`+Z`) Faces
   const outerRevealHalfW = 1.54;
-  const outerRevealApexY = 5.48;
+  const outerRevealApexY = 4.60;
   const outerRevealPts = sampleCathedralArchCurve(
     outerRevealHalfW,
     portalSpringY,
@@ -2058,33 +2058,33 @@ export function mountSubjectChamberWebglStage(
 
   // 4. Stepped Horizontal Eave Cornice, Dentil Corbel Frieze, & Steep Crocketed Wimperg Gable Copings
   const eaveCornice = new THREE.Mesh(
-    trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(portalOuterHalfW * 2 + 0.56, 0.22, 1.48))),
+    trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(portalOuterHalfW * 2 + 0.56, 0.20, 1.48))),
     cathedralTrimStoneMat
   );
   eaveCornice.position.set(0, portalEaveY, 0);
 
   const eaveBrassFillet = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(portalOuterHalfW * 2 + 0.44, 0.048, 1.38)),
+    trackGeo(new THREE.BoxGeometry(portalOuterHalfW * 2 + 0.44, 0.044, 1.38)),
     cathedralAntiqueBrassMat
   );
-  eaveBrassFillet.position.set(0, portalEaveY - 0.13, 0);
+  eaveBrassFillet.position.set(0, portalEaveY - 0.12, 0);
   returnArchGroup.add(eaveCornice, eaveBrassFillet);
 
   // Carved stone dentil corbel blocks beneath both front & rear eave cornices
-  const dentilGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.14, 0.12, 0.14)));
+  const dentilGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.14, 0.11, 0.14)));
   for (const zSign of [-1, 1] as const) {
     for (let di = -6; di <= 6; di++) {
       const dentil = new THREE.Mesh(dentilGeo, cathedralTrimStoneMat);
-      dentil.position.set(di * 0.34, portalEaveY - 0.19, zSign * 0.68);
+      dentil.position.set(di * 0.34, portalEaveY - 0.18, zSign * 0.68);
       returnArchGroup.add(dentil);
     }
   }
 
   // Recessed Gothic Filigree Gable Tympanum Panels on BOTH front (`-Z`) & rear (`+Z`) steep gable triangles
   const tympanumShape = new THREE.Shape();
-  tympanumShape.moveTo(-(portalGableBaseHalfW - 0.12), portalEaveY + 0.14);
-  tympanumShape.lineTo(portalGableBaseHalfW - 0.12, portalEaveY + 0.14);
-  tympanumShape.lineTo(0, portalGableApexY - 0.30);
+  tympanumShape.moveTo(-(portalGableBaseHalfW - 0.12), portalEaveY + 0.12);
+  tympanumShape.lineTo(portalGableBaseHalfW - 0.12, portalEaveY + 0.12);
+  tympanumShape.lineTo(0, portalGableApexY - 0.26);
   tympanumShape.closePath();
   const rawTympanumGeo = new THREE.ShapeGeometry(tympanumShape);
   const tympUv = rawTympanumGeo.attributes.uv;
@@ -2099,41 +2099,41 @@ export function mountSubjectChamberWebglStage(
     returnArchGroup.add(tymp);
   }
 
-  // Steep raking moulded limestone gable coping beams (`±1.72m -> apex 8.62m`, ~59° High-Gothic Wimperg!)
+  // Steep raking moulded limestone gable coping beams (`±1.72m -> apex 7.18m`, ~55° High-Gothic Wimperg!)
   // + graceful outward-curling sculpted stone Gothic leaf crockets!
   const gableDx = portalGableBaseHalfW;
   const gableDy = portalGableApexY - portalEaveY;
   const gableSlopeLen = Math.hypot(gableDx, gableDy) + 0.08;
   const gableSlopeAng = Math.atan2(gableDy, gableDx);
-  const gableCopingGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(gableSlopeLen, 0.21, 1.32)));
+  const gableCopingGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(gableSlopeLen, 0.19, 1.32)));
   const gableInnerMoldGeo = trackGeo(
-    applyMetricBoxUvs(new THREE.BoxGeometry(gableSlopeLen - 0.16, 0.10, 1.20))
+    applyMetricBoxUvs(new THREE.BoxGeometry(gableSlopeLen - 0.16, 0.095, 1.20))
   );
-  const gableGoldTrimGeo = trackGeo(new THREE.BoxGeometry(gableSlopeLen - 0.22, 0.044, 1.16));
+  const gableGoldTrimGeo = trackGeo(new THREE.BoxGeometry(gableSlopeLen - 0.22, 0.042, 1.16));
 
   // Graceful outward-curling carved Gothic foliate crocket leaf (swept curved stem + curled bud tip!)
   const crocketCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0.03, 0.14, 0),
-    new THREE.Vector3(0.11, 0.25, 0),
-    new THREE.Vector3(0.15, 0.20, 0),
+    new THREE.Vector3(0.025, 0.12, 0),
+    new THREE.Vector3(0.095, 0.21, 0),
+    new THREE.Vector3(0.13, 0.17, 0),
   ]);
-  const crocketLeafGeo = trackGeo(new THREE.TubeGeometry(crocketCurve, 8, 0.056, 6, false));
+  const crocketLeafGeo = trackGeo(new THREE.TubeGeometry(crocketCurve, 8, 0.048, 6, false));
 
   for (const side of [-1, 1] as const) {
     const midX = side * (gableDx * 0.5);
-    const midY = portalEaveY + gableDy * 0.5 + 0.06;
+    const midY = portalEaveY + gableDy * 0.5 + 0.05;
 
     const coping = new THREE.Mesh(gableCopingGeo, cathedralTrimStoneMat);
     coping.position.set(midX, midY, 0);
     coping.rotation.z = -side * gableSlopeAng;
 
     const innerMold = new THREE.Mesh(gableInnerMoldGeo, cathedralAshlarMat);
-    innerMold.position.set(midX, midY - 0.13, 0);
+    innerMold.position.set(midX, midY - 0.12, 0);
     innerMold.rotation.z = -side * gableSlopeAng;
 
     const gTrim = new THREE.Mesh(gableGoldTrimGeo, cathedralAntiqueBrassMat);
-    gTrim.position.set(midX, midY - 0.19, 0);
+    gTrim.position.set(midX, midY - 0.175, 0);
     gTrim.rotation.z = -side * gableSlopeAng;
 
     returnArchGroup.add(coping, innerMold, gTrim);
@@ -2142,7 +2142,7 @@ export function mountSubjectChamberWebglStage(
     for (let ci = 0; ci < 5; ci++) {
       const frac = 0.22 + (ci / 4) * 0.64;
       const cx = side * gableDx * (1 - frac);
-      const cy = portalEaveY + gableDy * frac + 0.14;
+      const cy = portalEaveY + gableDy * frac + 0.12;
       for (const cz of [-0.42, 0.42] as const) {
         const crocket = new THREE.Mesh(crocketLeafGeo, cathedralTrimStoneMat);
         crocket.position.set(cx, cy, cz);
@@ -2154,10 +2154,10 @@ export function mountSubjectChamberWebglStage(
     }
   }
 
-  // Real Great Hall Sculpted Cotswold-Limestone Gothic Gable Finial (`height = 1.48m` straddling the apex!)
+  // Real Great Hall Sculpted Cotswold-Limestone Gothic Gable Finial (`height = 1.24m`, reaching ~8.52m overall!)
   const gableApexFinial = new THREE.Mesh(portalGableFinialGeo, cathedralFinialMat);
-  gableApexFinial.position.set(0, portalGableApexY + 0.12, 0);
-  gableApexFinial.scale.setScalar(1.48);
+  gableApexFinial.position.set(0, portalGableApexY + 0.10, 0);
+  gableApexFinial.scale.setScalar(1.24);
   returnArchGroup.add(gableApexFinial);
 
   // 5. Swept 3-Order Pointed Archivolts, Carved Stone Trefoil Arch Cusps, Monumental 12-Spoke Rose Window,
@@ -2177,13 +2177,13 @@ export function mountSubjectChamberWebglStage(
     );
 
   const goldArchMoldGeo = trackGeo(
-    new THREE.TubeGeometry(buildArchMoldCurve(innerArchPts, 0.06), 52, 0.056, 8, false)
+    new THREE.TubeGeometry(buildArchMoldCurve(innerArchPts, 0.06), 52, 0.052, 8, false)
   );
   const midStoneArchivoltGeo = trackGeo(
     applyMetricTubeUvs(
-      new THREE.TubeGeometry(buildArchMoldCurve(midArchPts, 0.06), 52, 0.088, 8, false),
-      11.8,
-      0.088
+      new THREE.TubeGeometry(buildArchMoldCurve(midArchPts, 0.06), 52, 0.084, 8, false),
+      10.2,
+      0.084
     )
   );
   const outerHoodMoldGeo = trackGeo(
@@ -2196,50 +2196,50 @@ export function mountSubjectChamberWebglStage(
           0.15
         ),
         36,
-        0.102,
+        0.096,
         8,
         false
       ),
-      6.4,
-      0.102
+      5.8,
+      0.096
     )
   );
-  const hoodLabelStopGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.22, 0.16, 0.18)));
+  const hoodLabelStopGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.20, 0.14, 0.18)));
 
-  // Delicate carved stone Gothic foil cusps hugging the upper pointed arch soffit (`y = 4.05 .. 5.10m`)
-  const cuspBudGeo = trackGeo(new THREE.ConeGeometry(0.085, 0.18, 6));
+  // Delicate carved stone Gothic foil cusps hugging the upper pointed arch soffit (`y = 3.35 .. 4.25m`)
+  const cuspBudGeo = trackGeo(new THREE.ConeGeometry(0.078, 0.16, 6));
   const cuspIndices = [7, 11, 14, 18, 21, 25];
 
-  // Monumental 12-Spoke Carved Gothic Rose Window Medallion (`r = 0.54m` at `y = 6.72m`)
+  // Monumental 12-Spoke Carved Gothic Rose Window Medallion (`r = 0.46m` at `y = 5.62m`)
   const roseStoneFrameGeo = trackGeo(
-    applyMetricTubeUvs(new THREE.TorusGeometry(0.54, 0.068, 10, 32), 2 * Math.PI * 0.54, 0.068)
+    applyMetricTubeUvs(new THREE.TorusGeometry(0.46, 0.060, 10, 32), 2 * Math.PI * 0.46, 0.060)
   );
-  const roseGlassDiscGeo = trackGeo(new THREE.CircleGeometry(0.49, 28));
-  const roseBrassOuterGeo = trackGeo(new THREE.TorusGeometry(0.445, 0.028, 8, 28));
-  const roseBrassInnerGeo = trackGeo(new THREE.TorusGeometry(0.19, 0.024, 8, 20));
-  const roseCenterBossGeo = trackGeo(new THREE.CylinderGeometry(0.085, 0.098, 0.075, 12));
+  const roseGlassDiscGeo = trackGeo(new THREE.CircleGeometry(0.415, 28));
+  const roseBrassOuterGeo = trackGeo(new THREE.TorusGeometry(0.38, 0.024, 8, 28));
+  const roseBrassInnerGeo = trackGeo(new THREE.TorusGeometry(0.165, 0.022, 8, 20));
+  const roseCenterBossGeo = trackGeo(new THREE.CylinderGeometry(0.075, 0.086, 0.068, 12));
   roseCenterBossGeo.rotateX(Math.PI * 0.5);
-  const roseSpokeGeo = trackGeo(new THREE.BoxGeometry(0.88, 0.026, 0.042));
-  const rosePetalRingGeo = trackGeo(new THREE.TorusGeometry(0.068, 0.016, 6, 12));
+  const roseSpokeGeo = trackGeo(new THREE.BoxGeometry(0.75, 0.023, 0.038));
+  const rosePetalRingGeo = trackGeo(new THREE.TorusGeometry(0.058, 0.014, 6, 12));
 
-  // Twin Flanking Pointed Blind Gothic Lancet Niches (`x = ±0.92m, y = 5.82 .. 6.48m`) nested cleanly inside steep gable
-  const blindLancetPts = sampleCathedralArchCurve(0.20, 6.18, 6.48, 8);
+  // Twin Flanking Pointed Blind Gothic Lancet Niches (`x = ±0.88m, y = 4.90 .. 5.44m`) nested cleanly inside steep gable
+  const blindLancetPts = sampleCathedralArchCurve(0.18, 5.18, 5.44, 8);
   const blindPocketShape = new THREE.Shape();
-  blindPocketShape.moveTo(-0.20, 5.82);
+  blindPocketShape.moveTo(-0.18, 4.90);
   for (const pt of blindLancetPts) {
     blindPocketShape.lineTo(pt.x, pt.y);
   }
-  blindPocketShape.lineTo(0.20, 5.82);
+  blindPocketShape.lineTo(0.18, 4.90);
   blindPocketShape.closePath();
   const blindPocketGeo = trackGeo(new THREE.ShapeGeometry(blindPocketShape, 10));
   const blindFrameGeo = trackGeo(
     applyMetricTubeUvs(
-      new THREE.TubeGeometry(buildArchMoldCurve(blindLancetPts, 5.82), 24, 0.038, 6, false),
-      2.2,
-      0.038
+      new THREE.TubeGeometry(buildArchMoldCurve(blindLancetPts, 4.90), 24, 0.034, 6, false),
+      1.9,
+      0.034
     )
   );
-  const blindSillGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.50, 0.068, 0.11)));
+  const blindSillGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.44, 0.062, 0.11)));
 
   for (const zSign of [-1, 1] as const) {
     const goldMold = new THREE.Mesh(goldArchMoldGeo, moltenGoldRimMat);
@@ -2261,16 +2261,16 @@ export function mountSubjectChamberWebglStage(
     for (const ci of cuspIndices) {
       const pt = innerArchPts[ci];
       if (!pt) continue;
-      const toCenter = new THREE.Vector2(-pt.x, portalSpringY + 0.55 - pt.y).normalize();
+      const toCenter = new THREE.Vector2(-pt.x, portalSpringY + 0.45 - pt.y).normalize();
       const cusp = new THREE.Mesh(cuspBudGeo, cathedralTrimStoneMat);
-      cusp.position.set(pt.x + toCenter.x * 0.055, pt.y + toCenter.y * 0.055, zSign * 0.44);
+      cusp.position.set(pt.x + toCenter.x * 0.05, pt.y + toCenter.y * 0.05, zSign * 0.44);
       cusp.rotation.z = Math.atan2(toCenter.y, toCenter.x) - Math.PI * 0.5;
       returnArchGroup.add(cusp);
     }
 
     // Monumental 12-Spoke Carved Gothic Rose Window Medallion centered in the soaring gable
     const rosette = new THREE.Group();
-    rosette.position.set(0, 6.72, zSign * 0.585);
+    rosette.position.set(0, 5.62, zSign * 0.585);
     const glassDisc = new THREE.Mesh(roseGlassDiscGeo, roseGlassGlowMat);
     glassDisc.position.z = -zSign * 0.014;
     rosette.add(
@@ -2289,20 +2289,20 @@ export function mountSubjectChamberWebglStage(
       for (let p = 0; p < 12; p++) {
         const pa = (p / 12) * Math.PI * 2 + Math.PI / 12;
         const petal = new THREE.Mesh(rosePetalRingGeo, cathedralTrimStoneMat);
-        petal.position.set(Math.cos(pa) * 0.325, Math.sin(pa) * 0.325, zSign * 0.012);
+        petal.position.set(Math.cos(pa) * 0.278, Math.sin(pa) * 0.278, zSign * 0.012);
         rosette.add(petal);
       }
     }
 
     // Twin Flanking Pointed Blind Gothic Lancet Niches
     for (const xSide of [-1, 1] as const) {
-      const nicheX = xSide * 0.92;
+      const nicheX = xSide * 0.88;
       const pocket = new THREE.Mesh(blindPocketGeo, cathedralRecessStoneMat);
       pocket.position.set(nicheX, 0, zSign * 0.578);
       const frame = new THREE.Mesh(blindFrameGeo, cathedralTrimStoneMat);
       frame.position.set(nicheX, 0, zSign * 0.595);
       const sill = new THREE.Mesh(blindSillGeo, cathedralTrimStoneMat);
-      sill.position.set(nicheX, 5.81, zSign * 0.595);
+      sill.position.set(nicheX, 4.89, zSign * 0.595);
       returnArchGroup.add(pocket, frame, sill);
     }
 
@@ -2310,7 +2310,7 @@ export function mountSubjectChamberWebglStage(
   }
 
   // 6. 4 Real Great Hall Forged Wrought-Iron & Antique-Brass Gothic Wall Sconces with Live Flickering Flames!
-  //    Mounted symmetrically on BOTH front (`-Z`) & rear (`+Z`) clustered pier cardinal shafts (`x = ±2.05m, y = 2.68m`)
+  //    Mounted symmetrically on BOTH front (`-Z`) & rear (`+Z`) clustered pier cardinal shafts (`x = ±2.05m, y = 2.26m`)
   const portalSconceGeos = createGothicWallSconceGeometries(portalLowPoly, true);
   trackGeo(portalSconceGeos.ironGeo);
   trackGeo(portalSconceGeos.brassGeo);
@@ -2336,13 +2336,13 @@ export function mountSubjectChamberWebglStage(
     phase: number;
   }> = [];
 
-  const sconceScale = 1.14;
+  const sconceScale = 1.06;
   let sconceIdx = 0;
   for (const zSign of [-1, 1] as const) {
     for (const xSide of [-1, 1] as const) {
       const sconceMount = new THREE.Group();
       // Front/rear cardinal half-column surface sits at `z = ±0.595m`; contoured saddle hugs flush!
-      sconceMount.position.set(xSide * CHAMBER_PORTAL_JAMB_OFFSET_X_M, 2.68, zSign * 0.605);
+      sconceMount.position.set(xSide * CHAMBER_PORTAL_JAMB_OFFSET_X_M, 2.26, zSign * 0.605);
       // Local `+X` extends outward from the plaque -> `+PI/2` aims `-Z` (front), `-PI/2` aims `+Z` (rear)
       sconceMount.rotation.y = zSign < 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
       sconceMount.scale.setScalar(sconceScale);
@@ -2551,7 +2551,7 @@ export function mountSubjectChamberWebglStage(
   scene.add(sigilPointLight);
 
   const returnPortalLight = new THREE.PointLight(0xffcb78, 2.75, 19, 1.45);
-  returnPortalLight.position.set(CHAMBER_RETURN_ARCH_X, 3.85, CHAMBER_RETURN_ARCH_Z - 2.35);
+  returnPortalLight.position.set(CHAMBER_RETURN_ARCH_X, 3.25, CHAMBER_RETURN_ARCH_Z - 2.35);
   scene.add(returnPortalLight);
 
   if (!isSoftwareGl && !fireTv.isFireTv) {
@@ -3623,7 +3623,7 @@ export function mountSubjectChamberWebglStage(
     const camInDoorwayBox =
       Math.abs(camera.position.z - CHAMBER_RETURN_ARCH_Z) < 0.72 &&
       Math.abs(camera.position.x - CHAMBER_RETURN_ARCH_X) < 1.65 &&
-      camera.position.y < 5.2;
+      camera.position.y < 4.45;
     returnVistaPlane.visible = !camInDoorwayBox;
 
     // Update Central Floor Sigil & Conjuring Shockwave
@@ -3801,7 +3801,7 @@ export function mountSubjectChamberWebglStage(
     }
 
     // Project Freestanding Return Gothic Portal Label (visible from front OR rear!)
-    _projVec.set(CHAMBER_RETURN_ARCH_X, 3.1, CHAMBER_RETURN_ARCH_Z);
+    _projVec.set(CHAMBER_RETURN_ARCH_X, 2.68, CHAMBER_RETURN_ARCH_Z);
     const returnDistM = Math.hypot(
       CHAMBER_RETURN_ARCH_X - navState.wizardX,
       CHAMBER_RETURN_ARCH_Z - navState.wizardZ
