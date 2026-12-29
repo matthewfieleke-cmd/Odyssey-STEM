@@ -6,9 +6,11 @@ import {
   FIRE_TV_4K_MAX_PROFILE,
   FIRE_TV_STANDARD_PROFILE,
   MOBILE_HANDHELD_GPU_BUDGET,
+  PORTRAIT_TIER_FILES,
   computeFireTvRendererPixelRatio,
   resolveFireTvProfile,
   resolveMobileGpuBudget,
+  resolvePortraitGlbTier,
 } from './fireTvProfile';
 
 test('Desktop Chrome, Safari, and Mobile phones receive untouched full-quality profile', () => {
@@ -326,4 +328,123 @@ test('Mobile handheld GPU budget protects iPhone, iPadOS, and Android Safari/Chr
     MOBILE_HANDHELD_GPU_BUDGET
   );
 });
+
+test('Portrait GLB tier selection routes Desktop -> Detail, iPad/Tablets -> Mobile, Phones -> Lite, Fire TV 4K Max -> Lite, and Standard Fire TV -> Distance', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  // 1. Desktop Chrome/Edge -> Portraits_Detail.glb
+  assert.equal(
+    resolvePortraitGlbTier({
+      userAgent:
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36',
+      maxTouchPoints: 0,
+    }),
+    'detail'
+  );
+
+  // 2. iPad classic UA, iPadOS desktop-class UA, and Android tablet -> Portraits_Mobile.glb
+  assert.equal(
+    resolvePortraitGlbTier({
+      userAgent:
+        'Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+      maxTouchPoints: 5,
+    }),
+    'mobile'
+  );
+  assert.equal(
+    resolvePortraitGlbTier({
+      userAgent:
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+      maxTouchPoints: 5,
+    }),
+    'mobile'
+  );
+  assert.equal(
+    resolvePortraitGlbTier({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; SM-X910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      maxTouchPoints: 5,
+    }),
+    'mobile'
+  );
+
+  // 3. iPhone and Android phone -> Portraits_Lite.glb
+  assert.equal(
+    resolvePortraitGlbTier({
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+      maxTouchPoints: 5,
+    }),
+    'lite'
+  );
+  assert.equal(
+    resolvePortraitGlbTier({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+      maxTouchPoints: 5,
+    }),
+    'lite'
+  );
+
+  // 4. Fire TV Stick 4K Max -> Lite; Standard Fire TV Stick -> Distance
+  assert.equal(
+    resolvePortraitGlbTier({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 9; AFTKA Build/PS7285) AppleWebKit/537.36 (KHTML, like Gecko) Silk/120.3.1 Safari/537.36',
+    }),
+    'lite'
+  );
+  assert.equal(
+    resolvePortraitGlbTier({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 7.1.2; AFTMM Build/NS6294) AppleWebKit/537.36 (KHTML, like Gecko) Silk/116.1.0 Safari/537.36',
+    }),
+    'distance'
+  );
+
+  // 5. Explicit QA query overrides (?portraits=..., ?hq=1, ?mobilegpu=1)
+  assert.equal(
+    resolvePortraitGlbTier({ userAgent: 'iPhone', maxTouchPoints: 5, search: '?hq=1' }),
+    'detail'
+  );
+  assert.equal(
+    resolvePortraitGlbTier({
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0)',
+      search: '?portraits=mobile',
+    }),
+    'mobile'
+  );
+  assert.equal(
+    resolvePortraitGlbTier({
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0)',
+      search: '?portraits=distance',
+    }),
+    'distance'
+  );
+  assert.equal(
+    resolvePortraitGlbTier({
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0)',
+      search: '?mobilegpu=1',
+    }),
+    'lite'
+  );
+
+  // 6. All 4 tier GLB files + portraits.json exist in public/assets/models/portraits/ and zip archive was removed
+  const portraitsDir = path.resolve(process.cwd(), 'public', 'assets', 'models', 'portraits');
+  for (const fileName of Object.values(PORTRAIT_TIER_FILES)) {
+    assert.equal(
+      fs.existsSync(path.join(portraitsDir, fileName)),
+      true,
+      `Missing unpacked portrait GLB: ${fileName}`
+    );
+  }
+  assert.equal(fs.existsSync(path.join(portraitsDir, 'portraits.json')), true);
+  assert.equal(
+    fs.existsSync(path.resolve(process.cwd(), 'Cathedral_Portraits_Optimized.zip')),
+    false,
+    'Cathedral_Portraits_Optimized.zip should be removed once unpacked'
+  );
+});
+
 

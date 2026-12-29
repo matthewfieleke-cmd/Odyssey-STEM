@@ -47,6 +47,7 @@ export interface GreatHallTextureUrls {
   scholarWindowsRight?: string;
   dracoDecoderPath?: string;
   apseStatues?: GreatHallStatueUrls;
+  portraitsBasePath?: string;
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -91,6 +92,9 @@ export const GREAT_HALL_APSE_STATUE_URLS: GreatHallStatueUrls = {
   mendel: resolveBuiltInAssetUrl('assets/models/statues/Mendel-Marble.glb'),
 };
 
+/** Self-hosted directory containing device-tiered Cathedral Scientist Portrait GLBs (`Portraits_*.glb`). */
+export const BUILT_IN_PORTRAITS_BASE_PATH = `${resolveBuiltInAssetUrl('assets/models/portraits').replace(/\/+$/, '')}/`;
+
 /**
  * Returns `BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL` strictly on Fire TV / Android TV devices
  * and `BUILT_IN_ODYSSEUS_V5_MODEL_URL` untouched on Desktop and Mobile.
@@ -131,6 +135,7 @@ export const GREAT_HALL_TEXTURE_URLS: GreatHallTextureUrls = {
   scholarWindowsRight: hallScholarWindowsRightImg,
   dracoDecoderPath: BUILT_IN_DRACO_DECODER_PATH,
   apseStatues: GREAT_HALL_APSE_STATUE_URLS,
+  portraitsBasePath: BUILT_IN_PORTRAITS_BASE_PATH,
   gothicFiligreeStone: hallGothicFiligreeStoneImg,
   gothicFlutedColumnStone: hallGothicFlutedColumnStoneImg,
 };

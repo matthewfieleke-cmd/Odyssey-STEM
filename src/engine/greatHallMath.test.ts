@@ -5,6 +5,8 @@ import {
   CAMERA_MIN_PITCH_RAD,
   GREAT_HALL_ARCHWAYS,
   GREAT_HALL_CENTRAL_MONUMENTS,
+  GREAT_HALL_STAIRWELL_FLOATING_CANDLES,
+  GREAT_HALL_STAIRWELL_PORTRAITS,
   HALL_BAY_OPENING_HALF_WIDTH_Z,
   HALL_GALLERY_FLOOR_Y,
   HALL_GALLERY_MAX_X,
@@ -12,6 +14,9 @@ import {
   HALL_MAX_Z,
   HALL_MEZZANINE_MAX_Z,
   HALL_MEZZANINE_MIN_Z,
+  HALL_MEZZANINE_PIER_COLLISION_RADIUS_M,
+  HALL_MEZZANINE_PIER_X_ABS,
+  HALL_MEZZANINE_PIER_Z,
   HALL_MIN_Z,
   HALL_MONUMENT_CENTER_X,
   HALL_MONUMENT_CENTER_Z,
@@ -55,6 +60,10 @@ import {
   steerGoalAroundCentralMonuments,
   stepGreatHallState,
 } from './greatHallMath';
+import {
+  createCurvedBraidedWickGeometry,
+  createSculptedBeeswaxCandleBodyGeometry,
+} from './greatHallFloatingCandles';
 import {
   CATHEDRAL_ARCH_APEX_Y,
   CATHEDRAL_ARCH_HALF_W,
@@ -1658,6 +1667,149 @@ test('Odysseus can never walk through or clip any stairwell banister, central sp
     }
   }
 });
+
+test('All 10 Stairwell Scientist Portraits match portraits.json, split 5 Left / 5 Right, face strictly inward, and use confirmed hero & pier scales', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const metaPath = path.resolve(process.cwd(), 'public', 'assets', 'models', 'portraits', 'portraits.json');
+  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
+    frameSizeMeters: [number, number, number];
+    portraits: Array<{ id: string; name: string; node: string }>;
+  };
+
+  assert.equal(GREAT_HALL_STAIRWELL_PORTRAITS.length, 10);
+  const leftPortraits = GREAT_HALL_STAIRWELL_PORTRAITS.filter((p) => p.side === -1);
+  const rightPortraits = GREAT_HALL_STAIRWELL_PORTRAITS.filter((p) => p.side === 1);
+  assert.equal(leftPortraits.length, 5);
+  assert.equal(rightPortraits.length, 5);
+
+  const expectedNodes = new Set(meta.portraits.map((p) => p.node));
+  const placedNodes = new Set<string>();
+  const [frameW] = meta.frameSizeMeters;
+
+  for (const p of GREAT_HALL_STAIRWELL_PORTRAITS) {
+    assert.ok(expectedNodes.has(p.nodeName), `Portrait node ${p.nodeName} must exist in portraits.json`);
+    assert.equal(placedNodes.has(p.nodeName), false, `Duplicate portrait node ${p.nodeName}`);
+    placedNodes.add(p.nodeName);
+
+    // Three.js Y-rotation maps native +Z front `(0, 0, 1)` to `(sin(ry), 0, cos(ry))` — must match inward wall normal!
+    const fx = Math.sin(p.rotationY);
+    const fz = Math.cos(p.rotationY);
+    const dot = fx * p.wallNormalX + fz * p.wallNormalZ;
+    assert.ok(
+      dot > 0.9999,
+      `Portrait ${p.nodeName} (${p.spotId}) must face strictly inward into stairwell (dot=${dot.toFixed(4)})`
+    );
+
+    if (p.spotId === 'lower-entry-north' || p.spotId === 'mid-landing-rear') {
+      assert.ok(
+        p.scale >= 1.07 && p.scale <= 1.11,
+        `Hero spot ${p.spotId} (${p.nodeName}) should use ~1.08–1.10x hero scale, got ${p.scale}`
+      );
+    }
+    if (p.spotId === 'flight2-window-pier') {
+      const scaledW = frameW * p.scale;
+      assert.ok(
+        scaledW <= 1.35,
+        `Window pier portrait ${p.nodeName} (${scaledW.toFixed(2)}m) must fit cleanly inside the 1.57m stone pier`
+      );
+      // Confirm >= 0.12m clear stone margin from both adjacent windows (`swFlight2A` maxZ = +0.37, `swMidLanding` minZ = +1.94)
+      assert.ok(p.z - scaledW * 0.5 >= 0.37 + 0.12, `Window pier portrait ${p.nodeName} clears swFlight2A`);
+      assert.ok(p.z + scaledW * 0.5 <= 1.94 - 0.12, `Window pier portrait ${p.nodeName} clears swMidLanding`);
+    }
+  }
+  assert.equal(placedNodes.size, 10);
+});
+
+test('All 36 sculpted stairwell floating beeswax candles stay strictly outside Odysseus walkable bounds and build valid close-up 3D geometry', () => {
+  assert.equal(GREAT_HALL_STAIRWELL_FLOATING_CANDLES.length, 36);
+  assert.equal(GREAT_HALL_STAIRWELL_FLOATING_CANDLES.filter((c) => c.side === -1).length, 18);
+  assert.equal(GREAT_HALL_STAIRWELL_FLOATING_CANDLES.filter((c) => c.side === 1).length, 18);
+
+  const MIN_WALK_CLEARANCE_M = 0.45;
+  for (const candle of GREAT_HALL_STAIRWELL_FLOATING_CANDLES) {
+    // Attempt to walk Odysseus directly onto each floating candle's `(x, z)` on every walkable stair/gallery level
+    // whose elevation band overlaps the candle (so a ground-floor candle at y=2.4m isn't compared 2D against the y=8.4m terrace above!)
+    for (const lvl of ['stairs-lower', 'stairs-upper', 'gallery'] as const) {
+      const clamped = clampToGreatHallWalkable(candle.x, candle.z, lvl, lvl === 'gallery' ? 0 : candle.side);
+      const isNativeFloor =
+        (candle.spotId === 'lower-entry-north' && lvl === 'stairs-lower') ||
+        (candle.spotId === 'flight1-spine' && lvl === 'stairs-lower') ||
+        (candle.spotId === 'mid-landing-rear' && (lvl === 'stairs-lower' || lvl === 'stairs-upper')) ||
+        (candle.spotId === 'mid-landing-inner' && (lvl === 'stairs-lower' || lvl === 'stairs-upper')) ||
+        (candle.spotId === 'flight2-window-pier' && lvl === 'stairs-upper');
+      const verticalOverlap = candle.y >= clamped.y - 0.35 && candle.y <= clamped.y + 2.35;
+      if (!isNativeFloor && !verticalOverlap) continue;
+      const horizDist = Math.hypot(clamped.x - candle.x, clamped.z - candle.z);
+      assert.ok(
+        horizDist >= MIN_WALK_CLEARANCE_M - 1e-4,
+        `Floating candle (${candle.spotId}, side=${candle.side}) at (${candle.x.toFixed(2)}, ${candle.y.toFixed(2)}, ${candle.z.toFixed(2)}) too close to walkable ${lvl} (y=${clamped.y.toFixed(2)}): dist=${horizDist.toFixed(3)}m`
+      );
+    }
+  }
+
+  // Verify all 3 sculpted beeswax candle-body variants (high-detail & low-poly) + curved braided wick build cleanly
+  for (const lowPoly of [false, true]) {
+    for (const variant of [0, 1, 2] as const) {
+      const geo = createSculptedBeeswaxCandleBodyGeometry(variant, lowPoly);
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      assert.ok(pos.count > 250, `Candle body V${variant} (lowPoly=${lowPoly}) expected rich sculpted vertex count`);
+      assert.equal(uv.count, pos.count);
+      geo.computeBoundingBox();
+      const bb = geo.boundingBox!;
+      assert.ok(bb.min.y >= -0.01 && bb.max.y >= 0.98 && bb.max.y <= 1.12, `Candle height bounds unexpected: [${bb.min.y}, ${bb.max.y}]`);
+      // Sculpted wax drips protrude slightly beyond unit radius 1.0 radially in XZ
+      const maxRadialExtent = Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z);
+      assert.ok(maxRadialExtent > 1.10, `Sculpted wax drips should stand proud of the pillar (got ${maxRadialExtent.toFixed(3)})`);
+      geo.dispose();
+    }
+    const { wickGeo, emberLocalPos } = createCurvedBraidedWickGeometry(lowPoly);
+    assert.ok(wickGeo.attributes.position.count > 20);
+    assert.ok(emberLocalPos.y > 0.025 && emberLocalPos.x > 0.002, 'Curved wick tip should rise and curl naturally');
+    wickGeo.dispose();
+  }
+});
+
+test('Freestanding Rear Rose Window Mezzanine Balcony support columns (±6.08m, +0.92m) block Odysseus from clipping into their stone bases', () => {
+  for (const side of [-1, 1] as const) {
+    const px = side * HALL_MEZZANINE_PIER_X_ABS;
+    const pz = HALL_MEZZANINE_PIER_Z;
+
+    // 1. Dense radial & rectangular sweep pushing directly toward the column base (`r_plinth = 0.42m`)
+    for (let dx = -1.1; dx <= 1.1; dx += 0.14) {
+      for (let dz = -1.1; dz <= 1.1; dz += 0.14) {
+        const res = clampToGreatHallFloor(px + dx, pz + dz, true);
+        const dist = Math.hypot(res.x - px, res.z - pz);
+        assert.ok(
+          dist >= HALL_MEZZANINE_PIER_COLLISION_RADIUS_M - 1e-4,
+          `Mezzanine column (side=${side}) clipped at (${res.x.toFixed(3)}, ${res.z.toFixed(3)}), dist=${dist.toFixed(3)}m < ${HALL_MEZZANINE_PIER_COLLISION_RADIUS_M}m`
+        );
+      }
+    }
+
+    // 2. 60-frame continuous stick walk straight into the mezzanine column from the main hall nave
+    const st = createGreatHallNavigationState();
+    st.floorLevel = 'main';
+    st.wizardX = side * 4.55;
+    st.wizardZ = 0.92;
+    st.targetWizardX = st.wizardX;
+    st.targetWizardZ = st.wizardZ;
+    st.gazeYaw = side === 1 ? -Math.PI * 0.5 : Math.PI * 0.5;
+    st.targetGazeYaw = st.gazeYaw;
+
+    for (let frame = 0; frame < 60; frame++) {
+      applyGreatHallStickMove(st, 0, 1, 1 / 60, null);
+      stepGreatHallState(st, 1 / 60);
+      const dist = Math.hypot(st.wizardX - px, st.wizardZ - pz);
+      assert.ok(
+        dist >= HALL_MEZZANINE_PIER_COLLISION_RADIUS_M - 1e-4,
+        `Frame ${frame} walking into rear mezzanine pier (side=${side}) clipped: dist=${dist.toFixed(3)}m`
+      );
+    }
+  }
+});
+
 
 
 

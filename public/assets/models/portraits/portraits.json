@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 2,
+  "defaultTier": "lite",
+  "loadOneTierOnly": true,
+  "units": "meters",
+  "up": "+Y",
+  "front": "+Z",
+  "pivot": "center of back",
+  "frameSizeMeters": [
+    1.6,
+    2.4,
+    0.21602
+  ],
+  "canvasSizeMeters": [
+    1.152,
+    1.728
+  ],
+  "trianglesPerPortrait": 564,
+  "tiers": {
+    "lite": {
+      "file": "Portraits_Lite.glb",
+      "bytes": 989060,
+      "canvasPixels": [
+        440,
+        660
+      ],
+      "textureCount": 1,
+      "textureBytesRGBA8WithMips": 22369620,
+      "primitivesPerPass": 10,
+      "oilNormalAndRoughness": false,
+      "frameNormal": false
+    },
+    "distance": {
+      "file": "Portraits_Distance.glb",
+      "bytes": 357880,
+      "canvasPixels": [
+        220,
+        330
+      ],
+      "textureCount": 1,
+      "textureBytesRGBA8WithMips": 5592404,
+      "primitivesPerPass": 10,
+      "oilNormalAndRoughness": false,
+      "frameNormal": false
+    },
+    "mobile": {
+      "file": "Portraits_Mobile.glb",
+      "bytes": 2512188,
+      "canvasPixels": [
+        640,
+        960
+      ],
+      "textureCount": 31,
+      "textureBytesRGBA8WithMips": 52166168,
+      "primitivesPerPass": 20,
+      "oilNormalAndRoughness": true,
+      "frameNormal": false
+    },
+    "detail": {
+      "file": "Portraits_Detail.glb",
+      "bytes": 6682980,
+      "canvasPixels": [
+        1024,
+        1536
+      ],
+      "textureCount": 32,
+      "textureBytesRGBA8WithMips": 127576620,
+      "primitivesPerPass": 20,
+      "oilNormalAndRoughness": true,
+      "frameNormal": true
+    }
+  },
+  "portraits": [
+    {
+      "id": "01_Leonhard_Euler",
+      "name": "Leonhard Euler",
+      "node": "01_Leonhard_Euler"
+    },
+    {
+      "id": "02_Archimedes",
+      "name": "Archimedes",
+      "node": "02_Archimedes"
+    },
+    {
+      "id": "03_Johannes_Kepler",
+      "name": "Johannes Kepler",
+      "node": "03_Johannes_Kepler"
+    },
+    {
+      "id": "04_Antoine_Lavoisier",
+      "name": "Antoine Lavoisier",
+      "node": "04_Antoine_Lavoisier"
+    },
+    {
+      "id": "05_George_Boole",
+      "name": "George Boole",
+      "node": "05_George_Boole"
+    },
+    {
+      "id": "06_Georg_Ohm",
+      "name": "Georg Ohm",
+      "node": "06_Georg_Ohm"
+    },
+    {
+      "id": "07_Louis_Pasteur",
+      "name": "Louis Pasteur",
+      "node": "07_Louis_Pasteur"
+    },
+    {
+      "id": "08_Edwin_Hubble",
+      "name": "Edwin Hubble",
+      "node": "08_Edwin_Hubble"
+    },
+    {
+      "id": "09_Eratosthenes",
+      "name": "Eratosthenes",
+      "node": "09_Eratosthenes"
+    },
+    {
+      "id": "10_Lise_Meitner",
+      "name": "Lise Meitner",
+      "node": "10_Lise_Meitner"
+    }
+  ]
+}

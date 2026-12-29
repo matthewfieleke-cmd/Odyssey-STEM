@@ -47,6 +47,8 @@ import {
 import {
   GREAT_HALL_ARCHWAYS,
   GREAT_HALL_CENTRAL_MONUMENTS,
+  GREAT_HALL_STAIRWELL_FLOATING_CANDLES,
+  GREAT_HALL_STAIRWELL_PORTRAITS,
   HALL_BAY_PITCH_Z,
   HALL_MAX_Z,
   HALL_MIN_Z,
@@ -79,6 +81,7 @@ import {
   type V4GreatHallTravelAdapter,
 } from './greatHallMath';
 import { createCelestialCompassMedallionTextures } from './greatHallFloorMedallion';
+import { createStairwellFloatingCandlesSystem } from './greatHallFloatingCandles';
 import {
   createMidLandingWearOverlayTexture,
   createWornStairLimestoneTextures,
@@ -111,9 +114,11 @@ import {
   markSceneGpuResourcesNeedsUpdate,
 } from './webglContextRecovery';
 import {
+  PORTRAIT_TIER_FILES,
   computeFireTvRendererPixelRatio,
   getFireTvProfile,
   getMobileGpuBudget,
+  getPortraitGlbTier,
 } from './fireTvProfile';
 import {
   createOdie3DRig,
@@ -190,6 +195,7 @@ export interface GreatHallMaterialUrls {
     alKhwarizmi: string;
     mendel: string;
   };
+  portraitsBasePath?: string;
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -3660,6 +3666,36 @@ export function mountGreatHallWebglStage(
   floatingHalosMesh.frustumCulled = false;
   scene.add(floatingFlamesMesh, floatingHalosMesh);
 
+  // Sculpted close-up-inspectable stairwell floating beeswax candles flanking all 10 scholar portraits
+  // (hand-dipped drips, concave molten wax dish, curved braided wick, glowing ember, blue-core live flame!)
+  const stairwellFloatingCandles = createStairwellFloatingCandlesSystem(
+    GREAT_HALL_STAIRWELL_FLOATING_CANDLES,
+    {
+      maxAniso,
+      isFireTv: fireTv.isFireTv,
+      isMobileGpu: mobileGpu.isMobileGpu,
+      isSoftwareVisuals,
+    }
+  );
+  scene.add(stairwellFloatingCandles.group);
+
+  // 4 localized warm beeswax candlelight PointLights illuminating Left/Right lower vestibules & mid-landings
+  // (pre-registered before `renderer.compile` so `NUM_POINT_LIGHTS` stays invariant; skipped on Fire TV!)
+  const stairwellCandleLightBaseIntensity = 2.65;
+  const stairwellCandleLights = [
+    new THREE.PointLight(0xffbe66, stairwellCandleLightBaseIntensity, 10.5, 1.65),
+    new THREE.PointLight(0xffbe66, stairwellCandleLightBaseIntensity, 10.5, 1.65),
+    new THREE.PointLight(0xffbe66, stairwellCandleLightBaseIntensity, 10.5, 1.65),
+    new THREE.PointLight(0xffbe66, stairwellCandleLightBaseIntensity, 10.5, 1.65),
+  ];
+  stairwellCandleLights[0].position.set(-9.35, 3.60, -6.10); // Left lower vestibule & Flight 1
+  stairwellCandleLights[1].position.set(9.35, 3.60, -6.10);  // Right lower vestibule & Flight 1
+  stairwellCandleLights[2].position.set(-9.75, 6.75, 2.35);  // Left mid-landing & Flight 2
+  stairwellCandleLights[3].position.set(9.75, 6.75, 2.35);   // Right mid-landing & Flight 2
+  if (!fireTv.isFireTv && !isSoftwareVisuals) {
+    stairwellCandleLights.forEach((l) => scene.add(l));
+  }
+
   // Map staticHaloIndex -> live sconce flicker pulse so every sconce halo breathes in lockstep with its live flame!
   const haloFlickerPulse = new Float32Array(staticHaloAnchors.length);
   haloFlickerPulse.fill(1);
@@ -3700,6 +3736,18 @@ export function mountGreatHallWebglStage(
     }
     floatingFlamesMesh.instanceMatrix.needsUpdate = true;
     floatingHalosMesh.instanceMatrix.needsUpdate = true;
+
+    stairwellFloatingCandles.update(timeSec, reduced, camYaw);
+
+    if (!fireTv.isFireTv && !isSoftwareVisuals) {
+      for (let li = 0; li < stairwellCandleLights.length; li++) {
+        const lPulse = reduced
+          ? 0
+          : Math.sin(timeSec * 6.4 + li * 1.73) * 0.055 +
+            Math.sin(timeSec * 13.1 + li * 2.91) * 0.025;
+        stairwellCandleLights[li].intensity = stairwellCandleLightBaseIntensity * (1 + lPulse);
+      }
+    }
   };
   updateFloatingCandles(0, Boolean(options.reducedMotion), 0);
 
@@ -3804,183 +3852,290 @@ export function mountGreatHallWebglStage(
   odysseusContactShadowMesh.renderOrder = 2;
   scene.add(odysseusContactShadowMesh);
 
-  // ── 7b. Central Great Hall White-Marble Monument Ring (`z = -21.0m`, `R = 2.55m`, facing radially outward) ─
-  if (hallTextureUrls.apseStatues && typeof window !== 'undefined') {
-    const centralMonumentsGroup = new THREE.Group();
-    centralMonumentsGroup.name = 'CentralGreatHallScholarMonuments';
-    scene.add(centralMonumentsGroup);
-
-    const statueContactGeo = track(new THREE.PlaneGeometry(1.75, 1.45));
-    const statueContactMat = track(
-      new THREE.MeshBasicMaterial({
-        map: odysseusShadowTex,
-        transparent: true,
-        opacity: isSoftwareVisuals || !fireTv.enableRealtimeShadows ? 0.34 : 0.26,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      })
-    );
-
-    const statueUrlByKey = hallTextureUrls.apseStatues;
-    const statueSlots = GREAT_HALL_CENTRAL_MONUMENTS.map((spec) => ({
-      ...spec,
-      url: statueUrlByKey[spec.key],
-    }));
-
-    for (const slot of statueSlots) {
-      const aoDisc = new THREE.Mesh(statueContactGeo, statueContactMat);
-      aoDisc.rotation.order = 'YXZ';
-      aoDisc.rotation.y = slot.facingYawRad;
-      aoDisc.rotation.x = -Math.PI * 0.5;
-      aoDisc.position.set(slot.x, MONUMENT_FLOOR_Y + 0.005, slot.z);
-      aoDisc.renderOrder = 2;
-      centralMonumentsGroup.add(aoDisc);
-    }
-
-    const statueDraco = new DRACOLoader();
-    statueDraco.setDecoderPath(hallTextureUrls.dracoDecoderPath ?? './draco/');
-    statueDraco.setWorkerLimit(1);
-    disposables.push(statueDraco);
-
-    const statueLoader = new GLTFLoader();
-    statueLoader.setDRACOLoader(statueDraco);
-
+  // ── 7b. Central Great Hall White-Marble Monument Ring (`z = -21.0m`, `R = 2.55m`) + 10 Stairwell Portraits ─
+  if (typeof window !== 'undefined') {
     const disposeObjectTree = (root: THREE.Object3D) => {
+      const seenGeo = new Set<THREE.BufferGeometry>();
+      const seenMat = new Set<THREE.Material>();
+      const seenTex = new Set<THREE.Texture>();
       root.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh) return;
-        mesh.geometry?.dispose();
+        if (mesh.geometry && !seenGeo.has(mesh.geometry)) {
+          seenGeo.add(mesh.geometry);
+          mesh.geometry.dispose();
+        }
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const m of mats) {
-          if (!m) continue;
+          if (!m || seenMat.has(m)) continue;
+          seenMat.add(m);
           const std = m as THREE.MeshStandardMaterial;
-          disposeTextureFully(std.map);
-          disposeTextureFully(std.normalMap);
-          disposeTextureFully(std.roughnessMap);
-          disposeTextureFully(std.metalnessMap);
-          disposeTextureFully(std.aoMap);
+          for (const tex of [
+            std.map,
+            std.normalMap,
+            std.roughnessMap,
+            std.metalnessMap,
+            std.aoMap,
+            std.emissiveMap,
+          ]) {
+            if (tex && !seenTex.has(tex)) {
+              seenTex.add(tex);
+              disposeTextureFully(tex);
+            }
+          }
           m.dispose();
         }
       });
     };
 
-    const downscaleStatueTextureForBudget = (
-      tex: THREE.Texture | null | undefined,
-      maxDim: number,
-      disableMipmaps: boolean
-    ) => {
-      if (!tex || (!fireTv.isFireTv && !mobileGpu.isMobileGpu) || typeof document === 'undefined') return;
-      const img = tex.image as
-        | (HTMLImageElement & { width: number; height: number })
-        | (ImageBitmap & { close?: () => void })
-        | undefined;
-      if (!img || !img.width || !img.height) return;
-      if (img.width <= maxDim && img.height <= maxDim) return;
-      const scale = maxDim / Math.max(img.width, img.height);
-      const cw = Math.max(64, Math.round(img.width * scale));
-      const ch = Math.max(64, Math.round(img.height * scale));
-      const c = document.createElement('canvas');
-      c.width = cw;
-      c.height = ch;
-      const cx = c.getContext('2d');
-      if (cx) {
-        cx.imageSmoothingEnabled = true;
-        cx.imageSmoothingQuality = fireTv.isFireTv ? 'medium' : 'high';
-        cx.drawImage(img as CanvasImageSource, 0, 0, cw, ch);
-      }
-      if ('close' in img && typeof img.close === 'function') {
-        try {
-          img.close();
-        } catch {
-          // Ignore
+    const portraitsGroup = new THREE.Group();
+    portraitsGroup.name = 'GreatHallStairwellPortraits';
+    scene.add(portraitsGroup);
+
+    const loadStairwellPortraits = async () => {
+      if (disposed) return;
+      const portraitTier = getPortraitGlbTier();
+      const baseDir = (hallTextureUrls.portraitsBasePath ?? './assets/models/portraits/').replace(
+        /\/+$/,
+        ''
+      );
+      const portraitUrl = `${baseDir}/${PORTRAIT_TIER_FILES[portraitTier]}`;
+      const portraitLoader = new GLTFLoader();
+      try {
+        const gltf = await portraitLoader.loadAsync(portraitUrl);
+        if (disposed) {
+          disposeObjectTree(gltf.scene);
+          return;
         }
-      }
-      tex.image = c;
-      if (disableMipmaps) {
-        tex.generateMipmaps = false;
-        tex.minFilter = THREE.LinearFilter;
-      }
-      tex.needsUpdate = true;
-    };
+        const seenGeo = new Set<THREE.BufferGeometry>();
+        const seenMat = new Set<THREE.Material>();
+        const seenTex = new Set<THREE.Texture>();
 
-    void (async () => {
-      // Load sequentially so mobile/Fire TV never spikes RAM decoding 3 Draco+2K WebP models simultaneously.
-      for (const slot of statueSlots) {
-        if (disposed) break;
-        try {
-          const gltf = await statueLoader.loadAsync(slot.url);
-          if (disposed) {
-            disposeObjectTree(gltf.scene);
-            break;
+        for (const spec of GREAT_HALL_STAIRWELL_PORTRAITS) {
+          const node = gltf.scene.getObjectByName(spec.nodeName);
+          if (!node) {
+            console.warn(`[great-hall] Missing portrait node ${spec.nodeName} in ${portraitUrl}`);
+            continue;
           }
-          const root = gltf.scene;
-          root.name = `CentralMonument_${slot.label}`;
-          root.updateMatrixWorld(true);
-          const rawBox = new THREE.Box3().setFromObject(root);
-          const rawH = Math.max(0.1, rawBox.max.y - rawBox.min.y);
-          const uniScale = slot.targetH / rawH;
-          root.scale.setScalar(uniScale);
-          root.rotation.y = slot.facingYawRad;
-          root.updateMatrixWorld(true);
-          const scaledBox = new THREE.Box3().setFromObject(root);
-          root.position.set(
-            slot.x - (scaledBox.min.x + scaledBox.max.x) * 0.5,
-            MONUMENT_FLOOR_Y - scaledBox.min.y,
-            slot.z - (scaledBox.min.z + scaledBox.max.z) * 0.5
-          );
+          portraitsGroup.add(node);
+          node.position.set(spec.x, spec.y, spec.z);
+          node.rotation.set(0, spec.rotationY, 0);
+          node.scale.setScalar(spec.scale);
 
-          const seenTex = new Set<THREE.Texture>();
-          const statueColorCap = fireTv.isFireTv ? fireTv.maxAvatarColorTexSize : mobileGpu.maxGlbColorTexSize;
-          const statueDetailCap = fireTv.isFireTv ? fireTv.maxAvatarTexSize : mobileGpu.maxGlbDetailTexSize;
-          root.traverse((obj) => {
+          node.traverse((obj) => {
             const mesh = obj as THREE.Mesh;
             if (!mesh.isMesh) return;
-            mesh.castShadow = !isSoftwareVisuals && !fireTv.isFireTv && fireTv.enableRealtimeShadows;
+            mesh.castShadow = false;
             mesh.receiveShadow = !isSoftwareVisuals;
-            if (mesh.geometry) disposables.push(mesh.geometry);
+            mesh.frustumCulled = true;
+            if (mesh.geometry && !seenGeo.has(mesh.geometry)) {
+              seenGeo.add(mesh.geometry);
+              disposables.push(mesh.geometry);
+            }
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
             for (const m of mats) {
-              if (!m) continue;
+              if (!m || seenMat.has(m)) continue;
+              seenMat.add(m);
               disposables.push(m);
               const std = m as THREE.MeshStandardMaterial;
               if (std.isMeshStandardMaterial) {
-                // Calibrated dielectric IBL for sculpted white marble (crisp drapery relief without highlight blowout)
-                std.envMapIntensity = fireTv.isFireTv ? 0.95 : 1.05;
-                const texEntries: Array<[THREE.Texture | null | undefined, number]> = [
-                  [std.map, statueColorCap],
-                  [std.normalMap, statueDetailCap],
-                  [std.roughnessMap, statueDetailCap],
-                  [std.metalnessMap, statueDetailCap],
-                  [std.aoMap, statueDetailCap],
-                ];
-                for (const [tex, cap] of texEntries) {
+                std.envMapIntensity = fireTv.isFireTv ? 0.85 : 0.94;
+                for (const tex of [
+                  std.map,
+                  std.normalMap,
+                  std.roughnessMap,
+                  std.metalnessMap,
+                  std.aoMap,
+                  std.emissiveMap,
+                ]) {
                   if (tex && !seenTex.has(tex)) {
                     seenTex.add(tex);
                     disposables.push(tex);
                     tex.anisotropy = maxAniso;
-                    downscaleStatueTextureForBudget(tex, cap, fireTv.isFireTv);
                   }
+                }
+                // Warm candlelight fill via existing albedo texture (ZERO extra VRAM, keeps oil shadows velvety!)
+                if (std.map && !std.emissiveMap) {
+                  std.emissiveMap = std.map;
+                  std.emissive.setHex(0xffe6bd);
+                  std.emissiveIntensity = fireTv.isFireTv ? 0.28 : 0.14;
                 }
                 std.needsUpdate = true;
               }
             }
           });
-
-          centralMonumentsGroup.add(root);
-          requestRender();
-        } catch (err) {
-          console.warn(`[great-hall] Failed to load monument statue ${slot.label}:`, err);
         }
+
+        // Dispose any unmounted leftover wrapper geometry, if any remained in the preview scene
+        disposeObjectTree(gltf.scene);
+        requestRender();
+      } catch (err) {
+        console.warn(`[great-hall] Failed to load stairwell portraits (${portraitUrl}):`, err);
       }
-      // Once all 3 static statues are decoded, release Draco WASM worker memory promptly.
-      try {
-        statueDraco.dispose();
-      } catch {
-        // Ignore
+    };
+
+    if (hallTextureUrls.apseStatues) {
+      const centralMonumentsGroup = new THREE.Group();
+      centralMonumentsGroup.name = 'CentralGreatHallScholarMonuments';
+      scene.add(centralMonumentsGroup);
+
+      const statueContactGeo = track(new THREE.PlaneGeometry(1.75, 1.45));
+      const statueContactMat = track(
+        new THREE.MeshBasicMaterial({
+          map: odysseusShadowTex,
+          transparent: true,
+          opacity: isSoftwareVisuals || !fireTv.enableRealtimeShadows ? 0.34 : 0.26,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+
+      const statueUrlByKey = hallTextureUrls.apseStatues;
+      const statueSlots = GREAT_HALL_CENTRAL_MONUMENTS.map((spec) => ({
+        ...spec,
+        url: statueUrlByKey[spec.key],
+      }));
+
+      for (const slot of statueSlots) {
+        const aoDisc = new THREE.Mesh(statueContactGeo, statueContactMat);
+        aoDisc.rotation.order = 'YXZ';
+        aoDisc.rotation.y = slot.facingYawRad;
+        aoDisc.rotation.x = -Math.PI * 0.5;
+        aoDisc.position.set(slot.x, MONUMENT_FLOOR_Y + 0.005, slot.z);
+        aoDisc.renderOrder = 2;
+        centralMonumentsGroup.add(aoDisc);
       }
-    })();
+
+      const statueDraco = new DRACOLoader();
+      statueDraco.setDecoderPath(hallTextureUrls.dracoDecoderPath ?? './draco/');
+      statueDraco.setWorkerLimit(1);
+      disposables.push(statueDraco);
+
+      const statueLoader = new GLTFLoader();
+      statueLoader.setDRACOLoader(statueDraco);
+
+      const downscaleStatueTextureForBudget = (
+        tex: THREE.Texture | null | undefined,
+        maxDim: number,
+        disableMipmaps: boolean
+      ) => {
+        if (!tex || (!fireTv.isFireTv && !mobileGpu.isMobileGpu) || typeof document === 'undefined') return;
+        const img = tex.image as
+          | (HTMLImageElement & { width: number; height: number })
+          | (ImageBitmap & { close?: () => void })
+          | undefined;
+        if (!img || !img.width || !img.height) return;
+        if (img.width <= maxDim && img.height <= maxDim) return;
+        const scale = maxDim / Math.max(img.width, img.height);
+        const cw = Math.max(64, Math.round(img.width * scale));
+        const ch = Math.max(64, Math.round(img.height * scale));
+        const c = document.createElement('canvas');
+        c.width = cw;
+        c.height = ch;
+        const cx = c.getContext('2d');
+        if (cx) {
+          cx.imageSmoothingEnabled = true;
+          cx.imageSmoothingQuality = fireTv.isFireTv ? 'medium' : 'high';
+          cx.drawImage(img as CanvasImageSource, 0, 0, cw, ch);
+        }
+        if ('close' in img && typeof img.close === 'function') {
+          try {
+            img.close();
+          } catch {
+            // Ignore
+          }
+        }
+        tex.image = c;
+        if (disableMipmaps) {
+          tex.generateMipmaps = false;
+          tex.minFilter = THREE.LinearFilter;
+        }
+        tex.needsUpdate = true;
+      };
+
+      void (async () => {
+        // Load sequentially so mobile/Fire TV never spikes RAM decoding 3 Draco+2K WebP models simultaneously.
+        for (const slot of statueSlots) {
+          if (disposed) break;
+          try {
+            const gltf = await statueLoader.loadAsync(slot.url);
+            if (disposed) {
+              disposeObjectTree(gltf.scene);
+              break;
+            }
+            const root = gltf.scene;
+            root.name = `CentralMonument_${slot.label}`;
+            root.updateMatrixWorld(true);
+            const rawBox = new THREE.Box3().setFromObject(root);
+            const rawH = Math.max(0.1, rawBox.max.y - rawBox.min.y);
+            const uniScale = slot.targetH / rawH;
+            root.scale.setScalar(uniScale);
+            root.rotation.y = slot.facingYawRad;
+            root.updateMatrixWorld(true);
+            const scaledBox = new THREE.Box3().setFromObject(root);
+            root.position.set(
+              slot.x - (scaledBox.min.x + scaledBox.max.x) * 0.5,
+              MONUMENT_FLOOR_Y - scaledBox.min.y,
+              slot.z - (scaledBox.min.z + scaledBox.max.z) * 0.5
+            );
+
+            const seenTex = new Set<THREE.Texture>();
+            const statueColorCap = fireTv.isFireTv ? fireTv.maxAvatarColorTexSize : mobileGpu.maxGlbColorTexSize;
+            const statueDetailCap = fireTv.isFireTv ? fireTv.maxAvatarTexSize : mobileGpu.maxGlbDetailTexSize;
+            root.traverse((obj) => {
+              const mesh = obj as THREE.Mesh;
+              if (!mesh.isMesh) return;
+              mesh.castShadow = !isSoftwareVisuals && !fireTv.isFireTv && fireTv.enableRealtimeShadows;
+              mesh.receiveShadow = !isSoftwareVisuals;
+              if (mesh.geometry) disposables.push(mesh.geometry);
+              const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+              for (const m of mats) {
+                if (!m) continue;
+                disposables.push(m);
+                const std = m as THREE.MeshStandardMaterial;
+                if (std.isMeshStandardMaterial) {
+                  // Calibrated dielectric IBL for sculpted white marble (crisp drapery relief without highlight blowout)
+                  std.envMapIntensity = fireTv.isFireTv ? 0.95 : 1.05;
+                  const texEntries: Array<[THREE.Texture | null | undefined, number]> = [
+                    [std.map, statueColorCap],
+                    [std.normalMap, statueDetailCap],
+                    [std.roughnessMap, statueDetailCap],
+                    [std.metalnessMap, statueDetailCap],
+                    [std.aoMap, statueDetailCap],
+                  ];
+                  for (const [tex, cap] of texEntries) {
+                    if (tex && !seenTex.has(tex)) {
+                      seenTex.add(tex);
+                      disposables.push(tex);
+                      tex.anisotropy = maxAniso;
+                      downscaleStatueTextureForBudget(tex, cap, fireTv.isFireTv);
+                    }
+                  }
+                  std.needsUpdate = true;
+                }
+              }
+            });
+
+            centralMonumentsGroup.add(root);
+            requestRender();
+          } catch (err) {
+            console.warn(`[great-hall] Failed to load monument statue ${slot.label}:`, err);
+          }
+        }
+        // Once all 3 static statues are decoded, release Draco WASM worker memory promptly.
+        try {
+          statueDraco.dispose();
+        } catch {
+          // Ignore
+        }
+        // Load the single tier-selected Stairwell Portraits GLB sequentially right after statues!
+        await loadStairwellPortraits();
+      })();
+    } else {
+      void loadStairwellPortraits();
+    }
   }
 
   const staffGlintTex = track(createStaffWetFloorGlintTexture());
@@ -5174,7 +5329,7 @@ export function mountGreatHallWebglStage(
     }
     renderer.render(scene, camera);
 
-    const hideFloorPortalPins = navState.wizardY > 1.2;
+    const hideFloorPortalPins = navState.floorLevel !== 'main' || navState.wizardY > 1.2;
     for (let i = 0; i < GREAT_HALL_ARCHWAYS.length; i++) {
       const spec = GREAT_HALL_ARCHWAYS[i];
       const slot = portalsBuffer[i];
@@ -5771,6 +5926,7 @@ export function mountGreatHallWebglStage(
       devGlbRuntime = null;
       odieRig.dispose();
       vortexVfx.dispose();
+      stairwellFloatingCandles.dispose();
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }

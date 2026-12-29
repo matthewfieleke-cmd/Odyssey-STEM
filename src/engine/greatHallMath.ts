@@ -53,6 +53,216 @@ export const HALL_PIER_COLLISION_RADIUS_M = 1.44;
 export const HALL_BAY_OPENING_HALF_WIDTH_Z = 1.72;
 
 /**
+ * Freestanding Rear Rose Window Mezzanine Balcony support columns (`x = ±6.08m, z = +0.92m`,
+ * octagonal plinth outer radius = `0.42m` + Odysseus cloak/hat/staff clearance `0.62m` = `1.04m`).
+ */
+export const HALL_MEZZANINE_PIER_X_ABS = 6.08;
+export const HALL_MEZZANINE_PIER_Z = 0.92;
+export const HALL_MEZZANINE_PIER_COLLISION_RADIUS_M = 1.04;
+
+export type StairwellPortraitSpotId =
+  | 'lower-entry-north'
+  | 'flight1-spine'
+  | 'mid-landing-rear'
+  | 'mid-landing-inner'
+  | 'flight2-window-pier';
+
+export interface StairwellPortraitPlacementSpec {
+  /** Exact glTF node name in `Portraits_*.glb` (`portraits.json`). */
+  nodeName: string;
+  /** Human-readable scholar name. */
+  scientistName: string;
+  /** Stairwell side: `-1` Left (Big History / Chem / EE / CS), `+1` Right (Bio / Physics / Math). */
+  side: -1 | 1;
+  /** Architectural wall slot inside the stairwell. */
+  spotId: StairwellPortraitSpotId;
+  /** World mount position of the portrait's back-center pivot (offset `0.025m` proud of wall masonry). */
+  x: number;
+  y: number;
+  z: number;
+  /** Y-axis rotation (radians) rotating the model's native `+Z` front strictly into the stairwell. */
+  rotationY: number;
+  /** Uniform scale multiplier relative to the authored `1.60m × 2.40m × 0.216m` frame. */
+  scale: number;
+  /** Expected outward horizontal wall normal `(nx, nz)` for geometric verification tests. */
+  wallNormalX: number;
+  wallNormalZ: number;
+}
+
+function buildStairwellPortraitSide(
+  side: -1 | 1,
+  scholars: readonly [
+    { nodeName: string; scientistName: string },
+    { nodeName: string; scientistName: string },
+    { nodeName: string; scientistName: string },
+    { nodeName: string; scientistName: string },
+    { nodeName: string; scientistName: string },
+  ]
+): StairwellPortraitPlacementSpec[] {
+  return [
+    // Spot 1 (`photo-5.jpg`): Lower Entry Landing North End Wall (`z = -8.02m`, facing `+Z`) — Hero 1.09× scale
+    {
+      ...scholars[0],
+      side,
+      spotId: 'lower-entry-north',
+      x: side * 9.45,
+      y: 3.55,
+      z: -7.995,
+      rotationY: 0,
+      scale: 1.09,
+      wallNormalX: 0,
+      wallNormalZ: 1,
+    },
+    // Spot 2 (`photo-4.jpg`, `photo-6.jpg`): Flight 1 Central Spine Wall (`|x| = 9.61m`, facing Flight 1) — 0.98× scale
+    {
+      ...scholars[1],
+      side,
+      spotId: 'flight1-spine',
+      x: side * 9.585,
+      y: 3.95,
+      z: -2.55,
+      rotationY: -side * Math.PI * 0.5,
+      scale: 0.98,
+      wallNormalX: -side,
+      wallNormalZ: 0,
+    },
+    // Spot 3 (`photo-3.jpg`, `photo-7.jpg` center): Mid-Landing Rear Wall (`z = +3.59m`, facing `-Z`) — Hero 1.08× scale
+    {
+      ...scholars[2],
+      side,
+      spotId: 'mid-landing-rear',
+      x: side * 10.60,
+      y: 7.02,
+      z: 3.565,
+      rotationY: Math.PI,
+      scale: 1.08,
+      wallNormalX: 0,
+      wallNormalZ: -1,
+    },
+    // Spot 4 (`photo-2.jpg`, `photo-7.jpg` right): Mid-Landing Inner Arcade Wall (`|x| = 7.64m`, beside `viewArch2`) — 0.96× scale
+    {
+      ...scholars[3],
+      side,
+      spotId: 'mid-landing-inner',
+      x: side * 7.665,
+      y: 6.50,
+      z: 2.38,
+      rotationY: side * Math.PI * 0.5,
+      scale: 0.96,
+      wallNormalX: side,
+      wallNormalZ: 0,
+    },
+    // Spot 5 (`photo-1.jpg`, `photo-8.jpg`): Flight 2 Outer Wall Pier between `swMidLanding` & `swFlight2A` (`1.57m` wide) — 0.82× scale
+    {
+      ...scholars[4],
+      side,
+      spotId: 'flight2-window-pier',
+      x: side * 11.835,
+      y: 7.18,
+      z: 1.155,
+      rotationY: -side * Math.PI * 0.5,
+      scale: 0.82,
+      wallNormalX: -side,
+      wallNormalZ: 0,
+    },
+  ];
+}
+
+/**
+ * Canonical 10 Cathedral Scientist Portraits mounted across both Grand Stairwells (`5 Left + 5 Right`),
+ * matched directly to each hall side's STEM subjects:
+ *   • Left Stairwell (Big History · Chemistry · EE · CS): Hubble, Lavoisier, Meitner, Ohm, Boole
+ *   • Right Stairwell (Biology · Physics · Math): Pasteur, Kepler, Eratosthenes, Archimedes, Euler
+ */
+export const GREAT_HALL_STAIRWELL_PORTRAITS: readonly StairwellPortraitPlacementSpec[] = [
+  ...buildStairwellPortraitSide(-1, [
+    { nodeName: '08_Edwin_Hubble', scientistName: 'Edwin Hubble' },
+    { nodeName: '04_Antoine_Lavoisier', scientistName: 'Antoine Lavoisier' },
+    { nodeName: '10_Lise_Meitner', scientistName: 'Lise Meitner' },
+    { nodeName: '06_Georg_Ohm', scientistName: 'Georg Ohm' },
+    { nodeName: '05_George_Boole', scientistName: 'George Boole' },
+  ]),
+  ...buildStairwellPortraitSide(1, [
+    { nodeName: '07_Louis_Pasteur', scientistName: 'Louis Pasteur' },
+    { nodeName: '03_Johannes_Kepler', scientistName: 'Johannes Kepler' },
+    { nodeName: '09_Eratosthenes', scientistName: 'Eratosthenes' },
+    { nodeName: '02_Archimedes', scientistName: 'Archimedes' },
+    { nodeName: '01_Leonhard_Euler', scientistName: 'Leonhard Euler' },
+  ]),
+];
+
+export interface StairwellFloatingCandleSpec {
+  side: -1 | 1;
+  spotId: StairwellPortraitSpotId;
+  x: number;
+  y: number;
+  z: number;
+  /** Sculpted beeswax pillar height in meters (`0.22..0.34m`). */
+  heightM: number;
+  /** Sculpted beeswax pillar radius in meters (`0.032..0.044m`). */
+  radiusM: number;
+  /** Vertical bob amplitude in meters (`0.032..0.052m`). */
+  bobAmpM: number;
+  /** Deterministic animation phase & drip variant seed. */
+  phase: number;
+  variant: 0 | 1 | 2;
+}
+
+const STAIRWELL_FLOATING_CANDLE_TEMPLATES: readonly (Omit<
+  StairwellFloatingCandleSpec,
+  'side' | 'x'
+> & { u: number })[] = [
+  // Lower Entry North Wall (`Spot 1`, `z = -7.995`, walkable limit `z >= -6.62`) — flanking eye-level trios (`>= 0.68m` clear!)
+  { spotId: 'lower-entry-north', u: 8.08, y: 1.88, z: -7.32, heightM: 0.30, radiusM: 0.042, bobAmpM: 0.042, phase: 0.4, variant: 0 },
+  { spotId: 'lower-entry-north', u: 8.34, y: 2.42, z: -7.50, heightM: 0.25, radiusM: 0.036, bobAmpM: 0.038, phase: 1.7, variant: 1 },
+  { spotId: 'lower-entry-north', u: 7.98, y: 2.96, z: -7.46, heightM: 0.28, radiusM: 0.039, bobAmpM: 0.046, phase: 3.1, variant: 2 },
+  { spotId: 'lower-entry-north', u: 10.68, y: 1.94, z: -7.30, heightM: 0.31, radiusM: 0.042, bobAmpM: 0.040, phase: 0.9, variant: 2 },
+  { spotId: 'lower-entry-north', u: 10.94, y: 2.54, z: -7.48, heightM: 0.24, radiusM: 0.035, bobAmpM: 0.036, phase: 2.3, variant: 0 },
+  { spotId: 'lower-entry-north', u: 10.58, y: 3.14, z: -7.44, heightM: 0.29, radiusM: 0.040, bobAmpM: 0.048, phase: 4.0, variant: 1 },
+
+  // Flight 1 Central Spine Wall (`Spot 2`, `|x| = 9.585`, walkable `u <= 9.02`) — strictly `>= 0.46m` clear along spine margin
+  { spotId: 'flight1-spine', u: 9.49, y: 2.38, z: -3.62, heightM: 0.28, radiusM: 0.039, bobAmpM: 0.036, phase: 1.2, variant: 1 },
+  { spotId: 'flight1-spine', u: 9.48, y: 3.14, z: -3.48, heightM: 0.24, radiusM: 0.035, bobAmpM: 0.042, phase: 2.8, variant: 0 },
+  { spotId: 'flight1-spine', u: 9.49, y: 3.68, z: -1.52, heightM: 0.29, radiusM: 0.040, bobAmpM: 0.038, phase: 4.5, variant: 2 },
+  { spotId: 'flight1-spine', u: 9.48, y: 4.42, z: -1.64, heightM: 0.25, radiusM: 0.036, bobAmpM: 0.044, phase: 5.4, variant: 1 },
+
+  // Mid-Landing Rear Wall (`Spot 3`, `z = +3.565`, walkable `z <= 2.92`) — strictly `>= 0.46m` clear behind landing & clear of corner sconce!
+  { spotId: 'mid-landing-rear', u: 9.44, y: 5.88, z: 3.44, heightM: 0.30, radiusM: 0.042, bobAmpM: 0.040, phase: 0.6, variant: 0 },
+  { spotId: 'mid-landing-rear', u: 9.26, y: 6.72, z: 3.46, heightM: 0.26, radiusM: 0.037, bobAmpM: 0.046, phase: 2.1, variant: 2 },
+  { spotId: 'mid-landing-rear', u: 11.64, y: 6.62, z: 3.38, heightM: 0.29, radiusM: 0.040, bobAmpM: 0.038, phase: 3.6, variant: 1 },
+  { spotId: 'mid-landing-rear', u: 11.60, y: 7.56, z: 3.42, heightM: 0.25, radiusM: 0.036, bobAmpM: 0.044, phase: 5.0, variant: 0 },
+
+  // Mid-Landing Inner Arcade Wall (`Spot 4`, `|x| = 7.665`, walkable `u >= 8.30`) — strictly `0.52m` clear along inner wall!
+  { spotId: 'mid-landing-inner', u: 7.78, y: 5.82, z: 1.44, heightM: 0.28, radiusM: 0.039, bobAmpM: 0.038, phase: 1.5, variant: 2 },
+  { spotId: 'mid-landing-inner', u: 7.78, y: 6.84, z: 3.32, heightM: 0.26, radiusM: 0.037, bobAmpM: 0.044, phase: 4.1, variant: 1 },
+
+  // Flight 2 Outer Window Pier (`Spot 5`, `|x| = 11.835`, walkable `u <= 11.22`) — strictly `0.50m` clear along outer pier!
+  { spotId: 'flight2-window-pier', u: 11.72, y: 5.95, z: 1.86, heightM: 0.27, radiusM: 0.038, bobAmpM: 0.036, phase: 2.5, variant: 0 },
+  { spotId: 'flight2-window-pier', u: 11.72, y: 6.92, z: 0.44, heightM: 0.25, radiusM: 0.036, bobAmpM: 0.042, phase: 5.8, variant: 2 },
+];
+
+/**
+ * Canonical 36 sculpted floating beeswax candles (`18 Left + 18 Right`) flanking all 10 stairwell portraits
+ * at eye-level inspection height while remaining strictly outside Odysseus's walkable boundaries (zero walk-through).
+ */
+export const GREAT_HALL_STAIRWELL_FLOATING_CANDLES: readonly StairwellFloatingCandleSpec[] = (
+  [-1, 1] as const
+).flatMap((side) =>
+  STAIRWELL_FLOATING_CANDLE_TEMPLATES.map((tpl, idx) => ({
+    side,
+    spotId: tpl.spotId,
+    x: side * tpl.u,
+    y: tpl.y,
+    z: tpl.z,
+    heightM: tpl.heightM,
+    radiusM: tpl.radiusM,
+    bobAmpM: tpl.bobAmpM,
+    phase: tpl.phase + (side === 1 ? 1.13 + idx * 0.17 : 0),
+    variant: tpl.variant,
+  }))
+);
+
+/**
  * Canonical Central Great Hall Monument Rotunda constants shared 1-to-1 with `greatHallWebglStage.ts`:
  *   • Dead center of the 4 portal bays (`z = -21.0m`, midpoint between Bay 1 `-17.8m` & Bay 2 `-24.2m`).
  *   • Open-front circular ring (`R = 2.55m`, sized to comfortably hold 3–6 statues) facing strictly radially outward:
@@ -573,7 +783,7 @@ export function clampToGreatHallFloor(
 
   let clampedX = clampHall(x, -maxAbsX, maxAbsX);
 
-  // Deflect smoothly around all 14 clustered Gothic Nave Piers (`±6.72m`, plinth `0.82m` + `0.66m` clearance)
+  // Deflect smoothly around all 14 clustered Gothic Nave Piers (`±6.72m`, plinth `0.82m` + `0.62m` clearance)
   for (let i = 0; i < HALL_PIER_Z_POSITIONS.length; i++) {
     const pz = HALL_PIER_Z_POSITIONS[i];
     if (Math.abs(clampedZ - pz) >= HALL_PIER_COLLISION_RADIUS_M) continue;
@@ -589,6 +799,32 @@ export function clampToGreatHallFloor(
           clampedZ = pz + dz * s;
         } else {
           clampedX = px - sideSign * HALL_PIER_COLLISION_RADIUS_M;
+        }
+      }
+    }
+  }
+
+  // Deflect smoothly around both freestanding Rear Rose Window Mezzanine Balcony support columns
+  // (`x = ±6.08m, z = +0.92m`, octagonal plinth `r = 0.42m` + `0.62m` robe/staff clearance = `1.04m`)
+  if (Math.abs(clampedZ - HALL_MEZZANINE_PIER_Z) < HALL_MEZZANINE_PIER_COLLISION_RADIUS_M) {
+    for (const sideSign of [-1, 1] as const) {
+      const px = sideSign * HALL_MEZZANINE_PIER_X_ABS;
+      let dx = clampedX - px;
+      let dz = clampedZ - HALL_MEZZANINE_PIER_Z;
+      const d = Math.hypot(dx, dz);
+      if (d < HALL_MEZZANINE_PIER_COLLISION_RADIUS_M) {
+        if (d > 1e-5) {
+          if (Math.abs(dx) < 0.06 * d) {
+            dx = -sideSign * 0.08 * d;
+          } else if (Math.abs(dz) < 0.06 * d) {
+            dz = (dz < 0 ? -1 : 1) * 0.08 * d;
+          }
+          const dAdj = Math.hypot(dx, dz);
+          const s = HALL_MEZZANINE_PIER_COLLISION_RADIUS_M / dAdj;
+          clampedX = px + dx * s;
+          clampedZ = HALL_MEZZANINE_PIER_Z + dz * s;
+        } else {
+          clampedX = px - sideSign * HALL_MEZZANINE_PIER_COLLISION_RADIUS_M;
         }
       }
     }

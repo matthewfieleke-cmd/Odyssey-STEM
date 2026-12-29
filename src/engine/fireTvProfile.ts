@@ -356,3 +356,87 @@ export function getMobileGpuBudget(): MobileGpuBudget {
   return cachedMobileBudget;
 }
 
+export type PortraitGlbTier = 'detail' | 'mobile' | 'lite' | 'distance';
+
+export const PORTRAIT_TIER_FILES: Readonly<Record<PortraitGlbTier, string>> = Object.freeze({
+  detail: 'Portraits_Detail.glb',
+  mobile: 'Portraits_Mobile.glb',
+  lite: 'Portraits_Lite.glb',
+  distance: 'Portraits_Distance.glb',
+});
+
+export interface PortraitTierDetectInput {
+  userAgent: string;
+  maxTouchPoints?: number;
+  search?: string;
+  hash?: string;
+  fireTvProfile?: FireTvProfile;
+}
+
+const TABLET_UA_RE = /iPad|Tablet|PlayBook|Silk(?!.*Mobile)/i;
+const PHONE_UA_RE = /iPhone|iPod|Android.*Mobile|Mobile\s+Safari|Windows\s+Phone|IEMobile|Opera\s+Mini/i;
+
+/**
+ * Resolves the exact single Cathedral Portraits GLB tier to fetch at runtime:
+ *   • Desktop (or `?hq=1`):           `detail`   (`Portraits_Detail.glb`, 6.68 MB, 1024×1536 + oil & frame normals)
+ *   • iPad / Android Tablets:         `mobile`   (`Portraits_Mobile.glb`, 2.51 MB, 640×960 + oil normal & roughness)
+ *   • Mobile Phones (iPhone/Android): `lite`     (`Portraits_Lite.glb`, 989 KB, 1 shared atlas, ~21 MiB VRAM)
+ *   • Fire TV Stick 4K Max:           `lite`     (`Portraits_Lite.glb`, 989 KB, 1 shared atlas)
+ *   • Standard Fire TV Stick:         `distance` (`Portraits_Distance.glb`, 358 KB, ~5.3 MiB VRAM)
+ * Supports explicit `?portraits=detail|mobile|lite|distance` override for QA.
+ */
+export function resolvePortraitGlbTier(input: PortraitTierDetectInput): PortraitGlbTier {
+  const combined = `${input.search || ''}&${
+    input.hash && input.hash.includes('?') ? input.hash.slice(input.hash.indexOf('?') + 1) : ''
+  }`;
+  const explicit = combined.match(/(?:^|[?&])portraits=(detail|mobile|lite|distance)(?:&|$)/i);
+  if (explicit) {
+    return explicit[1].toLowerCase() as PortraitGlbTier;
+  }
+
+  const fireTv =
+    input.fireTvProfile ??
+    resolveFireTvProfile({
+      userAgent: input.userAgent,
+      search: input.search,
+      hash: input.hash,
+    });
+  if (fireTv.isFireTv) {
+    return fireTv.tier === 'fire-tv-4k-max' ? 'lite' : 'distance';
+  }
+
+  if (/(?:^|[?&])hq=1(?:&|$)/i.test(combined)) {
+    return 'detail';
+  }
+  const mobileOverride = combined.match(/(?:^|[?&])mobilegpu=(1|0|true|false)(?:&|$)/i);
+  if (mobileOverride) {
+    const val = mobileOverride[1].toLowerCase();
+    return val === '1' || val === 'true' ? 'lite' : 'detail';
+  }
+
+  const ua = input.userAgent || '';
+  const isIpadDesktopUa = /Macintosh/i.test(ua) && (input.maxTouchPoints ?? 0) > 1;
+  const isAndroidTablet = /Android/i.test(ua) && !/Mobile/i.test(ua);
+  if (isIpadDesktopUa || TABLET_UA_RE.test(ua) || isAndroidTablet) {
+    return 'mobile';
+  }
+  if (PHONE_UA_RE.test(ua)) {
+    return 'lite';
+  }
+  return 'detail';
+}
+
+export function getPortraitGlbTier(): PortraitGlbTier {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return 'detail';
+  }
+  return resolvePortraitGlbTier({
+    userAgent: navigator.userAgent || '',
+    maxTouchPoints: navigator.maxTouchPoints ?? 0,
+    search: window.location?.search || '',
+    hash: window.location?.hash || '',
+    fireTvProfile: getFireTvProfile(),
+  });
+}
+
+
