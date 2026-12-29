@@ -737,7 +737,7 @@ export function mountSubjectChamberWebglStage(
   };
   rebuildEnvironment();
 
-  const camera = new THREE.PerspectiveCamera(53, initW / initH, 0.2, 160);
+  const camera = new THREE.PerspectiveCamera(53, initW / initH, 0.2, 260);
 
   const disposables: {
     geos: THREE.BufferGeometry[];
@@ -762,7 +762,9 @@ export function mountSubjectChamberWebglStage(
   let stageLoopReady = false;
 
   // ============================================================================
-  // 1. UNIFIED HIGH-RES 360° FULL-SPHERE ENVIRONMENT DOME UP TO ZENITH (`r = 49m`)
+  // 1. UNIFIED HIGH-RES 360° INFINITY SKYBOX DOME (`r = 110m`, camera-tracked!)
+  //    Keeps distant mountains, waterfalls, crystals & nebulae crisp at true horizon distance
+  //    even when Odysseus stands right beside the outer `36.15m` arena parapet!
   // ============================================================================
   const readyVista =
     options.preloadedVistaImage &&
@@ -791,20 +793,23 @@ export function mountSubjectChamberWebglStage(
       map: domeTex,
       side: THREE.BackSide,
       fog: false,
+      depthWrite: false,
     })
   );
   const domeSphere = new THREE.Mesh(
     trackGeo(
       new THREE.SphereGeometry(
-        49.0,
+        110.0,
         isSoftwareGl || fireTv.isFireTv ? 32 : 64,
         isSoftwareGl || fireTv.isFireTv ? 20 : 44
       )
     ),
     domeMat
   );
-  domeSphere.position.y = 3.5;
+  domeSphere.position.set(0, 3.5, 0);
   domeSphere.rotation.y = Math.PI * 0.5;
+  domeSphere.renderOrder = -10;
+  domeSphere.frustumCulled = false;
   scene.add(domeSphere);
 
   if (!readyVista) {
@@ -981,6 +986,28 @@ export function mountSubjectChamberWebglStage(
   });
   scene.add(landmarksGroup);
 
+  const eeLightningArcs: Array<{
+    group: THREE.Object3D;
+    phase: number;
+    baseYaw: number;
+    slot: number;
+  }> = [];
+  if (subjectId === 'ee') {
+    landmarksGroup.traverse((obj) => {
+      const tag = obj.userData?.eeLightningArc as
+        | { phase: number; baseYaw: number; slot: number }
+        | undefined;
+      if (tag) {
+        eeLightningArcs.push({
+          group: obj,
+          phase: tag.phase,
+          baseYaw: tag.baseYaw,
+          slot: tag.slot,
+        });
+      }
+    });
+  }
+
   // ============================================================================
   // 4. CENTRAL FLOOR SIGIL (`(0, 0.011, 0m)`) + FLUSH INLAID BRASS MEDALLION + SHOCKWAVE
   // ============================================================================
@@ -1151,8 +1178,9 @@ export function mountSubjectChamberWebglStage(
   }
 
   // ============================================================================
-  // 6. FREESTANDING TWO-SIDED 3D GOTHIC ENTRY / RETURN PORTAL (`(0, 0, +9.5m)`)
-  //    Sculpted front & rear faces so Odysseus walks around and `14m` behind it!
+  // 6. FREESTANDING TWO-SIDED CARVED HIGH-GOTHIC RETURN PORTAL (`(0, 0, +13.2m)`)
+  //    Symmetrical sculpted front & rear faces matching the Great Hall stonework!
+  //    Eliminates the crooked diagonal `ConeGeometry` pyramid & floating diamond.
   // ============================================================================
   const returnArchGroup = new THREE.Group();
   returnArchGroup.position.set(CHAMBER_RETURN_ARCH_X, 0, CHAMBER_RETURN_ARCH_Z);
@@ -1161,16 +1189,35 @@ export function mountSubjectChamberWebglStage(
   const ashlarWallMat = trackMat(
     fireTv.isFireTv
       ? new THREE.MeshLambertMaterial({
-          color: 0xc0ac8f,
+          color: 0xd8c8ae,
           map: floorMicro.fallbackAlbedo,
         })
       : new THREE.MeshStandardMaterial({
-          color: 0xb5a184,
+          color: 0xd8c8ae,
           map: floorMicro.fallbackAlbedo,
           bumpMap: isSoftwareVisuals ? null : floorMicro.bump,
-          bumpScale: 0.024,
-          roughness: 0.78,
+          bumpScale: 0.026,
+          roughness: 0.64,
           metalness: 0.06,
+          emissive: new THREE.Color(0x4a3d2d),
+          emissiveIntensity: 0.34,
+        })
+  );
+  const portalTrimStoneMat = trackMat(
+    fireTv.isFireTv
+      ? new THREE.MeshLambertMaterial({
+          color: 0xe8dcc6,
+          map: floorMicro.fallbackAlbedo,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: 0xe8dcc6,
+          map: floorMicro.fallbackAlbedo,
+          bumpMap: isSoftwareVisuals ? null : floorMicro.bump,
+          bumpScale: 0.018,
+          roughness: 0.56,
+          metalness: 0.05,
+          emissive: new THREE.Color(0x5c4c38),
+          emissiveIntensity: 0.38,
         })
   );
   const moltenGoldRimMat = trackMat(
@@ -1178,88 +1225,293 @@ export function mountSubjectChamberWebglStage(
       color: 0xf3c979,
       roughness: 0.22,
       metalness: 0.86,
-      emissive: new THREE.Color(0xd97706),
-      emissiveIntensity: 0.52,
+      emissive: new THREE.Color(0xb86e14),
+      emissiveIntensity: 0.44,
     })
   );
 
-  // Left & Right Sculpted Octagonal Stone Jamb Columns (`x = ±2.05m`, matching obstacle collision!)
+  // Exact two-centered Gothic pointed lancet arch curve helper
+  const sampleGothicArchCurve = (
+    halfW: number,
+    springY: number,
+    apexY: number,
+    stepsPerHalf: number
+  ): THREE.Vector2[] => {
+    const rise = apexY - springY;
+    const centerOff = (rise * rise - halfW * halfW) / (2 * halfW);
+    const radius = halfW + centerOff;
+    const maxAng = Math.atan2(rise, centerOff);
+    const pts: THREE.Vector2[] = [];
+    // Left half: (-halfW, springY) -> (0, apexY)
+    for (let i = 0; i <= stepsPerHalf; i++) {
+      const a = (i / stepsPerHalf) * maxAng;
+      pts.push(new THREE.Vector2(centerOff - Math.cos(a) * radius, springY + Math.sin(a) * radius));
+    }
+    // Right half: (0, apexY) -> (+halfW, springY)
+    for (let i = 1; i <= stepsPerHalf; i++) {
+      const a = ((stepsPerHalf - i) / stepsPerHalf) * maxAng;
+      pts.push(new THREE.Vector2(-centerOff + Math.cos(a) * radius, springY + Math.sin(a) * radius));
+    }
+    return pts;
+  };
+
+  const portalHalfW = 1.32;
+  const portalSpringY = 3.12;
+  const portalApexY = 4.94;
+  const portalEaveY = 5.18;
+  const portalGableApexY = 6.76;
+  const portalOuterHalfW = 2.54;
+  const innerArchPts = sampleGothicArchCurve(portalHalfW, portalSpringY, portalApexY, 14);
+  const outerArchPts = sampleGothicArchCurve(portalHalfW + 0.24, portalSpringY, portalApexY + 0.26, 14);
+
+  // 1. Clustered High-Gothic Jamb Piers (`x = ±2.05m`, aligned cleanly with obstacle collision!)
+  const pierPlinthLowerGeo = trackGeo(new THREE.BoxGeometry(1.36, 0.24, 1.38));
+  const pierPlinthUpperGeo = trackGeo(new THREE.BoxGeometry(1.18, 0.24, 1.2));
+  const pierCoreGeo = trackGeo(new THREE.CylinderGeometry(0.46, 0.5, 4.34, 8));
+  const colonnetteGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.115, 4.34, 10));
+  const annuletGeo = trackGeo(new THREE.TorusGeometry(0.14, 0.032, 8, 16));
+  const pierNeckRingGeo = trackGeo(new THREE.TorusGeometry(0.54, 0.055, 8, 24));
+  const pierCapLowerGeo = trackGeo(new THREE.BoxGeometry(1.16, 0.18, 1.18));
+  const pierCapUpperGeo = trackGeo(new THREE.BoxGeometry(1.34, 0.22, 1.34));
+  const turretBaseGeo = trackGeo(new THREE.BoxGeometry(0.68, 0.66, 0.68));
+  const turretCollarGeo = trackGeo(new THREE.BoxGeometry(0.76, 0.1, 0.76));
+  const turretSpireGeo = trackGeo(new THREE.CylinderGeometry(0.03, 0.27, 1.16, 8));
+  const turretBudGeo = trackGeo(new THREE.SphereGeometry(0.075, 10, 8));
+
   for (const side of [-1, 1]) {
     const jx = side * CHAMBER_PORTAL_JAMB_OFFSET_X_M;
-    const plinth = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.26, 0.42, 1.32)),
-      ashlarWallMat
-    );
-    plinth.position.set(jx, 0.21, 0);
+    const pier = new THREE.Group();
+    pier.position.set(jx, 0, 0);
 
-    const shaft = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.54, 0.58, 4.45, 8)),
-      ashlarWallMat
-    );
-    shaft.position.set(jx, 2.62, 0);
-    shaft.rotation.y = Math.PI / 8;
-    shaft.castShadow = !isSoftwareVisuals;
-    shaft.receiveShadow = !isSoftwareVisuals;
+    const pLow = new THREE.Mesh(pierPlinthLowerGeo, ashlarWallMat);
+    pLow.position.y = 0.12;
+    const pHigh = new THREE.Mesh(pierPlinthUpperGeo, portalTrimStoneMat);
+    pHigh.position.y = 0.36;
 
-    const capital = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.24, 0.36, 1.24)),
-      ashlarWallMat
-    );
-    capital.position.set(jx, 4.98, 0);
+    const core = new THREE.Mesh(pierCoreGeo, ashlarWallMat);
+    core.position.y = 2.65;
+    core.rotation.y = Math.PI / 8;
+    core.castShadow = !isSoftwareVisuals;
+    core.receiveShadow = !isSoftwareVisuals;
 
-    const pinnacle = new THREE.Mesh(
-      trackGeo(new THREE.ConeGeometry(0.46, 1.05, 4)),
-      ashlarWallMat
-    );
-    pinnacle.position.set(jx, 6.28, 0);
-    pinnacle.rotation.y = Math.PI * 0.25;
+    const baseRing = new THREE.Mesh(pierNeckRingGeo, moltenGoldRimMat);
+    baseRing.rotation.x = Math.PI * 0.5;
+    baseRing.position.y = 0.5;
 
-    returnArchGroup.add(plinth, shaft, capital, pinnacle);
+    const midRing = new THREE.Mesh(pierNeckRingGeo, moltenGoldRimMat);
+    midRing.rotation.x = Math.PI * 0.5;
+    midRing.position.y = 2.65;
+
+    // 4 slender attached Gothic colonnette nook-shafts around each pier
+    for (const [cx, cz] of [
+      [-0.36, -0.36],
+      [0.36, -0.36],
+      [-0.36, 0.36],
+      [0.36, 0.36],
+    ]) {
+      const col = new THREE.Mesh(colonnetteGeo, portalTrimStoneMat);
+      col.position.set(cx, 2.65, cz);
+      const ann = new THREE.Mesh(annuletGeo, moltenGoldRimMat);
+      ann.rotation.x = Math.PI * 0.5;
+      ann.position.set(cx, 2.65, cz);
+      pier.add(col, ann);
+    }
+
+    const capLow = new THREE.Mesh(pierCapLowerGeo, portalTrimStoneMat);
+    capLow.position.y = 4.91;
+    const capHigh = new THREE.Mesh(pierCapUpperGeo, ashlarWallMat);
+    capHigh.position.y = 5.11;
+
+    // Square-aligned corner turret pinnacle seated squarely atop the pier capital (zero diagonal twist!)
+    const turret = new THREE.Mesh(turretBaseGeo, ashlarWallMat);
+    turret.position.set(side * 0.14, 5.55, 0);
+    const tCollar = new THREE.Mesh(turretCollarGeo, moltenGoldRimMat);
+    tCollar.position.set(side * 0.14, 5.9, 0);
+    const spire = new THREE.Mesh(turretSpireGeo, portalTrimStoneMat);
+    spire.position.set(side * 0.14, 6.52, 0);
+    spire.rotation.y = Math.PI / 8;
+    const bud = new THREE.Mesh(turretBudGeo, moltenGoldRimMat);
+    bud.position.set(side * 0.14, 7.12, 0);
+
+    pier.add(pLow, pHigh, core, baseRing, midRing, capLow, capHigh, turret, tCollar, spire, bud);
+    returnArchGroup.add(pier);
   }
 
-  // Two-sided Gothic Arch Header & Pointed Gable Crown (`y = 4.88..6.55m`)
-  const archLintel = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(5.28, 0.72, 1.16)),
-    ashlarWallMat
-  );
-  archLintel.position.set(0, 5.26, 0);
+  // 2. True Two-Sided Extruded Gothic Pointed-Arch Head & Triangular Gable Pediment
+  const archFacadeShape = new THREE.Shape();
+  archFacadeShape.moveTo(-portalHalfW, portalSpringY);
+  archFacadeShape.lineTo(-portalOuterHalfW, portalSpringY);
+  archFacadeShape.lineTo(-portalOuterHalfW, portalEaveY);
+  archFacadeShape.lineTo(0, portalGableApexY);
+  archFacadeShape.lineTo(portalOuterHalfW, portalEaveY);
+  archFacadeShape.lineTo(portalOuterHalfW, portalSpringY);
+  archFacadeShape.lineTo(portalHalfW, portalSpringY);
+  for (let i = innerArchPts.length - 2; i >= 0; i--) {
+    archFacadeShape.lineTo(innerArchPts[i].x, innerArchPts[i].y);
+  }
+  archFacadeShape.closePath();
 
-  const archGable = new THREE.Mesh(
-    trackGeo(new THREE.ConeGeometry(2.15, 1.32, 4)),
-    ashlarWallMat
+  const archFacadeGeo = trackGeo(
+    new THREE.ExtrudeGeometry(archFacadeShape, {
+      depth: 0.94,
+      bevelEnabled: true,
+      bevelThickness: 0.04,
+      bevelSize: 0.035,
+      bevelSegments: 2,
+    })
   );
-  archGable.position.set(0, 6.18, 0);
-  archGable.rotation.y = Math.PI * 0.25;
-  archGable.scale.set(1.18, 1.0, 0.38);
+  archFacadeGeo.translate(0, 0, -0.47);
+  const archFacadeMesh = new THREE.Mesh(archFacadeGeo, ashlarWallMat);
+  archFacadeMesh.castShadow = !isSoftwareVisuals;
+  archFacadeMesh.receiveShadow = !isSoftwareVisuals;
+  returnArchGroup.add(archFacadeMesh);
 
-  const crownFinial = new THREE.Mesh(
-    trackGeo(new THREE.OctahedronGeometry(0.24, 0)),
+  // Horizontal carved cornice eave band tying the gable cleanly into both pier capitals
+  const eaveCornice = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(portalOuterHalfW * 2 + 0.3, 0.16, 1.24)),
+    portalTrimStoneMat
+  );
+  eaveCornice.position.set(0, portalEaveY, 0);
+  returnArchGroup.add(eaveCornice);
+
+  // Sloped raking stone & gold gable coping beams meeting tightly at `(0, portalGableApexY, 0)`
+  const gableDx = portalOuterHalfW + 0.12;
+  const gableDy = portalGableApexY - portalEaveY;
+  const gableSlopeLen = Math.hypot(gableDx, gableDy) + 0.14;
+  const gableSlopeAng = Math.atan2(gableDy, gableDx);
+  const gableCopingGeo = trackGeo(new THREE.BoxGeometry(gableSlopeLen, 0.18, 1.22));
+  const gableGoldTrimGeo = trackGeo(new THREE.BoxGeometry(gableSlopeLen - 0.08, 0.055, 1.12));
+  for (const side of [-1, 1]) {
+    const midX = side * (gableDx * 0.5);
+    const midY = portalEaveY + gableDy * 0.5 + 0.06;
+    const coping = new THREE.Mesh(gableCopingGeo, portalTrimStoneMat);
+    coping.position.set(midX, midY, 0);
+    coping.rotation.z = -side * gableSlopeAng;
+    const gTrim = new THREE.Mesh(gableGoldTrimGeo, moltenGoldRimMat);
+    gTrim.position.set(midX, midY - 0.1, 0);
+    gTrim.rotation.z = -side * gableSlopeAng;
+    returnArchGroup.add(coping, gTrim);
+  }
+
+  // 3. Seated Sculpted Gothic Gable Apex Pedestal & Fleuron Finial (ZERO floating gap!)
+  const apexPedestal = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.46, 0.36, 0.56)),
+    portalTrimStoneMat
+  );
+  apexPedestal.position.set(0, portalGableApexY + 0.06, 0);
+
+  const finialProfile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.22, 0.0),
+    new THREE.Vector2(0.18, 0.12),
+    new THREE.Vector2(0.11, 0.24),
+    new THREE.Vector2(0.2, 0.42),
+    new THREE.Vector2(0.13, 0.54),
+    new THREE.Vector2(0.17, 0.68),
+    new THREE.Vector2(0.07, 0.92),
+    new THREE.Vector2(0.0, 1.08),
+  ];
+  const apexFinial = new THREE.Mesh(
+    trackGeo(new THREE.LatheGeometry(finialProfile, 8)),
+    portalTrimStoneMat
+  );
+  apexFinial.position.set(0, portalGableApexY + 0.22, 0);
+  apexFinial.rotation.y = Math.PI / 8;
+
+  const apexFinialCollar = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.16, 0.032, 8, 16)),
     moltenGoldRimMat
   );
-  crownFinial.position.set(0, 6.95, 0);
+  apexFinialCollar.rotation.x = Math.PI * 0.5;
+  apexFinialCollar.position.set(0, portalGableApexY + 0.46, 0);
+  returnArchGroup.add(apexPedestal, apexFinial, apexFinialCollar);
 
-  // Two-sided Flush Threshold Stone Slab (`y = 0.035m`)
-  const thresholdStep = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(3.8, 0.07, 1.44)),
-    ashlarWallMat
+  // 4. Swept 3D Molded Pointed Archivolts (Brushed Gold Inner + Carved Stone Hood-Molding) +
+  //    Gable Rose Medallion on BOTH Front (`-Z`) and Rear (`+Z`) Faces!
+  const buildArchMoldCurve = (pts: THREE.Vector2[], baseY: number) =>
+    new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(pts[0].x, baseY, 0),
+        new THREE.Vector3(pts[0].x, (baseY + pts[0].y) * 0.5, 0),
+        ...pts.map((p) => new THREE.Vector3(p.x, p.y, 0)),
+        new THREE.Vector3(pts[pts.length - 1].x, (baseY + pts[pts.length - 1].y) * 0.5, 0),
+        new THREE.Vector3(pts[pts.length - 1].x, baseY, 0),
+      ],
+      false,
+      'centripetal',
+      0.15
+    );
+  const goldArchMoldGeo = trackGeo(
+    new THREE.TubeGeometry(buildArchMoldCurve(innerArchPts, 0.04), 48, 0.072, 8, false)
   );
-  thresholdStep.position.set(0, 0.035, 0);
-  returnArchGroup.add(archLintel, archGable, crownFinial, thresholdStep);
+  const stoneHoodMoldGeo = trackGeo(
+    new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3(
+        outerArchPts.map((p) => new THREE.Vector3(p.x, p.y, 0)),
+        false,
+        'centripetal',
+        0.15
+      ),
+      32,
+      0.095,
+      8,
+      false
+    )
+  );
+  const roseOuterRingGeo = trackGeo(new THREE.TorusGeometry(0.38, 0.042, 8, 24));
+  const roseInnerRingGeo = trackGeo(new THREE.TorusGeometry(0.18, 0.028, 8, 18));
+  const roseSpokeGeo = trackGeo(new THREE.BoxGeometry(0.72, 0.032, 0.04));
 
-  // Brushed-Gold Inner Doorway Trim on BOTH Front (`-Z`) and Rear (`+Z`) Faces!
-  const goldPostGeo = trackGeo(new THREE.BoxGeometry(0.14, 4.86, 0.16));
-  const goldLintelGeo = trackGeo(new THREE.BoxGeometry(2.86, 0.16, 0.16));
-  for (const zFace of [-0.46, 0.46]) {
-    const lPost = new THREE.Mesh(goldPostGeo, moltenGoldRimMat);
-    lPost.position.set(-1.36, 2.45, zFace);
-    const rPost = new THREE.Mesh(goldPostGeo, moltenGoldRimMat);
-    rPost.position.set(1.36, 2.45, zFace);
-    const tBar = new THREE.Mesh(goldLintelGeo, moltenGoldRimMat);
-    tBar.position.set(0, 4.9, zFace);
-    returnArchGroup.add(lPost, rPost, tBar);
+  for (const zSign of [-1, 1]) {
+    const goldMold = new THREE.Mesh(goldArchMoldGeo, moltenGoldRimMat);
+    goldMold.position.z = zSign * 0.49;
+
+    const stoneHood = new THREE.Mesh(stoneHoodMoldGeo, portalTrimStoneMat);
+    stoneHood.position.z = zSign * 0.51;
+
+    // Carved gold & stone Gothic rosette medallion centered in the triangular gable field
+    const rosette = new THREE.Group();
+    rosette.position.set(0, 5.76, zSign * 0.52);
+    rosette.add(
+      new THREE.Mesh(roseOuterRingGeo, moltenGoldRimMat),
+      new THREE.Mesh(roseInnerRingGeo, portalTrimStoneMat)
+    );
+    for (let s = 0; s < 4; s++) {
+      const sp = new THREE.Mesh(roseSpokeGeo, moltenGoldRimMat);
+      sp.rotation.z = (s * Math.PI) / 4;
+      rosette.add(sp);
+    }
+
+    returnArchGroup.add(goldMold, stoneHood, rosette);
   }
 
-  // Double-sided Great Hall Shimmering Portal Veil inside the Freestanding Doorway (`z = 0`)
+  // 5. Low Flush Chamfered Stone Threshold Slab (`y = 0.02m`)
+  const thresholdStep = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(3.4, 0.04, 1.38)),
+    portalTrimStoneMat
+  );
+  thresholdStep.position.set(0, 0.02, 0);
+  returnArchGroup.add(thresholdStep);
+
+  // 6. Double-Sided Pointed-Arch Shimmering Great Hall Portal Veil inside the Gothic Opening (`z = 0`)
+  const portalVeilShape = new THREE.Shape();
+  portalVeilShape.moveTo(-portalHalfW, 0.04);
+  for (const pt of innerArchPts) {
+    portalVeilShape.lineTo(pt.x, pt.y);
+  }
+  portalVeilShape.lineTo(portalHalfW, 0.04);
+  portalVeilShape.closePath();
+
+  const portalVeilGeo = trackGeo(new THREE.ShapeGeometry(portalVeilShape, 18));
+  const veilUv = portalVeilGeo.attributes.uv;
+  const veilHeight = portalApexY - 0.04;
+  for (let i = 0; i < veilUv.count; i++) {
+    const ux = (veilUv.getX(i) + portalHalfW) / (portalHalfW * 2);
+    const uy = (veilUv.getY(i) - 0.04) / veilHeight;
+    veilUv.setXY(i, Math.max(0, Math.min(1, ux)), Math.max(0, Math.min(1, uy)));
+  }
+  veilUv.needsUpdate = true;
+
   const returnVistaTex = trackTex(createReturnGreatHallVistaTexture(maxAniso));
   const returnVistaMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -1269,11 +1521,8 @@ export function mountSubjectChamberWebglStage(
       opacity: 0.92,
     })
   );
-  const returnVistaPlane = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(2.62, 4.78)),
-    returnVistaMat
-  );
-  returnVistaPlane.position.set(0, 2.45, 0);
+  const returnVistaPlane = new THREE.Mesh(portalVeilGeo, returnVistaMat);
+  returnVistaPlane.position.set(0, 0, 0);
   returnVistaPlane.userData.dynamic = true;
   returnArchGroup.add(returnVistaPlane);
 
@@ -2563,6 +2812,37 @@ export function mountSubjectChamberWebglStage(
           relTargetZ + 0.15
         );
         gs.mat.opacity = 0.2;
+      }
+    }
+
+    // Camera-tracked infinity skybox: keeps distant mountains/crystals/waterfalls crisp at horizon
+    // distance from every inch of the 70m arena (eliminates perimeter wall blur & horizon shift!)
+    domeSphere.position.set(camera.position.x, camera.position.y + 1.8, camera.position.z);
+
+    // Subtle live electric crackling cadence on Electrical Engineering Wardenclyffe Tesla coil arcs
+    if (eeLightningArcs.length > 0) {
+      const t = navState.timeSec;
+      for (let i = 0; i < eeLightningArcs.length; i++) {
+        const arc = eeLightningArcs[i];
+        if (options.reducedMotion) {
+          arc.group.visible = arc.slot !== 2;
+          arc.group.scale.setScalar(1);
+          continue;
+        }
+        // Deterministic multi-harmonic high-voltage spark pulse (`~72%` duty cycle with rapid jitter)
+        const wave =
+          Math.sin(t * 7.8 + arc.phase) +
+          0.55 * Math.sin(t * 19.3 + arc.phase * 2.1) +
+          0.35 * Math.cos(t * 31.7 + arc.slot * 1.9);
+        const active = wave > -0.45;
+        arc.group.visible = active;
+        if (active) {
+          const pulse = 0.88 + 0.18 * Math.max(0, Math.min(1, (wave + 0.45) / 2.2));
+          arc.group.scale.set(pulse, 0.92 + 0.14 * pulse, pulse);
+          // Occasional discrete angular snap around the breakout electrode
+          const snapStep = Math.floor(t * 6.5 + arc.phase) % 3;
+          arc.group.rotation.y = arc.baseYaw + (snapStep - 1) * 0.09;
+        }
       }
     }
 

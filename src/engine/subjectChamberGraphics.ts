@@ -55,6 +55,181 @@ function createSeededRng(seedInput: number): () => number {
 }
 
 /**
+ * Merges multiple transformed static BufferGeometries (`position`, `normal`, `uv`) into one
+ * non-indexed BufferGeometry so multi-part instanced props (like anchored brass post lanterns)
+ * render in a single instanced draw call.
+ */
+function mergeSimpleStaticGeometries(
+  parts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }>
+): THREE.BufferGeometry {
+  const expanded = parts.map(({ geo, matrix }) => {
+    const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+    return { nonIdx, ownsNonIdx: nonIdx !== geo, srcGeo: geo, matrix };
+  });
+
+  let totalVerts = 0;
+  for (const e of expanded) {
+    totalVerts += e.nonIdx.attributes.position.count;
+  }
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const normalMat = new THREE.Matrix3();
+  const v = new THREE.Vector3();
+
+  let offset = 0;
+  for (const { nonIdx, ownsNonIdx, srcGeo, matrix } of expanded) {
+    normalMat.getNormalMatrix(matrix);
+    const posAttr = nonIdx.attributes.position;
+    const normAttr = nonIdx.attributes.normal;
+    const uvAttr = nonIdx.attributes.uv;
+    const count = posAttr.count;
+    for (let i = 0; i < count; i++) {
+      const d3 = (offset + i) * 3;
+      const d2 = (offset + i) * 2;
+      v.fromBufferAttribute(posAttr, i).applyMatrix4(matrix);
+      positions[d3] = v.x;
+      positions[d3 + 1] = v.y;
+      positions[d3 + 2] = v.z;
+
+      if (normAttr) {
+        v.fromBufferAttribute(normAttr, i).applyMatrix3(normalMat).normalize();
+      } else {
+        v.set(0, 1, 0);
+      }
+      normals[d3] = v.x;
+      normals[d3 + 1] = v.y;
+      normals[d3 + 2] = v.z;
+
+      uvs[d2] = uvAttr ? uvAttr.getX(i) : 0;
+      uvs[d2 + 1] = uvAttr ? uvAttr.getY(i) : 0;
+    }
+    offset += count;
+    if (ownsNonIdx) nonIdx.dispose();
+    srcGeo.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/**
+ * Builds razor-sharp, angular multi-branch 3D fractal lightning discharge meshes (incandescent
+ * white-hot core + wider electric plasma corona halo) from `generateFractalLightningBolt`
+ * segments with deterministic 3D depth zig-zags — replacing smooth plastic "bug antennae" tubes!
+ */
+function createFractalLightning3DGeometries(opts: {
+  seed: number;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  subdivisions?: number;
+  zSpread?: number;
+}): { coreGeo: THREE.BufferGeometry; haloGeo: THREE.BufferGeometry } {
+  const { seed, startX, startY, endX, endY, subdivisions = 4, zSpread = 0.28 } = opts;
+  const segments = generateFractalLightningBolt(seed, startX, startY, endX, endY, subdivisions);
+
+  // Deterministic Z displacement keyed cleanly by quantized `(x, y)` so branching forks share exact 3D joints!
+  const zCache = new Map<string, number>();
+  const zRand = createSeededRng(seed ^ 0x5f3759df);
+  const startKey = `${Math.round(startX * 1000)}:${Math.round(startY * 1000)}`;
+  zCache.set(startKey, 0);
+  const getZ = (x: number, y: number): number => {
+    const k = `${Math.round(x * 1000)}:${Math.round(y * 1000)}`;
+    const existing = zCache.get(k);
+    if (existing !== undefined) return existing;
+    const distFromOrigin = Math.hypot(x - startX, y - startY);
+    const totalLen = Math.max(0.01, Math.hypot(endX - startX, endY - startY));
+    const amp = Math.min(1, distFromOrigin / totalLen) * zSpread;
+    const val = (zRand() - 0.5) * 2 * amp;
+    zCache.set(k, val);
+    return val;
+  };
+
+  const buildShell = (coreRadiusMul: number): THREE.BufferGeometry => {
+    const sides = 5;
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const p0 = new THREE.Vector3();
+    const p1 = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    const uAxis = new THREE.Vector3();
+    const vAxis = new THREE.Vector3();
+    const fallback = new THREE.Vector3();
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const d = new THREE.Vector3();
+    const n0 = new THREE.Vector3();
+    const n1 = new THREE.Vector3();
+
+    for (const seg of segments) {
+      p0.set(seg.x0, seg.y0, getZ(seg.x0, seg.y0));
+      p1.set(seg.x1, seg.y1, getZ(seg.x1, seg.y1));
+      dir.subVectors(p1, p0);
+      const len = dir.length();
+      if (len < 1e-4) continue;
+      dir.divideScalar(len);
+
+      const baseR =
+        seg.generation === 0 ? 0.016 : seg.generation === 1 ? 0.0095 : 0.0055;
+      const r0 = baseR * coreRadiusMul;
+      const r1 = r0 * 0.88;
+      // Extend endpoints slightly along `dir` so sharp kink joints overlap watertight with zero gaps
+      p0.addScaledVector(dir, -r0 * 0.45);
+      p1.addScaledVector(dir, r1 * 0.45);
+
+      fallback.set(Math.abs(dir.y) > 0.9 ? 1 : 0, Math.abs(dir.y) > 0.9 ? 0 : 1, 0);
+      uAxis.crossVectors(dir, fallback).normalize();
+      vAxis.crossVectors(dir, uAxis).normalize();
+
+      for (let s = 0; s < sides; s++) {
+        const t0 = (s / sides) * Math.PI * 2;
+        const t1 = ((s + 1) / sides) * Math.PI * 2;
+        const c0 = Math.cos(t0);
+        const s0 = Math.sin(t0);
+        const c1 = Math.cos(t1);
+        const s1 = Math.sin(t1);
+
+        n0.set(0, 0, 0).addScaledVector(uAxis, c0).addScaledVector(vAxis, s0);
+        n1.set(0, 0, 0).addScaledVector(uAxis, c1).addScaledVector(vAxis, s1);
+
+        a.copy(p0).addScaledVector(n0, r0);
+        b.copy(p0).addScaledVector(n1, r0);
+        c.copy(p1).addScaledVector(n1, r1);
+        d.copy(p1).addScaledVector(n0, r1);
+
+        positions.push(
+          a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z,
+          a.x, a.y, a.z, c.x, c.y, c.z, d.x, d.y, d.z
+        );
+        normals.push(
+          n0.x, n0.y, n0.z, n1.x, n1.y, n1.z, n1.x, n1.y, n1.z,
+          n0.x, n0.y, n0.z, n1.x, n1.y, n1.z, n0.x, n0.y, n0.z
+        );
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.computeBoundingSphere();
+    return geo;
+  };
+
+  return {
+    coreGeo: buildShell(1.0),
+    haloGeo: buildShell(3.1),
+  };
+}
+
+/**
  * Paints cinematic, high-depth domain artwork onto the Computer Science (`cs`) and Mathematics (`math`)
  * portal vista canvases in the Great Hall (replacing the flat 2D cyan wireframe spiderweb grid!).
  */
@@ -1159,15 +1334,59 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
   const bollardCount = 32;
   const bollardInst = new THREE.InstancedMesh(bollardGeo, carvedLimestoneMat, bollardCount);
 
-  const lanternOrbGeo = trackGeo(new THREE.OctahedronGeometry(0.19, 1));
-  const lanternCageGeo = trackGeo(new THREE.TorusGeometry(0.25, 0.025, 8, 18));
+  // 16 Anchored Antique-Brass Observatory Post Lanterns seated squarely on alternating bollard caps (`y = 1.56m`, ZERO floating gap!)
+  const lanternParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  const lanternBaseCup = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.0, -0.02),
+      new THREE.Vector2(0.26, -0.02),
+      new THREE.Vector2(0.24, 0.05),
+      new THREE.Vector2(0.14, 0.11),
+      new THREE.Vector2(0.16, 0.17),
+      new THREE.Vector2(0.23, 0.22),
+      new THREE.Vector2(0.18, 0.24),
+      new THREE.Vector2(0.0, 0.24),
+    ],
+    12
+  );
+  lanternParts.push({ geo: lanternBaseCup, matrix: new THREE.Matrix4() });
+
+  const lanternHood = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.21, 0.56),
+      new THREE.Vector2(0.26, 0.59),
+      new THREE.Vector2(0.22, 0.66),
+      new THREE.Vector2(0.11, 0.74),
+      new THREE.Vector2(0.045, 0.78),
+      new THREE.Vector2(0.065, 0.82),
+      new THREE.Vector2(0.0, 0.9),
+    ],
+    8
+  );
+  lanternParts.push({ geo: lanternHood, matrix: new THREE.Matrix4() });
+
+  // 4 slender cast-brass corner mullions framing the amber lantern glass
+  for (let m = 0; m < 4; m++) {
+    const ma = (m / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const barGeo = new THREE.CylinderGeometry(0.016, 0.018, 0.36, 6);
+    const barMat = new THREE.Matrix4().makeTranslation(
+      Math.cos(ma) * 0.175,
+      0.4,
+      Math.sin(ma) * 0.175
+    );
+    lanternParts.push({ geo: barGeo, matrix: barMat });
+  }
+  const lanternFrameGeo = trackGeo(mergeSimpleStaticGeometries(lanternParts));
+  const lanternGlassGeo = trackGeo(new THREE.CylinderGeometry(0.155, 0.125, 0.33, 6));
+  lanternGlassGeo.translate(0, 0.4, 0);
+
   const lanternCount = 16;
-  const lanternOrbInst = new THREE.InstancedMesh(lanternOrbGeo, warmBeaconMat, lanternCount);
-  const lanternCageInst = new THREE.InstancedMesh(
-    lanternCageGeo,
+  const lanternFrameInst = new THREE.InstancedMesh(
+    lanternFrameGeo,
     gildedBrassVaultMat,
     lanternCount
   );
+  const lanternGlassInst = new THREE.InstancedMesh(lanternGlassGeo, warmBeaconMat, lanternCount);
 
   let lanternIdx = 0;
   for (let i = 0; i < bollardCount; i++) {
@@ -1181,18 +1400,19 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
     bollardInst.setMatrixAt(i, _instDummy.matrix);
 
     if (i % 2 === 0 && lanternIdx < lanternCount) {
-      _instDummy.position.set(bx, 1.82, bz);
+      // Bollard top cap sits at `y = 0.32 + 1.24 = 1.56m`; seating lantern base at `1.56m` embeds `-0.02m` flush!
+      _instDummy.position.set(bx, 1.56, bz);
       _instDummy.rotation.set(0, -a, 0);
       _instDummy.updateMatrix();
-      lanternOrbInst.setMatrixAt(lanternIdx, _instDummy.matrix);
-      lanternCageInst.setMatrixAt(lanternIdx, _instDummy.matrix);
+      lanternFrameInst.setMatrixAt(lanternIdx, _instDummy.matrix);
+      lanternGlassInst.setMatrixAt(lanternIdx, _instDummy.matrix);
       lanternIdx++;
     }
   }
   bollardInst.computeBoundingSphere();
-  lanternOrbInst.computeBoundingSphere();
-  lanternCageInst.computeBoundingSphere();
-  root.add(bollardInst, lanternOrbInst, lanternCageInst);
+  lanternFrameInst.computeBoundingSphere();
+  lanternGlassInst.computeBoundingSphere();
+  root.add(bollardInst, lanternFrameInst, lanternGlassInst);
 
   // ============================================================================
   // B. 8 TALL SCULPTED PERIMETER VAULT BUTTRESS PIERS & 8 SWEEPING 3D DOME RIBS
@@ -1243,23 +1463,6 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
   );
   const pierFinialSpireGeo = trackGeo(new THREE.ConeGeometry(0.62, 2.35, 8));
   const bossMedallionGeo = trackGeo(new THREE.OctahedronGeometry(0.58, 0));
-
-  // Optional domain-specific 3D vault ceiling geometry (EE 3D plasma arcs)
-  let eeVaultArcGeo: THREE.BufferGeometry | null = null;
-  if (subjectId === 'ee') {
-    const hiPt = sampleObservatoryVaultRibPoint(0, 0.76);
-    const hiR = Math.abs(hiPt.z - OBSERVATORY_VAULT_CENTER_Z_M);
-    const ocR = OBSERVATORY_VAULT_OCULUS_RADIUS_M;
-    const arcPts = [
-      new THREE.Vector3(0, hiPt.y - 0.1, -hiR),
-      new THREE.Vector3(0.85, (hiPt.y + OBSERVATORY_VAULT_ZENITH_HEIGHT_M) * 0.5 + 0.4, -(hiR * 0.66 + ocR * 0.34)),
-      new THREE.Vector3(-0.7, (hiPt.y + OBSERVATORY_VAULT_ZENITH_HEIGHT_M) * 0.5 - 0.3, -(hiR * 0.35 + ocR * 0.65)),
-      new THREE.Vector3(0, OBSERVATORY_VAULT_ZENITH_HEIGHT_M - 0.15, -ocR),
-    ];
-    eeVaultArcGeo = trackGeo(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arcPts), 14, 0.085, 6, false)
-    );
-  }
 
   const shadowTex = trackTex(createRadialContactShadowTexture());
   const shadowMat = trackMat(
@@ -1317,12 +1520,6 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
     hiBoss.position.set(0, hiPt.y, hiPt.z - OBSERVATORY_VAULT_CENTER_Z_M);
 
     bay.add(shadow, plinth, shaft, midPierCollar, capital, pinnacle, midBoss, hiBoss);
-
-    // Electrical Engineering: Real 3D Luminous Plasma Arcs jumping from upper purlin bosses to the zenith oculus!
-    if (subjectId === 'ee' && eeVaultArcGeo && idx % 2 === 0) {
-      const plasmaArc = new THREE.Mesh(eeVaultArcGeo, accentCelestialMat);
-      bay.add(plasmaArc);
-    }
 
     vaultGroup.add(bay);
   }
@@ -2819,115 +3016,340 @@ function buildSubjectMonumentBuilder(ctx: {
     }
 
     case 'ee': {
-      // HIGH-VOLTAGE WARDENCLYFFE TESLA RESONATOR & MULTI-SHED INSULATOR TOWER (18 parts)
-      const porcelainMat = trackMat(
+      // MUSEUM-GRADE WARDENCLYFFE HIGH-VOLTAGE TESLA RESONATOR & FORKED PLASMA DISCHARGE TOWER
+      const glazedPorcelainMat = trackMat(
+        isSoftwareGl
+          ? new THREE.MeshStandardMaterial({
+              color: 0xd8e4ef,
+              roughness: 0.18,
+              metalness: 0.1,
+            })
+          : new THREE.MeshPhysicalMaterial({
+              color: 0xdce7f2,
+              roughness: 0.16,
+              metalness: 0.04,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.06,
+              ior: 1.54,
+            })
+      );
+      const eboniteMat = trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0xdbeafe,
-          roughness: 0.16,
-          metalness: 0.12,
+          color: 0x1e2430,
+          roughness: 0.42,
+          metalness: 0.22,
         })
       );
       const copperMat = trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0xd97742,
-          roughness: 0.24,
-          metalness: 0.88,
+          color: 0xdc7a42,
+          roughness: 0.2,
+          metalness: 0.9,
+          emissive: new THREE.Color(0x522108),
+          emissiveIntensity: 0.22,
         })
       );
       const chromeToroidMat = trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0xe2e8f0,
-          roughness: 0.16,
-          metalness: 0.92,
+          color: 0xe6edf5,
+          roughness: 0.12,
+          metalness: 0.94,
+          emissive: new THREE.Color(0x1f2b42),
+          emissiveIntensity: 0.18,
+        })
+      );
+      const lightningCoreMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xf8fafc,
+          toneMapped: false,
+        })
+      );
+      const lightningHaloMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x7c8cf8,
+          transparent: true,
+          opacity: 0.44,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
+        })
+      );
+      const coronaTipGlowMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xc4b5fd,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
         })
       );
 
-      // Multi-shed high-voltage porcelain stand-off insulator (`LatheGeometry`)
-      const shedPts: THREE.Vector2[] = [new THREE.Vector2(0, 0), new THREE.Vector2(0.28, 0)];
-      for (let s = 0; s < 5; s++) {
-        const y0 = s * 0.36;
+      // 1. Octagonal Ebonite Capacitor Deck seated cleanly inside the plinth brass collar (`y = 1.12m`)
+      const capDeckGeo = trackGeo(new THREE.CylinderGeometry(1.54, 1.58, 0.12, 8));
+
+      // 2. Smooth Curved Multi-Bell Glazed Ceramic High-Voltage Porcelain Stand-Off Insulator
+      //    True rounded petticoat skirts (replaces jagged low-poly white sawtooth zigzag!)
+      const shedPts: THREE.Vector2[] = [
+        new THREE.Vector2(0.0, 0.0),
+        new THREE.Vector2(0.18, 0.0),
+        new THREE.Vector2(0.15, 0.06),
+      ];
+      const shedCount = 5;
+      for (let s = 0; s < shedCount; s++) {
+        const y0 = 0.06 + s * 0.31;
         shedPts.push(
-          new THREE.Vector2(0.2, y0 + 0.08),
-          new THREE.Vector2(0.36, y0 + 0.2),
-          new THREE.Vector2(0.18, y0 + 0.3)
+          new THREE.Vector2(0.13, y0 + 0.03),
+          new THREE.Vector2(0.18, y0 + 0.08),
+          new THREE.Vector2(0.245, y0 + 0.13),
+          new THREE.Vector2(0.255, y0 + 0.17),
+          new THREE.Vector2(0.21, y0 + 0.22),
+          new THREE.Vector2(0.13, y0 + 0.26)
         );
       }
-      shedPts.push(new THREE.Vector2(0.22, 1.88), new THREE.Vector2(0, 1.88));
-      const bushingGeo = trackGeo(new THREE.LatheGeometry(shedPts, 16));
-
-      const resonatorCoilGeo = trackGeo(new THREE.CylinderGeometry(0.54, 0.64, 3.7, 20));
-      const primaryTurnRings = [1.55, 1.38, 1.22].map((r) =>
-        trackGeo(new THREE.TorusGeometry(r, 0.065, 10, 32))
+      shedPts.push(new THREE.Vector2(0.14, 1.66), new THREE.Vector2(0.0, 1.66));
+      const bushingGeo = trackGeo(new THREE.LatheGeometry(shedPts, 24));
+      const bushingBaseFlangeGeo = trackGeo(new THREE.CylinderGeometry(0.21, 0.25, 0.12, 12));
+      const bushingTopCapGeo = trackGeo(
+        new THREE.LatheGeometry(
+          [
+            new THREE.Vector2(0.0, 0.0),
+            new THREE.Vector2(0.16, 0.0),
+            new THREE.Vector2(0.17, 0.08),
+            new THREE.Vector2(0.11, 0.14),
+            new THREE.Vector2(0.13, 0.21),
+            new THREE.Vector2(0.0, 0.23),
+          ],
+          14
+        )
       );
-      const lowerToroidGeo = trackGeo(new THREE.TorusGeometry(1.06, 0.24, 14, 32));
-      const upperToroidGeo = trackGeo(new THREE.TorusGeometry(1.34, 0.32, 16, 36));
-      const domeCapGeo = trackGeo(
-        new THREE.SphereGeometry(0.66, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55)
-      );
 
+      // 3. True 4-Turn Conical Helical Brushed-Copper Primary Induction Coil + 4 Insulated Standoff Posts
+      const primaryHelixPts: THREE.Vector3[] = [];
+      const primaryTurns = 3.75;
+      const helixSamples = 72;
+      for (let i = 0; i <= helixSamples; i++) {
+        const t = i / helixSamples;
+        const ang = t * primaryTurns * Math.PI * 2;
+        const r = 1.42 - t * 0.36;
+        const y = 1.24 + t * 0.78;
+        primaryHelixPts.push(new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r));
+      }
+      const primaryHelixGeo = trackGeo(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(primaryHelixPts), 84, 0.046, 8, false)
+      );
+      const primaryPostGeo = trackGeo(new THREE.CylinderGeometry(0.048, 0.058, 0.96, 8));
+      const primaryPostCapGeo = trackGeo(new THREE.CylinderGeometry(0.072, 0.072, 0.07, 8));
+
+      // 4. Helically-Wound Copper Secondary Resonator Column + 3D Machined Brass Tap Collars
+      const resonatorCoilGeo = trackGeo(new THREE.CylinderGeometry(0.5, 0.6, 3.68, 24));
+      const tapCollarGeo = trackGeo(new THREE.TorusGeometry(0.57, 0.052, 10, 28));
+      const topTapCollarGeo = trackGeo(new THREE.TorusGeometry(0.53, 0.052, 10, 28));
+
+      // Heavy copper feeder busbar anchored cleanly from the brass bushing terminal cap (`r=1.30, y=2.92`)
+      // straight into the upper resonator brass tap collar (`r=0.54, y=4.34`)!
       const busbarCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(1.48, 2.95, 0),
-        new THREE.Vector3(1.25, 3.6, 0),
-        new THREE.Vector3(0.62, 4.45, 0),
+        new THREE.Vector3(1.3, 2.94, 0),
+        new THREE.Vector3(1.26, 3.45, 0),
+        new THREE.Vector3(0.95, 4.02, 0),
+        new THREE.Vector3(0.53, 4.34, 0),
       ]);
-      const busbarGeo = trackGeo(new THREE.TubeGeometry(busbarCurve, 14, 0.042, 8, false));
+      const busbarGeo = trackGeo(new THREE.TubeGeometry(busbarCurve, 18, 0.036, 8, false));
+      const busbarLugGeo = trackGeo(new THREE.SphereGeometry(0.075, 10, 8));
 
-      const arcCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.95, 5.85, 0),
-        new THREE.Vector3(1.42, 6.45, 0.22),
-        new THREE.Vector3(1.12, 6.95, -0.18),
-        new THREE.Vector3(1.56, 7.45, 0.14),
-      ]);
-      const plasmaArcGeo = trackGeo(new THREE.TubeGeometry(arcCurve, 14, 0.036, 6, false));
+      // 5. Sculpted Wardenclyffe Dual-Toroid Discharge Crown + Neck Struts + Breakout Electrodes + Spire Rod
+      const neckFlangeGeo = trackGeo(
+        new THREE.LatheGeometry(
+          [
+            new THREE.Vector2(0.0, 0.0),
+            new THREE.Vector2(0.56, 0.0),
+            new THREE.Vector2(0.42, 0.24),
+            new THREE.Vector2(0.36, 0.56),
+            new THREE.Vector2(0.58, 0.72),
+            new THREE.Vector2(0.0, 0.72),
+          ],
+          18
+        )
+      );
+      const lowerToroidGeo = trackGeo(new THREE.TorusGeometry(1.04, 0.22, 16, 40));
+      const upperToroidGeo = trackGeo(new THREE.TorusGeometry(1.32, 0.3, 18, 44));
+      const toroidStrutGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.044, 0.62, 8));
+      const crownCupolaGeo = trackGeo(
+        new THREE.LatheGeometry(
+          [
+            new THREE.Vector2(0.0, 0.0),
+            new THREE.Vector2(0.74, 0.0),
+            new THREE.Vector2(0.68, 0.22),
+            new THREE.Vector2(0.52, 0.44),
+            new THREE.Vector2(0.24, 0.58),
+            new THREE.Vector2(0.08, 0.66),
+            new THREE.Vector2(0.045, 1.38),
+            new THREE.Vector2(0.0, 1.54),
+          ],
+          18
+        )
+      );
+      const coronaOrbGeo = trackGeo(new THREE.SphereGeometry(0.11, 12, 10));
+      const electrodeConeGeo = trackGeo(new THREE.ConeGeometry(0.075, 0.34, 10));
+      electrodeConeGeo.rotateZ(-Math.PI * 0.5);
+      const electrodeGlowGeo = trackGeo(new THREE.SphereGeometry(0.09, 10, 8));
+
+      // 6. 3 Distinct Multi-Branch Jagged 3D Fractal Lightning Discharge Variants (ZERO smooth bug antennae!)
+      //    Two erupt dramatically upward/outward from machined side breakout electrodes (`r=1.68, y=5.86`);
+      //    one erupts jaggedly upward from the vertical Wardenclyffe corona finial rod (`r=0, y=7.25`)!
+      const boltVariants = [
+        createFractalLightning3DGeometries({
+          seed: 44109,
+          startX: 1.66,
+          startY: 5.86,
+          endX: 2.32,
+          endY: 7.45,
+          subdivisions: 4,
+          zSpread: 0.34,
+        }),
+        createFractalLightning3DGeometries({
+          seed: 78231,
+          startX: 1.66,
+          startY: 5.86,
+          endX: 2.18,
+          endY: 7.62,
+          subdivisions: 4,
+          zSpread: 0.36,
+        }),
+        createFractalLightning3DGeometries({
+          seed: 91367,
+          startX: 0.0,
+          startY: 7.22,
+          endX: 0.68,
+          endY: 8.68,
+          subdivisions: 4,
+          zSpread: 0.32,
+        }),
+      ].map((b) => ({
+        coreGeo: trackGeo(b.coreGeo),
+        haloGeo: trackGeo(b.haloGeo),
+      }));
 
       return (index: number) => {
         const g = new THREE.Group();
         addGroundedBase(g, false);
 
-        // 3 Conical Copper Primary Induction Windings
-        for (let p = 0; p < primaryTurnRings.length; p++) {
-          const ring = new THREE.Mesh(primaryTurnRings[p], copperMat);
-          ring.rotation.x = Math.PI * 0.5;
-          ring.position.y = 1.32 + p * 0.22;
-          g.add(ring);
+        // Octagonal ebonite capacitor deck plate atop plinth
+        const capDeck = new THREE.Mesh(capDeckGeo, eboniteMat);
+        capDeck.position.y = 1.12;
+        capDeck.rotation.y = Math.PI / 8;
+        g.add(capDeck);
+
+        // 4-Turn Helical Copper Primary Coil + 4 Insulated Vertical Standoff Supports
+        const primaryHelix = new THREE.Mesh(primaryHelixGeo, copperMat);
+        g.add(primaryHelix);
+        for (let p = 0; p < 4; p++) {
+          const pa = p * Math.PI * 0.5 + Math.PI * 0.25;
+          const post = new THREE.Mesh(primaryPostGeo, eboniteMat);
+          post.position.set(Math.cos(pa) * 1.24, 1.62, Math.sin(pa) * 1.24);
+          const pCap = new THREE.Mesh(primaryPostCapGeo, brushedGoldMat);
+          pCap.position.set(Math.cos(pa) * 1.24, 2.1, Math.sin(pa) * 1.24);
+          g.add(post, pCap);
         }
 
-        // Helically-wound Enameled Copper Secondary Resonator Column (`detailMappedMat`)
+        // Helically-Wound Copper Secondary Resonator Column + 3D Protruding Brass Tap Collars
         const resonator = new THREE.Mesh(resonatorCoilGeo, detailMappedMat);
-        resonator.position.y = 3.15;
+        resonator.position.y = 3.04;
         g.add(resonator);
 
-        // 3 Ribbed Porcelain High-Voltage Stand-Off Bushings + Curved Copper Busbars
+        for (const [cy, collarGeo] of [
+          [1.36, tapCollarGeo],
+          [3.04, tapCollarGeo],
+          [4.34, topTapCollarGeo],
+        ] as const) {
+          const cRing = new THREE.Mesh(collarGeo, brushedGoldMat);
+          cRing.rotation.x = Math.PI * 0.5;
+          cRing.position.y = cy;
+          g.add(cRing);
+        }
+
+        // 3 Smooth Glazed-Ceramic Bell-Shed Porcelain Bushings seated cleanly inside the plinth rim (`r=1.30m`)
+        // with cast-brass base flanges, machined HV terminal caps, and flanged copper feeder busbars
         for (let b = 0; b < 3; b++) {
           const arm = new THREE.Group();
-          arm.rotation.y = (b / 3) * Math.PI * 2 + index * 0.3;
-          const bushing = new THREE.Mesh(bushingGeo, porcelainMat);
-          bushing.position.set(1.48, 1.08, 0);
+          arm.rotation.y = (b / 3) * Math.PI * 2 + index * 0.35;
+
+          const baseFlange = new THREE.Mesh(bushingBaseFlangeGeo, brushedGoldMat);
+          baseFlange.position.set(1.3, 1.18, 0);
+
+          const bushing = new THREE.Mesh(bushingGeo, glazedPorcelainMat);
+          bushing.position.set(1.3, 1.22, 0);
+
+          const topCap = new THREE.Mesh(bushingTopCapGeo, brushedGoldMat);
+          topCap.position.set(1.3, 2.86, 0);
+
           const busbar = new THREE.Mesh(busbarGeo, copperMat);
-          arm.add(bushing, busbar);
+
+          const tapLug = new THREE.Mesh(busbarLugGeo, brushedGoldMat);
+          tapLug.position.set(0.54, 4.34, 0);
+
+          arm.add(baseFlange, bushing, topCap, busbar, tapLug);
           g.add(arm);
         }
 
-        // Dual Brushed-Brass & Polished-Chrome Corona Discharge Toroids + Dome Crown
+        // Sculpted Wardenclyffe Neck, Dual Discharge Toroids, Structural Struts & Vertical Corona Spire
+        const neck = new THREE.Mesh(neckFlangeGeo, brushedGoldMat);
+        neck.position.y = 4.78;
+
         const lowToroid = new THREE.Mesh(lowerToroidGeo, brushedGoldMat);
         lowToroid.rotation.x = Math.PI * 0.5;
-        lowToroid.position.y = 5.15;
+        lowToroid.position.y = 5.22;
 
         const hiToroid = new THREE.Mesh(upperToroidGeo, chromeToroidMat);
         hiToroid.rotation.x = Math.PI * 0.5;
-        hiToroid.position.y = 5.75;
+        hiToroid.position.y = 5.84;
 
-        const crownDome = new THREE.Mesh(domeCapGeo, brushedGoldMat);
-        crownDome.position.y = 5.82;
+        for (let s = 0; s < 6; s++) {
+          const sa = (s / 6) * Math.PI * 2;
+          const strut = new THREE.Mesh(toroidStrutGeo, brushedGoldMat);
+          strut.position.set(Math.cos(sa) * 0.92, 5.52, Math.sin(sa) * 0.92);
+          strut.rotation.z = -Math.cos(sa) * 0.24;
+          strut.rotation.x = Math.sin(sa) * 0.24;
+          g.add(strut);
+        }
 
-        g.add(lowToroid, hiToroid, crownDome);
+        const cupola = new THREE.Mesh(crownCupolaGeo, brushedGoldMat);
+        cupola.position.y = 5.76;
 
-        // 2 Sculpted 3D Plasma Corona Filaments leaping upward
-        for (let a = 0; a < 2; a++) {
+        const topCoronaOrb = new THREE.Mesh(coronaOrbGeo, coronaTipGlowMat);
+        topCoronaOrb.position.y = 7.26;
+
+        g.add(neck, lowToroid, hiToroid, cupola, topCoronaOrb);
+
+        // 3 Machined Brass Breakout Electrodes + Sharp Multi-Branch 3D Fractal Lightning Discharges
+        for (let e = 0; e < 3; e++) {
+          const yaw = (e / 3) * Math.PI * 2 + index * 0.78;
+          const electrodeMount = new THREE.Group();
+          electrodeMount.rotation.y = yaw;
+          const spike = new THREE.Mesh(electrodeConeGeo, brushedGoldMat);
+          spike.position.set(1.56, 5.86, 0);
+          const sparkGlow = new THREE.Mesh(electrodeGlowGeo, coronaTipGlowMat);
+          sparkGlow.position.set(1.7, 5.86, 0);
+          electrodeMount.add(spike, sparkGlow);
+          g.add(electrodeMount);
+        }
+
+        // Attach 3 sharp jagged multi-branch fractal 3D lightning discharges (2 lateral + 1 zenith spire)
+        for (let a = 0; a < 3; a++) {
+          const baseYaw =
+            a < 2 ? (a / 3) * Math.PI * 2 + index * 0.78 : index * 1.15 + 0.4;
           const arcWrap = new THREE.Group();
-          arcWrap.rotation.y = a * Math.PI + index * 0.85;
-          const arc = new THREE.Mesh(plasmaArcGeo, accentGlowMat);
-          arcWrap.add(arc);
+          arcWrap.rotation.y = baseYaw;
+          arcWrap.userData.eeLightningArc = {
+            phase: index * 1.73 + a * 2.41,
+            baseYaw,
+            slot: a,
+          };
+          const variant = boltVariants[a];
+          arcWrap.add(
+            new THREE.Mesh(variant.coreGeo, lightningCoreMat),
+            new THREE.Mesh(variant.haloGeo, lightningHaloMat)
+          );
           g.add(arcWrap);
         }
 
