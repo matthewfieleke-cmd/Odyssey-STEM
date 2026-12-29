@@ -34,6 +34,7 @@ import {
   createClusteredGothicPierGeometries,
   createExtrudedGothicBlindArchGeometries,
   createFilmMatchedChandelierGeometries,
+  createGothicWallSconceGeometries,
   createInnerPortalGoldRimGeometry,
   createOrnateGothicBayTraceryGeometries,
   createPointedArchPortalVistaGeometry,
@@ -1950,6 +1951,50 @@ export function mountGreatHallWebglStage(
     });
   };
 
+  // Shared Ornate Gothic Cathedral Wall Sconce geometry (pointed dark-bronze backplate, proud antique-brass
+  // trim & trefoil crest, swan-neck S-scroll arm, bobeche drip-pan, sculpted dripping beeswax candle & wick)
+  const gothicSconceGeos = createGothicWallSconceGeometries(fireTv.isFireTv);
+  track(gothicSconceGeos.ironGeo);
+  track(gothicSconceGeos.brassGeo);
+  track(gothicSconceGeos.waxGeo);
+
+  const addGothicWallSconce = (opts: {
+    parent: THREE.Group;
+    lx: number;
+    ly: number;
+    lz: number;
+    localInwardX: number;
+    localInwardZ: number;
+    worldX: number;
+    worldY: number;
+    worldZ: number;
+    worldInwardX: number;
+    worldInwardZ: number;
+    flameScale?: number;
+    haloSize?: number;
+  }) => {
+    const sconceGroup = new THREE.Group();
+    sconceGroup.position.set(opts.lx, opts.ly, opts.lz);
+    sconceGroup.rotation.y = Math.atan2(-opts.localInwardZ, opts.localInwardX);
+    sconceGroup.add(
+      new THREE.Mesh(gothicSconceGeos.ironGeo, wroughtIronMat),
+      new THREE.Mesh(gothicSconceGeos.brassGeo, antiqueBrassMat),
+      new THREE.Mesh(gothicSconceGeos.waxGeo, beeswaxMat)
+    );
+    opts.parent.add(sconceGroup);
+
+    const wRy = Math.atan2(-opts.worldInwardZ, opts.worldInwardX);
+    const cosW = Math.cos(wRy);
+    const sinW = Math.sin(wRy);
+    const fo = gothicSconceGeos.flameOffset;
+    const fx = opts.worldX + fo.x * cosW + fo.z * sinW;
+    const fy = opts.worldY + fo.y;
+    const fz = opts.worldZ - fo.x * sinW + fo.z * cosW;
+    const fScale = opts.flameScale ?? 0.90;
+    const hSize = opts.haloSize ?? 0.84;
+    pushLiveSconceFlame(fx, fy, fz, fScale, hSize, hSize * 1.05);
+  };
+
   const clerestoryGlassTex = track(createClerestoryLancetTexture(maxAniso));
   const rightClerestoryMat = track(
     makeHallSurfaceMat({
@@ -2537,19 +2582,22 @@ export function mountGreatHallWebglStage(
     ringPull.position.set(sideSign * 0.34, 2.18, -0.262);
     backWallGroup.add(pullPlate, pullBoss, ringPull);
 
-    // Live beeswax pillar candle wall sconces flanking the Rose Window on the Mezzanine Balcony!
-    const mBracket = new THREE.Mesh(track(new THREE.BoxGeometry(0.055, 0.055, 0.28)), wroughtIronMat);
-    mBracket.position.set(sideSign * 3.36, 10.62, -0.16);
-    const mCup = new THREE.Mesh(track(new THREE.CylinderGeometry(0.102, 0.046, 0.14, 8)), antiqueBrassMat);
-    mCup.position.set(sideSign * 3.36, 10.72, -0.26);
-    const mBobeche = new THREE.Mesh(track(new THREE.CylinderGeometry(0.118, 0.098, 0.026, 8)), antiqueBrassMat);
-    mBobeche.position.set(sideSign * 3.36, 10.795, -0.26);
-    const mCandle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.036, 0.040, 0.22, 8)), beeswaxMat);
-    mCandle.position.set(sideSign * 3.36, 10.91, -0.26);
-    const mWick = new THREE.Mesh(track(new THREE.CylinderGeometry(0.005, 0.006, 0.026, 5)), wroughtIronMat);
-    mWick.position.set(sideSign * 3.36, 11.03, -0.26);
-    backWallGroup.add(mBracket, mCup, mBobeche, mCandle, mWick);
-    pushLiveSconceFlame(sideSign * 3.36, 11.035, 3.34, 1.0, 1.15, 1.15);
+    // Ornate Gothic wall sconces flanking the Rose Window on the Mezzanine Balcony!
+    addGothicWallSconce({
+      parent: backWallGroup,
+      lx: sideSign * 3.36,
+      ly: 10.62,
+      lz: -0.005,
+      localInwardX: 0,
+      localInwardZ: -1,
+      worldX: sideSign * 3.36,
+      worldY: 10.62,
+      worldZ: 3.595,
+      worldInwardX: 0,
+      worldInwardZ: -1,
+      flameScale: 0.92,
+      haloSize: 0.88,
+    });
   }
   const centerMullion = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(0.18, 4.86, 0.24))), trimStoneMat);
   centerMullion.position.set(0, 2.54, -0.14);
@@ -2787,12 +2835,6 @@ export function mountGreatHallWebglStage(
   track(clusteredPierGeos.flutedShaftsGeo);
   track(clusteredPierGeos.mouldedTrimGeo);
   track(clusteredPierGeos.foliateCapsGeo);
-  const sconceBracketGeo = track(new THREE.BoxGeometry(0.30, 0.055, 0.055));
-  const sconceBraceGeo = track(new THREE.TorusGeometry(0.125, 0.020, fireTv.isFireTv ? 4 : 6, fireTv.isFireTv ? 8 : 12, Math.PI));
-  const sconceCupGeo = track(new THREE.CylinderGeometry(0.102, 0.046, 0.145, fireTv.isFireTv ? 6 : 8));
-  const sconceBobecheGeo = track(new THREE.CylinderGeometry(0.120, 0.098, 0.026, fireTv.isFireTv ? 6 : 8));
-  const sconceCandleGeo = track(new THREE.CylinderGeometry(0.036, 0.040, 0.22, fireTv.isFireTv ? 6 : 8));
-  const sconceWickGeo = track(new THREE.CylinderGeometry(0.005, 0.006, 0.026, 5));
 
   const ribCurveLeft = new THREE.QuadraticBezierCurve3(
     new THREE.Vector3(-7.02, 13.15, 0),
@@ -2834,29 +2876,23 @@ export function mountGreatHallWebglStage(
       const foliateCapsMesh = new THREE.Mesh(clusteredPierGeos.foliateCapsGeo, foliateCapitalMat);
       pierGroup.add(bundledShaftsMesh, mouldedBasesCapsMesh, foliateCapsMesh);
 
-      // Ornate wrought-iron, antique-brass & live beeswax pillar candle sconce on each clustered nave pier
+      // Ornate Gothic wall sconce seated cleanly onto each clustered nave pier's central fluted shaft (`x_local = 0.57m`)
       if (pz < 2.5) {
-        const bracket = new THREE.Mesh(sconceBracketGeo, wroughtIronMat);
-        bracket.position.set(0.56, 3.60, 0);
-        const brace = new THREE.Mesh(sconceBraceGeo, wroughtIronMat);
-        brace.position.set(0.56, 3.47, 0);
-        const cup = new THREE.Mesh(sconceCupGeo, antiqueBrassMat);
-        cup.position.set(0.69, 3.70, 0);
-        const bobeche = new THREE.Mesh(sconceBobecheGeo, antiqueBrassMat);
-        bobeche.position.set(0.69, 3.775, 0);
-        const candle = new THREE.Mesh(sconceCandleGeo, beeswaxMat);
-        candle.position.set(0.69, 3.89, 0);
-        const wick = new THREE.Mesh(sconceWickGeo, wroughtIronMat);
-        wick.position.set(0.69, 4.01, 0);
-        pierGroup.add(bracket, brace, cup, bobeche, candle, wick);
-        pushLiveSconceFlame(
-          sideSign * PIER_ARCADE_X + inwardDir * 0.69,
-          4.015,
-          pz,
-          1.04,
-          1.18,
-          1.18
-        );
+        addGothicWallSconce({
+          parent: pierGroup,
+          lx: 0.57,
+          ly: 3.62,
+          lz: 0,
+          localInwardX: 1,
+          localInwardZ: 0,
+          worldX: sideSign * PIER_ARCADE_X + inwardDir * 0.57,
+          worldY: 3.62,
+          worldZ: pz,
+          worldInwardX: inwardDir,
+          worldInwardZ: 0,
+          flameScale: 0.94,
+          haloSize: 0.90,
+        });
       }
 
       staticArchGroup.add(pierGroup);
@@ -3402,40 +3438,43 @@ export function mountGreatHallWebglStage(
       ornateGalleryFloorMesh
     );
 
-    // Live beeswax pillar candle wall sconces bolted flush onto the widened outer 2nd-level limestone pier
-    // (`worldX = ±11.86m`, dead-center between each bay's twin sunlit outer lancet windows)
+    // Ornate Gothic wall sconces bolted flush onto the outer 2nd-level scholar stained-glass pier
+    // (`worldX = ±11.84m`, centered cleanly between each bay's twin sunlit scholar lancet windows!)
     if (!fireTv.isFireTv) {
-      const cupX = sideSign * 4.44; // worldX = ±(7.20 + 4.44) = ±11.64m (0.22m inward from outer wall ±11.86m)
-      const gtBracket = new THREE.Mesh(sconceBracketGeo, wroughtIronMat);
-      gtBracket.position.set(sideSign * 4.56, 10.24, 0);
-      const gtBrace = new THREE.Mesh(sconceBraceGeo, wroughtIronMat);
-      gtBrace.position.set(sideSign * 4.56, 10.11, 0);
-      const gtCup = new THREE.Mesh(sconceCupGeo, antiqueBrassMat);
-      gtCup.position.set(cupX, 10.33, 0);
-      const gtBobeche = new THREE.Mesh(sconceBobecheGeo, antiqueBrassMat);
-      gtBobeche.position.set(cupX, 10.405, 0);
-      const gtCandle = new THREE.Mesh(sconceCandleGeo, beeswaxMat);
-      gtCandle.position.set(cupX, 10.52, 0);
-      const gtWick = new THREE.Mesh(sconceWickGeo, wroughtIronMat);
-      gtWick.position.set(cupX, 10.64, 0);
-      archGroup.add(gtBracket, gtBrace, gtCup, gtBobeche, gtCandle, gtWick);
-      pushLiveSconceFlame(arch.worldX + cupX, 10.645, arch.worldZ, 1.0, 1.08, 1.08);
+      const outerWallLocalX = sideSign * 4.64; // Flush on inner face of outer limestone pier (`±11.84m`)
+      addGothicWallSconce({
+        parent: archGroup,
+        lx: outerWallLocalX,
+        ly: 10.22,
+        lz: 0,
+        localInwardX: -sideSign,
+        localInwardZ: 0,
+        worldX: arch.worldX + outerWallLocalX,
+        worldY: 10.22,
+        worldZ: arch.worldZ,
+        worldInwardX: -sideSign,
+        worldInwardZ: 0,
+        flameScale: 0.90,
+        haloSize: 0.84,
+      });
 
-      // Secondary wrought-iron & live beeswax candle sconce bolted flush into the solid inner arcade pier cheek
+      // Secondary ornate Gothic wall sconce bolted flush onto the solid inner arcade pier cheek (`z_local = +2.98m`)
       const cheekX = sideSign * 0.70;
-      const cheekBracket = new THREE.Mesh(sconceBracketGeo, wroughtIronMat);
-      cheekBracket.rotation.y = Math.PI * 0.5;
-      cheekBracket.position.set(cheekX, 10.22, 2.86);
-      const cheekCup = new THREE.Mesh(sconceCupGeo, antiqueBrassMat);
-      cheekCup.position.set(cheekX, 10.31, 2.74);
-      const cheekBobeche = new THREE.Mesh(sconceBobecheGeo, antiqueBrassMat);
-      cheekBobeche.position.set(cheekX, 10.385, 2.74);
-      const cheekCandle = new THREE.Mesh(sconceCandleGeo, beeswaxMat);
-      cheekCandle.position.set(cheekX, 10.50, 2.74);
-      const cheekWick = new THREE.Mesh(sconceWickGeo, wroughtIronMat);
-      cheekWick.position.set(cheekX, 10.62, 2.74);
-      archGroup.add(cheekBracket, cheekCup, cheekBobeche, cheekCandle, cheekWick);
-      pushLiveSconceFlame(arch.worldX + cheekX, 10.625, arch.worldZ + 2.74, 0.94, 0.98, 0.98);
+      addGothicWallSconce({
+        parent: archGroup,
+        lx: cheekX,
+        ly: 10.22,
+        lz: 2.98,
+        localInwardX: 0,
+        localInwardZ: -1,
+        worldX: arch.worldX + cheekX,
+        worldY: 10.22,
+        worldZ: arch.worldZ + 2.98,
+        worldInwardX: 0,
+        worldInwardZ: -1,
+        flameScale: 0.86,
+        haloSize: 0.80,
+      });
     }
 
     // Single merged molten-gold inner portal rim (`#FFD67A`) per archway (`dynamic = true` for individual focus pulse)
