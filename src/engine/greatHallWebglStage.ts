@@ -721,13 +721,14 @@ function createApseTripletStainedGlassTexture(
   if (sourceImg && sourceImg.naturalWidth > 256 && sourceImg.naturalHeight > 256) {
     const sw = sourceImg.naturalWidth;
     const sh = sourceImg.naturalHeight;
-    // Exact measured orthographic bounds of each lancet in `hall_apse_stained_glass.jpg`
+    // Exact pixel-measured symmetrical orthographic bounds of each lancet in `hall_apse_stained_glass.jpg`
+    // (centers each quatrefoil rose & central stone mullion dead-center at `u = 0.500` inside every pointed lancet!)
     const crop =
       lancetIndex === -1
-        ? { u0: 0.068, u1: 0.273, v0: 0.191, v1: 0.946 }
+        ? { u0: 0.0703, u1: 0.2699, v0: 0.193, v1: 0.942 }
         : lancetIndex === 0
-          ? { u0: 0.356, u1: 0.615, v0: 0.083, v1: 0.947 }
-          : { u0: 0.725, u1: 0.930, v0: 0.191, v1: 0.946 };
+          ? { u0: 0.3875, u1: 0.6103, v0: 0.087, v1: 0.943 }
+          : { u0: 0.7283, u1: 0.9279, v0: 0.193, v1: 0.942 };
 
     const sx = crop.u0 * sw;
     const sy = crop.v0 * sh;
@@ -2397,7 +2398,139 @@ export function mountGreatHallWebglStage(
     endWallGroup.add(cornerShaft, cornerMidCap, cornerTopCap);
   }
 
-  // Three High Pointed-Lancet Film-Matched Stained-Glass Windows (`y_sill = 7.76m`, proportions matched 1-to-1 to `hall_apse_stained_glass.jpg`)
+  // Helper: builds a single continuous, zero-crack monolithic beveled pointed-arch limestone surround (`ExtrudeGeometry`)
+  // matching `traceApseLancetShape` 1-to-1 with clean cardinal box-projected ashlar UVs (ZERO colliding split tubes!)
+  const createMonolithicApseArchSurround = (opts: {
+    cx: number;
+    hwIn: number;
+    apexIn: number;
+    hwOut: number;
+    apexOut: number;
+    springY: number;
+    baseY: number;
+    depth: number;
+    zStart: number;
+    bevel: number;
+    includeJambs: boolean;
+    shoulderFactor?: number;
+    riseFactor?: number;
+  }): THREE.BufferGeometry => {
+    const {
+      cx,
+      hwIn,
+      apexIn,
+      hwOut,
+      apexOut,
+      springY,
+      baseY,
+      depth,
+      zStart,
+      bevel,
+      includeJambs,
+      shoulderFactor = 0.84,
+      riseFactor = 0.72,
+    } = opts;
+    const segs = fireTv.isFireTv ? 10 : 18;
+    const riseIn = apexIn - springY;
+    const riseOut = apexOut - springY;
+    const yBot = includeJambs ? baseY : springY;
+
+    const evalQuad = (
+      x0: number,
+      y0: number,
+      c1x: number,
+      c1y: number,
+      x2: number,
+      y2: number,
+      t: number
+    ): [number, number] => {
+      const u = 1 - t;
+      return [
+        u * u * x0 + 2 * u * t * c1x + t * t * x2,
+        u * u * y0 + 2 * u * t * c1y + t * t * y2,
+      ];
+    };
+
+    const shape = new THREE.Shape();
+    shape.moveTo(cx - hwOut, yBot);
+    shape.lineTo(cx - hwIn, yBot);
+    if (includeJambs && springY > baseY + 1e-4) {
+      shape.lineTo(cx - hwIn, springY);
+    }
+    for (let i = 1; i <= segs; i++) {
+      const [px, py] = evalQuad(
+        cx - hwIn,
+        springY,
+        cx - hwIn * shoulderFactor,
+        springY + riseIn * riseFactor,
+        cx,
+        apexIn,
+        i / segs
+      );
+      shape.lineTo(px, py);
+    }
+    for (let i = 1; i <= segs; i++) {
+      const [px, py] = evalQuad(
+        cx,
+        apexIn,
+        cx + hwIn * shoulderFactor,
+        springY + riseIn * riseFactor,
+        cx + hwIn,
+        springY,
+        i / segs
+      );
+      shape.lineTo(px, py);
+    }
+    if (includeJambs && springY > baseY + 1e-4) {
+      shape.lineTo(cx + hwIn, yBot);
+    }
+    shape.lineTo(cx + hwOut, yBot);
+    if (includeJambs && springY > baseY + 1e-4) {
+      shape.lineTo(cx + hwOut, springY);
+    }
+    for (let i = 1; i <= segs; i++) {
+      const [px, py] = evalQuad(
+        cx + hwOut,
+        springY,
+        cx + hwOut * shoulderFactor,
+        springY + riseOut * riseFactor,
+        cx,
+        apexOut,
+        i / segs
+      );
+      shape.lineTo(px, py);
+    }
+    for (let i = 1; i <= segs; i++) {
+      const [px, py] = evalQuad(
+        cx,
+        apexOut,
+        cx - hwOut * shoulderFactor,
+        springY + riseOut * riseFactor,
+        cx - hwOut,
+        springY,
+        i / segs
+      );
+      shape.lineTo(px, py);
+    }
+    shape.closePath();
+
+    const geo = applyCardinalBoxStoneUvs(
+      new THREE.ExtrudeGeometry(shape, {
+        depth,
+        bevelEnabled: !fireTv.isFireTv && bevel > 0,
+        bevelThickness: bevel,
+        bevelSize: bevel,
+        bevelSegments: 2,
+        steps: 1,
+        curveSegments: fireTv.isFireTv ? 6 : 12,
+      }),
+      STONE_TILES_PER_METER
+    );
+    geo.translate(0, 0, zStart);
+    return geo;
+  };
+
+  // Three High Pointed-Lancet Film-Matched Stained-Glass Windows (`y_sill = 7.76m`, proportions & peaks matched 1-to-1)
   const apseLancetSpecs: Array<{
     idx: -1 | 0 | 1;
     cx: number;
@@ -2422,9 +2555,9 @@ export function mountGreatHallWebglStage(
           springY: ls.springY,
           apexY: ls.apexY,
         },
-        0.82,
-        0.68,
-        fireTv.isFireTv ? 10 : 16
+        0.84,
+        0.72,
+        fireTv.isFireTv ? 10 : 18
       )
     );
 
@@ -2448,66 +2581,122 @@ export function mountGreatHallWebglStage(
     glassMesh.userData.dynamic = true;
     endWallGroup.add(glassMesh);
 
-    // Deep 2-Order Stepped Gothic Stone Embrasure Jambs, Capitals & Pointed Hood-Mould Archivolts
-    const shaftH = ls.springY - ls.sillY;
-    const innerJambGeo = track(
-      applyMetricCylinderUvs(new THREE.CylinderGeometry(0.095, 0.105, shaftH, fireTv.isFireTv ? 6 : 8))
+    // Order 1: Monolithic Beveled Splayed Inner Stone Embrasure (razor-sharp Gothic peak, ZERO V-notch!)
+    const innerSurroundGeo = track(
+      createMonolithicApseArchSurround({
+        cx: ls.cx,
+        hwIn: ls.halfW - 0.015,
+        apexIn: ls.apexY - 0.012,
+        hwOut: ls.halfW + 0.16,
+        apexOut: ls.apexY + 0.21,
+        springY: ls.springY,
+        baseY: ls.sillY,
+        depth: 0.13,
+        zStart: 0.03,
+        bevel: 0.024,
+        includeJambs: true,
+      })
     );
-    const outerJambGeo = track(new THREE.CylinderGeometry(0.115, 0.125, shaftH, fireTv.isFireTv ? 6 : 8));
-    const jambCapGeo = track(
-      applyMetricCylinderUvs(new THREE.CylinderGeometry(0.16, 0.10, 0.18, fireTv.isFireTv ? 6 : 8))
-    );
-    const rise = ls.apexY - ls.springY;
-    for (const sgn of [-1, 1] as const) {
-      const ix = ls.cx + sgn * (ls.halfW + 0.06);
-      const ox = ls.cx + sgn * (ls.halfW + 0.20);
-      const innerJamb = new THREE.Mesh(innerJambGeo, trimStoneMat);
-      innerJamb.position.set(ix, ls.sillY + shaftH * 0.5, 0.11);
-      endWallGroup.add(innerJamb);
+    endWallGroup.add(new THREE.Mesh(innerSurroundGeo, trimStoneMat));
 
-      const innerHood = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(ix, ls.springY, 0.12),
-        new THREE.Vector3(ls.cx + sgn * (ls.halfW + 0.06) * 0.82, ls.springY + rise * 0.68, 0.12),
-        new THREE.Vector3(ls.cx, ls.apexY + 0.07, 0.12)
+    if (!fireTv.isFireTv) {
+      // Order 2: Stepped Outer Beveled Limestone Archivolt + Fluted Engaged Colonnettes & Carved Foliate Capitals
+      const outerArchivoltGeo = track(
+        createMonolithicApseArchSurround({
+          cx: ls.cx,
+          hwIn: ls.halfW + 0.13,
+          apexIn: ls.apexY + 0.18,
+          hwOut: ls.halfW + 0.31,
+          apexOut: ls.apexY + 0.41,
+          springY: ls.springY,
+          baseY: ls.sillY,
+          depth: 0.19,
+          zStart: 0.05,
+          bevel: 0.026,
+          includeJambs: false,
+        })
       );
-      endWallGroup.add(
-        new THREE.Mesh(
-          track(
-            applyMetricTubeUvs(
-              new THREE.TubeGeometry(innerHood, fireTv.isFireTv ? 8 : 14, 0.092, fireTv.isFireTv ? 5 : 7, false),
-              innerHood.getLength(),
-              0.092
-            )
-          ),
-          trimStoneMat
-        )
-      );
+      endWallGroup.add(new THREE.Mesh(outerArchivoltGeo, trimStoneMat));
 
-      if (!fireTv.isFireTv) {
+      // Order 3: Projecting Carved Limestone Dripstone Hood-Moulding + Molded Label-Stops
+      const hoodMouldGeo = track(
+        createMonolithicApseArchSurround({
+          cx: ls.cx,
+          hwIn: ls.halfW + 0.28,
+          apexIn: ls.apexY + 0.38,
+          hwOut: ls.halfW + 0.38,
+          apexOut: ls.apexY + 0.53,
+          springY: ls.springY,
+          baseY: ls.sillY,
+          depth: 0.11,
+          zStart: 0.20,
+          bevel: 0.018,
+          includeJambs: false,
+        })
+      );
+      endWallGroup.add(new THREE.Mesh(hoodMouldGeo, trimStoneMat));
+
+      const shaftH = ls.springY - ls.sillY;
+      const outerJambGeo = track(new THREE.CylinderGeometry(0.105, 0.115, shaftH, 8));
+      const jambBaseGeo = track(applyMetricBoxUvs(new THREE.BoxGeometry(0.26, 0.18, 0.24)));
+      const jambCapGeo = track(
+        applyMetricCylinderUvs(new THREE.CylinderGeometry(0.175, 0.105, 0.24, 8))
+      );
+      const labelStopGeo = track(applyMetricBoxUvs(new THREE.BoxGeometry(0.16, 0.14, 0.14)));
+
+      for (const sgn of [-1, 1] as const) {
+        const ox = ls.cx + sgn * (ls.halfW + 0.22);
         const outerJamb = new THREE.Mesh(outerJambGeo, flutedPierMat);
-        outerJamb.position.set(ox, ls.sillY + shaftH * 0.5, 0.18);
-        const jambCap = new THREE.Mesh(jambCapGeo, trimStoneMat);
-        jambCap.position.set(ox, ls.springY, 0.18);
-        endWallGroup.add(outerJamb, jambCap);
-
-        const outerHood = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(ox, ls.springY, 0.19),
-          new THREE.Vector3(ls.cx + sgn * (ls.halfW + 0.20) * 0.82, ls.springY + rise * 0.68, 0.19),
-          new THREE.Vector3(ls.cx, ls.apexY + 0.23, 0.19)
-        );
-        endWallGroup.add(
-          new THREE.Mesh(
-            track(
-              applyMetricTubeUvs(
-                new THREE.TubeGeometry(outerHood, 14, 0.115, 7, false),
-                outerHood.getLength(),
-                0.115
-              )
-            ),
-            trimStoneMat
-          )
-        );
+        outerJamb.position.set(ox, ls.sillY + shaftH * 0.5, 0.17);
+        const jambBase = new THREE.Mesh(jambBaseGeo, trimStoneMat);
+        jambBase.position.set(ox, ls.sillY + 0.09, 0.17);
+        const jambCap = new THREE.Mesh(jambCapGeo, foliateCapitalMat);
+        jambCap.position.set(ox, ls.springY - 0.04, 0.18);
+        const labelStop = new THREE.Mesh(labelStopGeo, trimStoneMat);
+        labelStop.position.set(ls.cx + sgn * (ls.halfW + 0.34), ls.springY + 0.02, 0.25);
+        endWallGroup.add(outerJamb, jambBase, jambCap, labelStop);
       }
+
+      // Real Great Hall Sculpted Gothic Gable Finial crowning each stained-glass lancet peak (`z = -34.8 + 0.23`)
+      gothicFinialAnchors.push({
+        x: ls.cx,
+        y: ls.apexY + 0.48,
+        z: -34.8 + 0.23,
+        heightM: ls.idx === 0 ? 0.66 : 0.52,
+        rotationY: 0,
+        kind: 'subject-gable',
+      });
+    }
+  }
+
+  // Grand Overarching Monolithic Pointed Apse Relieving Arch unifying all 3 stained-glass lancets cleanly into the vault lunette!
+  if (!fireTv.isFireTv) {
+    const apseRelievingArchGeo = track(
+      createMonolithicApseArchSurround({
+        cx: 0,
+        hwIn: 4.04,
+        apexIn: 17.56,
+        hwOut: 4.46,
+        apexOut: 18.14,
+        springY: 12.65,
+        baseY: 7.72,
+        depth: 0.22,
+        zStart: 0.04,
+        bevel: 0.028,
+        includeJambs: false,
+      })
+    );
+    endWallGroup.add(new THREE.Mesh(apseRelievingArchGeo, trimStoneMat));
+
+    const apseArchShaftGeo = track(new THREE.CylinderGeometry(0.145, 0.16, 4.94, 8));
+    const apseArchCapGeo = track(applyMetricCylinderUvs(new THREE.CylinderGeometry(0.26, 0.15, 0.34, 8)));
+    for (const sgn of [-1, 1] as const) {
+      const rx = sgn * 4.24;
+      const rShaft = new THREE.Mesh(apseArchShaftGeo, flutedPierMat);
+      rShaft.position.set(rx, 7.72 + 4.94 * 0.5, 0.16);
+      const rCap = new THREE.Mesh(apseArchCapGeo, foliateCapitalMat);
+      rCap.position.set(rx, 12.62, 0.17);
+      endWallGroup.add(rShaft, rCap);
     }
   }
 
@@ -2524,7 +2713,7 @@ export function mountGreatHallWebglStage(
     })
   );
   const apseGlowPlane = new THREE.Mesh(track(new THREE.PlaneGeometry(11.2, 11.4)), apseGlowMat);
-  apseGlowPlane.position.set(0, 11.9, 0.34);
+  apseGlowPlane.position.set(0, 11.9, 0.38);
   apseGlowPlane.userData.dynamic = true;
   endWallGroup.add(apseGlowPlane);
 

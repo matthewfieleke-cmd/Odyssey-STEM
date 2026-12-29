@@ -5408,6 +5408,7 @@ function buildSubjectMonumentBuilder(ctx: {
       });
 
       // 4 Sweeping Antique-Brass Renaissance Quadrant Scroll Brackets cradling the Horizon Ring (`r = 0.86 -> 2.11m`)
+      // Clean, open silhouette (removed mid-height tie ring & inner wire loops so the lower sphere breathes freely!)
       const bracketSegs = isSoftwareGl ? 14 : 22;
       for (let b = 0; b < 4; b++) {
         const ba = b * Math.PI * 0.5;
@@ -5415,22 +5416,12 @@ function buildSubjectMonumentBuilder(ctx: {
         const sinA = Math.sin(ba);
         const armCurve = new THREE.CatmullRomCurve3([
           new THREE.Vector3(cosA * 0.86, 3.56, sinA * 0.86),
-          new THREE.Vector3(cosA * 1.28, 3.92, sinA * 1.28),
-          new THREE.Vector3(cosA * 1.82, 4.56, sinA * 1.82),
+          new THREE.Vector3(cosA * 1.32, 3.92, sinA * 1.32),
+          new THREE.Vector3(cosA * 1.84, 4.56, sinA * 1.84),
           new THREE.Vector3(cosA * 2.11, horizonY - 0.04, sinA * 2.11),
         ]);
         standBrassParts.push({
-          geo: new THREE.TubeGeometry(armCurve, bracketSegs, 0.046, 8, false),
-          matrix: new THREE.Matrix4(),
-        });
-        // Delicate inner Renaissance scroll C-brace beneath each quadrant arm
-        const curlCurve = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(cosA * 0.94, 3.62, sinA * 0.94),
-          new THREE.Vector3(cosA * 1.62, 3.78, sinA * 1.62),
-          new THREE.Vector3(cosA * 1.62, 4.38, sinA * 1.62)
-        );
-        standBrassParts.push({
-          geo: new THREE.TubeGeometry(curlCurve, 12, 0.024, 6, false),
+          geo: new THREE.TubeGeometry(armCurve, bracketSegs, 0.048, 8, false),
           matrix: new THREE.Matrix4(),
         });
         // Riveted cast-brass anchor foot & horizon clasp bracket
@@ -5445,13 +5436,6 @@ function buildSubjectMonumentBuilder(ctx: {
             .multiply(new THREE.Matrix4().makeRotationY(-ba)),
         });
       }
-      // Mid-height octagonal antique-brass stabilizer tie-ring uniting all 4 quadrant scroll arms
-      const midBraceRing = new THREE.TorusGeometry(1.60, 0.028, 8, 36);
-      midBraceRing.rotateX(Math.PI * 0.5);
-      standBrassParts.push({
-        geo: midBraceRing,
-        matrix: new THREE.Matrix4().makeTranslation(0, 4.32, 0),
-      });
 
       // Horizon Ring raised double inner & outer brass edge beads framing the flat engraved compass scale
       for (const [hr, hy] of [
@@ -5538,13 +5522,10 @@ function buildSubjectMonumentBuilder(ctx: {
         ])
       );
 
-      // 3. Inner Tilted 23.5° Armillary Cage Geometries (Local origin = sphere center `(0, centerY, 0)`)
+      // 3. Streamlined Inner Tilted 23.5° Armillary Frame (Local origin = sphere center `(0, centerY, 0)`)
+      //    Retains ONLY the turned polar axis spindle, wide engraved Zodiac Ecliptic Band, and ONE slender
+      //    orthogonal silvered-pewter Colure circle so the backlit Star-Atlas Globe shines completely unobstructed!
       const cageR = 1.66;
-      const tropicY = cageR * Math.sin(0.41); // 0.662m — exact 23.5° obliquity!
-      const tropicR = Math.sqrt(cageR * cageR - tropicY * tropicY); // 1.522m
-      const polarY = cageR * Math.cos(0.41); // 1.522m -> Arctic/Antarctic circles at 66.5°!
-      const polarR = Math.sqrt(cageR * cageR - polarY * polarY); // 0.662m
-
       const cageBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
       const cageSilverParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
 
@@ -5553,13 +5534,13 @@ function buildSubjectMonumentBuilder(ctx: {
         geo: new THREE.CylinderGeometry(0.026, 0.030, 4.26, 10),
         matrix: new THREE.Matrix4().makeTranslation(0, 0.21, 0),
       });
-      // Astrolabe sighting arrow tip + delicate fletching collar at North Celestial Pole
+      // Astrolabe sighting arrow tip at North Celestial Pole
       cageBrassParts.push({
         geo: new THREE.ConeGeometry(0.092, 0.30, 4),
         matrix: new THREE.Matrix4().makeTranslation(0, 2.46, 0),
       });
-      // Turned brass polar locking collars at Meridian sockets (`±1.88`), Colure poles (`±1.66`), and Globe poles (`±0.78`)
-      for (const py of [-1.88, -1.66, -0.78, 0.78, 1.66, 1.88, 2.18]) {
+      // Turned brass polar locking collars at Meridian sockets (`±1.88`), Colure poles (`±1.66`), and Globe poles (`±0.80`)
+      for (const py of [-1.88, -1.66, -0.80, 0.80, 1.66, 1.88, 2.18]) {
         cageBrassParts.push({
           geo: new THREE.SphereGeometry(Math.abs(py) < 1.0 ? 0.092 : 0.068, 10, 8),
           matrix: new THREE.Matrix4().makeTranslation(0, py, 0),
@@ -5573,11 +5554,7 @@ function buildSubjectMonumentBuilder(ctx: {
           .multiply(new THREE.Matrix4().makeRotationX(Math.PI)),
       });
 
-      // Celestial Equator (`y = 0`, burnished gold) + Ecliptic Band raised top/bottom gold bead rims
-      const equatorRing = new THREE.TorusGeometry(cageR, 0.026, 8, isSoftwareGl ? 32 : 48);
-      equatorRing.rotateX(Math.PI * 0.5);
-      cageBrassParts.push({ geo: equatorRing, matrix: new THREE.Matrix4() });
-
+      // Ecliptic Band raised top & bottom burnished-gold bead rims
       const eclipticTiltMat = new THREE.Matrix4().makeRotationX(0.41);
       for (const ey of [-0.125, 0.125] as const) {
         const rim = new THREE.TorusGeometry(cageR + 0.008, 0.022, 6, isSoftwareGl ? 32 : 48);
@@ -5586,31 +5563,15 @@ function buildSubjectMonumentBuilder(ctx: {
         cageBrassParts.push({ geo: rim, matrix: eclipticTiltMat.clone() });
       }
 
-      // Equinoctial & Solstitial Colures + Tropics of Cancer/Capricorn + Arctic/Antarctic Circles (satin silvered pewter!)
-      const colureA = new THREE.TorusGeometry(cageR - 0.01, 0.024, 8, isSoftwareGl ? 32 : 48);
-      cageSilverParts.push({ geo: colureA, matrix: new THREE.Matrix4() });
-      const colureB = new THREE.TorusGeometry(cageR - 0.01, 0.024, 8, isSoftwareGl ? 32 : 48);
-      colureB.rotateY(Math.PI * 0.5);
-      cageSilverParts.push({ geo: colureB, matrix: new THREE.Matrix4() });
-
-      for (const [py, pr, tube] of [
-        [tropicY, tropicR, 0.022],
-        [-tropicY, tropicR, 0.022],
-        [polarY, polarR, 0.020],
-        [-polarY, polarR, 0.020],
-      ] as const) {
-        const parallel = new THREE.TorusGeometry(pr, tube, 8, isSoftwareGl ? 28 : 44);
-        parallel.rotateX(Math.PI * 0.5);
-        cageSilverParts.push({
-          geo: parallel,
-          matrix: new THREE.Matrix4().makeTranslation(0, py, 0),
-        });
-      }
+      // Single Slender Orthogonal Satin Silvered-Pewter Colure Circle anchoring the Ecliptic Band to both poles
+      const colureRing = new THREE.TorusGeometry(cageR - 0.01, 0.026, 8, isSoftwareGl ? 32 : 48);
+      colureRing.rotateY(Math.PI * 0.5);
+      cageSilverParts.push({ geo: colureRing, matrix: new THREE.Matrix4() });
 
       const physCageBrassGeo = trackGeo(mergeSimpleStaticGeometries(cageBrassParts));
       const physCageSilverGeo = trackGeo(mergeSimpleStaticGeometries(cageSilverParts));
 
-      // Wide Tilted 23.5° Engraved Zodiac Ecliptic Band (`r = 1.665m`, height `0.25m`, crisp Roman numerals I–XII!)
+      // Wide Tilted 23.5° Engraved Zodiac Ecliptic Band (`r = 1.668m`, height `0.25m`, crisp Roman numerals I–XII!)
       const physEclipticBandGeo = trackGeo(
         new THREE.CylinderGeometry(cageR + 0.008, cageR + 0.008, 0.25, isSoftwareGl ? 36 : 56, 1, true)
       );
@@ -5618,10 +5579,10 @@ function buildSubjectMonumentBuilder(ctx: {
 
       // Illuminated Celestial Star-Atlas Globe + Translucent Cassini-Division Planetary Ring Disc
       const celestialGlobeGeo = trackGeo(
-        new THREE.SphereGeometry(0.78, isSoftwareGl ? 20 : 36, isSoftwareGl ? 14 : 24)
+        new THREE.SphereGeometry(0.80, isSoftwareGl ? 20 : 36, isSoftwareGl ? 14 : 24)
       );
       const planetaryRingGeo = trackGeo(
-        buildPolarAnnulusGeo(0.96, 1.40, isSoftwareGl ? 36 : 64, true)
+        buildPolarAnnulusGeo(0.98, 1.42, isSoftwareGl ? 36 : 64, true)
       );
 
       // Detailed Beveled Orrery Planets + Miniature Brass Mounting Collars
@@ -5654,7 +5615,7 @@ function buildSubjectMonumentBuilder(ctx: {
           new THREE.Mesh(physHorizonEngravedGeo, engravedBrassMat)
         );
 
-        // Tilted 23.5° Armillary Sphere Cage, Engraved Zodiac Band, Star-Atlas Globe & Ring-Locked Worlds
+        // Tilted 23.5° Armillary Sphere Frame, Engraved Zodiac Band, Star-Atlas Globe & Ring-Locked Worlds
         const cageGroup = new THREE.Group();
         cageGroup.position.y = centerY;
         cageGroup.rotation.z = -0.41;
@@ -5665,11 +5626,15 @@ function buildSubjectMonumentBuilder(ctx: {
         const saturnDisc = new THREE.Mesh(planetaryRingGeo, planetaryRingMat);
         saturnDisc.rotation.set(0.14, index * 0.6, 0.08);
 
-        // 3 Beveled Orrery Planets seated mathematically ON the graduated ecliptic, equator & tropic rings!
+        // 3 Beveled Orrery Planets seated mathematically ON the Engraved Zodiac Band & single silvered Colure!
+        const xAxis = new THREE.Vector3(1, 0, 0);
         // 1. Solar Gold Orb on outer edge of the Wide Engraved Zodiac Ecliptic Band
         const sunPhi = 0.68 + index * 1.1;
-        const sunPos = new THREE.Vector3(Math.cos(sunPhi) * (cageR + 0.02), 0, Math.sin(sunPhi) * (cageR + 0.02))
-          .applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.41);
+        const sunPos = new THREE.Vector3(
+          Math.cos(sunPhi) * (cageR + 0.02),
+          0,
+          Math.sin(sunPhi) * (cageR + 0.02)
+        ).applyAxisAngle(xAxis, 0.41);
         const sunWrap = new THREE.Group();
         sunWrap.position.copy(sunPos);
         sunWrap.add(
@@ -5677,22 +5642,28 @@ function buildSubjectMonumentBuilder(ctx: {
           new THREE.Mesh(orbBezelGeo, antiqueBrassMat)
         );
 
-        // 2. Sapphire-Azure World on the Celestial Equator
-        const azPhi = 2.65 + index * 0.9;
+        // 2. Sapphire-Azure World on the opposite arc of the Wide Engraved Zodiac Ecliptic Band
+        const azPhi = sunPhi + Math.PI - 0.35;
+        const azPos = new THREE.Vector3(
+          Math.cos(azPhi) * (cageR + 0.02),
+          0,
+          Math.sin(azPhi) * (cageR + 0.02)
+        ).applyAxisAngle(xAxis, 0.41);
         const azWrap = new THREE.Group();
-        azWrap.position.set(Math.cos(azPhi) * cageR, 0, Math.sin(azPhi) * cageR);
+        azWrap.position.copy(azPos);
         const azBezel = new THREE.Mesh(orbBezelGeo, silverPewterMat);
         azBezel.scale.setScalar(0.86);
         azBezel.rotation.x = Math.PI * 0.5;
         azWrap.add(new THREE.Mesh(azureOrbGeo, azureWorldMat), azBezel);
 
-        // 3. Silver-Pearl Moon on the Tropic of Cancer
-        const moonPhi = -1.15 + index * 0.8;
+        // 3. Silver-Pearl Moon mounted directly ON the single orthogonal silvered Colure ring (local YZ plane)
+        const moonTheta = 0.78 + index * 0.55;
+        const colureR = cageR - 0.01;
         const moonWrap = new THREE.Group();
-        moonWrap.position.set(Math.cos(moonPhi) * tropicR, tropicY, Math.sin(moonPhi) * tropicR);
+        moonWrap.position.set(0, Math.sin(moonTheta) * colureR, Math.cos(moonTheta) * colureR);
         const moonBezel = new THREE.Mesh(orbBezelGeo, antiqueBrassMat);
         moonBezel.scale.setScalar(0.76);
-        moonBezel.rotation.y = -moonPhi;
+        moonBezel.rotation.y = Math.PI * 0.5;
         moonWrap.add(new THREE.Mesh(pearlOrbGeo, pearlMoonMat), moonBezel);
 
         cageGroup.add(
