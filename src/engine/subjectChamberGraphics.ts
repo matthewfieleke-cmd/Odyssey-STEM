@@ -28,6 +28,13 @@ import {
   CHAMBER_MONUMENT_INNER_RING_M,
   CHAMBER_MONUMENT_OUTER_STEP_M,
 } from './subjectChamberMath';
+import {
+  applyMetricBoxUvs,
+  applyMetricCylinderUvs,
+  applyMetricTubeUvs,
+  createOrnateGothicPierCapitalGeometry,
+  createSculptedGothicFleuronFinialGeometry,
+} from './greatHallCathedralGeometry';
 
 export interface SubjectDomePaletteSpec {
   skyHex: number;
@@ -1196,6 +1203,15 @@ function createSubjectDetailTextureSet(
   return { albedo, emissive };
 }
 
+export interface CathedralVaultMaterialOverrides {
+  ashlarMat?: THREE.Material;
+  trimStoneMat?: THREE.Material;
+  foliateCapMat?: THREE.Material;
+  finialMat?: THREE.Material;
+  vaultRibStoneMat?: THREE.Material;
+  darkBronzeMat?: THREE.Material;
+}
+
 /**
  * Builds the True 3D Architectural Observatory Ribbed Dome Vault, Celestial Astrolabe Oculus Crown,
  * and Circular Stone Arena Parapet Balustrade & Beacon Colonnade.
@@ -1210,8 +1226,18 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
   stoneAlbedoMap: THREE.Texture;
   stoneBumpMap: THREE.Texture | null;
   isSoftwareGl: boolean;
+  cathedralMaterials?: CathedralVaultMaterialOverrides;
 }): THREE.Group {
-  const { subjectId, palette, disposables, stoneAlbedoMap, stoneBumpMap, isSoftwareGl } = options;
+  const {
+    subjectId,
+    palette,
+    disposables,
+    stoneAlbedoMap,
+    stoneBumpMap,
+    isSoftwareGl,
+    cathedralMaterials,
+  } = options;
+  void subjectId;
   const root = new THREE.Group();
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -1227,38 +1253,60 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
     return t;
   };
 
-  // Shared PBR architectural materials with warm architectural uplight bounce so undersides of
-  // stone vault ribs, piers, purlins, and zenith oculus read as floodlit limestone & burnished gold!
-  const carvedLimestoneMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xe2d6c1,
-      map: stoneAlbedoMap,
-      bumpMap: stoneBumpMap,
-      bumpScale: 0.026,
-      roughness: 0.62,
-      metalness: 0.08,
-      emissive: new THREE.Color(0x544736),
-      emissiveIntensity: 0.36,
-    })
-  );
-  const upperVaultStoneMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xe8dcc6,
-      map: stoneAlbedoMap,
-      roughness: 0.56,
-      metalness: 0.1,
-      emissive: new THREE.Color(0x8e7c62),
-      emissiveIntensity: 0.54,
-      fog: false,
-    })
-  );
+  // Shared PBR architectural materials — prefer the authentic Great Hall Cotswold limestone
+  // suite (`hall_gothic_ashlar_stone`, `gothic_fluted_capital_stone`, carved finial stone) when provided!
+  const carvedLimestoneMat: THREE.Material =
+    cathedralMaterials?.ashlarMat ??
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xe2d6c1,
+        map: stoneAlbedoMap,
+        bumpMap: stoneBumpMap,
+        bumpScale: 0.026,
+        roughness: 0.62,
+        metalness: 0.08,
+        emissive: new THREE.Color(0x544736),
+        emissiveIntensity: 0.36,
+      })
+    );
+  const trimLimestoneMat: THREE.Material =
+    cathedralMaterials?.trimStoneMat ?? carvedLimestoneMat;
+  const foliateCapitalMat: THREE.Material =
+    cathedralMaterials?.foliateCapMat ?? trimLimestoneMat;
+  const finialLimestoneMat: THREE.Material =
+    cathedralMaterials?.finialMat ?? trimLimestoneMat;
+  const upperVaultStoneMat: THREE.Material =
+    cathedralMaterials?.vaultRibStoneMat ??
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xeee4d2,
+        map: stoneAlbedoMap,
+        roughness: 0.56,
+        metalness: 0.08,
+        emissive: new THREE.Color(0x8a7a62),
+        emissiveIntensity: 0.56,
+        fog: false,
+      })
+    );
+  const darkBronzeVaultMat: THREE.Material =
+    cathedralMaterials?.darkBronzeMat ??
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x352f28,
+        roughness: 0.42,
+        metalness: 0.82,
+        emissive: new THREE.Color(0x1f1912),
+        emissiveIntensity: 0.28,
+        fog: false,
+      })
+    );
   const gildedBrassVaultMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf7d894,
+      color: 0xf4d284,
       roughness: 0.24,
-      metalness: 0.84,
-      emissive: new THREE.Color(0xd99b38),
-      emissiveIntensity: 0.54,
+      metalness: 0.86,
+      emissive: new THREE.Color(0xc28628),
+      emissiveIntensity: 0.48,
       fog: false,
     })
   );
@@ -1297,15 +1345,15 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
   //    Replaces the old PS1-style low-poly `DodecahedronGeometry(1.6, 0)` lumps!
   // ============================================================================
   const curbLowerRing = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(36.6, 37.3, 0.38, 72, 1, true)),
+    trackGeo(applyMetricCylinderUvs(new THREE.CylinderGeometry(36.6, 37.3, 0.38, 72, 1, true))),
     carvedLimestoneMat
   );
   curbLowerRing.position.y = 0.19;
   root.add(curbLowerRing);
 
   const curbCopingTorus = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(36.35, 0.34, 10, 84)),
-    carvedLimestoneMat
+    trackGeo(applyMetricTubeUvs(new THREE.TorusGeometry(36.35, 0.34, 10, 84), 2 * Math.PI * 36.35, 0.34)),
+    trimLimestoneMat
   );
   curbCopingTorus.rotation.x = Math.PI * 0.5;
   curbCopingTorus.position.y = 0.42;
@@ -1331,8 +1379,15 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
     new THREE.Vector2(0.0, 1.24),
   ];
   const bollardGeo = trackGeo(new THREE.LatheGeometry(bollardProfile, 14));
+  const bollardUv = bollardGeo.attributes.uv;
+  if (bollardUv) {
+    for (let i = 0; i < bollardUv.count; i++) {
+      bollardUv.setXY(i, bollardUv.getX(i) * 0.65, bollardUv.getY(i) * 0.45);
+    }
+    bollardUv.needsUpdate = true;
+  }
   const bollardCount = 32;
-  const bollardInst = new THREE.InstancedMesh(bollardGeo, carvedLimestoneMat, bollardCount);
+  const bollardInst = new THREE.InstancedMesh(bollardGeo, trimLimestoneMat, bollardCount);
 
   // 16 Anchored Antique-Brass Observatory Post Lanterns seated squarely on alternating bollard caps (`y = 1.56m`, ZERO floating gap!)
   const lanternParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
@@ -1415,7 +1470,8 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
   root.add(bollardInst, lanternFrameInst, lanternGlassInst);
 
   // ============================================================================
-  // B. 8 TALL SCULPTED PERIMETER VAULT BUTTRESS PIERS & 8 SWEEPING 3D DOME RIBS
+  // B. 8 CLUSTERED HIGH-GOTHIC BUTTRESS PIERS, DEEP OPENWORK GOTHIC LATTICE ARCH
+  //    RIB TRUSSES, & SOARING POINTED TIERCERON FAN-VAULT CATHEDRAL ARCADE BAYS
   // ============================================================================
   const ribAngles = getObservatoryVaultRibAnglesDeg();
 
@@ -1423,46 +1479,492 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
   vaultGroup.position.set(0, 0, OBSERVATORY_VAULT_CENTER_Z_M);
   root.add(vaultGroup);
 
-  const ribSampleCount = 24;
-  const stoneRibPts: THREE.Vector3[] = [];
-  const goldRibPts: THREE.Vector3[] = [];
+  // Helper: evaluate outer rib curve + exact perpendicular inward dome normal in local bay YZ plane (`x = 0`)
+  const sampleLocalRib = (t: number) => {
+    const pt = sampleObservatoryVaultRibPoint(0, t);
+    return new THREE.Vector3(0, pt.y, pt.z - OBSERVATORY_VAULT_CENTER_Z_M);
+  };
+  const sampleLocalRibNormalIn = (t: number) => {
+    const pA = sampleLocalRib(Math.max(0, t - 0.01));
+    const pB = sampleLocalRib(Math.min(1, t + 0.01));
+    const tang = pB.sub(pA).normalize();
+    // In YZ plane (`x = 0`), rotating tangent `(0, ty, tz)` (+Y up, +Z inward) by +90° around X gives `(0, -tz, +ty)` -> strictly inward/downward!
+    return new THREE.Vector3(0, -tang.z, tang.y).normalize();
+  };
+  const ribTrussDepthAt = (t: number) => 0.88 + 0.48 * Math.sin(t * Math.PI);
+
+  const ribSampleCount = 28;
+  const ribOutPts: THREE.Vector3[] = [];
+  const ribInPts: THREE.Vector3[] = [];
+  const ribSpinePts: THREE.Vector3[] = [];
+  const ribLeftFlankStonePts: THREE.Vector3[] = [];
+  const ribRightFlankStonePts: THREE.Vector3[] = [];
+  const ribLeftBrassEdgePts: THREE.Vector3[] = [];
+  const ribRightBrassEdgePts: THREE.Vector3[] = [];
+
   for (let s = 0; s <= ribSampleCount; s++) {
-    const pt = sampleObservatoryVaultRibPoint(0, s / ribSampleCount);
-    const localZ = pt.z - OBSERVATORY_VAULT_CENTER_Z_M;
-    stoneRibPts.push(new THREE.Vector3(pt.x, pt.y, localZ));
-    // Inner gilded spine molding offset slightly toward arena interior & downward
-    goldRibPts.push(new THREE.Vector3(pt.x * 0.982, pt.y - 0.32, localZ * 0.982));
+    const t = s / ribSampleCount;
+    const pOut = sampleLocalRib(t);
+    const nIn = sampleLocalRibNormalIn(t);
+    const depth = ribTrussDepthAt(t);
+    const pMid = pOut.clone().addScaledVector(nIn, depth * 0.44);
+    const pIn = pOut.clone().addScaledVector(nIn, depth);
+    const pSpine = pIn.clone().addScaledVector(nIn, 0.20);
+
+    ribOutPts.push(pOut);
+    ribInPts.push(pIn);
+    ribSpinePts.push(pSpine);
+    // Wide sculpted Cotswold limestone flanking haunch ribs (`x = ±0.50m`) visible cleanly from below!
+    ribLeftFlankStonePts.push(new THREE.Vector3(-0.50, pMid.y, pMid.z));
+    ribRightFlankStonePts.push(new THREE.Vector3(0.50, pMid.y, pMid.z));
+    ribLeftBrassEdgePts.push(new THREE.Vector3(-0.52, pMid.y + nIn.y * 0.21, pMid.z + nIn.z * 0.21));
+    ribRightBrassEdgePts.push(new THREE.Vector3(0.52, pMid.y + nIn.y * 0.21, pMid.z + nIn.z * 0.21));
   }
-  const stoneRibCurve = new THREE.CatmullRomCurve3(stoneRibPts);
-  const goldRibCurve = new THREE.CatmullRomCurve3(goldRibPts);
 
-  const stoneRibGeo = trackGeo(
-    new THREE.TubeGeometry(stoneRibCurve, isSoftwareGl ? 24 : 36, 0.46, 10, false)
+  const ribTubeSegs = isSoftwareGl ? 24 : 38;
+  const outerStoneChordGeo = trackGeo(
+    mergeSimpleStaticGeometries([
+      {
+        geo: applyMetricTubeUvs(
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribOutPts), ribTubeSegs, 0.34, 10, false),
+          44,
+          0.34
+        ),
+        matrix: new THREE.Matrix4(),
+      },
+      {
+        geo: applyMetricTubeUvs(
+          new THREE.TubeGeometry(
+            new THREE.CatmullRomCurve3(ribLeftFlankStonePts),
+            ribTubeSegs,
+            0.22,
+            8,
+            false
+          ),
+          43,
+          0.22
+        ),
+        matrix: new THREE.Matrix4(),
+      },
+      {
+        geo: applyMetricTubeUvs(
+          new THREE.TubeGeometry(
+            new THREE.CatmullRomCurve3(ribRightFlankStonePts),
+            ribTubeSegs,
+            0.22,
+            8,
+            false
+          ),
+          43,
+          0.22
+        ),
+        matrix: new THREE.Matrix4(),
+      },
+    ])
   );
-  const goldRibGeo = trackGeo(
-    new THREE.TubeGeometry(goldRibCurve, isSoftwareGl ? 24 : 36, 0.16, 8, false)
-  );
-
-  // Shared perimeter buttress pier geometries
-  const pierPlinthGeo = trackGeo(new THREE.CylinderGeometry(1.34, 1.62, 1.15, 8));
-  const pierShaftGeo = trackGeo(
-    new THREE.CylinderGeometry(0.82, 1.04, OBSERVATORY_VAULT_SPRING_HEIGHT_M - 1.15, 12)
-  );
-  const pierBandCollarGeo = trackGeo(new THREE.TorusGeometry(0.98, 0.085, 8, 24));
-  const pierCapitalGeo = trackGeo(
-    new THREE.LatheGeometry(
-      [
-        new THREE.Vector2(0, 0),
-        new THREE.Vector2(0.84, 0),
-        new THREE.Vector2(1.18, 0.42),
-        new THREE.Vector2(1.28, 0.68),
-        new THREE.Vector2(0, 0.68),
-      ],
-      12
+  const innerStoneChordGeo = trackGeo(
+    applyMetricTubeUvs(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribInPts), ribTubeSegs, 0.22, 8, false),
+      42,
+      0.22
     )
   );
-  const pierFinialSpireGeo = trackGeo(new THREE.ConeGeometry(0.62, 2.35, 8));
-  const bossMedallionGeo = trackGeo(new THREE.OctahedronGeometry(0.58, 0));
+  const innerBrassSpineGeo = trackGeo(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribSpinePts), ribTubeSegs, 0.105, 8, false)
+  );
+  const ribCheekBrassGeo = trackGeo(
+    mergeSimpleStaticGeometries([
+      {
+        geo: new THREE.TubeGeometry(
+          new THREE.CatmullRomCurve3(ribLeftBrassEdgePts),
+          ribTubeSegs,
+          0.088,
+          6,
+          false
+        ),
+        matrix: new THREE.Matrix4(),
+      },
+      {
+        geo: new THREE.TubeGeometry(
+          new THREE.CatmullRomCurve3(ribRightBrassEdgePts),
+          ribTubeSegs,
+          0.088,
+          6,
+          false
+        ),
+        matrix: new THREE.Matrix4(),
+      },
+    ])
+  );
+
+  // Dual-Plane Openwork Gothic Rib Tracery:
+  //   1) Radial profile X-lattice + gilded oculus rings (reads dramatically from side/3-4 angles!)
+  //   2) Tangent underside carved-limestone transverse ribs + pierced Gothic soffit rings & bosses
+  //      lying FLAT tangent to the dome (`x = -0.50 .. +0.50m`) so looking straight UP reveals rich Gothic lacework!
+  const webStoneParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  const webBronzeParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  const webBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  const _xRight = new THREE.Vector3(1, 0, 0);
+  const _yUp = new THREE.Vector3(0, 1, 0);
+  const _strutDir = new THREE.Vector3();
+  const _strutMid = new THREE.Vector3();
+  const _strutQuat = new THREE.Quaternion();
+  const _strutScale = new THREE.Vector3(1, 1, 1);
+
+  const pushStrut = (
+    bucket: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }>,
+    pA: THREE.Vector3,
+    pB: THREE.Vector3,
+    rad: number
+  ) => {
+    _strutDir.subVectors(pB, pA);
+    const len = _strutDir.length();
+    if (len < 0.05) return;
+    _strutDir.divideScalar(len);
+    _strutMid.addVectors(pA, pB).multiplyScalar(0.5);
+    _strutQuat.setFromUnitVectors(_yUp, _strutDir);
+    const mat = new THREE.Matrix4().compose(_strutMid, _strutQuat, _strutScale);
+    bucket.push({ geo: new THREE.CylinderGeometry(rad, rad, len, 6), matrix: mat });
+  };
+
+  const latticeBays = isSoftwareGl ? 10 : 14;
+  for (let k = 0; k < latticeBays; k++) {
+    const t0 = 0.03 + (k / latticeBays) * 0.93;
+    const t1 = 0.03 + ((k + 1) / latticeBays) * 0.93;
+    const tMid = (t0 + t1) * 0.5;
+    const o0 = sampleLocalRib(t0);
+    const o1 = sampleLocalRib(t1);
+    const n0 = sampleLocalRibNormalIn(t0);
+    const n1 = sampleLocalRibNormalIn(t1);
+    const nMid = sampleLocalRibNormalIn(tMid);
+    const i0 = o0.clone().addScaledVector(n0, ribTrussDepthAt(t0));
+    const i1 = o1.clone().addScaledVector(n1, ribTrussDepthAt(t1));
+
+    // A. Radial Profile Openwork Gothic Truss Webbing (`x = 0`)
+    pushStrut(webStoneParts, o0, i0, 0.088);
+    if (k === latticeBays - 1) pushStrut(webStoneParts, o1, i1, 0.088);
+    pushStrut(webBronzeParts, o0, i1, 0.052);
+    pushStrut(webBronzeParts, i0, o1, 0.052);
+
+    const bayCenter = o0.clone().add(o1).add(i0).add(i1).multiplyScalar(0.25);
+    const bayRad = Math.min(ribTrussDepthAt(tMid) * 0.34, o0.distanceTo(o1) * 0.34);
+    const radialRingGeo = new THREE.TorusGeometry(bayRad, 0.054, 6, isSoftwareGl ? 12 : 16);
+    radialRingGeo.rotateY(Math.PI * 0.5);
+    webBrassParts.push({
+      geo: radialRingGeo,
+      matrix: new THREE.Matrix4().makeTranslation(bayCenter.x, bayCenter.y, bayCenter.z),
+    });
+
+    // B. Tangent Underside Carved-Limestone Transverse Ribs & Pierced Gothic Soffit Medallions!
+    //    Faces STRAIGHT DOWNWARD/INWARD (`normal = nMid`) so looking up from the arena floor shows ornate Gothic lacework!
+    const m0 = o0.clone().addScaledVector(n0, ribTrussDepthAt(t0) * 0.44);
+    const m1 = o1.clone().addScaledVector(n1, ribTrussDepthAt(t1) * 0.44);
+    const mCenter = m0.clone().add(m1).multiplyScalar(0.5);
+    const tangMid = o1.clone().sub(o0).normalize();
+    const tangentBasis = new THREE.Matrix4().makeBasis(_xRight, tangMid, nMid);
+
+    // Transverse carved stone bar spanning left <-> right flank chords at each bay seam
+    const transBar = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.11, 0.11, 1.06, 6));
+    transBar.rotateZ(Math.PI * 0.5);
+    webStoneParts.push({
+      geo: transBar,
+      matrix: new THREE.Matrix4().makeTranslation(m0.x, m0.y, m0.z),
+    });
+
+    // Crossed Gothic soffit tracery bars + pierced gilded quatrefoil ring lying flat in the tangent channel!
+    const m0L = new THREE.Vector3(-0.48, m0.y, m0.z);
+    const m0R = new THREE.Vector3(0.48, m0.y, m0.z);
+    const m1L = new THREE.Vector3(-0.48, m1.y, m1.z);
+    const m1R = new THREE.Vector3(0.48, m1.y, m1.z);
+    pushStrut(webStoneParts, m0L, m1R, 0.058);
+    pushStrut(webStoneParts, m0R, m1L, 0.058);
+
+    const soffitRingMat = new THREE.Matrix4()
+      .makeTranslation(mCenter.x, mCenter.y, mCenter.z)
+      .multiply(tangentBasis);
+    const soffitRingGeo = new THREE.TorusGeometry(0.39, 0.052, 6, isSoftwareGl ? 12 : 16);
+    webBrassParts.push({ geo: soffitRingGeo, matrix: soffitRingMat });
+
+    // Sculpted carved-stone & gilded rosette boss centered on the inner soffit keel every other bay!
+    if (k % 2 === 1) {
+      const keelPos = sampleLocalRib(tMid).addScaledVector(nMid, ribTrussDepthAt(tMid) + 0.12);
+      const bossMat = new THREE.Matrix4()
+        .makeTranslation(keelPos.x, keelPos.y, keelPos.z)
+        .multiply(tangentBasis);
+      const bossRingGeo = new THREE.TorusGeometry(0.24, 0.058, 6, 12);
+      webBrassParts.push({ geo: bossRingGeo, matrix: bossMat });
+    }
+  }
+  const ribWebStoneGeo = trackGeo(mergeSimpleStaticGeometries(webStoneParts));
+  const ribWebBronzeGeo = trackGeo(mergeSimpleStaticGeometries(webBronzeParts));
+  const ribWebBrassGeo = trackGeo(mergeSimpleStaticGeometries(webBrassParts));
+
+  // Soaring True Pointed High-Gothic Tierceron Fan-Vault Cathedral Arcade Arches (`t = 0.015 .. 0.422`, ±22.5°)
+  // Uses a true Cubic-Bezier Gothic ogive (`P0=(0,0.015) -> P1=(0,0.25) -> P2=(11.5,0.37) -> P3=(22.5,0.422)`):
+  // rockets strictly VERTICALLY out of every clustered pier capital and crowns at a crisp ~116° cathedral point!
+  const evalTierceronGothicPoint = (side: -1 | 1, u: number): { azDeg: number; tVal: number } => {
+    const inv = 1 - u;
+    const inv2 = inv * inv;
+    const u2 = u * u;
+    // Cubic Bezier: P0=(0, 0.015), P1=(0, 0.255), P2=(11.5, 0.372), P3=(22.5, 0.422)
+    const azAbs = 3 * inv * u2 * 11.5 + u2 * u * 22.5;
+    const tVal =
+      inv2 * inv * 0.015 + 3 * inv2 * u * 0.255 + 3 * inv * u2 * 0.372 + u2 * u * 0.422;
+    return { azDeg: side * azAbs, tVal };
+  };
+
+  const tierceronStoneParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  const tierceronBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  for (const side of [-1, 1] as const) {
+    const tStonePts: THREE.Vector3[] = [];
+    const tInnerStonePts: THREE.Vector3[] = [];
+    const tBrassPts: THREE.Vector3[] = [];
+    const steps = 20;
+    for (let s = 0; s <= steps; s++) {
+      const u = s / steps;
+      const { azDeg, tVal } = evalTierceronGothicPoint(side, u);
+      const pt = sampleObservatoryVaultRibPoint(azDeg, tVal);
+      const localP = new THREE.Vector3(pt.x, pt.y, pt.z - OBSERVATORY_VAULT_CENTER_Z_M);
+      const radialDir = new THREE.Vector3(-localP.x, 0, -localP.z).normalize();
+      const stoneP = localP.clone().addScaledVector(radialDir, 0.32);
+      const innerP = stoneP.clone().addScaledVector(radialDir, 0.28);
+      const brassP = innerP.clone().addScaledVector(radialDir, 0.14).add(new THREE.Vector3(0, -0.08, 0));
+      tStonePts.push(stoneP);
+      tInnerStonePts.push(innerP);
+      tBrassPts.push(brassP);
+    }
+    tierceronStoneParts.push({
+      geo: applyMetricTubeUvs(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tStonePts), isSoftwareGl ? 16 : 26, 0.30, 8, false),
+        24,
+        0.30
+      ),
+      matrix: new THREE.Matrix4(),
+    });
+    tierceronStoneParts.push({
+      geo: applyMetricTubeUvs(
+        new THREE.TubeGeometry(
+          new THREE.CatmullRomCurve3(tInnerStonePts),
+          isSoftwareGl ? 16 : 26,
+          0.17,
+          8,
+          false
+        ),
+        24,
+        0.17
+      ),
+      matrix: new THREE.Matrix4(),
+    });
+    tierceronBrassParts.push({
+      geo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tBrassPts), isSoftwareGl ? 16 : 26, 0.095, 6, false),
+      matrix: new THREE.Matrix4(),
+    });
+
+    // Pierced Gothic Spandrel Quatrefoil Medallion PHYSICALLY ANCHORED by carved limestone tracery bars
+    // into the main pier rib, lower purlin ring, and curved pointed tierceron arch (ZERO floating rings!)
+    const spPt = sampleObservatoryVaultRibPoint(side * 6.4, 0.386);
+    const spLocal = new THREE.Vector3(spPt.x, spPt.y, spPt.z - OBSERVATORY_VAULT_CENTER_Z_M);
+    const spRadDir = new THREE.Vector3(-spLocal.x, 0, -spLocal.z).normalize();
+    const spPos = spLocal.clone().addScaledVector(spRadDir, 0.42);
+    const spAzRad = (side * 6.4 * Math.PI) / 180;
+    const spFrame = new THREE.Matrix4()
+      .makeTranslation(spPos.x, spPos.y, spPos.z)
+      .multiply(new THREE.Matrix4().makeRotationY(-spAzRad))
+      .multiply(new THREE.Matrix4().makeRotationX(0.48));
+
+    const spRingR = 1.06;
+    tierceronStoneParts.push({
+      geo: applyMetricTubeUvs(new THREE.TorusGeometry(spRingR, 0.145, 8, 20), 6.7, 0.145),
+      matrix: spFrame,
+    });
+    tierceronBrassParts.push({
+      geo: new THREE.TorusGeometry(spRingR * 0.80, 0.075, 6, 18),
+      matrix: spFrame,
+    });
+    for (let q = 0; q < 4; q++) {
+      const qa = (q / 4) * Math.PI * 2 + Math.PI * 0.25;
+      const lobeMat = spFrame
+        .clone()
+        .multiply(
+          new THREE.Matrix4().makeTranslation(
+            Math.cos(qa) * spRingR * 0.39,
+            Math.sin(qa) * spRingR * 0.39,
+            0
+          )
+        );
+      tierceronBrassParts.push({
+        geo: new THREE.TorusGeometry(spRingR * 0.28, 0.056, 6, 12),
+        matrix: lobeMat,
+      });
+    }
+
+    // 3 carved limestone Gothic tracery struts tying the spandrel ring solidly to all 3 bounding arches!
+    const anchorRibPt = sampleLocalRib(0.386).addScaledVector(
+      sampleLocalRibNormalIn(0.386),
+      ribTrussDepthAt(0.386) * 0.44
+    );
+    const anchorPurlinRaw = sampleObservatoryVaultRibPoint(side * 6.4, 0.440);
+    const anchorPurlinPt = new THREE.Vector3(
+      anchorPurlinRaw.x,
+      anchorPurlinRaw.y,
+      anchorPurlinRaw.z - OBSERVATORY_VAULT_CENTER_Z_M
+    ).addScaledVector(spRadDir, 0.42);
+    const { azDeg: archAnchorAz, tVal: archAnchorT } = evalTierceronGothicPoint(side, 0.62);
+    const anchorArchRaw = sampleObservatoryVaultRibPoint(archAnchorAz, archAnchorT);
+    const anchorArchLocal = new THREE.Vector3(
+      anchorArchRaw.x,
+      anchorArchRaw.y,
+      anchorArchRaw.z - OBSERVATORY_VAULT_CENTER_Z_M
+    );
+    const anchorArchPt = anchorArchLocal
+      .clone()
+      .addScaledVector(new THREE.Vector3(-anchorArchLocal.x, 0, -anchorArchLocal.z).normalize(), 0.38);
+
+    for (const anchorTarget of [anchorRibPt, anchorPurlinPt, anchorArchPt]) {
+      const toTarget = anchorTarget.clone().sub(spPos);
+      const dist = toTarget.length();
+      if (dist > spRingR + 0.08) {
+        const rimStart = spPos.clone().addScaledVector(toTarget.normalize(), spRingR - 0.06);
+        pushStrut(tierceronStoneParts, rimStart, anchorTarget, 0.145);
+      }
+    }
+  }
+  // Carved Gothic pendant keystone & spandrel filigree rosette at the `+22.5°` bay apex (once per bay = 8 total!)
+  const bayApexPt = sampleObservatoryVaultRibPoint(22.5, 0.422);
+  const bayApexLocal = new THREE.Vector3(bayApexPt.x, bayApexPt.y, bayApexPt.z - OBSERVATORY_VAULT_CENTER_Z_M);
+  const apexInDir = new THREE.Vector3(-bayApexLocal.x, 0, -bayApexLocal.z).normalize();
+  const apexKeyPos = bayApexLocal.clone().addScaledVector(apexInDir, 0.46);
+  const apexStoneKey = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.50, 0.38, 0.72, 8));
+  tierceronStoneParts.push({
+    geo: apexStoneKey,
+    matrix: new THREE.Matrix4().makeTranslation(apexKeyPos.x, apexKeyPos.y, apexKeyPos.z),
+  });
+  const apexBrassRosette = new THREE.TorusGeometry(0.58, 0.09, 8, 18);
+  apexBrassRosette.rotateX(Math.PI * 0.5);
+  tierceronBrassParts.push({
+    geo: apexBrassRosette,
+    matrix: new THREE.Matrix4().makeTranslation(apexKeyPos.x, apexKeyPos.y - 0.24, apexKeyPos.z),
+  });
+  const tierceronStoneGeo = trackGeo(mergeSimpleStaticGeometries(tierceronStoneParts));
+  const tierceronBrassGeo = trackGeo(mergeSimpleStaticGeometries(tierceronBrassParts));
+
+  // Clustered High-Gothic Buttress Pier Geometries (`r <= 1.62m` matching obstacle collision 1-to-1!)
+  const pierStoneParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  const pierTrimParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  const pierBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+
+  // 3-Tier Stepped Octagonal Carved Stone Plinth (`y = 0 .. 1.24m`)
+  for (const [rTop, rBot, h, yMid, toTrim] of [
+    [1.48, 1.62, 0.44, 0.22, false],
+    [1.3, 1.44, 0.42, 0.65, true],
+    [1.14, 1.24, 0.38, 1.05, false],
+  ] as const) {
+    const cyl = applyMetricCylinderUvs(new THREE.CylinderGeometry(rTop, rBot, h, 8));
+    (toTrim ? pierTrimParts : pierStoneParts).push({
+      geo: cyl,
+      matrix: new THREE.Matrix4()
+        .makeTranslation(0, yMid, 0)
+        .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 8)),
+    });
+  }
+  const plinthBrassRing = new THREE.TorusGeometry(1.16, 0.06, 8, 24);
+  plinthBrassRing.rotateX(Math.PI * 0.5);
+  pierBrassParts.push({
+    geo: plinthBrassRing,
+    matrix: new THREE.Matrix4().makeTranslation(0, 1.24, 0),
+  });
+
+  // Bundled 9-Part Clustered Cathedral Pier Shaft (`y = 1.24 .. 5.58m`)
+  const shaftH = 4.36;
+  const shaftMidY = 1.24 + shaftH * 0.5;
+  const pierCoreShaft = applyMetricCylinderUvs(
+    new THREE.CylinderGeometry(0.72, 0.8, shaftH, 8)
+  );
+  pierStoneParts.push({
+    geo: pierCoreShaft,
+    matrix: new THREE.Matrix4()
+      .makeTranslation(0, shaftMidY, 0)
+      .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 8)),
+  });
+  for (let c = 0; c < 4; c++) {
+    const ca = (c / 4) * Math.PI * 2;
+    const majorCol = applyMetricCylinderUvs(
+      new THREE.CylinderGeometry(0.24, 0.26, shaftH, 10)
+    );
+    pierTrimParts.push({
+      geo: majorCol,
+      matrix: new THREE.Matrix4().makeTranslation(Math.cos(ca) * 0.72, shaftMidY, Math.sin(ca) * 0.72),
+    });
+
+    const diagA = ca + Math.PI * 0.25;
+    const nookCol = applyMetricCylinderUvs(
+      new THREE.CylinderGeometry(0.14, 0.15, shaftH, 8)
+    );
+    pierTrimParts.push({
+      geo: nookCol,
+      matrix: new THREE.Matrix4().makeTranslation(Math.cos(diagA) * 0.64, shaftMidY, Math.sin(diagA) * 0.64),
+    });
+  }
+  // 2 Tiers of Continuous 360° Molded Brass Shaft-Band Annulet Rings unifying ALL 9 clustered shafts
+  for (const bandY of [2.75, 4.35]) {
+    const band = new THREE.TorusGeometry(0.98, 0.064, 8, 24);
+    band.rotateX(Math.PI * 0.5);
+    pierBrassParts.push({
+      geo: band,
+      matrix: new THREE.Matrix4().makeTranslation(0, bandY, 0),
+    });
+  }
+  // Stepped Carved Abacus Cornice Crown atop the Foliate Capital (`y = 6.72 .. 6.96m`)
+  const abacusBlock = applyMetricBoxUvs(new THREE.BoxGeometry(2.02, 0.24, 2.02));
+  pierTrimParts.push({
+    geo: abacusBlock,
+    matrix: new THREE.Matrix4().makeTranslation(0, 6.84, 0),
+  });
+  const abacusBrass = new THREE.BoxGeometry(2.14, 0.08, 2.14);
+  pierBrassParts.push({
+    geo: abacusBrass,
+    matrix: new THREE.Matrix4().makeTranslation(0, 6.98, 0),
+  });
+
+  // Soaring Gothic Buttress Pinnacle Tabernacle rising behind the rib spring (`z = -0.62`, `y = 6.98 .. 10.6m`)
+  const tabBase = applyMetricBoxUvs(new THREE.BoxGeometry(1.12, 1.38, 1.12));
+  pierStoneParts.push({
+    geo: tabBase,
+    matrix: new THREE.Matrix4().makeTranslation(0, 7.66, -0.62),
+  });
+  const tabCornice = applyMetricBoxUvs(new THREE.BoxGeometry(1.3, 0.18, 1.3));
+  pierTrimParts.push({
+    geo: tabCornice,
+    matrix: new THREE.Matrix4().makeTranslation(0, 8.4, -0.62),
+  });
+  const tabBrassBand = new THREE.BoxGeometry(1.36, 0.075, 1.36);
+  pierBrassParts.push({
+    geo: tabBrassBand,
+    matrix: new THREE.Matrix4().makeTranslation(0, 8.52, -0.62),
+  });
+  const tabSpire = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.12, 0.56, 2.15, 8));
+  pierTrimParts.push({
+    geo: tabSpire,
+    matrix: new THREE.Matrix4()
+      .makeTranslation(0, 9.62, -0.62)
+      .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 8)),
+  });
+
+  const clusteredPierStoneGeo = trackGeo(mergeSimpleStaticGeometries(pierStoneParts));
+  const clusteredPierTrimGeo = trackGeo(mergeSimpleStaticGeometries(pierTrimParts));
+  const clusteredPierBrassGeo = trackGeo(mergeSimpleStaticGeometries(pierBrassParts));
+
+  // Real Great Hall Ornate Gothic Foliate Pier Capital + Sculpted Gothic Fleuron Finial!
+  const vaultPierCapitalGeo = trackGeo(createOrnateGothicPierCapitalGeometry(isSoftwareGl));
+  const vaultPierFinialGeo = trackGeo(createSculptedGothicFleuronFinialGeometry(isSoftwareGl));
+
+  // Ornate Multi-Layered Sculpted Rib–Purlin Crossing Boss Geometries (replaces bare octahedron!)
+  const crossingStoneBossGeo = trackGeo(
+    applyMetricCylinderUvs(new THREE.CylinderGeometry(0.76, 0.88, 0.44, 8))
+  );
+  const crossingBrassRosetteGeo = trackGeo(new THREE.TorusGeometry(0.68, 0.11, 8, 20));
+  crossingBrassRosetteGeo.rotateX(Math.PI * 0.5);
+  const crossingJewelGeo = trackGeo(new THREE.OctahedronGeometry(0.32, 0));
 
   const shadowTex = trackTex(createRadialContactShadowTexture());
   const shadowMat = trackMat(
@@ -1484,62 +1986,185 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
     const bay = new THREE.Group();
     bay.rotation.y = -rad;
 
-    // Sweeping warm-limestone & gilded inner arch ribs
-    const stoneRib = new THREE.Mesh(stoneRibGeo, upperVaultStoneMat);
-    const goldRib = new THREE.Mesh(goldRibGeo, gildedBrassVaultMat);
-    bay.add(stoneRib, goldRib);
+    // 1. Wide Sculpted Compound Gothic Lattice Arch Rib Truss + True Pointed Tierceron Cathedral Arcade Arches
+    bay.add(
+      new THREE.Mesh(outerStoneChordGeo, upperVaultStoneMat),
+      new THREE.Mesh(innerStoneChordGeo, upperVaultStoneMat),
+      new THREE.Mesh(innerBrassSpineGeo, gildedBrassVaultMat),
+      new THREE.Mesh(ribCheekBrassGeo, gildedBrassVaultMat),
+      new THREE.Mesh(ribWebStoneGeo, upperVaultStoneMat),
+      new THREE.Mesh(ribWebBronzeGeo, darkBronzeVaultMat),
+      new THREE.Mesh(ribWebBrassGeo, gildedBrassVaultMat),
+      new THREE.Mesh(tierceronStoneGeo, upperVaultStoneMat),
+      new THREE.Mesh(tierceronBrassGeo, gildedBrassVaultMat)
+    );
 
-    // Grounded perimeter buttress pier at local `(0, y, -OBSERVATORY_VAULT_PIER_RADIUS_M)`
+    // 2. Grounded Clustered High-Gothic Cathedral Buttress Pier at `(0, 0, -OBSERVATORY_VAULT_PIER_RADIUS_M)`
     const pz = -OBSERVATORY_VAULT_PIER_RADIUS_M;
     const shadow = new THREE.Mesh(pierShadowGeo, shadowMat);
     shadow.rotation.x = -Math.PI * 0.5;
     shadow.position.set(0, 0.02, pz);
 
-    const plinth = new THREE.Mesh(pierPlinthGeo, carvedLimestoneMat);
-    plinth.position.set(0, 0.575, pz);
+    const pierGroup = new THREE.Group();
+    pierGroup.position.set(0, 0, pz);
+    pierGroup.add(
+      new THREE.Mesh(clusteredPierStoneGeo, carvedLimestoneMat),
+      new THREE.Mesh(clusteredPierTrimGeo, trimLimestoneMat),
+      new THREE.Mesh(clusteredPierBrassGeo, gildedBrassVaultMat)
+    );
 
-    const shaft = new THREE.Mesh(pierShaftGeo, carvedLimestoneMat);
-    shaft.position.set(0, 1.15 + (OBSERVATORY_VAULT_SPRING_HEIGHT_M - 1.15) * 0.5, pz);
+    const foliateCap = new THREE.Mesh(vaultPierCapitalGeo, foliateCapitalMat);
+    foliateCap.position.set(0, 5.42, 0);
+    foliateCap.scale.set(1.52, 1.32, 1.24);
+    pierGroup.add(foliateCap);
 
-    const midPierCollar = new THREE.Mesh(pierBandCollarGeo, gildedBrassVaultMat);
-    midPierCollar.rotation.x = Math.PI * 0.5;
-    midPierCollar.position.set(0, 3.6, pz);
+    // Real Great Hall Sculpted Gothic Fleuron Finial crowning the buttress pinnacle spire (`y = 10.64m`)
+    const finial = new THREE.Mesh(vaultPierFinialGeo, finialLimestoneMat);
+    finial.position.set(0, 10.64, -0.62);
+    finial.scale.setScalar(1.38);
+    pierGroup.add(finial);
 
-    const capital = new THREE.Mesh(pierCapitalGeo, gildedBrassVaultMat);
-    capital.position.set(0, OBSERVATORY_VAULT_SPRING_HEIGHT_M - 0.15, pz);
+    // 3. Ornate Multi-Layered Rib–Purlin Crossing Bosses at `t = 0.46` & `t = 0.76`
+    for (const [tBoss, jewelMat] of [
+      [0.46, gildedBrassVaultMat],
+      [0.76, accentCelestialMat],
+    ] as const) {
+      const bOut = sampleLocalRib(tBoss);
+      const bIn = bOut.clone().addScaledVector(sampleLocalRibNormalIn(tBoss), ribTrussDepthAt(tBoss) * 0.85);
+      const bossWrap = new THREE.Group();
+      bossWrap.position.copy(bIn);
+      const stoneK = new THREE.Mesh(crossingStoneBossGeo, upperVaultStoneMat);
+      stoneK.rotation.y = Math.PI / 8;
+      const brassR = new THREE.Mesh(crossingBrassRosetteGeo, gildedBrassVaultMat);
+      brassR.position.y = -0.18;
+      const jewel = new THREE.Mesh(crossingJewelGeo, jewelMat);
+      jewel.position.y = -0.26;
+      bossWrap.add(stoneK, brassR, jewel);
+      bay.add(bossWrap);
+    }
 
-    const pinnacle = new THREE.Mesh(pierFinialSpireGeo, carvedLimestoneMat);
-    pinnacle.position.set(0, OBSERVATORY_VAULT_SPRING_HEIGHT_M + 1.5, pz - 0.55);
-
-    const midPt = sampleObservatoryVaultRibPoint(0, 0.46);
-    const midBoss = new THREE.Mesh(bossMedallionGeo, gildedBrassVaultMat);
-    midBoss.position.set(0, midPt.y, midPt.z - OBSERVATORY_VAULT_CENTER_Z_M);
-
-    const hiPt = sampleObservatoryVaultRibPoint(0, 0.76);
-    const hiBoss = new THREE.Mesh(bossMedallionGeo, accentCelestialMat);
-    hiBoss.position.set(0, hiPt.y, hiPt.z - OBSERVATORY_VAULT_CENTER_Z_M);
-
-    bay.add(shadow, plinth, shaft, midPierCollar, capital, pinnacle, midBoss, hiBoss);
-
+    bay.add(shadow, pierGroup);
     vaultGroup.add(bay);
   }
 
   // ============================================================================
-  // C. CONCENTRIC CLERESTORY PURLIN RINGS & GRAND 3D ZENITH CELESTIAL OCULUS CROWN
+  // C. MONUMENTAL COMPOUND OPENWORK GOTHIC QUATREFOIL PURLIN RING TRUSSES (`t = 0.46` & `t = 0.76`)
+  //    Carved Cotswold limestone chords, paired stone mullions, & 4-lobe gilded Gothic quatrefoil tracery!
   // ============================================================================
-  for (const [tRing, tubeR, mat] of [
-    [0.46, 0.19, gildedBrassVaultMat],
-    [0.76, 0.22, gildedBrassVaultMat],
+  for (const [tRing, dtRing, segCount] of [
+    [0.46, 0.025, isSoftwareGl ? 32 : 48],
+    [0.76, 0.026, isSoftwareGl ? 24 : 32],
   ] as const) {
-    const sample = sampleObservatoryVaultRibPoint(0, tRing);
-    const ringRadius = Math.abs(sample.z - OBSERVATORY_VAULT_CENTER_Z_M);
-    const purlin = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(ringRadius, tubeR, 10, 64)),
-      mat
+    const nInRing = sampleLocalRibNormalIn(tRing);
+    const insetM = ribTrussDepthAt(tRing) * 0.42;
+    const vLo = sampleLocalRib(tRing - dtRing).addScaledVector(nInRing, insetM);
+    const vHi = sampleLocalRib(tRing + dtRing).addScaledVector(nInRing, insetM);
+    const rLo = Math.abs(vLo.z);
+    const rHi = Math.abs(vHi.z);
+    const yLo = vLo.y;
+    const yHi = vHi.y;
+
+    // Upper & Lower Carved-Limestone Ring Chords + Burnished Antique-Brass Edge Bead Fillets
+    for (const [ringR, ringY, stoneTube, brassTube, brassYOff] of [
+      [rLo, yLo, 0.25, 0.11, -0.24],
+      [rHi, yHi, 0.25, 0.11, 0.24],
+    ] as const) {
+      const stoneChord = new THREE.Mesh(
+        trackGeo(
+          applyMetricTubeUvs(
+            new THREE.TorusGeometry(ringR, stoneTube, 10, 72),
+            2 * Math.PI * ringR,
+            stoneTube
+          )
+        ),
+        upperVaultStoneMat
+      );
+      stoneChord.rotation.x = Math.PI * 0.5;
+      stoneChord.position.y = ringY;
+
+      const brassBead = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(ringR - 0.16, brassTube, 8, 72)),
+        gildedBrassVaultMat
+      );
+      brassBead.rotation.x = Math.PI * 0.5;
+      brassBead.position.y = ringY + brassYOff;
+
+      vaultGroup.add(stoneChord, brassBead);
+    }
+
+    // Instanced 360° Carved Stone Mullions + Pierced 4-Lobe Gilded Gothic Quatrefoil Tracery!
+    const spanLen = Math.hypot(rLo - rHi, yHi - yLo);
+    const midR = (rLo + rHi) * 0.5;
+    const midY = (yLo + yHi) * 0.5;
+    const tiltRad = Math.atan2(rLo - rHi, yHi - yLo);
+    const medallionR = Math.min(spanLen * 0.37, ((Math.PI * midR) / segCount) * 0.64);
+
+    const stoneTraceryParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+    const brassQuatrefoilParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+    const mullionSepX = medallionR * 1.18;
+    for (const sx of [-mullionSepX, mullionSepX]) {
+      const bar = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.088, 0.088, spanLen, 6));
+      stoneTraceryParts.push({ geo: bar, matrix: new THREE.Matrix4().makeTranslation(sx, 0, 0) });
+    }
+    // Carved Cotswold limestone outer oculus ring framing each Gothic quatrefoil bay
+    stoneTraceryParts.push({
+      geo: applyMetricTubeUvs(
+        new THREE.TorusGeometry(medallionR, 0.095, 6, isSoftwareGl ? 12 : 16),
+        2 * Math.PI * medallionR,
+        0.095
+      ),
+      matrix: new THREE.Matrix4(),
+    });
+
+    // Inner 4-Lobe Gilded Gothic Quatrefoil Cusps + Central Rosette Boss!
+    brassQuatrefoilParts.push({
+      geo: new THREE.TorusGeometry(medallionR * 0.86, 0.055, 6, isSoftwareGl ? 12 : 16),
+      matrix: new THREE.Matrix4().makeTranslation(0, 0, 0.04),
+    });
+    if (!isSoftwareGl) {
+      for (let q = 0; q < 4; q++) {
+        const qa = (q / 4) * Math.PI * 2 + Math.PI * 0.25;
+        brassQuatrefoilParts.push({
+          geo: new THREE.TorusGeometry(medallionR * 0.34, 0.046, 5, 10),
+          matrix: new THREE.Matrix4().makeTranslation(
+            Math.cos(qa) * medallionR * 0.42,
+            Math.sin(qa) * medallionR * 0.42,
+            0.05
+          ),
+        });
+      }
+    }
+    const centerBoss = new THREE.SphereGeometry(medallionR * 0.16, 8, 6);
+    brassQuatrefoilParts.push({
+      geo: centerBoss,
+      matrix: new THREE.Matrix4().makeTranslation(0, 0, 0.05),
+    });
+
+    const ringStoneUnitGeo = trackGeo(mergeSimpleStaticGeometries(stoneTraceryParts));
+    const ringBrassUnitGeo = trackGeo(mergeSimpleStaticGeometries(brassQuatrefoilParts));
+
+    const stoneTraceryInst = new THREE.InstancedMesh(ringStoneUnitGeo, upperVaultStoneMat, segCount);
+    const brassQuatrefoilInst = new THREE.InstancedMesh(
+      ringBrassUnitGeo,
+      gildedBrassVaultMat,
+      segCount
     );
-    purlin.rotation.x = Math.PI * 0.5;
-    purlin.position.y = sample.y;
-    vaultGroup.add(purlin);
+    const ringDummy = new THREE.Object3D();
+    for (let s = 0; s < segCount; s++) {
+      const a = ((s + 0.5) / segCount) * Math.PI * 2;
+      ringDummy.position.set(Math.sin(a) * midR, midY, -Math.cos(a) * midR);
+      ringDummy.rotation.set(0, -a, 0);
+      ringDummy.rotateX(tiltRad);
+      ringDummy.scale.setScalar(1);
+      ringDummy.updateMatrix();
+      stoneTraceryInst.setMatrixAt(s, ringDummy.matrix);
+      brassQuatrefoilInst.setMatrixAt(s, ringDummy.matrix);
+    }
+    stoneTraceryInst.instanceMatrix.needsUpdate = true;
+    brassQuatrefoilInst.instanceMatrix.needsUpdate = true;
+    stoneTraceryInst.computeBoundingSphere();
+    brassQuatrefoilInst.computeBoundingSphere();
+    vaultGroup.add(stoneTraceryInst, brassQuatrefoilInst);
   }
 
   // ============================================================================
@@ -1554,20 +2179,34 @@ export function buildSubjectObservatoryVaultAndParapet3D(options: {
 
   // 1. Multi-Tiered Stepped Stone & Gilded Cornice Drum
   const outerOculusStone = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(ocR, 0.54, 14, 72)),
+    trackGeo(
+      applyMetricTubeUvs(new THREE.TorusGeometry(ocR, 0.54, 14, 72), 2 * Math.PI * ocR, 0.54)
+    ),
     upperVaultStoneMat
   );
   outerOculusStone.rotation.x = Math.PI * 0.5;
 
   const upperLanternCollar = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(ocR - 0.16, 0.34, 12, 64)),
+    trackGeo(
+      applyMetricTubeUvs(
+        new THREE.TorusGeometry(ocR - 0.16, 0.34, 12, 64),
+        2 * Math.PI * (ocR - 0.16),
+        0.34
+      )
+    ),
     upperVaultStoneMat
   );
   upperLanternCollar.rotation.x = Math.PI * 0.5;
   upperLanternCollar.position.y = 0.56;
 
   const innerStoneSoffit = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(ocR - 0.44, 0.24, 12, 64)),
+    trackGeo(
+      applyMetricTubeUvs(
+        new THREE.TorusGeometry(ocR - 0.44, 0.24, 12, 64),
+        2 * Math.PI * (ocR - 0.44),
+        0.24
+      )
+    ),
     carvedLimestoneMat
   );
   innerStoneSoffit.rotation.x = Math.PI * 0.5;
