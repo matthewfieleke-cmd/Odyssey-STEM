@@ -27,6 +27,7 @@ import {
   CHAMBER_MONUMENT_ANGLES_DEG,
   CHAMBER_MONUMENT_INNER_RING_M,
   CHAMBER_MONUMENT_OUTER_STEP_M,
+  CHAMBER_MONUMENT_UNIFORM_SCALE,
 } from './subjectChamberMath';
 import {
   applyCardinalBoxStoneUvs,
@@ -2664,14 +2665,471 @@ export function buildSubjectPerimeterLandmarksGroup(options: {
     const lz = -Math.cos(rad) * dist;
 
     const landmark = buildMonumentTemplate(i);
-    const scaleJitter = 1.14 + ((i * 37) % 12) * 0.012;
     landmark.position.set(lx, 0, lz);
     landmark.rotation.y = -rad;
-    landmark.scale.setScalar(scaleJitter);
+    landmark.scale.setScalar(CHAMBER_MONUMENT_UNIFORM_SCALE);
     container.add(landmark);
   }
 
   return container;
+}
+
+/**
+ * Generates high-craft `1024×256` engraved Renaissance antique-brass astronomical scale albedo & bump
+ * textures (Roman numerals `I`–`XII`, 5°/15°/30° graduation ticks, double engraved border rules,
+ * astrolabe glyphs, and subtle brushed-brass patina) for the Physics Armillary Horizon & Ecliptic bands.
+ */
+function createPhysicsBrassScaleTextureSet(maxAnisotropy: number): {
+  albedo: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+} {
+  const w = 1024;
+  const h = 256;
+  const rand = createSeededRng(418207);
+
+  const ac = document.createElement('canvas');
+  ac.width = w;
+  ac.height = h;
+  const aCtx = ac.getContext('2d');
+
+  const bc = document.createElement('canvas');
+  bc.width = w;
+  bc.height = h;
+  const bCtx = bc.getContext('2d');
+
+  if (aCtx && bCtx) {
+    // Warm brushed antique-brass metallic gradient with subtly burnished darkened bevel borders
+    const bg = aCtx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0.0, '#7a5920');
+    bg.addColorStop(0.11, '#d9b15f');
+    bg.addColorStop(0.28, '#ecc878');
+    bg.addColorStop(0.50, '#d8af5a');
+    bg.addColorStop(0.72, '#e6c06f');
+    bg.addColorStop(0.89, '#c49642');
+    bg.addColorStop(1.0, '#6e4e1a');
+    aCtx.fillStyle = bg;
+    aCtx.fillRect(0, 0, w, h);
+
+    bCtx.fillStyle = '#a8a8a8';
+    bCtx.fillRect(0, 0, w, h);
+
+    // Fine directional brushed-brass micro-grain
+    for (let i = 0; i < 420; i++) {
+      const y = rand() * h;
+      const alpha = 0.04 + rand() * 0.06;
+      aCtx.strokeStyle = rand() > 0.5 ? `rgba(255,244,208,${alpha})` : `rgba(88,58,14,${alpha})`;
+      aCtx.lineWidth = 0.8 + rand() * 1.2;
+      aCtx.beginPath();
+      aCtx.moveTo(0, y);
+      aCtx.lineTo(w, y);
+      aCtx.stroke();
+    }
+
+    // Dual engraved border pinstripe rules (top & bottom)
+    for (const yLine of [22, 34, h - 34, h - 22]) {
+      aCtx.strokeStyle = '#3b2508';
+      aCtx.lineWidth = yLine === 22 || yLine === h - 22 ? 4 : 2;
+      aCtx.beginPath();
+      aCtx.moveTo(0, yLine);
+      aCtx.lineTo(w, yLine);
+      aCtx.stroke();
+
+      bCtx.strokeStyle = '#383838';
+      bCtx.lineWidth = yLine === 22 || yLine === h - 22 ? 4 : 2;
+      bCtx.beginPath();
+      bCtx.moveTo(0, yLine);
+      bCtx.lineTo(w, yLine);
+      bCtx.stroke();
+    }
+
+    // 72 Precision Degree Graduation Ticks (`5°` minor, `15°` medium, `30°` major zodiac divisions)
+    for (let t = 0; t < 72; t++) {
+      const x = (t / 72) * w;
+      const isMajor = t % 6 === 0;
+      const isMid = t % 3 === 0;
+      const len = isMajor ? 52 : isMid ? 34 : 20;
+      const lw = isMajor ? 3.5 : isMid ? 2.2 : 1.4;
+
+      for (const ctx of [aCtx, bCtx]) {
+        ctx.strokeStyle = ctx === aCtx ? '#342006' : '#282828';
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        // Top graduation scale
+        ctx.moveTo(x, 34);
+        ctx.lineTo(x, 34 + len);
+        // Bottom graduation scale
+        ctx.moveTo(x, h - 34);
+        ctx.lineTo(x, h - 34 - len);
+        ctx.stroke();
+      }
+
+      // Full vertical division rule & embossed brass rivets at every 30° zodiac house
+      if (isMajor) {
+        aCtx.strokeStyle = '#422a0a';
+        aCtx.lineWidth = 2.6;
+        aCtx.beginPath();
+        aCtx.moveTo(x, 34);
+        aCtx.lineTo(x, h - 34);
+        aCtx.stroke();
+
+        bCtx.strokeStyle = '#242424';
+        bCtx.lineWidth = 2.6;
+        bCtx.beginPath();
+        bCtx.moveTo(x, 34);
+        bCtx.lineTo(x, h - 34);
+        bCtx.stroke();
+
+        // Embossed raised brass rivet dots at top/bottom divider junctions
+        for (const ry of [12, h - 12]) {
+          aCtx.fillStyle = '#fae2a0';
+          aCtx.beginPath();
+          aCtx.arc(x, ry, 4.5, 0, Math.PI * 2);
+          aCtx.fill();
+          bCtx.fillStyle = '#f4f4f4';
+          bCtx.beginPath();
+          bCtx.arc(x, ry, 4.5, 0, Math.PI * 2);
+          bCtx.fill();
+        }
+      }
+    }
+
+    // 12 Engraved Classical Roman Numerals (`I`–`XII`) + Delicate Star Rosettes
+    const numerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+    aCtx.font = 'bold 58px Georgia, "Times New Roman", serif';
+    aCtx.textAlign = 'center';
+    aCtx.textBaseline = 'middle';
+    bCtx.font = 'bold 58px Georgia, "Times New Roman", serif';
+    bCtx.textAlign = 'center';
+    bCtx.textBaseline = 'middle';
+
+    for (let i = 0; i < 12; i++) {
+      const cx = ((i + 0.5) / 12) * w;
+      const cy = h * 0.5 + 2;
+      // Subtle specular chamfer highlight behind engraved numeral
+      aCtx.fillStyle = 'rgba(255, 240, 195, 0.55)';
+      aCtx.fillText(numerals[i], cx + 1.5, cy + 1.5);
+      // Deep darkened chased engraving
+      aCtx.fillStyle = '#2f1c05';
+      aCtx.fillText(numerals[i], cx, cy);
+
+      bCtx.fillStyle = '#222222';
+      bCtx.fillText(numerals[i], cx, cy);
+
+      // Flanking tiny engraved compass diamond accents inside each 30° cell
+      for (const sgn of [-1, 1] as const) {
+        const dx = cx + sgn * 28;
+        aCtx.fillStyle = '#472c08';
+        aCtx.beginPath();
+        aCtx.moveTo(dx, cy - 6);
+        aCtx.lineTo(dx + 5, cy);
+        aCtx.lineTo(dx, cy + 6);
+        aCtx.lineTo(dx - 5, cy);
+        aCtx.closePath();
+        aCtx.fill();
+      }
+    }
+  }
+
+  const albedo = new THREE.CanvasTexture(ac);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.wrapS = THREE.RepeatWrapping;
+  albedo.wrapT = THREE.ClampToEdgeWrapping;
+  albedo.anisotropy = maxAnisotropy;
+
+  const bump = new THREE.CanvasTexture(bc);
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.ClampToEdgeWrapping;
+  bump.anisotropy = maxAnisotropy;
+
+  return { albedo, bump };
+}
+
+/**
+ * Generates a museum-grade `1024×512` Illuminated Antique Celestial Star-Atlas Globe texture set
+ * (deep cosmic obsidian-indigo glass enamel, luminous Milky Way violet-gold nebula cloud band,
+ * etched golden Right Ascension / Declination coordinates, bold Ecliptic sine curve, and bright
+ * engraved constellation asterisms) replacing the flat lavender plastic sphere!
+ */
+function createPhysicsCelestialGlobeTextureSet(maxAnisotropy: number): {
+  albedo: THREE.CanvasTexture;
+  emissive: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+} {
+  const w = 1024;
+  const h = 512;
+  const rand = createSeededRng(733901);
+
+  const ac = document.createElement('canvas');
+  ac.width = w;
+  ac.height = h;
+  const aCtx = ac.getContext('2d');
+
+  const ec = document.createElement('canvas');
+  ec.width = w;
+  ec.height = h;
+  const eCtx = ec.getContext('2d');
+
+  const bc = document.createElement('canvas');
+  bc.width = w;
+  bc.height = h;
+  const bCtx = bc.getContext('2d');
+
+  if (aCtx && eCtx && bCtx) {
+    // 1. Deep royal cosmic indigo-violet glass-enamel backdrop
+    const baseGrad = aCtx.createLinearGradient(0, 0, 0, h);
+    baseGrad.addColorStop(0.0, '#120d2e');
+    baseGrad.addColorStop(0.25, '#1d1546');
+    baseGrad.addColorStop(0.50, '#2a1c5e');
+    baseGrad.addColorStop(0.75, '#1d1546');
+    baseGrad.addColorStop(1.0, '#120d2e');
+    aCtx.fillStyle = baseGrad;
+    aCtx.fillRect(0, 0, w, h);
+
+    eCtx.fillStyle = '#070514';
+    eCtx.fillRect(0, 0, w, h);
+
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, w, h);
+
+    // 2. Oblique Swirling Luminous Milky Way Nebula Ribbon wrapping seamlessly around 360°
+    for (let i = 0; i < 64; i++) {
+      const u = i / 64;
+      const nx = u * w;
+      const ny = h * 0.5 + Math.sin(u * Math.PI * 2 + 0.6) * h * 0.24 + (rand() - 0.5) * 34;
+      const rad = 42 + rand() * 58;
+      const warm = i % 3 === 0;
+      const gradA = aCtx.createRadialGradient(nx, ny, 0, nx, ny, rad);
+      gradA.addColorStop(0.0, warm ? 'rgba(196, 152, 255, 0.34)' : 'rgba(124, 98, 232, 0.30)');
+      gradA.addColorStop(0.45, warm ? 'rgba(139, 92, 246, 0.16)' : 'rgba(91, 68, 198, 0.14)');
+      gradA.addColorStop(1.0, 'rgba(20, 14, 52, 0)');
+      aCtx.fillStyle = gradA;
+      aCtx.beginPath();
+      aCtx.arc(nx, ny, rad, 0, Math.PI * 2);
+      aCtx.fill();
+
+      const gradE = eCtx.createRadialGradient(nx, ny, 0, nx, ny, rad * 0.9);
+      gradE.addColorStop(0.0, warm ? 'rgba(175, 130, 255, 0.42)' : 'rgba(110, 96, 235, 0.34)');
+      gradE.addColorStop(0.55, 'rgba(72, 46, 165, 0.14)');
+      gradE.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+      eCtx.fillStyle = gradE;
+      eCtx.beginPath();
+      eCtx.arc(nx, ny, rad * 0.9, 0, Math.PI * 2);
+      eCtx.fill();
+    }
+
+    // 3. Fine Etched Antique-Gold Celestial Coordinate Grid (RA Meridians & Declination Parallels)
+    for (let m = 0; m < 24; m++) {
+      const mx = (m / 24) * w;
+      const isColure = m % 6 === 0;
+      aCtx.strokeStyle = isColure ? 'rgba(244, 206, 118, 0.68)' : 'rgba(218, 178, 96, 0.32)';
+      aCtx.lineWidth = isColure ? 2.2 : 1.0;
+      aCtx.beginPath();
+      aCtx.moveTo(mx, 0);
+      aCtx.lineTo(mx, h);
+      aCtx.stroke();
+
+      eCtx.strokeStyle = isColure ? 'rgba(232, 184, 86, 0.42)' : 'rgba(180, 138, 66, 0.16)';
+      eCtx.lineWidth = isColure ? 1.8 : 0.8;
+      eCtx.beginPath();
+      eCtx.moveTo(mx, 0);
+      eCtx.lineTo(mx, h);
+      eCtx.stroke();
+
+      bCtx.strokeStyle = '#505050';
+      bCtx.lineWidth = isColure ? 2.2 : 1.0;
+      bCtx.beginPath();
+      bCtx.moveTo(mx, 0);
+      bCtx.lineTo(mx, h);
+      bCtx.stroke();
+    }
+
+    for (let p = 1; p < 12; p++) {
+      const py = (p / 12) * h;
+      const isEq = p === 6;
+      const isTropic = p === 4 || p === 8;
+      aCtx.strokeStyle = isEq
+        ? 'rgba(252, 222, 140, 0.82)'
+        : isTropic
+          ? 'rgba(232, 192, 108, 0.52)'
+          : 'rgba(210, 172, 92, 0.28)';
+      aCtx.lineWidth = isEq ? 2.8 : isTropic ? 1.6 : 1.0;
+      aCtx.beginPath();
+      aCtx.moveTo(0, py);
+      aCtx.lineTo(w, py);
+      aCtx.stroke();
+
+      eCtx.strokeStyle = isEq ? 'rgba(248, 206, 112, 0.58)' : 'rgba(195, 152, 74, 0.20)';
+      eCtx.lineWidth = isEq ? 2.2 : 1.0;
+      eCtx.beginPath();
+      eCtx.moveTo(0, py);
+      eCtx.lineTo(w, py);
+      eCtx.stroke();
+    }
+
+    // 4. Bold Engraved Golden Ecliptic Sine Curve (23.5° obliquity)
+    for (const ctx of [aCtx, eCtx]) {
+      ctx.strokeStyle = ctx === aCtx ? 'rgba(255, 228, 148, 0.92)' : 'rgba(255, 210, 108, 0.72)';
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 8) {
+        const u = x / w;
+        const y = h * 0.5 - Math.sin(u * Math.PI * 2) * (h * (23.5 / 180));
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // 5. Crisp Engraved Gold Constellation Asterism Chains + Luminous Star Points
+    const constellations: Array<Array<[number, number]>> = [
+      // Orion-inspired belt & shoulders
+      [[0.12, 0.36], [0.18, 0.38], [0.16, 0.50], [0.14, 0.51], [0.12, 0.52], [0.10, 0.64], [0.19, 0.63], [0.16, 0.50]],
+      // Ursa Major / Dipper
+      [[0.29, 0.24], [0.34, 0.25], [0.38, 0.29], [0.42, 0.32], [0.47, 0.30], [0.48, 0.37], [0.42, 0.38], [0.42, 0.32]],
+      // Cygnus Cross
+      [[0.58, 0.28], [0.62, 0.38], [0.66, 0.48], [0.62, 0.38], [0.55, 0.42], [0.69, 0.34]],
+      // Cassiopeia W
+      [[0.74, 0.26], [0.78, 0.33], [0.82, 0.28], [0.86, 0.35], [0.90, 0.27]],
+      // Scorpius sweeping arc
+      [[0.72, 0.62], [0.76, 0.60], [0.80, 0.64], [0.83, 0.70], [0.88, 0.73], [0.92, 0.69], [0.91, 0.65]],
+      // Leo sickle & tail
+      [[0.36, 0.58], [0.40, 0.54], [0.44, 0.57], [0.42, 0.64], [0.50, 0.63], [0.54, 0.60], [0.44, 0.57]],
+    ];
+
+    for (const chain of constellations) {
+      for (const ctx of [aCtx, eCtx]) {
+        ctx.strokeStyle = ctx === aCtx ? 'rgba(255, 226, 146, 0.85)' : 'rgba(248, 206, 114, 0.68)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let k = 0; k < chain.length; k++) {
+          const sx = chain[k][0] * w;
+          const sy = chain[k][1] * h;
+          if (k === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+      }
+      for (const [ux, uy] of chain) {
+        const sx = ux * w;
+        const sy = uy * h;
+        // Star halo + bright diamond core
+        for (const ctx of [aCtx, eCtx]) {
+          const halo = ctx.createRadialGradient(sx, sy, 0, sx, sy, 9);
+          halo.addColorStop(0.0, 'rgba(255, 250, 225, 0.98)');
+          halo.addColorStop(0.38, 'rgba(232, 198, 255, 0.55)');
+          halo.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        bCtx.fillStyle = '#e8e8e8';
+        bCtx.beginPath();
+        bCtx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+    }
+
+    // 6. Crisp Fine Background Starfield
+    for (let s = 0; s < 320; s++) {
+      const sx = rand() * w;
+      const sy = 20 + rand() * (h - 40);
+      const r = 0.7 + rand() * 1.8;
+      const col = rand() > 0.35 ? '#fff8e2' : '#d8b4fe';
+      aCtx.fillStyle = col;
+      aCtx.beginPath();
+      aCtx.arc(sx, sy, r, 0, Math.PI * 2);
+      aCtx.fill();
+
+      eCtx.fillStyle = col;
+      eCtx.beginPath();
+      eCtx.arc(sx, sy, r * 0.95, 0, Math.PI * 2);
+      eCtx.fill();
+    }
+  }
+
+  const albedo = new THREE.CanvasTexture(ac);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.wrapS = THREE.RepeatWrapping;
+  albedo.wrapT = THREE.ClampToEdgeWrapping;
+  albedo.anisotropy = maxAnisotropy;
+
+  const emissive = new THREE.CanvasTexture(ec);
+  emissive.colorSpace = THREE.SRGBColorSpace;
+  emissive.wrapS = THREE.RepeatWrapping;
+  emissive.wrapT = THREE.ClampToEdgeWrapping;
+  emissive.anisotropy = maxAnisotropy;
+
+  const bump = new THREE.CanvasTexture(bc);
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.ClampToEdgeWrapping;
+  bump.anisotropy = maxAnisotropy;
+
+  return { albedo, emissive, bump };
+}
+
+/**
+ * Generates a delicate radial translucent Saturnian planetary ring texture (`512×64`, radial U = 0..1)
+ * with gossamer inner C-ring, luminous golden B-ring, crisp dark Cassini Division, striated A-ring,
+ * and fine Encke gap — replacing the chunky tubular yellow donut!
+ */
+function createPhysicsPlanetaryRingTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const w = 512;
+  const h = 64;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, w, h);
+    for (let x = 0; x < w; x++) {
+      const t = x / (w - 1); // 0 = inner edge, 1 = outer edge
+      let alpha = 0;
+      let r = 244;
+      let g = 212;
+      let b = 136;
+
+      if (t > 0.03 && t < 0.22) {
+        // Gossamer inner C-ring (soft violet-gold)
+        const f = Math.sin(((t - 0.03) / 0.19) * Math.PI);
+        alpha = 0.22 * f;
+        r = 198;
+        g = 178;
+        b = 242;
+      } else if (t >= 0.22 && t < 0.59) {
+        // Dense luminous golden-champagne B-ring with concentric ringlets
+        const ringlet = 0.78 + 0.22 * Math.sin(t * 145) * Math.cos(t * 53);
+        alpha = 0.74 * ringlet;
+        r = 246;
+        g = 215;
+        b = 148;
+      } else if (t >= 0.59 && t < 0.675) {
+        // Crisp dark Cassini Division gap
+        alpha = 0.06;
+        r = 140;
+        g = 120;
+        b = 190;
+      } else if (t >= 0.675 && t < 0.96) {
+        // Striated lavender-gold outer A-ring with crisp Encke gap at t ≈ 0.87
+        const encke = Math.abs(t - 0.875) < 0.014 ? 0.12 : 1.0;
+        const fadeOut = t > 0.90 ? (0.96 - t) / 0.06 : 1.0;
+        const ringlet = 0.80 + 0.20 * Math.sin(t * 190);
+        alpha = 0.58 * ringlet * encke * fadeOut;
+        r = 228;
+        g = 198;
+        b = 246;
+      }
+
+      ctx.fillStyle = `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
+      ctx.fillRect(x, 0, 1, h);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
 }
 
 interface CrystalMineralColorProfile {
@@ -4722,104 +5180,534 @@ function buildSubjectMonumentBuilder(ctx: {
     }
 
     case 'physics': {
-      // GRAND CELESTIAL ORRERY & MULTI-AXIS ARMILLARY SPHERE (Grounded Cradle, Tilted Polar Spindle & Ring-Locked Moons)
-      const silverPewterMat = trackMat(
+      // MUSEUM-GRADE GRAND RENAISSANCE BRASS ARMILLARY SPHERE & BACKLIT CELESTIAL ORRERY
+      // Replaces the smooth white column, featureless lilac ball & fat tubular hoops with:
+      //  • Unified Great Hall Cotswold-limestone plinth, fluted observatory column & real foliate bell capital
+      //  • 4 sweeping antique-brass Renaissance quadrant scroll brackets cradling a flat engraved Horizon Ring
+      //  • Machined flat-beveled Meridian Circle + wide tilted 23.5° Engraved Zodiac Ecliptic Band (Roman I–XII & 5° ticks)
+      //  • Anatomically exact Equator, Colures, Tropics of Cancer/Capricorn & Polar Circles + astrolabe spindle finial
+      //  • Backlit deep-indigo & gold Engraved Star-Atlas Globe + translucent Cassini-division ring disc + 3 beveled worlds
+      const brassScaleTex = createPhysicsBrassScaleTextureSet(maxAnisotropy);
+      trackTex(brassScaleTex.albedo);
+      trackTex(brassScaleTex.bump);
+
+      const globeTex = createPhysicsCelestialGlobeTextureSet(maxAnisotropy);
+      trackTex(globeTex.albedo);
+      trackTex(globeTex.emissive);
+      trackTex(globeTex.bump);
+
+      const ringDiscTex = trackTex(createPhysicsPlanetaryRingTexture(maxAnisotropy));
+
+      const engravedBrassMat = trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0xe6dec8,
-          roughness: 0.26,
-          metalness: 0.74,
-          emissive: new THREE.Color(0x3b3528),
+          color: 0xffffff,
+          map: brassScaleTex.albedo,
+          bumpMap: isSoftwareGl ? null : brassScaleTex.bump,
+          bumpScale: 0.024,
+          roughness: 0.28,
+          metalness: 0.84,
+          emissive: new THREE.Color(0x6e4a12),
+          emissiveIntensity: 0.26,
+          side: THREE.DoubleSide,
+        })
+      );
+      const antiqueBrassMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xe6be68,
+          roughness: 0.25,
+          metalness: 0.88,
+          emissive: new THREE.Color(0x744b0e),
           emissiveIntensity: 0.28,
         })
       );
-      const flutedColumnGeo = trackGeo(
-        new THREE.LatheGeometry(
-          [
-            new THREE.Vector2(0, 0),
-            new THREE.Vector2(0.88, 0),
-            new THREE.Vector2(0.56, 0.35),
-            new THREE.Vector2(0.42, 1.85),
-            new THREE.Vector2(0.76, 2.22),
-            new THREE.Vector2(0, 2.22),
-          ],
-          16
-        )
+      const silverPewterMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xe4dfd3,
+          roughness: 0.24,
+          metalness: 0.82,
+          emissive: new THREE.Color(0x3a3730),
+          emissiveIntensity: 0.26,
+        })
       );
-      // Raise `centerY` from `5.15m` to `5.48m` so U-cradle (`r = 2.15m`) seats flush atop column capital (`y = 3.30m`)!
-      const centerY = 5.48;
-      const cradleParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
-      cradleParts.push({
-        geo: new THREE.CylinderGeometry(0.30, 0.44, 0.24, 14),
-        matrix: new THREE.Matrix4().makeTranslation(0, 3.38, 0),
+      const celestialGlobeMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: globeTex.albedo,
+          emissiveMap: globeTex.emissive,
+          emissive: new THREE.Color(0xffffff),
+          emissiveIntensity: 0.92,
+          bumpMap: isSoftwareGl ? null : globeTex.bump,
+          bumpScale: 0.015,
+          roughness: 0.16,
+          metalness: 0.18,
+        })
+      );
+      const planetaryRingMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: ringDiscTex,
+          emissiveMap: ringDiscTex,
+          emissive: new THREE.Color(0xf6d896),
+          emissiveIntensity: 0.45,
+          roughness: 0.24,
+          metalness: 0.12,
+          transparent: true,
+          opacity: 0.92,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      const solarOrbMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfde68a,
+          roughness: 0.16,
+          metalness: 0.55,
+          emissive: new THREE.Color(0xd97706),
+          emissiveIntensity: 0.72,
+        })
+      );
+      const azureWorldMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          roughness: 0.18,
+          metalness: 0.32,
+          emissive: new THREE.Color(0x1d4ed8),
+          emissiveIntensity: 0.58,
+        })
+      );
+      const pearlMoonMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xf1f5f9,
+          roughness: 0.24,
+          metalness: 0.36,
+          emissive: new THREE.Color(0x94a3b8),
+          emissiveIntensity: 0.42,
+        })
+      );
+
+      // Seam-free polar-UV annular ring builder (`radialIsU = true` for planetary ring disc, `false` for engraved horizon scale)
+      const buildPolarAnnulusGeo = (
+        rIn: number,
+        rOut: number,
+        segs: number,
+        radialIsU: boolean
+      ): THREE.BufferGeometry => {
+        const positions: number[] = [];
+        const normals: number[] = [];
+        const uvs: number[] = [];
+        for (let s = 0; s < segs; s++) {
+          const u0 = s / segs;
+          const u1 = (s + 1) / segs;
+          const a0 = u0 * Math.PI * 2;
+          const a1 = u1 * Math.PI * 2;
+          const c0 = Math.cos(a0);
+          const s0 = Math.sin(a0);
+          const c1 = Math.cos(a1);
+          const s1 = Math.sin(a1);
+
+          const p00 = [c0 * rIn, 0, s0 * rIn];
+          const p10 = [c0 * rOut, 0, s0 * rOut];
+          const p11 = [c1 * rOut, 0, s1 * rOut];
+          const p01 = [c1 * rIn, 0, s1 * rIn];
+
+          const uv00 = radialIsU ? [0, u0] : [u0, 0];
+          const uv10 = radialIsU ? [1, u0] : [u0, 1];
+          const uv11 = radialIsU ? [1, u1] : [u1, 1];
+          const uv01 = radialIsU ? [0, u1] : [u1, 0];
+
+          // Two CCW triangles facing +Y
+          for (const [p, uv] of [
+            [p00, uv00],
+            [p01, uv01],
+            [p11, uv11],
+            [p00, uv00],
+            [p11, uv11],
+            [p10, uv10],
+          ] as const) {
+            positions.push(p[0], p[1], p[2]);
+            normals.push(0, 1, 0);
+            uvs.push(uv[0], uv[1]);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.computeBoundingSphere();
+        return geo;
+      };
+
+      // 1. Unified Cotswold-Limestone Fluted Observatory Column & Sculpted Octagonal Abacus (`y = 1.12 .. 3.58m`)
+      const colStoneParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      colStoneParts.push({
+        geo: applyMetricCylinderUvs(new THREE.CylinderGeometry(0.66, 0.86, 0.30, 8)),
+        matrix: new THREE.Matrix4()
+          .makeTranslation(0, 1.27, 0)
+          .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 8)),
       });
-      const cradleArc = new THREE.TorusGeometry(2.15, 0.085, 10, 36, Math.PI);
-      cradleArc.rotateZ(Math.PI);
-      cradleParts.push({
-        geo: cradleArc,
+      colStoneParts.push({
+        geo: applyMetricCylinderUvs(new THREE.CylinderGeometry(0.50, 0.54, 1.32, 16)),
+        matrix: new THREE.Matrix4().makeTranslation(0, 2.08, 0),
+      });
+      const fluteCount = isSoftwareGl ? 6 : 10;
+      for (let f = 0; f < fluteCount; f++) {
+        const fa = (f / fluteCount) * Math.PI * 2;
+        colStoneParts.push({
+          geo: applyMetricCylinderUvs(new THREE.CylinderGeometry(0.082, 0.088, 1.26, 6)),
+          matrix: new THREE.Matrix4().makeTranslation(
+            Math.cos(fa) * 0.49,
+            2.08,
+            Math.sin(fa) * 0.49
+          ),
+        });
+      }
+      // Molded octagonal abacus table crowning the Great Hall foliate bell capital (`y = 3.36 .. 3.58m`)
+      colStoneParts.push({
+        geo: applyMetricCylinderUvs(new THREE.CylinderGeometry(1.06, 0.88, 0.22, 8)),
+        matrix: new THREE.Matrix4()
+          .makeTranslation(0, 3.47, 0)
+          .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 8)),
+      });
+      const physColStoneGeo = trackGeo(mergeSimpleStaticGeometries(colStoneParts));
+      const physCapitalGeo = trackGeo(createOrnateGothicPierCapitalGeometry(isSoftwareGl));
+
+      // 2. Refined Brass Base Fillets, Abacus Cornice, 4 Sweeping Quadrant Scroll Brackets & Outer Meridian Frame (`centerY = 5.62m`)
+      const centerY = 5.62;
+      const horizonY = 5.56;
+      const standBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+
+      // Refined twin plinth fillets (replaces chunky fat yellow pool-noodle collar!) + shaft band + abacus cornice rim
+      for (const [ry, rad, tube] of [
+        [0.96, 1.66, 0.036],
+        [1.13, 1.50, 0.032],
+        [1.42, 0.68, 0.032],
+        [2.08, 0.59, 0.032],
+        [3.58, 1.06, 0.038],
+      ] as const) {
+        const ring = new THREE.TorusGeometry(rad, tube, 8, 28);
+        ring.rotateX(Math.PI * 0.5);
+        standBrassParts.push({
+          geo: ring,
+          matrix: new THREE.Matrix4().makeTranslation(0, ry, 0),
+        });
+      }
+
+      // Turned brass meridian pedestal cup supporting the bottom of the outer Meridian Circle (`y = 3.56 .. 3.74m`)
+      standBrassParts.push({
+        geo: new THREE.LatheGeometry(
+          [
+            new THREE.Vector2(0.0, 3.56),
+            new THREE.Vector2(0.38, 3.56),
+            new THREE.Vector2(0.30, 3.65),
+            new THREE.Vector2(0.22, 3.74),
+            new THREE.Vector2(0.0, 3.74),
+          ],
+          14
+        ),
+        matrix: new THREE.Matrix4(),
+      });
+
+      // 4 Sweeping Antique-Brass Renaissance Quadrant Scroll Brackets cradling the Horizon Ring (`r = 0.86 -> 2.11m`)
+      const bracketSegs = isSoftwareGl ? 14 : 22;
+      for (let b = 0; b < 4; b++) {
+        const ba = b * Math.PI * 0.5;
+        const cosA = Math.cos(ba);
+        const sinA = Math.sin(ba);
+        const armCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(cosA * 0.86, 3.56, sinA * 0.86),
+          new THREE.Vector3(cosA * 1.28, 3.92, sinA * 1.28),
+          new THREE.Vector3(cosA * 1.82, 4.56, sinA * 1.82),
+          new THREE.Vector3(cosA * 2.11, horizonY - 0.04, sinA * 2.11),
+        ]);
+        standBrassParts.push({
+          geo: new THREE.TubeGeometry(armCurve, bracketSegs, 0.046, 8, false),
+          matrix: new THREE.Matrix4(),
+        });
+        // Delicate inner Renaissance scroll C-brace beneath each quadrant arm
+        const curlCurve = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(cosA * 0.94, 3.62, sinA * 0.94),
+          new THREE.Vector3(cosA * 1.62, 3.78, sinA * 1.62),
+          new THREE.Vector3(cosA * 1.62, 4.38, sinA * 1.62)
+        );
+        standBrassParts.push({
+          geo: new THREE.TubeGeometry(curlCurve, 12, 0.024, 6, false),
+          matrix: new THREE.Matrix4(),
+        });
+        // Riveted cast-brass anchor foot & horizon clasp bracket
+        standBrassParts.push({
+          geo: new THREE.CylinderGeometry(0.085, 0.11, 0.08, 8),
+          matrix: new THREE.Matrix4().makeTranslation(cosA * 0.86, 3.59, sinA * 0.86),
+        });
+        standBrassParts.push({
+          geo: new THREE.BoxGeometry(0.16, 0.13, 0.16),
+          matrix: new THREE.Matrix4()
+            .makeTranslation(cosA * 2.11, horizonY - 0.05, sinA * 2.11)
+            .multiply(new THREE.Matrix4().makeRotationY(-ba)),
+        });
+      }
+      // Mid-height octagonal antique-brass stabilizer tie-ring uniting all 4 quadrant scroll arms
+      const midBraceRing = new THREE.TorusGeometry(1.60, 0.028, 8, 36);
+      midBraceRing.rotateX(Math.PI * 0.5);
+      standBrassParts.push({
+        geo: midBraceRing,
+        matrix: new THREE.Matrix4().makeTranslation(0, 4.32, 0),
+      });
+
+      // Horizon Ring raised double inner & outer brass edge beads framing the flat engraved compass scale
+      for (const [hr, hy] of [
+        [1.98, horizonY + 0.052],
+        [2.24, horizonY + 0.052],
+        [1.98, horizonY - 0.052],
+        [2.24, horizonY - 0.052],
+      ] as const) {
+        const bead = new THREE.TorusGeometry(hr, 0.021, 6, isSoftwareGl ? 36 : 56);
+        bead.rotateX(Math.PI * 0.5);
+        standBrassParts.push({
+          geo: bead,
+          matrix: new THREE.Matrix4().makeTranslation(0, hy, 0),
+        });
+      }
+
+      // Machined Flat-Beveled Outer Meridian Circle (`rIn = 1.88, rOut = 1.97`, flat rectangular brass section!)
+      const meridianShape = new THREE.Shape();
+      meridianShape.absarc(0, 0, 1.97, 0, Math.PI * 2, false);
+      const meridianHole = new THREE.Path();
+      meridianHole.absarc(0, 0, 1.88, 0, Math.PI * 2, true);
+      meridianShape.holes.push(meridianHole);
+      const meridianRingGeo = new THREE.ExtrudeGeometry(meridianShape, {
+        depth: 0.048,
+        bevelEnabled: !isSoftwareGl,
+        bevelThickness: 0.011,
+        bevelSize: 0.011,
+        bevelSegments: 1,
+        curveSegments: isSoftwareGl ? 28 : 48,
+      });
+      meridianRingGeo.translate(0, 0, -0.024);
+      standBrassParts.push({
+        geo: meridianRingGeo,
         matrix: new THREE.Matrix4().makeTranslation(0, centerY, 0),
       });
-      // Tilted 23.5° Celestial Polar Axis Spindle physically skewering cradle -> planet -> north-pole pointer finial!
-      const tiltRad = 0.41;
-      const sinT = Math.sin(tiltRad);
-      const cosT = Math.cos(tiltRad);
-      const poleBot = new THREE.Vector3(-sinT * 2.15, centerY - cosT * 2.15, 0);
-      const poleTop = new THREE.Vector3(sinT * 2.26, centerY + cosT * 2.26, 0);
-      const poleFinialTip = new THREE.Vector3(sinT * 2.52, centerY + cosT * 2.52, 0);
-      pushStrutPart(cradleParts, poleBot, poleTop, 0.044, 0.044, 8);
-      pushStrutPart(cradleParts, poleTop, poleFinialTip, 0.01, 0.095, 6);
-      const cradleAndSpindleGeo = trackGeo(mergeSimpleStaticGeometries(cradleParts));
 
-      const planetCoreGeo = trackGeo(new THREE.SphereGeometry(0.96, 24, 18));
-      const planetBandGeo = trackGeo(new THREE.TorusGeometry(1.36, 0.09, 8, 36));
-      const meridianRingGeo = trackGeo(new THREE.TorusGeometry(1.78, 0.055, 10, 40));
-      const eclipticRingGeo = trackGeo(new THREE.TorusGeometry(2.04, 0.065, 10, 44));
-      const moonGeo = trackGeo(new THREE.SphereGeometry(0.2, 14, 12));
+      // 12 Subtle Riveted Brass Degree Index Studs around the Outer Meridian Circle + Zenith Observatory Finial
+      for (let d = 0; d < 12; d++) {
+        const da = (d / 12) * Math.PI * 2;
+        standBrassParts.push({
+          geo: new THREE.SphereGeometry(0.036, 8, 6),
+          matrix: new THREE.Matrix4().makeTranslation(
+            Math.cos(da) * 1.97,
+            centerY + Math.sin(da) * 1.97,
+            0
+          ),
+        });
+      }
+      standBrassParts.push({
+        geo: new THREE.LatheGeometry(
+          [
+            new THREE.Vector2(0.0, 0.0),
+            new THREE.Vector2(0.14, 0.0),
+            new THREE.Vector2(0.12, 0.07),
+            new THREE.Vector2(0.055, 0.14),
+            new THREE.Vector2(0.095, 0.22),
+            new THREE.Vector2(0.04, 0.32),
+            new THREE.Vector2(0.0, 0.48),
+          ],
+          12
+        ),
+        matrix: new THREE.Matrix4().makeTranslation(0, centerY + 1.96, 0),
+      });
+
+      const physStandBrassGeo = trackGeo(mergeSimpleStaticGeometries(standBrassParts));
+
+      // Flat Engraved Antique-Brass Horizon Scale Ring (top, bottom & vertical outer skirt)
+      const horizonSegs = isSoftwareGl ? 36 : 64;
+      const horizonTop = buildPolarAnnulusGeo(1.98, 2.24, horizonSegs, false);
+      const horizonBot = buildPolarAnnulusGeo(1.98, 2.24, horizonSegs, false);
+      horizonBot.rotateX(Math.PI);
+      const physHorizonEngravedGeo = trackGeo(
+        mergeSimpleStaticGeometries([
+          { geo: horizonTop, matrix: new THREE.Matrix4().makeTranslation(0, horizonY + 0.052, 0) },
+          { geo: horizonBot, matrix: new THREE.Matrix4().makeTranslation(0, horizonY - 0.052, 0) },
+          {
+            geo: new THREE.CylinderGeometry(2.24, 2.24, 0.104, horizonSegs, 1, true),
+            matrix: new THREE.Matrix4().makeTranslation(0, horizonY, 0),
+          },
+          {
+            geo: new THREE.CylinderGeometry(1.98, 1.98, 0.104, horizonSegs, 1, true),
+            matrix: new THREE.Matrix4().makeTranslation(0, horizonY, 0),
+          },
+        ])
+      );
+
+      // 3. Inner Tilted 23.5° Armillary Cage Geometries (Local origin = sphere center `(0, centerY, 0)`)
+      const cageR = 1.66;
+      const tropicY = cageR * Math.sin(0.41); // 0.662m — exact 23.5° obliquity!
+      const tropicR = Math.sqrt(cageR * cageR - tropicY * tropicY); // 1.522m
+      const polarY = cageR * Math.cos(0.41); // 1.522m -> Arctic/Antarctic circles at 66.5°!
+      const polarR = Math.sqrt(cageR * cageR - polarY * polarY); // 0.662m
+
+      const cageBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const cageSilverParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+
+      // Sleek Turned Polar Axis Spindle spanning South Pole (-1.92) -> Globe -> North Astrolabe Arrow (+2.58)
+      cageBrassParts.push({
+        geo: new THREE.CylinderGeometry(0.026, 0.030, 4.26, 10),
+        matrix: new THREE.Matrix4().makeTranslation(0, 0.21, 0),
+      });
+      // Astrolabe sighting arrow tip + delicate fletching collar at North Celestial Pole
+      cageBrassParts.push({
+        geo: new THREE.ConeGeometry(0.092, 0.30, 4),
+        matrix: new THREE.Matrix4().makeTranslation(0, 2.46, 0),
+      });
+      // Turned brass polar locking collars at Meridian sockets (`±1.88`), Colure poles (`±1.66`), and Globe poles (`±0.78`)
+      for (const py of [-1.88, -1.66, -0.78, 0.78, 1.66, 1.88, 2.18]) {
+        cageBrassParts.push({
+          geo: new THREE.SphereGeometry(Math.abs(py) < 1.0 ? 0.092 : 0.068, 10, 8),
+          matrix: new THREE.Matrix4().makeTranslation(0, py, 0),
+        });
+      }
+      // Teardrop brass plumb-bob finial beneath the South Celestial Pole
+      cageBrassParts.push({
+        geo: new THREE.ConeGeometry(0.065, 0.22, 8),
+        matrix: new THREE.Matrix4()
+          .makeTranslation(0, -2.08, 0)
+          .multiply(new THREE.Matrix4().makeRotationX(Math.PI)),
+      });
+
+      // Celestial Equator (`y = 0`, burnished gold) + Ecliptic Band raised top/bottom gold bead rims
+      const equatorRing = new THREE.TorusGeometry(cageR, 0.026, 8, isSoftwareGl ? 32 : 48);
+      equatorRing.rotateX(Math.PI * 0.5);
+      cageBrassParts.push({ geo: equatorRing, matrix: new THREE.Matrix4() });
+
+      const eclipticTiltMat = new THREE.Matrix4().makeRotationX(0.41);
+      for (const ey of [-0.125, 0.125] as const) {
+        const rim = new THREE.TorusGeometry(cageR + 0.008, 0.022, 6, isSoftwareGl ? 32 : 48);
+        rim.rotateX(Math.PI * 0.5);
+        rim.translate(0, ey, 0);
+        cageBrassParts.push({ geo: rim, matrix: eclipticTiltMat.clone() });
+      }
+
+      // Equinoctial & Solstitial Colures + Tropics of Cancer/Capricorn + Arctic/Antarctic Circles (satin silvered pewter!)
+      const colureA = new THREE.TorusGeometry(cageR - 0.01, 0.024, 8, isSoftwareGl ? 32 : 48);
+      cageSilverParts.push({ geo: colureA, matrix: new THREE.Matrix4() });
+      const colureB = new THREE.TorusGeometry(cageR - 0.01, 0.024, 8, isSoftwareGl ? 32 : 48);
+      colureB.rotateY(Math.PI * 0.5);
+      cageSilverParts.push({ geo: colureB, matrix: new THREE.Matrix4() });
+
+      for (const [py, pr, tube] of [
+        [tropicY, tropicR, 0.022],
+        [-tropicY, tropicR, 0.022],
+        [polarY, polarR, 0.020],
+        [-polarY, polarR, 0.020],
+      ] as const) {
+        const parallel = new THREE.TorusGeometry(pr, tube, 8, isSoftwareGl ? 28 : 44);
+        parallel.rotateX(Math.PI * 0.5);
+        cageSilverParts.push({
+          geo: parallel,
+          matrix: new THREE.Matrix4().makeTranslation(0, py, 0),
+        });
+      }
+
+      const physCageBrassGeo = trackGeo(mergeSimpleStaticGeometries(cageBrassParts));
+      const physCageSilverGeo = trackGeo(mergeSimpleStaticGeometries(cageSilverParts));
+
+      // Wide Tilted 23.5° Engraved Zodiac Ecliptic Band (`r = 1.665m`, height `0.25m`, crisp Roman numerals I–XII!)
+      const physEclipticBandGeo = trackGeo(
+        new THREE.CylinderGeometry(cageR + 0.008, cageR + 0.008, 0.25, isSoftwareGl ? 36 : 56, 1, true)
+      );
+      physEclipticBandGeo.rotateX(0.41);
+
+      // Illuminated Celestial Star-Atlas Globe + Translucent Cassini-Division Planetary Ring Disc
+      const celestialGlobeGeo = trackGeo(
+        new THREE.SphereGeometry(0.78, isSoftwareGl ? 20 : 36, isSoftwareGl ? 14 : 24)
+      );
+      const planetaryRingGeo = trackGeo(
+        buildPolarAnnulusGeo(0.96, 1.40, isSoftwareGl ? 36 : 64, true)
+      );
+
+      // Detailed Beveled Orrery Planets + Miniature Brass Mounting Collars
+      const solarOrbGeo = trackGeo(new THREE.SphereGeometry(0.145, 16, 12));
+      const azureOrbGeo = trackGeo(new THREE.SphereGeometry(0.125, 16, 12));
+      const pearlOrbGeo = trackGeo(new THREE.SphereGeometry(0.108, 14, 10));
+      const orbBezelGeo = trackGeo(new THREE.TorusGeometry(0.155, 0.018, 6, 20));
 
       return (index: number) => {
         const g = new THREE.Group();
-        addGroundedBase(g, true);
 
-        const col = new THREE.Mesh(flutedColumnGeo, detailMappedMat);
-        col.position.y = 1.08;
-        g.add(col);
+        // Grounded Contact Shadow + Stepped Cotswold-Limestone Plinth (ZERO fat yellow collar!)
+        const shadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+        shadow.rotation.x = -Math.PI * 0.5;
+        shadow.position.y = 0.018;
+        const plinth = new THREE.Mesh(moldedLimestonePlinthGeo, carvedLimestoneMat);
+        plinth.rotation.y = Math.PI / 8;
 
-        // Grounded U-shaped Meridian Brass Cradle + Tilted 23.5° Polar Axis Spindle
-        const cradle = new THREE.Mesh(cradleAndSpindleGeo, brushedGoldMat);
-        cradle.rotation.y = index * 0.35;
+        // Fluted Cotswold-Limestone Observatory Column + Real Great Hall Foliate Bell Capital
+        const colStone = new THREE.Mesh(physColStoneGeo, trimLimestoneMat);
+        const cap = new THREE.Mesh(physCapitalGeo, foliateCapitalMat);
+        cap.position.set(0, 2.66, 0);
+        cap.scale.set(0.86, 0.72, 0.82);
 
-        const planet = new THREE.Mesh(planetCoreGeo, accentGlowMat);
-        planet.position.y = centerY;
+        // Sweeping Renaissance Brass Stand + Horizon Ring + Outer Meridian Circle
+        const standGroup = new THREE.Group();
+        standGroup.rotation.y = index * Math.PI * 0.5;
+        standGroup.add(
+          new THREE.Mesh(physStandBrassGeo, antiqueBrassMat),
+          new THREE.Mesh(physHorizonEngravedGeo, engravedBrassMat)
+        );
 
-        const saturnBand = new THREE.Mesh(planetBandGeo, secondaryGlowMat);
-        saturnBand.position.y = centerY;
-        saturnBand.rotation.set(1.18, index * 0.3, 0.28);
+        // Tilted 23.5° Armillary Sphere Cage, Engraved Zodiac Band, Star-Atlas Globe & Ring-Locked Worlds
+        const cageGroup = new THREE.Group();
+        cageGroup.position.y = centerY;
+        cageGroup.rotation.z = -0.41;
 
-        const meridianA = new THREE.Mesh(meridianRingGeo, brushedGoldMat);
-        meridianA.position.y = centerY;
-        meridianA.rotation.set(0.35, index * 0.45, 0.72);
+        const globe = new THREE.Mesh(celestialGlobeGeo, celestialGlobeMat);
+        globe.rotation.y = index * 1.15;
 
-        const meridianB = new THREE.Mesh(meridianRingGeo, silverPewterMat);
-        meridianB.position.y = centerY;
-        meridianB.rotation.set(-0.62, -index * 0.35, -0.44);
+        const saturnDisc = new THREE.Mesh(planetaryRingGeo, planetaryRingMat);
+        saturnDisc.rotation.set(0.14, index * 0.6, 0.08);
 
-        const ecliptic = new THREE.Mesh(eclipticRingGeo, brushedGoldMat);
-        ecliptic.position.y = centerY;
-        ecliptic.rotation.set(1.32, index * 0.2, -0.18);
+        // 3 Beveled Orrery Planets seated mathematically ON the graduated ecliptic, equator & tropic rings!
+        // 1. Solar Gold Orb on outer edge of the Wide Engraved Zodiac Ecliptic Band
+        const sunPhi = 0.68 + index * 1.1;
+        const sunPos = new THREE.Vector3(Math.cos(sunPhi) * (cageR + 0.02), 0, Math.sin(sunPhi) * (cageR + 0.02))
+          .applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.41);
+        const sunWrap = new THREE.Group();
+        sunWrap.position.copy(sunPos);
+        sunWrap.add(
+          new THREE.Mesh(solarOrbGeo, solarOrbMat),
+          new THREE.Mesh(orbBezelGeo, antiqueBrassMat)
+        );
 
-        // Anchor all 3 orbital moons mathematically ON their respective armillary brass tracks (ZERO floating!)
-        const orbitalMoons: Array<[THREE.Euler, number, number, THREE.Material]> = [
-          [meridianA.rotation, 1.78, index * 0.8 + 0.55, brushedGoldMat],
-          [meridianB.rotation, 1.78, index * 0.8 + 2.45, accentGlowMat],
-          [ecliptic.rotation, 2.04, index * 0.8 + 4.35, brushedGoldMat],
-        ];
-        for (const [euler, r, phi, mat] of orbitalMoons) {
-          const moon = new THREE.Mesh(moonGeo, mat);
-          const p = new THREE.Vector3(Math.cos(phi) * r, Math.sin(phi) * r, 0).applyEuler(euler);
-          moon.position.set(p.x, centerY + p.y, p.z);
-          g.add(moon);
-        }
+        // 2. Sapphire-Azure World on the Celestial Equator
+        const azPhi = 2.65 + index * 0.9;
+        const azWrap = new THREE.Group();
+        azWrap.position.set(Math.cos(azPhi) * cageR, 0, Math.sin(azPhi) * cageR);
+        const azBezel = new THREE.Mesh(orbBezelGeo, silverPewterMat);
+        azBezel.scale.setScalar(0.86);
+        azBezel.rotation.x = Math.PI * 0.5;
+        azWrap.add(new THREE.Mesh(azureOrbGeo, azureWorldMat), azBezel);
 
-        g.add(cradle, planet, saturnBand, meridianA, meridianB, ecliptic);
+        // 3. Silver-Pearl Moon on the Tropic of Cancer
+        const moonPhi = -1.15 + index * 0.8;
+        const moonWrap = new THREE.Group();
+        moonWrap.position.set(Math.cos(moonPhi) * tropicR, tropicY, Math.sin(moonPhi) * tropicR);
+        const moonBezel = new THREE.Mesh(orbBezelGeo, antiqueBrassMat);
+        moonBezel.scale.setScalar(0.76);
+        moonBezel.rotation.y = -moonPhi;
+        moonWrap.add(new THREE.Mesh(pearlOrbGeo, pearlMoonMat), moonBezel);
+
+        cageGroup.add(
+          new THREE.Mesh(physCageBrassGeo, antiqueBrassMat),
+          new THREE.Mesh(physCageSilverGeo, silverPewterMat),
+          new THREE.Mesh(physEclipticBandGeo, engravedBrassMat),
+          globe,
+          saturnDisc,
+          sunWrap,
+          azWrap,
+          moonWrap
+        );
+        standGroup.add(cageGroup);
+
+        g.add(shadow, plinth, colStone, cap, standGroup);
         return g;
       };
     }

@@ -454,7 +454,7 @@ test('Redrawn subject room walkable boundaries prevent robe clipping into Biolog
 
   for (const subjectId of subjects) {
     const monuments = getSubjectPerimeterMonumentObstacles(subjectId);
-    assert.equal(monuments.length, 10, `${subjectId} must define all 10 perimeter monument obstacles`);
+    assert.equal(monuments.length, 4, `${subjectId} must define all 4 curated bay-centered perimeter monument obstacles`);
 
     for (const m of monuments) {
       // Every monument footprint must sit cleanly outside the 23.45m inlaid brass floor ring
@@ -489,7 +489,7 @@ test('Redrawn subject room walkable boundaries prevent robe clipping into Biolog
 
   // Simulate walking straight toward a Biology DNA conservatory monument in stepSubjectChamberState
   const bioMonuments = getSubjectPerimeterMonumentObstacles('biology');
-  const frontLeftBio = bioMonuments[1]!; // -52 deg monument
+  const frontLeftBio = bioMonuments[1]!; // -45 deg monument
   const st = createSubjectChamberNavigationState({ initiallyConjured: true });
   const dirAngle = Math.atan2(-frontLeftBio.worldX, -frontLeftBio.worldZ);
   st.headingYaw = dirAngle;

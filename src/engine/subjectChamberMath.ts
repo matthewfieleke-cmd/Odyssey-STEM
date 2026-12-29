@@ -79,14 +79,17 @@ export const CHAMBER_WALKABLE_RADIUS_M = 34.8;
 /**
  * Canonical 360° Perimeter Hero Monument placement constants shared 1-to-1 between 3D rendering
  * (`subjectChamberGraphics.ts`) and walkable obstacle collision math (`resolveChamberObstacleCollisions`).
- * Placed at `27.2m / 28.6m` so even the widest `3.46m` stone conservatory basins sit cleanly outside
- * the `23.45m` inlaid golden brass arena ring while leaving walkable stone promenade all around them!
+ * 4 curated focal monuments centered strictly inside the 4 ordinal cathedral arch bays
+ * (`-135°, -45°, +45°, +135°` — dead-center between the 8 vault piers at `±22.5°, ±67.5°, ±112.5°, ±157.5°`),
+ * keeping the North main vista (`0°`), South Return Portal (`180°`), and East/West horizon overlooks (`±90°`)
+ * wide open so every monument commands maximum presence with zero repetitive clutter!
  */
 export const CHAMBER_MONUMENT_ANGLES_DEG = [
-  -82, -52, 52, 82, 112, 142, 168, -168, -142, -112,
+  -135, -45, 45, 135,
 ] as const;
-export const CHAMBER_MONUMENT_INNER_RING_M = 28.0;
-export const CHAMBER_MONUMENT_OUTER_STEP_M = 1.3;
+export const CHAMBER_MONUMENT_INNER_RING_M = 28.4;
+export const CHAMBER_MONUMENT_OUTER_STEP_M = 0.0;
+export const CHAMBER_MONUMENT_UNIFORM_SCALE = 1.18;
 export const CHAMBER_ODYSSEUS_ROBE_CLEARANCE_M = 0.86;
 
 /** Shared 1-to-1 with 3D Observatory Vault rendering (`subjectChamberGraphicsMath.ts`) so colliders never drift. */
@@ -108,7 +111,7 @@ export interface ChamberCircularObstacle {
 export function getMonumentLocalFootprintRadiusM(subjectId?: string): number {
   switch (subjectId) {
     case 'biology':
-      // Wide sculpted limestone waterfall & DNA conservatory basin (`basinRimGeo` outer radius = 2.72m)
+      // Wide sculpted limestone waterfall & DNA conservatory basin (`basinRimGeo` outer radius = 2.74m)
       return 2.76;
     case 'bighistory':
       // Stepped 4.9m x 4.9m ziggurat plinth diagonal corner radius (`hypot(2.45, 2.45) = 3.465m`)
@@ -127,7 +130,7 @@ export function getSubjectPerimeterMonumentObstacles(
   for (let i = 0; i < CHAMBER_MONUMENT_ANGLES_DEG.length; i++) {
     const rad = (CHAMBER_MONUMENT_ANGLES_DEG[i] * Math.PI) / 180;
     const dist = CHAMBER_MONUMENT_INNER_RING_M + (i % 2) * CHAMBER_MONUMENT_OUTER_STEP_M;
-    const scale = 1.14 + ((i * 37) % 12) * 0.012;
+    const scale = CHAMBER_MONUMENT_UNIFORM_SCALE;
     const footprintRadiusM = localFootprint * scale;
     obstacles.push({
       worldX: Math.sin(rad) * dist,
