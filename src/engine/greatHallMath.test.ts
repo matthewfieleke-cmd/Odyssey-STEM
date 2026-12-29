@@ -1685,7 +1685,7 @@ test('All 10 Stairwell Scientist Portraits match portraits.json, split 5 Left / 
 
   const expectedNodes = new Set(meta.portraits.map((p) => p.node));
   const placedNodes = new Set<string>();
-  const [frameW] = meta.frameSizeMeters;
+  const [frameW, frameH, frameD] = meta.frameSizeMeters;
 
   for (const p of GREAT_HALL_STAIRWELL_PORTRAITS) {
     assert.ok(expectedNodes.has(p.nodeName), `Portrait node ${p.nodeName} must exist in portraits.json`);
@@ -1701,14 +1701,35 @@ test('All 10 Stairwell Scientist Portraits match portraits.json, split 5 Left / 
       `Portrait ${p.nodeName} (${p.spotId}) must face strictly inward into stairwell (dot=${dot.toFixed(4)})`
     );
 
-    if (p.spotId === 'lower-entry-north' || p.spotId === 'mid-landing-rear') {
+    const scaledW = frameW * p.scale;
+    const scaledH = frameH * p.scale;
+    const scaledD = frameD * p.scale;
+
+    if (p.spotId === 'lower-entry-north') {
       assert.ok(
         p.scale >= 1.07 && p.scale <= 1.11,
-        `Hero spot ${p.spotId} (${p.nodeName}) should use ~1.08–1.10x hero scale, got ${p.scale}`
+        `Lower Entry hero spot ${p.spotId} (${p.nodeName}) should use ~1.08–1.10x hero scale, got ${p.scale}`
       );
-    }
-    if (p.spotId === 'flight2-window-pier') {
-      const scaledW = frameW * p.scale;
+    } else if (p.spotId === 'mid-landing-rear') {
+      assert.ok(
+        p.scale <= 0.88,
+        `Mid-Landing Rear portrait ${p.nodeName} should be reduced below 0.88x, got ${p.scale}`
+      );
+      assert.ok(
+        p.y + scaledH * 0.5 <= 7.85,
+        `Mid-Landing Rear portrait ${p.nodeName} top (${(p.y + scaledH * 0.5).toFixed(2)}m) must clear the 8.16m overlook soffit`
+      );
+    } else if (p.spotId === 'mid-landing-inner') {
+      assert.ok(
+        p.scale <= 0.82,
+        `Mid-Landing Inner portrait ${p.nodeName} should be reduced below 0.82x, got ${p.scale}`
+      );
+    } else if (p.spotId === 'flight1-spine') {
+      assert.ok(
+        p.scale <= 0.88,
+        `Flight 1 Spine portrait ${p.nodeName} should stay refined (<= 0.88x), got ${p.scale}`
+      );
+    } else if (p.spotId === 'flight2-window-pier') {
       assert.ok(
         scaledW <= 1.35,
         `Window pier portrait ${p.nodeName} (${scaledW.toFixed(2)}m) must fit cleanly inside the 1.57m stone pier`
@@ -1716,6 +1737,33 @@ test('All 10 Stairwell Scientist Portraits match portraits.json, split 5 Left / 
       // Confirm >= 0.12m clear stone margin from both adjacent windows (`swFlight2A` maxZ = +0.37, `swMidLanding` minZ = +1.94)
       assert.ok(p.z - scaledW * 0.5 >= 0.37 + 0.12, `Window pier portrait ${p.nodeName} clears swFlight2A`);
       assert.ok(p.z + scaledW * 0.5 <= 1.94 - 0.12, `Window pier portrait ${p.nodeName} clears swMidLanding`);
+    }
+
+    // Strict sun-staff clearance check (`>= 0.60m` from the FRONT plane of every portrait frame so Odysseus's
+    // right-hand sun-staff can NEVER pierce any stairwell painting!)
+    const frontX = p.x + p.wallNormalX * scaledD;
+    const frontZ = p.z + p.wallNormalZ * scaledD;
+    const tangX = -p.wallNormalZ;
+    const tangZ = p.wallNormalX;
+    const nativeLevels: readonly ('stairs-lower' | 'stairs-upper')[] =
+      p.spotId === 'lower-entry-north' || p.spotId === 'flight1-spine'
+        ? ['stairs-lower']
+        : p.spotId === 'flight2-window-pier'
+          ? ['stairs-upper']
+          : ['stairs-lower', 'stairs-upper'];
+
+    for (const lvl of nativeLevels) {
+      for (const s of [-0.45, -0.22, 0, 0.22, 0.45]) {
+        const sampleX = frontX + tangX * scaledW * s;
+        const sampleZ = frontZ + tangZ * scaledW * s;
+        const clamped = clampToGreatHallWalkable(sampleX, sampleZ, lvl, p.side);
+        const normalClearance =
+          (clamped.x - frontX) * p.wallNormalX + (clamped.z - frontZ) * p.wallNormalZ;
+        assert.ok(
+          normalClearance >= 0.60 - 1e-4,
+          `Portrait ${p.nodeName} (${p.spotId}, ${lvl}) front-of-frame staff clearance too tight: ${normalClearance.toFixed(3)}m < 0.60m`
+        );
+      }
     }
   }
   assert.equal(placedNodes.size, 10);

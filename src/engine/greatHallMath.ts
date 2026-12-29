@@ -31,10 +31,10 @@ export const HALL_STAIR_ENTRY_Z = -5.9; // Center Z of both Left & Right Entranc
 export const HALL_STAIR_ENTRY_HALF_Z = 0.72; // Clear walk-in Z opening inside pier-fitted 2.32m entry arch (>= 0.44m jamb clearance)
 export const HALL_STAIR_FLIGHT_START_Z = -4.55; // Bottom of Flight 1 (`y = 0`) and top of Flight 2 (`y = 8.40m`)
 export const HALL_STAIR_FLIGHT_END_Z = 1.75; // Top of Flight 1 (`y = 4.20m`) and bottom of Flight 2 (`y = 4.20m`)
-export const HALL_STAIR_FLIGHT1_MIN_X = 8.30; // Inner flight lane (>= 0.57m from inner handrail, >= 0.68m from nave wall!)
-export const HALL_STAIR_FLIGHT1_MAX_X = 9.02; // >= 0.58m from central masonry spine wall (`9.60m`)
+export const HALL_STAIR_FLIGHT1_MIN_X = 8.44; // Inner flight lane (>= 0.71m from handrail, >= 0.60m clear of mid-landing inner portrait front!)
+export const HALL_STAIR_FLIGHT1_MAX_X = 8.78; // >= 0.82m from central spine wall (`9.60m`), >= 0.62m clear of Flight 1 spine portrait front!
 export const HALL_STAIR_FLIGHT2_MIN_X = 10.44; // Outer sunlit window flight lane (>= 0.58m from spine `9.86m`, >= 0.64m from balustrade)
-export const HALL_STAIR_FLIGHT2_MAX_X = 11.22; // >= 0.64m from widened outer stained-glass wall (`11.86m`)
+export const HALL_STAIR_FLIGHT2_MAX_X = 11.04; // >= 0.82m from outer wall (`11.86m`), >= 0.61m clear of Flight 2 window pier portrait front!
 export const HALL_GALLERY_MIN_X = 8.64; // >= 0.60m from inner passage jamb (`8.04m`) & >= 1.02m from arcade wall
 export const HALL_GALLERY_MAX_X = 10.74; // >= 0.62m from outer passage jamb (`11.36m`) & >= 0.81m from stone bench (`11.55m`)
 export const HALL_GALLERY_MIN_Z = -33.0; // Far apse overlook end of 2nd-level side galleries
@@ -113,42 +113,42 @@ function buildStairwellPortraitSide(
       wallNormalX: 0,
       wallNormalZ: 1,
     },
-    // Spot 2 (`photo-4.jpg`, `photo-6.jpg`): Flight 1 Central Spine Wall (`|x| = 9.61m`, facing Flight 1) — 0.98× scale
+    // Spot 2 (`photo-4.jpg`, `photo-6.jpg`): Flight 1 Central Spine Wall (`|x| = 9.61m`, facing Flight 1) — 0.84× scale, elevated clear of sun-staff!
     {
       ...scholars[1],
       side,
       spotId: 'flight1-spine',
       x: side * 9.585,
-      y: 3.95,
+      y: 4.45,
       z: -2.55,
       rotationY: -side * Math.PI * 0.5,
-      scale: 0.98,
+      scale: 0.84,
       wallNormalX: -side,
       wallNormalZ: 0,
     },
-    // Spot 3 (`photo-3.jpg`, `photo-7.jpg` center): Mid-Landing Rear Wall (`z = +3.59m`, facing `-Z`) — Hero 1.08× scale
+    // Spot 3 (`photo-3.jpg`, `photo-7.jpg` center): Mid-Landing Rear Wall (`z = +3.59m`, facing `-Z`) — 0.84× scale (cleanly clear of upper overlook slab!)
     {
       ...scholars[2],
       side,
       spotId: 'mid-landing-rear',
-      x: side * 10.60,
-      y: 7.02,
+      x: side * 10.62,
+      y: 6.62,
       z: 3.565,
       rotationY: Math.PI,
-      scale: 1.08,
+      scale: 0.84,
       wallNormalX: 0,
       wallNormalZ: -1,
     },
-    // Spot 4 (`photo-2.jpg`, `photo-7.jpg` right): Mid-Landing Inner Arcade Wall (`|x| = 7.64m`, beside `viewArch2`) — 0.96× scale
+    // Spot 4 (`photo-2.jpg`, `photo-7.jpg` right): Mid-Landing Inner Arcade Wall (`|x| = 7.64m`, beside `viewArch2`) — 0.78× scale (cleanly above balustrade!)
     {
       ...scholars[3],
       side,
       spotId: 'mid-landing-inner',
       x: side * 7.665,
-      y: 6.50,
+      y: 6.55,
       z: 2.38,
       rotationY: side * Math.PI * 0.5,
-      scale: 0.96,
+      scale: 0.78,
       wallNormalX: side,
       wallNormalZ: 0,
     },
@@ -220,23 +220,23 @@ const STAIRWELL_FLOATING_CANDLE_TEMPLATES: readonly (Omit<
   { spotId: 'lower-entry-north', u: 10.94, y: 2.54, z: -7.48, heightM: 0.24, radiusM: 0.035, bobAmpM: 0.036, phase: 2.3, variant: 0 },
   { spotId: 'lower-entry-north', u: 10.58, y: 3.14, z: -7.44, heightM: 0.29, radiusM: 0.040, bobAmpM: 0.048, phase: 4.0, variant: 1 },
 
-  // Flight 1 Central Spine Wall (`Spot 2`, `|x| = 9.585`, walkable `u <= 9.02`) — strictly `>= 0.46m` clear along spine margin
-  { spotId: 'flight1-spine', u: 9.49, y: 2.38, z: -3.62, heightM: 0.28, radiusM: 0.039, bobAmpM: 0.036, phase: 1.2, variant: 1 },
-  { spotId: 'flight1-spine', u: 9.48, y: 3.14, z: -3.48, heightM: 0.24, radiusM: 0.035, bobAmpM: 0.042, phase: 2.8, variant: 0 },
-  { spotId: 'flight1-spine', u: 9.49, y: 3.68, z: -1.52, heightM: 0.29, radiusM: 0.040, bobAmpM: 0.038, phase: 4.5, variant: 2 },
-  { spotId: 'flight1-spine', u: 9.48, y: 4.42, z: -1.64, heightM: 0.25, radiusM: 0.036, bobAmpM: 0.044, phase: 5.4, variant: 1 },
+  // Flight 1 Central Spine Wall (`Spot 2`, `|x| = 9.585`, walkable `u <= 8.78`) — strictly `>= 0.70m` clear along spine margin
+  { spotId: 'flight1-spine', u: 9.49, y: 2.78, z: -3.48, heightM: 0.28, radiusM: 0.039, bobAmpM: 0.036, phase: 1.2, variant: 1 },
+  { spotId: 'flight1-spine', u: 9.48, y: 3.58, z: -3.36, heightM: 0.24, radiusM: 0.035, bobAmpM: 0.042, phase: 2.8, variant: 0 },
+  { spotId: 'flight1-spine', u: 9.49, y: 4.00, z: -1.62, heightM: 0.29, radiusM: 0.040, bobAmpM: 0.038, phase: 4.5, variant: 2 },
+  { spotId: 'flight1-spine', u: 9.48, y: 4.78, z: -1.74, heightM: 0.25, radiusM: 0.036, bobAmpM: 0.044, phase: 5.4, variant: 1 },
 
-  // Mid-Landing Rear Wall (`Spot 3`, `z = +3.565`, walkable `z <= 2.92`) — strictly `>= 0.46m` clear behind landing & clear of corner sconce!
-  { spotId: 'mid-landing-rear', u: 9.44, y: 5.88, z: 3.44, heightM: 0.30, radiusM: 0.042, bobAmpM: 0.040, phase: 0.6, variant: 0 },
-  { spotId: 'mid-landing-rear', u: 9.26, y: 6.72, z: 3.46, heightM: 0.26, radiusM: 0.037, bobAmpM: 0.046, phase: 2.1, variant: 2 },
-  { spotId: 'mid-landing-rear', u: 11.64, y: 6.62, z: 3.38, heightM: 0.29, radiusM: 0.040, bobAmpM: 0.038, phase: 3.6, variant: 1 },
-  { spotId: 'mid-landing-rear', u: 11.60, y: 7.56, z: 3.42, heightM: 0.25, radiusM: 0.036, bobAmpM: 0.044, phase: 5.0, variant: 0 },
+  // Mid-Landing Rear Wall (`Spot 3`, `z = +3.565`, walkable `z <= 2.77`) — strictly `>= 0.61m` clear behind landing & clear of corner sconce!
+  { spotId: 'mid-landing-rear', u: 9.64, y: 5.80, z: 3.44, heightM: 0.30, radiusM: 0.042, bobAmpM: 0.040, phase: 0.6, variant: 0 },
+  { spotId: 'mid-landing-rear', u: 9.48, y: 6.58, z: 3.46, heightM: 0.26, radiusM: 0.037, bobAmpM: 0.046, phase: 2.1, variant: 2 },
+  { spotId: 'mid-landing-rear', u: 11.54, y: 6.45, z: 3.38, heightM: 0.29, radiusM: 0.040, bobAmpM: 0.038, phase: 3.6, variant: 1 },
+  { spotId: 'mid-landing-rear', u: 11.58, y: 7.22, z: 3.42, heightM: 0.25, radiusM: 0.036, bobAmpM: 0.044, phase: 5.0, variant: 0 },
 
-  // Mid-Landing Inner Arcade Wall (`Spot 4`, `|x| = 7.665`, walkable `u >= 8.30`) — strictly `0.52m` clear along inner wall!
-  { spotId: 'mid-landing-inner', u: 7.78, y: 5.82, z: 1.44, heightM: 0.28, radiusM: 0.039, bobAmpM: 0.038, phase: 1.5, variant: 2 },
-  { spotId: 'mid-landing-inner', u: 7.78, y: 6.84, z: 3.32, heightM: 0.26, radiusM: 0.037, bobAmpM: 0.044, phase: 4.1, variant: 1 },
+  // Mid-Landing Inner Arcade Wall (`Spot 4`, `|x| = 7.665`, walkable `u >= 8.44`) — strictly `0.66m` clear along inner wall!
+  { spotId: 'mid-landing-inner', u: 7.78, y: 5.95, z: 1.54, heightM: 0.28, radiusM: 0.039, bobAmpM: 0.038, phase: 1.5, variant: 2 },
+  { spotId: 'mid-landing-inner', u: 7.78, y: 6.80, z: 3.22, heightM: 0.26, radiusM: 0.037, bobAmpM: 0.044, phase: 4.1, variant: 1 },
 
-  // Flight 2 Outer Window Pier (`Spot 5`, `|x| = 11.835`, walkable `u <= 11.22`) — strictly `0.50m` clear along outer pier!
+  // Flight 2 Outer Window Pier (`Spot 5`, `|x| = 11.835`, walkable `u <= 11.04`) — strictly `0.68m` clear along outer pier!
   { spotId: 'flight2-window-pier', u: 11.72, y: 5.95, z: 1.86, heightM: 0.27, radiusM: 0.038, bobAmpM: 0.036, phase: 2.5, variant: 0 },
   { spotId: 'flight2-window-pier', u: 11.72, y: 6.92, z: 0.44, heightM: 0.25, radiusM: 0.036, bobAmpM: 0.042, phase: 5.8, variant: 2 },
 ];
@@ -881,7 +881,7 @@ export function clampToGreatHallFloor(
   return { x: clampedX, z: clampedZ, insidePortalArchway, enteredStairSide };
 }
 
-const STAIR_MID_LANDING_MAX_Z = 2.92; // >= 0.66m clear of rear stairwell wall (`z = 3.58m`)
+const STAIR_MID_LANDING_MAX_Z = 2.77; // >= 0.81m clear of rear stairwell wall (`3.58m`) & >= 0.61m clear of rear portrait front face!
 // Clear U-turn passage behind the mid-landing newel post (`u = 9.73m, z = +1.85m`, cap reaches `+2.02m`):
 // `2.60 - 1.85 = 0.75m` center-to-center (`0.58m` clear of stone cap, `0.85m` clear of Flight 2 banister end at `+1.75m`).
 const STAIR_MID_TURN_MIN_Z = 2.60;
