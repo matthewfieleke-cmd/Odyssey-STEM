@@ -82,9 +82,9 @@ import {
   createOrnateGothicPierCapitalGeometry,
   createPointedArchPortalVistaGeometry,
   createRoundedGothicArchCurve3,
+  createSculptedGothicFleuronFinialGeometry,
   createSculptedTeardropFlameGeometry,
   createVestibuleStairwayAndMezzanineGeometries,
-  prepareSculptedStoneFinialGeometry,
 } from './greatHallCathedralGeometry';
 
 test('Great Hall defines all 8 subjects in the exact 0:55 4-bay pairing with cyan holographic icon IDs', () => {
@@ -1897,67 +1897,42 @@ test('Ornate Gothic Wall Sconce builder generates sleek straight-sided plaque, s
   }
 });
 
-test('Odyssey-Finial.glb prepares clean crease-aware normals + limestone UVs and mounts across all 22 non-candlestick cathedral finial locations', async () => {
-  const fs = await import('node:fs');
-  const path = await import('node:path');
-  const THREE = await import('three');
+test('Sculpted Gothic Fleuron Finial builds photo-2.jpg plinth/8-fluted bud/4 sweeping leaves with outward normals, baked crevice AO, and mounts across all 22 non-candlestick locations', () => {
+  for (const lowPoly of [false, true]) {
+    const geo = createSculptedGothicFleuronFinialGeometry(lowPoly);
+    const pos = geo.attributes.position;
+    const nrm = geo.attributes.normal;
+    const uv = geo.attributes.uv;
+    const col = geo.attributes.color;
+    assert.ok(pos && pos.count >= (lowPoly ? 1500 : 6000), `Expected sculpted finial vertices (lowPoly=${lowPoly}), got ${pos?.count}`);
+    assert.equal(nrm.count, pos.count);
+    assert.equal(uv.count, pos.count);
+    assert.equal(col.count, pos.count);
 
-  const glbPath = path.resolve(process.cwd(), 'public', 'assets', 'models', 'Odyssey-Finial.glb');
-  assert.ok(fs.existsSync(glbPath), 'Expected public/assets/models/Odyssey-Finial.glb to exist');
-  const buf = fs.readFileSync(glbPath);
-  assert.ok(buf.byteLength > 1000 && buf.byteLength <= 16384, `Expected lightweight GLB, got ${buf.byteLength} bytes`);
-  assert.equal(buf.toString('utf8', 0, 4), 'glTF');
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox!;
+    assert.ok(Math.abs(bb.min.y) < 1e-5, `Finial base should sit flush at y=0, got ${bb.min.y}`);
+    assert.ok(Math.abs(bb.max.y - 1.0) < 1e-4, `Finial should normalize to height 1.0, got ${bb.max.y}`);
+    assert.ok(Math.abs(bb.min.x + bb.max.x) < 1e-4, 'Finial must be symmetric in X');
+    assert.ok(Math.abs(bb.min.z + bb.max.z) < 1e-4, 'Finial must be symmetric in Z');
+    assert.ok(bb.max.x >= 0.40 && bb.max.x <= 0.50, `Expected sweeping fleuron leaf flare, got max.x=${bb.max.x.toFixed(3)}`);
 
-  const jsonLen = buf.readUInt32LE(12);
-  const gltf = JSON.parse(buf.toString('utf8', 20, 20 + jsonLen)) as {
-    nodes: Array<{ name?: string }>;
-    meshes: Array<{ primitives: Array<{ attributes: { POSITION: number }; indices: number }> }>;
-    accessors: Array<{ bufferView: number; byteOffset?: number; count: number; componentType: number }>;
-    bufferViews: Array<{ byteOffset?: number; byteLength: number }>;
-  };
-  assert.equal(gltf.nodes[0]?.name, 'Fleuron');
+    let vol6 = 0;
+    for (let i = 0; i < pos.count; i += 3) {
+      const ax = pos.getX(i), ay = pos.getY(i), az = pos.getZ(i);
+      const bx = pos.getX(i + 1), by = pos.getY(i + 1), bz = pos.getZ(i + 1);
+      const cx = pos.getX(i + 2), cy = pos.getY(i + 2), cz = pos.getZ(i + 2);
+      vol6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+    }
+    assert.ok(vol6 > 0.35, `Expected strictly positive CCW outward signed volume, got ${vol6.toFixed(4)}`);
 
-  const prim = gltf.meshes[0].primitives[0];
-  const binStart = 20 + jsonLen + 8;
-  const posAcc = gltf.accessors[prim.attributes.POSITION];
-  const posView = gltf.bufferViews[posAcc.bufferView];
-  const posOff = binStart + (posView.byteOffset ?? 0) + (posAcc.byteOffset ?? 0);
-  const positions = new Float32Array(posAcc.count * 3);
-  for (let i = 0; i < posAcc.count * 3; i++) {
-    positions[i] = buf.readFloatLE(posOff + i * 4);
+    for (let i = 0; i < nrm.count; i++) {
+      const len = Math.hypot(nrm.getX(i), nrm.getY(i), nrm.getZ(i));
+      assert.ok(Math.abs(len - 1) < 1e-3, `Vertex ${i} normal not unit length: ${len}`);
+      assert.ok(col.getX(i) >= 0.55 && col.getX(i) <= 1.08, `AO vertex color out of bounds: ${col.getX(i)}`);
+    }
+    geo.dispose();
   }
-  const idxAcc = gltf.accessors[prim.indices];
-  const idxView = gltf.bufferViews[idxAcc.bufferView];
-  const idxOff = binStart + (idxView.byteOffset ?? 0) + (idxAcc.byteOffset ?? 0);
-  const indices = new Uint16Array(idxAcc.count);
-  for (let i = 0; i < idxAcc.count; i++) {
-    indices[i] = idxAcc.componentType === 5121 ? buf.readUInt8(idxOff + i) : buf.readUInt16LE(idxOff + i * 2);
-  }
-
-  const rawGeo = new THREE.BufferGeometry();
-  rawGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  rawGeo.setIndex(new THREE.BufferAttribute(indices, 1));
-
-  const { geometry: prepared, nativeHeight } = prepareSculptedStoneFinialGeometry(rawGeo);
-  rawGeo.dispose();
-
-  assert.ok(nativeHeight >= 0.34 && nativeHeight <= 0.40, `Expected ~0.363m native finial height, got ${nativeHeight}`);
-  assert.equal(prepared.attributes.position.count, idxAcc.count, 'Prepared finial should be non-indexed for crease normals');
-  assert.ok(prepared.attributes.normal && prepared.attributes.normal.count === idxAcc.count);
-  assert.ok(prepared.attributes.uv && prepared.attributes.uv.count === idxAcc.count);
-
-  prepared.computeBoundingBox();
-  const bb = prepared.boundingBox!;
-  assert.ok(Math.abs(bb.min.y) < 1e-5, `Finial base should sit flush at y=0, got ${bb.min.y}`);
-  assert.ok(Math.abs((bb.min.x + bb.max.x) * 0.5) < 1e-4, 'Finial should be centered on X');
-  assert.ok(Math.abs((bb.min.z + bb.max.z) * 0.5) < 1e-4, 'Finial should be centered on Z');
-
-  const nAttr = prepared.attributes.normal;
-  for (let i = 0; i < nAttr.count; i++) {
-    const len = Math.hypot(nAttr.getX(i), nAttr.getY(i), nAttr.getZ(i));
-    assert.ok(Math.abs(len - 1) < 1e-3, `Vertex ${i} normal not unit length: ${len}`);
-  }
-  prepared.dispose();
 
   // Verify all 22 non-candlestick finial anchors (14 stairwell/outer-mezzanine + 8 subject archway gables)
   const stairMez = createVestibuleStairwayAndMezzanineGeometries(false);

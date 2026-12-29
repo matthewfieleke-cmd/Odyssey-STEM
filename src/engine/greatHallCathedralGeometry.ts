@@ -1346,165 +1346,425 @@ export interface GothicFinialMountAnchor {
   x: number;
   y: number;
   z: number;
-  /** Desired installed finial height in world meters (`Odyssey-Finial.glb` native height is `0.363m`). */
+  /** Desired installed finial height in world meters (`createSculptedGothicFleuronFinialGeometry` spans `y = 0 .. 1.00`). */
   heightM: number;
   rotationY?: number;
   kind: 'subject-gable' | 'stairwell-gable' | 'newel-post';
 }
 
 /**
- * Prepares a `POSITION`-only stone finial mesh loaded from `Odyssey-Finial.glb` for crisp cathedral
- * `InstancedMesh` rendering on `trimStoneMat`:
- *   • Grounds base cleanly at `y = 0` and centers `X/Z` on `(0, 0)`
- *   • Computes crease-aware normals (`~45°` threshold) so sharp plinth ledges stay chiseled while sculpted fleuron leaves shade smoothly
- *   • Projects seamless tri-planar cardinal limestone UVs without clobbering the crease-aware normals
+ * Builds a museum-grade carved Cotswold-limestone Gothic Fleuron Finial normalized to `y = 0 .. 1.00m`
+ * matching `photo-2.jpg`:
+ *   • Stepped square plinth -> graceful concave scotia waist -> crisp projecting double-bevelled astragal collar
+ *   • Central 8-fluted pointed Gothic almond-ogee spire bud with 8 razor-sharp vertical keel ridges & concave flutes
+ *   • 4 thick, solid, chiseled sweeping Gothic fleuron leaves (`0°, 90°, 180°, 270°`) fusing at sharp 45° V-clefts
+ *     above every plinth corner, featuring dramatic concave under-arches, overhanging outer beaks, and upturned tips
+ *   • Clean crease-broken normals across chiseled arris ridges + smooth shading inside concave scoops
+ *   • Baked subtle warm crevice ambient occlusion (`color` attribute) & seamless tri-planar limestone UVs
  */
-export function prepareSculptedStoneFinialGeometry(
-  rawGeo: THREE.BufferGeometry,
-  tilesPerMeter = STONE_TILES_PER_METER * 1.85,
-  creaseAngleRad = Math.PI * 0.25
-): { geometry: THREE.BufferGeometry; nativeHeight: number } {
-  const cloned = rawGeo.clone();
-  const target = cloned.index ? cloned.toNonIndexed() : cloned;
-  if (target !== cloned) cloned.dispose();
+export function createSculptedGothicFleuronFinialGeometry(lowPoly = false): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
 
-  target.computeBoundingBox();
-  const bb = target.boundingBox;
-  let nativeHeight = 0.363;
-  if (bb && isFinite(bb.min.y) && isFinite(bb.max.y)) {
-    const cx = (bb.min.x + bb.max.x) * 0.5;
-    const cz = (bb.min.z + bb.max.z) * 0.5;
-    target.translate(-cx, -bb.min.y, -cz);
-    target.computeBoundingBox();
-    const h = bb.max.y - bb.min.y;
-    if (h > 1e-4) nativeHeight = h;
+  const uvScale = 2.15;
+
+  interface StripVertex {
+    x: number;
+    y: number;
+    z: number;
+    ao: number;
   }
 
-  const pos = target.attributes.position;
-  if (!pos || pos.count < 3) {
-    return { geometry: target, nativeHeight };
-  }
+  /**
+   * Emits a smooth `rows × cols` curved stone facet strip with smooth interior vertex normals
+   * and razor-sharp crease breaks along its boundary arris ridges (no shared vertices with neighboring facets).
+   */
+  const pushSmoothFacetGrid = (grid: StripVertex[][], flipWinding = false) => {
+    const rows = grid.length;
+    const cols = grid[0].length;
+    const vNormals: Array<Array<[number, number, number]>> = Array.from({ length: rows }, () =>
+      Array.from({ length: cols }, () => [0, 0, 0])
+    );
 
-  const triCount = Math.floor(pos.count / 3);
-  const faceWnx = new Float32Array(triCount);
-  const faceWny = new Float32Array(triCount);
-  const faceWnz = new Float32Array(triCount);
-  const faceUnx = new Float32Array(triCount);
-  const faceUny = new Float32Array(triCount);
-  const faceUnz = new Float32Array(triCount);
-  const uvs = new Float32Array(pos.count * 2);
-  const vertToTris = new Map<string, number[]>();
-  const cornerKeys: string[] = new Array(pos.count);
-
-  for (let t = 0; t < triCount; t++) {
-    const i = t * 3;
-    const x0 = pos.getX(i);
-    const y0 = pos.getY(i);
-    const z0 = pos.getZ(i);
-    const x1 = pos.getX(i + 1);
-    const y1 = pos.getY(i + 1);
-    const z1 = pos.getZ(i + 1);
-    const x2 = pos.getX(i + 2);
-    const y2 = pos.getY(i + 2);
-    const z2 = pos.getZ(i + 2);
-
-    const e1x = x1 - x0;
-    const e1y = y1 - y0;
-    const e1z = z1 - z0;
-    const e2x = x2 - x0;
-    const e2y = y2 - y0;
-    const e2z = z2 - z0;
-
-    const nx = e1y * e2z - e1z * e2y;
-    const ny = e1z * e2x - e1x * e2z;
-    const nz = e1x * e2y - e1y * e2x;
-    const nLen = Math.hypot(nx, ny, nz) || 1;
-    faceWnx[t] = nx;
-    faceWny[t] = ny;
-    faceWnz[t] = nz;
-    faceUnx[t] = nx / nLen;
-    faceUny[t] = ny / nLen;
-    faceUnz[t] = nz / nLen;
-
-    const ax = Math.abs(nx);
-    const ay = Math.abs(ny) * 0.90;
-    const az = Math.abs(nz);
-    if (ay >= ax && ay >= az) {
-      uvs[i * 2] = x0 * tilesPerMeter;
-      uvs[i * 2 + 1] = z0 * tilesPerMeter;
-      uvs[(i + 1) * 2] = x1 * tilesPerMeter;
-      uvs[(i + 1) * 2 + 1] = z1 * tilesPerMeter;
-      uvs[(i + 2) * 2] = x2 * tilesPerMeter;
-      uvs[(i + 2) * 2 + 1] = z2 * tilesPerMeter;
-    } else if (ax >= az) {
-      uvs[i * 2] = z0 * tilesPerMeter;
-      uvs[i * 2 + 1] = y0 * tilesPerMeter;
-      uvs[(i + 1) * 2] = z1 * tilesPerMeter;
-      uvs[(i + 1) * 2 + 1] = y1 * tilesPerMeter;
-      uvs[(i + 2) * 2] = z2 * tilesPerMeter;
-      uvs[(i + 2) * 2 + 1] = y2 * tilesPerMeter;
-    } else {
-      uvs[i * 2] = x0 * tilesPerMeter;
-      uvs[i * 2 + 1] = y0 * tilesPerMeter;
-      uvs[(i + 1) * 2] = x1 * tilesPerMeter;
-      uvs[(i + 1) * 2 + 1] = y1 * tilesPerMeter;
-      uvs[(i + 2) * 2] = x2 * tilesPerMeter;
-      uvs[(i + 2) * 2 + 1] = y2 * tilesPerMeter;
-    }
-
-    for (let c = 0; c < 3; c++) {
-      const idx = i + c;
-      const key = `${Math.round(pos.getX(idx) * 1e4)},${Math.round(pos.getY(idx) * 1e4)},${Math.round(pos.getZ(idx) * 1e4)}`;
-      cornerKeys[idx] = key;
-      let list = vertToTris.get(key);
-      if (!list) {
-        list = [];
-        vertToTris.set(key, list);
+    const accumTri = (r0: number, c0: number, r1: number, c1: number, r2: number, c2: number) => {
+      const a = grid[r0][c0];
+      const b = grid[r1][c1];
+      const c = grid[r2][c2];
+      const e1x = b.x - a.x;
+      const e1y = b.y - a.y;
+      const e1z = b.z - a.z;
+      const e2x = c.x - a.x;
+      const e2y = c.y - a.y;
+      const e2z = c.z - a.z;
+      const nx = e1y * e2z - e1z * e2y;
+      const ny = e1z * e2x - e1x * e2z;
+      const nz = e1x * e2y - e1y * e2x;
+      if (nx * nx + ny * ny + nz * nz < 1e-16) return;
+      for (const [rr, cc] of [
+        [r0, c0],
+        [r1, c1],
+        [r2, c2],
+      ] as const) {
+        vNormals[rr][cc][0] += nx;
+        vNormals[rr][cc][1] += ny;
+        vNormals[rr][cc][2] += nz;
       }
-      list.push(t);
-    }
-  }
+    };
 
-  const cosThresh = Math.cos(creaseAngleRad);
-  const normals = new Float32Array(pos.count * 3);
-  for (let t = 0; t < triCount; t++) {
-    const ux = faceUnx[t];
-    const uy = faceUny[t];
-    const uz = faceUnz[t];
-    for (let c = 0; c < 3; c++) {
-      const idx = t * 3 + c;
-      const adj = vertToTris.get(cornerKeys[idx]);
-      let sx = 0;
-      let sy = 0;
-      let sz = 0;
-      if (adj) {
-        for (let ai = 0; ai < adj.length; ai++) {
-          const at = adj[ai];
-          if (ux * faceUnx[at] + uy * faceUny[at] + uz * faceUnz[at] >= cosThresh) {
-            sx += faceWnx[at];
-            sy += faceWny[at];
-            sz += faceWnz[at];
-          }
+    for (let r = 0; r < rows - 1; r++) {
+      for (let c = 0; c < cols - 1; c++) {
+        if (flipWinding) {
+          accumTri(r, c, r, c + 1, r + 1, c + 1);
+          accumTri(r, c, r + 1, c + 1, r + 1, c);
+        } else {
+          accumTri(r, c, r + 1, c + 1, r, c + 1);
+          accumTri(r, c, r + 1, c, r + 1, c + 1);
         }
       }
-      const sLen = Math.hypot(sx, sy, sz);
-      if (sLen > 1e-8) {
-        normals[idx * 3] = sx / sLen;
-        normals[idx * 3 + 1] = sy / sLen;
-        normals[idx * 3 + 2] = sz / sLen;
-      } else {
-        normals[idx * 3] = ux;
-        normals[idx * 3 + 1] = uy;
-        normals[idx * 3 + 2] = uz;
+    }
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const n = vNormals[r][c];
+        const len = Math.hypot(n[0], n[1], n[2]);
+        if (len > 1e-10) {
+          n[0] /= len;
+          n[1] /= len;
+          n[2] /= len;
+        } else {
+          n[1] = 1;
+        }
       }
+    }
+
+    const emitTri = (r0: number, c0: number, r1: number, c1: number, r2: number, c2: number) => {
+      const a = grid[r0][c0];
+      const b = grid[r1][c1];
+      const c = grid[r2][c2];
+      const e1x = b.x - a.x;
+      const e1y = b.y - a.y;
+      const e1z = b.z - a.z;
+      const e2x = c.x - a.x;
+      const e2y = c.y - a.y;
+      const e2z = c.z - a.z;
+      const fnx = e1y * e2z - e1z * e2y;
+      const fny = e1z * e2x - e1x * e2z;
+      const fnz = e1x * e2y - e1y * e2x;
+      if (fnx * fnx + fny * fny + fnz * fnz < 1e-16) return;
+
+      const ax = Math.abs(fnx);
+      const ay = Math.abs(fny) * 0.88;
+      const az = Math.abs(fnz);
+
+      for (const [rr, cc] of [
+        [r0, c0],
+        [r1, c1],
+        [r2, c2],
+      ] as const) {
+        const v = grid[rr][cc];
+        const n = vNormals[rr][cc];
+        positions.push(v.x, v.y, v.z);
+        normals.push(n[0], n[1], n[2]);
+        if (ay >= ax && ay >= az) {
+          uvs.push(v.x * uvScale, v.z * uvScale);
+        } else if (ax >= az) {
+          uvs.push(v.z * uvScale, v.y * uvScale);
+        } else {
+          uvs.push(v.x * uvScale, v.y * uvScale);
+        }
+        // Subtle warm stone crevice tinting (darker crevices skew slightly warmer golden-umber!)
+        const ao = Math.min(1.06, Math.max(0.62, v.ao));
+        const warmShift = (1 - Math.min(1, ao)) * 0.12;
+        colors.push(ao, Math.max(0.56, ao - warmShift * 0.45), Math.max(0.50, ao - warmShift));
+      }
+    };
+
+    for (let r = 0; r < rows - 1; r++) {
+      for (let c = 0; c < cols - 1; c++) {
+        if (flipWinding) {
+          emitTri(r, c, r, c + 1, r + 1, c + 1);
+          emitTri(r, c, r + 1, c + 1, r + 1, c);
+        } else {
+          emitTri(r, c, r + 1, c + 1, r, c + 1);
+          emitTri(r, c, r + 1, c, r + 1, c + 1);
+        }
+      }
+    }
+  };
+
+  const rotY = (x: number, y: number, z: number, ang: number, ao: number): StripVertex => {
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    return { x: x * c + z * s, y, z: -x * s + z * c, ao };
+  };
+
+  // ── 1. Stepped Square Plinth -> Concave Scotia Waist -> Crisp Double-Bevelled Collar Astragal (`y = 0 .. 0.300`) ─
+  // Split into crisp architectural molding bands so horizontal ledges & 90° corners catch razor-sharp highlights!
+  {
+    const plinthBands: Array<Array<{ y: number; hw: number; ao: number }>> = [
+      // Band A: Lower vertical square plinth step (crisp stately pedestal)
+      [
+        { y: 0.000, hw: 0.256, ao: 0.80 },
+        { y: 0.072, hw: 0.256, ao: 0.96 },
+      ],
+      // Band B: Crisp 45° upper plinth chamfer
+      [
+        { y: 0.072, hw: 0.256, ao: 1.04 },
+        { y: 0.098, hw: 0.222, ao: 1.01 },
+      ],
+      // Band C: Graceful concave swept square scotia waist (`y = 0.098 .. 0.228`)
+      [
+        { y: 0.098, hw: 0.222, ao: 0.96 },
+        { y: 0.118, hw: 0.194, ao: 0.94 },
+        { y: 0.144, hw: 0.170, ao: 0.91 },
+        { y: 0.174, hw: 0.153, ao: 0.86 },
+        { y: 0.204, hw: 0.145, ao: 0.80 },
+        { y: 0.228, hw: 0.142, ao: 0.72 },
+      ],
+      // Band D: Projecting collar astragal underside bevel (crisp cast-shadow overhang!)
+      [
+        { y: 0.228, hw: 0.142, ao: 0.70 },
+        { y: 0.250, hw: 0.194, ao: 0.79 },
+      ],
+      // Band E: Projecting collar astragal outer band
+      [
+        { y: 0.250, hw: 0.194, ao: 0.95 },
+        { y: 0.276, hw: 0.194, ao: 1.00 },
+      ],
+      // Band F: Crisp sunlit upper collar chamfer stepping neatly under the 4 leaves
+      [
+        { y: 0.276, hw: 0.194, ao: 1.05 },
+        { y: 0.300, hw: 0.150, ao: 0.84 },
+      ],
+    ];
+
+    for (let side = 0; side < 4; side++) {
+      const ang = side * Math.PI * 0.5;
+      for (const band of plinthBands) {
+        const grid: StripVertex[][] = band.map((ring) => [
+          rotY(-ring.hw, ring.y, ring.hw, ang, ring.ao),
+          rotY(ring.hw, ring.y, ring.hw, ang, ring.ao),
+        ]);
+        // At `z = +hw`, `row` goes `+Y` and `col` goes `+X` -> `dRow × dCol = +Y × +X = -Z`; flipWinding = true gives `+Z` outward!
+        pushSmoothFacetGrid(grid, true);
+      }
+    }
+
+    // Solid bottom plinth base cap (`y = 0`, outward normal `-Y`) & collar deck cap (`y = 0.300`, outward normal `+Y`)
+    pushSmoothFacetGrid(
+      [
+        [
+          { x: -0.256, y: 0, z: -0.256, ao: 0.75 },
+          { x: 0.256, y: 0, z: -0.256, ao: 0.75 },
+        ],
+        [
+          { x: -0.256, y: 0, z: 0.256, ao: 0.75 },
+          { x: 0.256, y: 0, z: 0.256, ao: 0.75 },
+        ],
+      ],
+      true
+    );
+    pushSmoothFacetGrid(
+      [
+        [
+          { x: -0.150, y: 0.300, z: -0.150, ao: 0.76 },
+          { x: 0.150, y: 0.300, z: -0.150, ao: 0.76 },
+        ],
+        [
+          { x: -0.150, y: 0.300, z: 0.150, ao: 0.76 },
+          { x: 0.150, y: 0.300, z: 0.150, ao: 0.76 },
+        ],
+      ],
+      false
+    );
+  }
+
+  // ── 2. Central 8-Fluted Pointed Gothic Almond-Ogee Bud (`y = 0.290 .. 1.000`) ──────────────────
+  // 8 razor-sharp vertical keel ridges (`0°, 45°, 90°, ...`) framing 8 smooth concave scooped vertical flutes!
+  {
+    const budBaseY = 0.290;
+    const budH = 1.0 - budBaseY;
+    const ySteps = lowPoly ? 10 : 20;
+    const fluteSegs = lowPoly ? 3 : 6;
+    const rMax = 0.194;
+
+    const evalBudRadius = (t: number): number => {
+      if (t <= 0.40) {
+        const s = t / 0.40;
+        return 0.126 + (rMax - 0.126) * Math.sin(s * Math.PI * 0.5);
+      }
+      const s = (t - 0.40) / 0.60;
+      return rMax * Math.max(0, 1 - Math.pow(s, 1.74));
+    };
+
+    for (let k = 0; k < 8; k++) {
+      const a0 = (k * Math.PI) / 4;
+      const a1 = ((k + 1) * Math.PI) / 4;
+      const grid: StripVertex[][] = [];
+
+      for (let yi = 0; yi <= ySteps; yi++) {
+        const t = yi / ySteps;
+        const y = budBaseY + t * budH;
+        const rBase = evalBudRadius(t);
+        const scoopDepth = 0.23 * (1 - 0.50 * Math.pow(t, 2.2));
+        const lowerShadow = 0.75 + 0.25 * Math.min(1, Math.max(0, (y - 0.30) / 0.22));
+        const row: StripVertex[] = [];
+
+        for (let fi = 0; fi <= fluteSegs; fi++) {
+          const f = fi / fluteSegs;
+          const ang = a0 + (a1 - a0) * f;
+          const scoop = Math.sin(f * Math.PI);
+          const r = rBase * (1 - scoopDepth * scoop);
+          // Bright crisp highlights on sharp keel ridges (`scoop = 0`), gentle carved depth in flute valley (`scoop = 1`)
+          const ridgeAo = (1.03 - 0.15 * scoop) * lowerShadow;
+          row.push({
+            x: Math.cos(ang) * r,
+            y,
+            z: Math.sin(ang) * r,
+            ao: ridgeAo,
+          });
+        }
+        grid.push(row);
+      }
+      pushSmoothFacetGrid(grid, false);
     }
   }
 
-  target.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  target.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  target.computeBoundingSphere();
-  return { geometry: target, nativeHeight };
+  // ── 3. Four Thick Chiseled Sweeping Gothic Fleuron Side Leaves (`0°, 90°, 180°, 270°`) ─────────
+  // Upright solid sculpted stem curving gracefully outward into a bold Gothic acanthus arch & crisp upturned tip,
+  // with bright sunlit arched top bevels, razor-sharp 45° corner V-clefts, and deep concave shadowed undersides!
+  {
+    const leafSteps = lowPoly ? 10 : 18;
+    const crossSub = lowPoly ? 1 : 2;
+
+    const evalCubic2 = (
+      p0: [number, number],
+      p1: [number, number],
+      p2: [number, number],
+      p3: [number, number],
+      t: number
+    ): [number, number] => {
+      const u = 1 - t;
+      const u2 = u * u;
+      const t2 = t * t;
+      return [
+        u2 * u * p0[0] + 3 * u2 * t * p1[0] + 3 * u * t2 * p2[0] + t2 * t * p3[0],
+        u2 * u * p0[1] + 3 * u2 * t * p1[1] + 3 * u * t2 * p2[1] + t2 * t * p3[1],
+      ];
+    };
+
+    interface LeafSlice {
+      top: [number, number, number];
+      left: [number, number, number];
+      right: [number, number, number];
+      bot: [number, number, number];
+      s: number;
+    }
+
+    const slices: LeafSlice[] = [];
+    for (let si = 0; si <= leafSteps; si++) {
+      const s = si / leafSteps;
+      // Graceful Gothic ogee-arch upper crest: rises steeply up the bud, arches outward, and sweeps to a crisp upturned tip
+      const [tx, ty] = evalCubic2([0.114, 0.300], [0.148, 0.520], [0.292, 0.628], [0.448, 0.658], s);
+      // Bold lateral cheek arris stepping cleanly beneath the bright upper arch band
+      const [sx, sy] = evalCubic2([0.150, 0.296], [0.184, 0.470], [0.324, 0.566], [0.448, 0.658], s);
+      // Solid upright stone chalice neck sweeping smoothly outward into a deep sculpted concave undercut arch
+      const [bx, by] = evalCubic2([0.152, 0.290], [0.168, 0.422], [0.338, 0.495], [0.448, 0.658], s);
+      // Root fuses with neighboring leaf strictly along 45° diagonal (`hw = 0.150 === x`) for a crisp V-cleft!
+      const hw = 0.150 * Math.pow(1 - s, 0.80) * (1 + 0.18 * Math.sin(s * Math.PI));
+
+      slices.push({
+        top: [tx, ty, 0],
+        left: [sx, sy, hw],
+        right: [sx, sy, -hw],
+        bot: [bx, by, 0],
+        s,
+      });
+    }
+
+    const buildFacetStrip = (
+      sideAng: number,
+      getA: (sl: LeafSlice) => [number, number, number],
+      getB: (sl: LeafSlice) => [number, number, number],
+      aoA: (s: number) => number,
+      aoB: (s: number) => number,
+      dishInward: number,
+      flipWinding: boolean
+    ) => {
+      const grid: StripVertex[][] = [];
+      for (let si = 0; si < slices.length; si++) {
+        const sl = slices[si];
+        const a = getA(sl);
+        const b = getB(sl);
+        const row: StripVertex[] = [];
+        const dishAmt = dishInward * Math.sin(sl.s * Math.PI);
+        for (let ci = 0; ci <= crossSub; ci++) {
+          const f = ci / crossSub;
+          const concave = Math.sin(f * Math.PI) * dishAmt;
+          const lx = a[0] + (b[0] - a[0]) * f - concave * 0.30;
+          const ly = a[1] + (b[1] - a[1]) * f - concave * 0.50;
+          const lz = a[2] + (b[2] - a[2]) * f;
+          const ao = aoA(sl.s) + (aoB(sl.s) - aoA(sl.s)) * f - Math.abs(concave) * 1.1;
+          row.push(rotY(lx, ly, lz, sideAng, ao));
+        }
+        grid.push(row);
+      }
+      pushSmoothFacetGrid(grid, flipWinding);
+    };
+
+    for (let li = 0; li < 4; li++) {
+      const leafAng = li * Math.PI * 0.5;
+      buildFacetStrip(
+        leafAng,
+        (sl) => sl.top,
+        (sl) => sl.left,
+        (s) => 0.78 + 0.25 * Math.pow(s, 0.65),
+        (s) => 0.88 + 0.16 * Math.pow(s, 0.55),
+        0.011,
+        true
+      );
+      buildFacetStrip(
+        leafAng,
+        (sl) => sl.right,
+        (sl) => sl.top,
+        (s) => 0.88 + 0.16 * Math.pow(s, 0.55),
+        (s) => 0.78 + 0.25 * Math.pow(s, 0.65),
+        0.011,
+        true
+      );
+      buildFacetStrip(
+        leafAng,
+        (sl) => sl.left,
+        (sl) => sl.bot,
+        (s) => 0.88 + 0.14 * Math.pow(s, 0.6),
+        (s) => 0.70 + 0.20 * Math.pow(s, 0.75),
+        -0.014,
+        true
+      );
+      buildFacetStrip(
+        leafAng,
+        (sl) => sl.bot,
+        (sl) => sl.right,
+        (s) => 0.70 + 0.20 * Math.pow(s, 0.75),
+        (s) => 0.88 + 0.14 * Math.pow(s, 0.6),
+        -0.014,
+        true
+      );
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
 }
+
 
 /**
  * Builds a monolithic extruded & bevelled pierced Gothic Stone Trefoil Balustrade panel
@@ -1654,12 +1914,19 @@ function createSlopedGothicStairBalustradeGeometry(opts: {
 
   const dx = xMax - xMin;
   const dy = yAtMax - yAtMin;
-  const railLen = Math.hypot(dx, dy) + 0.12;
+  const railLen = Math.hypot(dx, dy);
   const railAngle = Math.atan2(dy, dx);
-  const rail = applyMetricBoxUvs(new THREE.BoxGeometry(railLen, 0.10, depth + 0.11));
-  rail.rotateZ(railAngle);
-  rail.translate((xMin + xMax) * 0.5, (yAtMin + yAtMax) * 0.5 + height - 0.04, zCenter);
-  parts.push(rail);
+  const railW = depth + 0.11;
+  // Crisp chamfered Gothic stone coping handrail (lower bed + upper bevelled ridge matching photo-2.jpg!)
+  const railBed = applyMetricBoxUvs(new THREE.BoxGeometry(railLen, 0.068, railW));
+  railBed.translate(0, -0.016, 0);
+  const railTop = applyMetricBoxUvs(new THREE.BoxGeometry(railLen, 0.036, railW - 0.036));
+  railTop.translate(0, 0.034, 0);
+  for (const rp of [railBed, railTop]) {
+    rp.rotateZ(railAngle);
+    rp.translate((xMin + xMax) * 0.5, (yAtMin + yAtMax) * 0.5 + height - 0.04, zCenter);
+    parts.push(rp);
+  }
 
   const merged = mergeStaticGeometries(parts);
   for (const p of parts) p.dispose();
@@ -2787,13 +3054,26 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
   };
 
   const pushNewelPostWithFinial = (wx: number, baseY: number, wz: number, includeFinial = true) => {
-    const post = applyMetricBoxUvs(new THREE.BoxGeometry(0.26, 1.24, 0.26));
-    post.translate(wx, baseY + 0.62, wz);
-    const cap = applyMetricBoxUvs(new THREE.BoxGeometry(0.34, 0.10, 0.34));
-    cap.translate(wx, baseY + 1.26, wz);
-    trimParts.push(post, cap);
+    const post = applyMetricBoxUvs(new THREE.BoxGeometry(0.26, 1.18, 0.26));
+    post.translate(wx, baseY + 0.59, wz);
+    // Tapered square cavetto neck molding stepping gracefully out to the cornice cap (photo-2.jpg)
+    const neck = new THREE.CylinderGeometry(0.340 / Math.SQRT2, 0.262 / Math.SQRT2, 0.056, 4);
+    neck.rotateY(Math.PI * 0.25);
+    neck.translate(wx, baseY + 1.208, wz);
+    const capFascia = applyMetricBoxUvs(new THREE.BoxGeometry(0.354, 0.060, 0.354));
+    capFascia.translate(wx, baseY + 1.266, wz);
+    // Crisp 45° chamfered top stone bevel matching photo-2.jpg
+    const capBevel = new THREE.CylinderGeometry(0.318 / Math.SQRT2, 0.354 / Math.SQRT2, 0.022, 4);
+    capBevel.rotateY(Math.PI * 0.25);
+    capBevel.translate(wx, baseY + 1.307, wz);
+    trimParts.push(
+      post,
+      applyCardinalBoxStoneUvs(neck, STONE_TILES_PER_METER),
+      capFascia,
+      applyCardinalBoxStoneUvs(capBevel, STONE_TILES_PER_METER)
+    );
     if (includeFinial) {
-      finialAnchors.push({ x: wx, y: baseY + 1.305, z: wz, heightM: 0.48, kind: 'newel-post' });
+      finialAnchors.push({ x: wx, y: baseY + 1.315, z: wz, heightM: 0.49, kind: 'newel-post' });
     }
   };
 
@@ -3412,43 +3692,43 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       balGeo.translate(wx, 0, 0);
       trimParts.push(balGeo);
     };
-    // Flight 1 inner sloped handrail (inset cleanly inside `vestWall` inner face `7.64m`!)
+    // Flight 1 inner sloped handrail (inset cleanly inside `vestWall` inner face `7.64m`, terminating solidly into both newels!)
     placeZBalustrade(
       createSlopedGothicStairBalustradeGeometry({
-        x0: Z_START,
-        y0: 0,
-        x1: Z_END,
-        y1: Y_MID,
+        x0: Z_START - 0.06,
+        y0: -0.04,
+        x1: Z_END + 0.04,
+        y1: Y_MID + 0.027,
         height: 1.02,
         bays: lowPoly ? 5 : 9,
         lowPoly,
       }),
       xAbs(7.73)
     );
-    // Flight 2 sloped balustrade riding cleanly on the outer crest of the central masonry spine (`|x| = 9.80m`)
+    // Flight 2 sloped balustrade aligned dead-center on the central masonry spine newel posts (`|x| = 9.73m`)!
     placeZBalustrade(
       createSlopedGothicStairBalustradeGeometry({
-        x0: Z_END,
-        y0: Y_MID,
-        x1: Z_START,
-        y1: Y_TOP,
+        x0: Z_END + 0.06,
+        y0: Y_MID - 0.04,
+        x1: Z_START - 0.06,
+        y1: Y_TOP + 0.04,
         height: 1.02,
         bays: lowPoly ? 5 : 9,
         lowPoly,
       }),
-      xAbs(9.80)
+      xAbs(9.73)
     );
     {
-      // Upper overlook drop rail guarding the edge above Flight 2 (`|x| = 9.64m`, seated cleanly at `y = Y_TOP`)
+      // Upper overlook drop rail guarding the edge above Flight 2 (`|x| = 9.70m`, spanning cleanly between both upper newel posts!)
       const dropRail = createExtrudedGothicBalustradeGeometry({
-        width: 7.98,
+        width: 8.10,
         height: 1.04,
         baseY: Y_TOP,
         bays: lowPoly ? 7 : 12,
         lowPoly,
       });
-      dropRail.translate(-0.52, 0, 0);
-      placeZBalustrade(dropRail, xAbs(9.64));
+      dropRail.translate(-0.58, 0, 0);
+      placeZBalustrade(dropRail, xAbs(9.70));
 
       const navBal1 = createExtrudedGothicBalustradeGeometry({
         width: 2.52,
@@ -3472,10 +3752,12 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
     }
 
     pushNewelPostWithFinial(xAbs(7.73), 0, Z_START - 0.10);
+    // Capped stone terminal newel post anchoring the top of Flight 1's handrail (`top = 5.52m`, clear below Spot 4 portrait!)
+    pushNewelPostWithFinial(xAbs(7.73), Y_MID, Z_END + 0.06, false);
     pushNewelPostWithFinial(xAbs(9.73), 0, Z_START - 0.10);
     pushNewelPostWithFinial(xAbs(9.73), Y_MID, Z_END + 0.10);
     pushNewelPostWithFinial(xAbs(9.73), Y_TOP, Z_START - 0.10);
-    pushNewelPostWithFinial(xAbs(9.64), Y_TOP, 3.44);
+    pushNewelPostWithFinial(xAbs(9.70), Y_TOP, 3.44);
 
     // Ornate Gothic wall sconces bolted flush onto solid outer stairwell masonry piers (clear of windows, stairs & balustrades!)
     const outerWallSconceU = OUTER_WALL_INNER_U - (lowPoly ? 0.002 : 0.022);
@@ -3561,7 +3843,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
     pushNewelPostWithFinial(bx, Y_TOP, 0.90, !hasCandlestick);
     if (hasCandlestick) {
       // Turned Gothic multi-knop antique-brass newel candlestick + flared bobeche + sculpted beeswax candle
-      const standBaseY = Y_TOP + 1.305;
+      const standBaseY = Y_TOP + 1.315;
       const latheSegs = lowPoly ? 8 : 14;
       const standProfile = [
         new THREE.Vector2(0.001, 0.0),

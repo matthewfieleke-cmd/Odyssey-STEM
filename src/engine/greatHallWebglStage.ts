@@ -38,10 +38,10 @@ import {
   createInnerPortalGoldRimGeometry,
   createOrnateGothicBayTraceryGeometries,
   createPointedArchPortalVistaGeometry,
+  createSculptedGothicFleuronFinialGeometry,
   createSculptedTeardropFlameGeometry,
   createSoaringGothicVaultGeometry,
   createVestibuleStairwayAndMezzanineGeometries,
-  prepareSculptedStoneFinialGeometry,
   tracePointedTriforiumOpeningPath,
   traceRoundedGothicArchPath,
   traceScholarLancetOpeningPath,
@@ -199,7 +199,6 @@ export interface GreatHallMaterialUrls {
     mendel: string;
   };
   portraitsBasePath?: string;
-  finialModelUrl?: string;
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -1356,6 +1355,111 @@ export function mountGreatHallWebglStage(
       envMapIntensity: 0.38,
     })
   );
+
+  // Dedicated mortar-free fine-grained warm carved Cotswold limestone material for sculpted Gothic fleuron finials
+  // (zero wall-brick mortar seams, delicate sandy oolitic grain + subtle micro-chisel bump + baked vertex crevice AO!)
+  const createCarvedLimestoneTextures = (): { albedo: THREE.CanvasTexture; bump: THREE.CanvasTexture } => {
+    const size = 256;
+    const colCanvas = document.createElement('canvas');
+    colCanvas.width = size;
+    colCanvas.height = size;
+    const cCtx = colCanvas.getContext('2d');
+    const bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = size;
+    bumpCanvas.height = size;
+    const bCtx = bumpCanvas.getContext('2d');
+
+    if (cCtx && bCtx) {
+      const colImg = cCtx.createImageData(size, size);
+      const bumpImg = bCtx.createImageData(size, size);
+      const cData = colImg.data;
+      const bData = bumpImg.data;
+      const hash2 = (x: number, y: number, seed: number): number => {
+        const h = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
+        return h - Math.floor(h);
+      };
+      const tileNoise = (u: number, v: number, freq: number, seed: number): number => {
+        const fx = u * freq;
+        const fy = v * freq;
+        const ix = Math.floor(fx);
+        const iy = Math.floor(fy);
+        const tx = fx - ix;
+        const ty = fy - iy;
+        const sx = tx * tx * (3 - 2 * tx);
+        const sy = ty * ty * (3 - 2 * ty);
+        const x0 = ((ix % freq) + freq) % freq;
+        const x1 = (x0 + 1) % freq;
+        const y0 = ((iy % freq) + freq) % freq;
+        const y1 = (y0 + 1) % freq;
+        const n00 = hash2(x0, y0, seed);
+        const n10 = hash2(x1, y0, seed);
+        const n01 = hash2(x0, y1, seed);
+        const n11 = hash2(x1, y1, seed);
+        return (n00 + (n10 - n00) * sx) + ((n01 + (n11 - n01) * sx) - (n00 + (n10 - n00) * sx)) * sy;
+      };
+
+      for (let py = 0; py < size; py++) {
+        const v = py / size;
+        for (let px = 0; px < size; px++) {
+          const u = px / size;
+          const nLow = tileNoise(u, v, 8, 1);
+          const nMid = tileNoise(u, v, 24, 2);
+          const nHigh = tileNoise(u, v, 64, 3);
+          const grain = hash2(px, py, 7);
+          const fleck = grain > 0.965 ? -0.10 : grain < 0.03 ? 0.05 : 0;
+          const shade = 0.89 + (nLow - 0.5) * 0.08 + (nMid - 0.5) * 0.07 + (nHigh - 0.5) * 0.06 + (grain - 0.5) * 0.045 + fleck;
+          const idx = (py * size + px) * 4;
+          cData[idx] = Math.min(255, Math.max(0, Math.round(228 * shade)));
+          cData[idx + 1] = Math.min(255, Math.max(0, Math.round(208 * shade)));
+          cData[idx + 2] = Math.min(255, Math.max(0, Math.round(176 * shade)));
+          cData[idx + 3] = 255;
+
+          const bVal = Math.min(
+            255,
+            Math.max(0, Math.round(128 + (nMid - 0.5) * 58 + (nHigh - 0.5) * 62 + (grain - 0.5) * 44))
+          );
+          bData[idx] = bVal;
+          bData[idx + 1] = bVal;
+          bData[idx + 2] = bVal;
+          bData[idx + 3] = 255;
+        }
+      }
+      cCtx.putImageData(colImg, 0, 0);
+      bCtx.putImageData(bumpImg, 0, 0);
+    }
+
+    const albedo = new THREE.CanvasTexture(colCanvas);
+    albedo.wrapS = THREE.RepeatWrapping;
+    albedo.wrapT = THREE.RepeatWrapping;
+    albedo.colorSpace = THREE.SRGBColorSpace;
+    albedo.anisotropy = Math.min(maxAniso, 4);
+    albedo.needsUpdate = true;
+
+    const bump = new THREE.CanvasTexture(bumpCanvas);
+    bump.wrapS = THREE.RepeatWrapping;
+    bump.wrapT = THREE.RepeatWrapping;
+    bump.anisotropy = Math.min(maxAniso, 4);
+    bump.needsUpdate = true;
+    return { albedo, bump };
+  };
+  const carvedLimestoneTex = createCarvedLimestoneTextures();
+  track(carvedLimestoneTex.albedo);
+  track(carvedLimestoneTex.bump);
+  const carvedFinialLimestoneMat = track(
+    makeHallSurfaceMat({
+      color: 0xe8dfd0,
+      fireTvColor: 0xf0e7d8,
+      map: carvedLimestoneTex.albedo,
+      bumpMap: fireTv.isFireTv ? null : carvedLimestoneTex.bump,
+      bumpScale: 0.015,
+      emissive: 0x16120c,
+      emissiveIntensity: 0.06,
+      roughness: 0.78,
+      metalness: 0.02,
+      envMapIntensity: 0.28,
+    })
+  );
+  carvedFinialLimestoneMat.vertexColors = true;
 
   // Authentic shadowed weathered cathedral limestone ashlar backing for gable/spandrel/blind-arch pockets
   // (replaces procedural Canvas2D squiggles with real cathedral limestone masonry + bump micro-relief!)
@@ -3932,64 +4036,34 @@ export function mountGreatHallWebglStage(
       });
     };
 
-    // Ultra-lightweight carved Gothic limestone fleuron finial GLB (4.9 KB, zero Draco) instanced across all
-    // 22 non-candlestick cathedral locations (8 subject gables, 2 stairwell gables, 10 stairwell & 2 outer mezzanine newels)
+    // Museum-grade carved Cotswold-limestone Gothic fleuron finials (photo-2.jpg match: stepped square plinth,
+    // concave scotia waist, double-bevelled collar, 8-fluted pointed bud & 4 thick chiseled sweeping leaves)
+    // instanced synchronously in ONE single GPU draw call across all 22 non-candlestick cathedral locations!
     if (gothicFinialAnchors.length > 0) {
-      const finialUrl = hallTextureUrls.finialModelUrl ?? './assets/models/Odyssey-Finial.glb';
-      const finialLoader = new GLTFLoader();
-      void finialLoader
-        .loadAsync(finialUrl)
-        .then((gltf) => {
-          if (disposed) {
-            disposeObjectTree(gltf.scene);
-            return;
-          }
-          let sourceGeo: THREE.BufferGeometry | null = null;
-          gltf.scene.traverse((obj) => {
-            if (sourceGeo) return;
-            const m = obj as THREE.Mesh;
-            if (m.isMesh && m.geometry) {
-              sourceGeo = m.geometry;
-            }
-          });
-          if (!sourceGeo) {
-            disposeObjectTree(gltf.scene);
-            console.warn(`[great-hall] No mesh geometry found inside ${finialUrl}`);
-            return;
-          }
-          const { geometry: finialGeo, nativeHeight } = prepareSculptedStoneFinialGeometry(sourceGeo);
-          disposeObjectTree(gltf.scene);
-          track(finialGeo);
+      const finialGeo = track(createSculptedGothicFleuronFinialGeometry(fireTv.isFireTv));
+      const finialInstances = new THREE.InstancedMesh(
+        finialGeo,
+        carvedFinialLimestoneMat,
+        gothicFinialAnchors.length
+      );
+      finialInstances.name = 'GreatHallSculptedGothicFinials';
+      finialInstances.castShadow = false;
+      finialInstances.receiveShadow = !isSoftwareVisuals;
+      finialInstances.frustumCulled = false;
 
-          const finialInstances = new THREE.InstancedMesh(
-            finialGeo,
-            trimStoneMat,
-            gothicFinialAnchors.length
-          );
-          finialInstances.name = 'GreatHallSculptedGothicFinials';
-          finialInstances.castShadow = false;
-          finialInstances.receiveShadow = !isSoftwareVisuals;
-          finialInstances.frustumCulled = false;
-
-          const dummy = new THREE.Object3D();
-          for (let fi = 0; fi < gothicFinialAnchors.length; fi++) {
-            const anchor = gothicFinialAnchors[fi];
-            const scale = anchor.heightM / nativeHeight;
-            dummy.position.set(anchor.x, anchor.y, anchor.z);
-            dummy.rotation.set(0, anchor.rotationY ?? 0, 0);
-            dummy.scale.setScalar(scale);
-            dummy.updateMatrix();
-            finialInstances.setMatrixAt(fi, dummy.matrix);
-          }
-          finialInstances.instanceMatrix.needsUpdate = true;
-          finialInstances.computeBoundingSphere();
-          disposables.push(finialInstances);
-          scene.add(finialInstances);
-          requestRender();
-        })
-        .catch((err) => {
-          console.warn(`[great-hall] Failed to load Gothic finial GLB (${finialUrl}):`, err);
-        });
+      const dummy = new THREE.Object3D();
+      for (let fi = 0; fi < gothicFinialAnchors.length; fi++) {
+        const anchor = gothicFinialAnchors[fi];
+        dummy.position.set(anchor.x, anchor.y, anchor.z);
+        dummy.rotation.set(0, anchor.rotationY ?? 0, 0);
+        dummy.scale.setScalar(anchor.heightM);
+        dummy.updateMatrix();
+        finialInstances.setMatrixAt(fi, dummy.matrix);
+      }
+      finialInstances.instanceMatrix.needsUpdate = true;
+      finialInstances.computeBoundingSphere();
+      disposables.push(finialInstances);
+      scene.add(finialInstances);
     }
 
     const portraitsGroup = new THREE.Group();
