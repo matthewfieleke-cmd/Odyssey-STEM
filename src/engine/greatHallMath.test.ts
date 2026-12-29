@@ -84,6 +84,7 @@ import {
   createRoundedGothicArchCurve3,
   createSculptedTeardropFlameGeometry,
   createVestibuleStairwayAndMezzanineGeometries,
+  prepareSculptedStoneFinialGeometry,
 } from './greatHallCathedralGeometry';
 
 test('Great Hall defines all 8 subjects in the exact 0:55 4-bay pairing with cyan holographic icon IDs', () => {
@@ -1895,6 +1896,105 @@ test('Ornate Gothic Wall Sconce builder generates sleek straight-sided plaque, s
     }
   }
 });
+
+test('Odyssey-Finial.glb prepares clean crease-aware normals + limestone UVs and mounts across all 22 non-candlestick cathedral finial locations', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const THREE = await import('three');
+
+  const glbPath = path.resolve(process.cwd(), 'public', 'assets', 'models', 'Odyssey-Finial.glb');
+  assert.ok(fs.existsSync(glbPath), 'Expected public/assets/models/Odyssey-Finial.glb to exist');
+  const buf = fs.readFileSync(glbPath);
+  assert.ok(buf.byteLength > 1000 && buf.byteLength <= 16384, `Expected lightweight GLB, got ${buf.byteLength} bytes`);
+  assert.equal(buf.toString('utf8', 0, 4), 'glTF');
+
+  const jsonLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.toString('utf8', 20, 20 + jsonLen)) as {
+    nodes: Array<{ name?: string }>;
+    meshes: Array<{ primitives: Array<{ attributes: { POSITION: number }; indices: number }> }>;
+    accessors: Array<{ bufferView: number; byteOffset?: number; count: number; componentType: number }>;
+    bufferViews: Array<{ byteOffset?: number; byteLength: number }>;
+  };
+  assert.equal(gltf.nodes[0]?.name, 'Fleuron');
+
+  const prim = gltf.meshes[0].primitives[0];
+  const binStart = 20 + jsonLen + 8;
+  const posAcc = gltf.accessors[prim.attributes.POSITION];
+  const posView = gltf.bufferViews[posAcc.bufferView];
+  const posOff = binStart + (posView.byteOffset ?? 0) + (posAcc.byteOffset ?? 0);
+  const positions = new Float32Array(posAcc.count * 3);
+  for (let i = 0; i < posAcc.count * 3; i++) {
+    positions[i] = buf.readFloatLE(posOff + i * 4);
+  }
+  const idxAcc = gltf.accessors[prim.indices];
+  const idxView = gltf.bufferViews[idxAcc.bufferView];
+  const idxOff = binStart + (idxView.byteOffset ?? 0) + (idxAcc.byteOffset ?? 0);
+  const indices = new Uint16Array(idxAcc.count);
+  for (let i = 0; i < idxAcc.count; i++) {
+    indices[i] = idxAcc.componentType === 5121 ? buf.readUInt8(idxOff + i) : buf.readUInt16LE(idxOff + i * 2);
+  }
+
+  const rawGeo = new THREE.BufferGeometry();
+  rawGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  rawGeo.setIndex(new THREE.BufferAttribute(indices, 1));
+
+  const { geometry: prepared, nativeHeight } = prepareSculptedStoneFinialGeometry(rawGeo);
+  rawGeo.dispose();
+
+  assert.ok(nativeHeight >= 0.34 && nativeHeight <= 0.40, `Expected ~0.363m native finial height, got ${nativeHeight}`);
+  assert.equal(prepared.attributes.position.count, idxAcc.count, 'Prepared finial should be non-indexed for crease normals');
+  assert.ok(prepared.attributes.normal && prepared.attributes.normal.count === idxAcc.count);
+  assert.ok(prepared.attributes.uv && prepared.attributes.uv.count === idxAcc.count);
+
+  prepared.computeBoundingBox();
+  const bb = prepared.boundingBox!;
+  assert.ok(Math.abs(bb.min.y) < 1e-5, `Finial base should sit flush at y=0, got ${bb.min.y}`);
+  assert.ok(Math.abs((bb.min.x + bb.max.x) * 0.5) < 1e-4, 'Finial should be centered on X');
+  assert.ok(Math.abs((bb.min.z + bb.max.z) * 0.5) < 1e-4, 'Finial should be centered on Z');
+
+  const nAttr = prepared.attributes.normal;
+  for (let i = 0; i < nAttr.count; i++) {
+    const len = Math.hypot(nAttr.getX(i), nAttr.getY(i), nAttr.getZ(i));
+    assert.ok(Math.abs(len - 1) < 1e-3, `Vertex ${i} normal not unit length: ${len}`);
+  }
+  prepared.dispose();
+
+  // Verify all 22 non-candlestick finial anchors (14 stairwell/outer-mezzanine + 8 subject archway gables)
+  const stairMez = createVestibuleStairwayAndMezzanineGeometries(false);
+  assert.equal(stairMez.finialAnchors.length, 14, 'Expected 10 stairwell newels + 2 outer mezzanine newels + 2 stairwell gables');
+  const stairwellGables = stairMez.finialAnchors.filter((a) => a.kind === 'stairwell-gable');
+  const newelPosts = stairMez.finialAnchors.filter((a) => a.kind === 'newel-post');
+  assert.equal(stairwellGables.length, 2);
+  assert.equal(newelPosts.length, 12);
+  // Inner mezzanine newel posts at ±2.42m hold brass candlesticks and must NOT spawn overlapping stone finials
+  for (const a of stairMez.finialAnchors) {
+    assert.ok(
+      !(Math.abs(Math.abs(a.x) - 2.42) < 0.05 && Math.abs(a.z - 0.90) < 0.05),
+      `Inner candlestick mezzanine newel at (${a.x}, ${a.z}) must not overlap with a stone finial`
+    );
+  }
+  stairMez.pierStoneGeo.dispose();
+  stairMez.trimStoneGeo.dispose();
+  stairMez.foliateCapGeo.dispose();
+  stairMez.flagstoneFloorGeo.dispose();
+  stairMez.wornStairTreadGeo.dispose();
+  stairMez.galleryInteriorGeo.dispose();
+  stairMez.brassGeo.dispose();
+  stairMez.ironGeo.dispose();
+  stairMez.waxGeo.dispose();
+  stairMez.flameGeo.dispose();
+
+  const bay = createOrnateGothicBayTraceryGeometries(false);
+  assert.ok(bay.gableFinialLocalOffset.y >= 9.30 && bay.gableFinialLocalOffset.y <= 9.45);
+  assert.ok(bay.gableFinialLocalOffset.heightM >= 0.72 && bay.gableFinialLocalOffset.heightM <= 0.88);
+  assert.equal(stairMez.finialAnchors.length + GREAT_HALL_ARCHWAYS.length, 22);
+  bay.stoneGeo.dispose();
+  bay.filigreePanelGeo.dispose();
+  bay.warmRecessGeo.dispose();
+  bay.darkGalleryBackGeo.dispose();
+  bay.galleryFloorGeo.dispose();
+});
+
 
 
 

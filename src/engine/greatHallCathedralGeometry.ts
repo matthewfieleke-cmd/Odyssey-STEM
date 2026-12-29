@@ -1342,56 +1342,168 @@ function createSculptedStoneCrocketGeo(scale = 1.0, lowPoly = false): THREE.Buff
   return scaleShapeGeometryUvs(geo, 0.45, 0.45);
 }
 
+export interface GothicFinialMountAnchor {
+  x: number;
+  y: number;
+  z: number;
+  /** Desired installed finial height in world meters (`Odyssey-Finial.glb` native height is `0.363m`). */
+  heightM: number;
+  rotationY?: number;
+  kind: 'subject-gable' | 'stairwell-gable' | 'newel-post';
+}
+
 /**
- * Pushes a sculpted 3D crossed bevelled carved stone Gothic Fleur-de-Lis finial (`y = baseY .. baseY + height`).
+ * Prepares a `POSITION`-only stone finial mesh loaded from `Odyssey-Finial.glb` for crisp cathedral
+ * `InstancedMesh` rendering on `trimStoneMat`:
+ *   • Grounds base cleanly at `y = 0` and centers `X/Z` on `(0, 0)`
+ *   • Computes crease-aware normals (`~45°` threshold) so sharp plinth ledges stay chiseled while sculpted fleuron leaves shade smoothly
+ *   • Projects seamless tri-planar cardinal limestone UVs without clobbering the crease-aware normals
  */
-function pushSculptedFleurDeLisFinial(
-  stoneParts: THREE.BufferGeometry[],
-  cx: number,
-  baseY: number,
-  cz: number,
-  height = 0.78,
-  lowPoly = false
-): void {
-  const collar = new THREE.CylinderGeometry(0.115, 0.095, 0.14, 8);
-  collar.translate(cx, baseY + 0.06, cz);
-  stoneParts.push(collar);
+export function prepareSculptedStoneFinialGeometry(
+  rawGeo: THREE.BufferGeometry,
+  tilesPerMeter = STONE_TILES_PER_METER * 1.85,
+  creaseAngleRad = Math.PI * 0.25
+): { geometry: THREE.BufferGeometry; nativeHeight: number } {
+  const cloned = rawGeo.clone();
+  const target = cloned.index ? cloned.toNonIndexed() : cloned;
+  if (target !== cloned) cloned.dispose();
 
-  const s = height / 0.78;
-  const shape = new THREE.Shape();
-  shape.moveTo(-0.065 * s, 0.08 * s);
-  shape.lineTo(0.065 * s, 0.08 * s);
-  shape.quadraticCurveTo(0.14 * s, 0.24 * s, 0.26 * s, 0.36 * s);
-  shape.quadraticCurveTo(0.32 * s, 0.30 * s, 0.24 * s, 0.21 * s);
-  shape.quadraticCurveTo(0.16 * s, 0.36 * s, 0.07 * s, 0.46 * s);
-  shape.quadraticCurveTo(0.11 * s, 0.62 * s, 0.0, 0.78 * s);
-  shape.quadraticCurveTo(-0.11 * s, 0.62 * s, -0.07 * s, 0.46 * s);
-  shape.quadraticCurveTo(-0.16 * s, 0.36 * s, -0.24 * s, 0.21 * s);
-  shape.quadraticCurveTo(-0.32 * s, 0.30 * s, -0.26 * s, 0.36 * s);
-  shape.quadraticCurveTo(-0.14 * s, 0.24 * s, -0.065 * s, 0.08 * s);
-  shape.closePath();
-
-  const extrudeOpts = {
-    depth: 0.068 * s,
-    bevelEnabled: !lowPoly,
-    bevelSegments: 2,
-    steps: 1,
-    bevelSize: 0.016 * s,
-    bevelThickness: 0.016 * s,
-    curveSegments: lowPoly ? 4 : 8,
-  };
-  const bladeA = scaleShapeGeometryUvs(new THREE.ExtrudeGeometry(shape, extrudeOpts), 0.42, 0.42);
-  bladeA.translate(0, 0, -0.034 * s);
-  bladeA.translate(cx, baseY, cz);
-  stoneParts.push(bladeA);
-
-  if (!lowPoly) {
-    const bladeB = scaleShapeGeometryUvs(new THREE.ExtrudeGeometry(shape, extrudeOpts), 0.42, 0.42);
-    bladeB.translate(0, 0, -0.034 * s);
-    bladeB.rotateY(Math.PI * 0.5);
-    bladeB.translate(cx, baseY, cz);
-    stoneParts.push(bladeB);
+  target.computeBoundingBox();
+  const bb = target.boundingBox;
+  let nativeHeight = 0.363;
+  if (bb && isFinite(bb.min.y) && isFinite(bb.max.y)) {
+    const cx = (bb.min.x + bb.max.x) * 0.5;
+    const cz = (bb.min.z + bb.max.z) * 0.5;
+    target.translate(-cx, -bb.min.y, -cz);
+    target.computeBoundingBox();
+    const h = bb.max.y - bb.min.y;
+    if (h > 1e-4) nativeHeight = h;
   }
+
+  const pos = target.attributes.position;
+  if (!pos || pos.count < 3) {
+    return { geometry: target, nativeHeight };
+  }
+
+  const triCount = Math.floor(pos.count / 3);
+  const faceWnx = new Float32Array(triCount);
+  const faceWny = new Float32Array(triCount);
+  const faceWnz = new Float32Array(triCount);
+  const faceUnx = new Float32Array(triCount);
+  const faceUny = new Float32Array(triCount);
+  const faceUnz = new Float32Array(triCount);
+  const uvs = new Float32Array(pos.count * 2);
+  const vertToTris = new Map<string, number[]>();
+  const cornerKeys: string[] = new Array(pos.count);
+
+  for (let t = 0; t < triCount; t++) {
+    const i = t * 3;
+    const x0 = pos.getX(i);
+    const y0 = pos.getY(i);
+    const z0 = pos.getZ(i);
+    const x1 = pos.getX(i + 1);
+    const y1 = pos.getY(i + 1);
+    const z1 = pos.getZ(i + 1);
+    const x2 = pos.getX(i + 2);
+    const y2 = pos.getY(i + 2);
+    const z2 = pos.getZ(i + 2);
+
+    const e1x = x1 - x0;
+    const e1y = y1 - y0;
+    const e1z = z1 - z0;
+    const e2x = x2 - x0;
+    const e2y = y2 - y0;
+    const e2z = z2 - z0;
+
+    const nx = e1y * e2z - e1z * e2y;
+    const ny = e1z * e2x - e1x * e2z;
+    const nz = e1x * e2y - e1y * e2x;
+    const nLen = Math.hypot(nx, ny, nz) || 1;
+    faceWnx[t] = nx;
+    faceWny[t] = ny;
+    faceWnz[t] = nz;
+    faceUnx[t] = nx / nLen;
+    faceUny[t] = ny / nLen;
+    faceUnz[t] = nz / nLen;
+
+    const ax = Math.abs(nx);
+    const ay = Math.abs(ny) * 0.90;
+    const az = Math.abs(nz);
+    if (ay >= ax && ay >= az) {
+      uvs[i * 2] = x0 * tilesPerMeter;
+      uvs[i * 2 + 1] = z0 * tilesPerMeter;
+      uvs[(i + 1) * 2] = x1 * tilesPerMeter;
+      uvs[(i + 1) * 2 + 1] = z1 * tilesPerMeter;
+      uvs[(i + 2) * 2] = x2 * tilesPerMeter;
+      uvs[(i + 2) * 2 + 1] = z2 * tilesPerMeter;
+    } else if (ax >= az) {
+      uvs[i * 2] = z0 * tilesPerMeter;
+      uvs[i * 2 + 1] = y0 * tilesPerMeter;
+      uvs[(i + 1) * 2] = z1 * tilesPerMeter;
+      uvs[(i + 1) * 2 + 1] = y1 * tilesPerMeter;
+      uvs[(i + 2) * 2] = z2 * tilesPerMeter;
+      uvs[(i + 2) * 2 + 1] = y2 * tilesPerMeter;
+    } else {
+      uvs[i * 2] = x0 * tilesPerMeter;
+      uvs[i * 2 + 1] = y0 * tilesPerMeter;
+      uvs[(i + 1) * 2] = x1 * tilesPerMeter;
+      uvs[(i + 1) * 2 + 1] = y1 * tilesPerMeter;
+      uvs[(i + 2) * 2] = x2 * tilesPerMeter;
+      uvs[(i + 2) * 2 + 1] = y2 * tilesPerMeter;
+    }
+
+    for (let c = 0; c < 3; c++) {
+      const idx = i + c;
+      const key = `${Math.round(pos.getX(idx) * 1e4)},${Math.round(pos.getY(idx) * 1e4)},${Math.round(pos.getZ(idx) * 1e4)}`;
+      cornerKeys[idx] = key;
+      let list = vertToTris.get(key);
+      if (!list) {
+        list = [];
+        vertToTris.set(key, list);
+      }
+      list.push(t);
+    }
+  }
+
+  const cosThresh = Math.cos(creaseAngleRad);
+  const normals = new Float32Array(pos.count * 3);
+  for (let t = 0; t < triCount; t++) {
+    const ux = faceUnx[t];
+    const uy = faceUny[t];
+    const uz = faceUnz[t];
+    for (let c = 0; c < 3; c++) {
+      const idx = t * 3 + c;
+      const adj = vertToTris.get(cornerKeys[idx]);
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      if (adj) {
+        for (let ai = 0; ai < adj.length; ai++) {
+          const at = adj[ai];
+          if (ux * faceUnx[at] + uy * faceUny[at] + uz * faceUnz[at] >= cosThresh) {
+            sx += faceWnx[at];
+            sy += faceWny[at];
+            sz += faceWnz[at];
+          }
+        }
+      }
+      const sLen = Math.hypot(sx, sy, sz);
+      if (sLen > 1e-8) {
+        normals[idx * 3] = sx / sLen;
+        normals[idx * 3 + 1] = sy / sLen;
+        normals[idx * 3 + 2] = sz / sLen;
+      } else {
+        normals[idx * 3] = ux;
+        normals[idx * 3 + 1] = uy;
+        normals[idx * 3 + 2] = uz;
+      }
+    }
+  }
+
+  target.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  target.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  target.computeBoundingSphere();
+  return { geometry: target, nativeHeight };
 }
 
 /**
@@ -1577,6 +1689,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
   warmRecessGeo: THREE.BufferGeometry;
   darkGalleryBackGeo: THREE.BufferGeometry;
   galleryFloorGeo: THREE.BufferGeometry;
+  gableFinialLocalOffset: { x: number; y: number; z: number; heightM: number };
 } {
   const stoneParts: THREE.BufferGeometry[] = [];
   const foliateCapParts: THREE.BufferGeometry[] = [];
@@ -1870,8 +1983,7 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
     }
   }
   crocketPrototype.dispose();
-
-  pushSculptedFleurDeLisFinial(stoneParts, 0, gableApexY + 0.04, 0.26, 0.76, lowPoly);
+  const gableFinialLocalOffset = { x: 0, y: gableApexY + 0.06, z: 0.26, heightM: 0.80 };
 
   // ── 3. Monolithic Extruded & Bevelled Flanking Spandrel Tracery Screens (`|x| = 0.62 .. 2.34m`, `y = gable .. 8.38m`) ─
   for (const sx of [-1, 1] as const) {
@@ -2295,7 +2407,14 @@ export function createOrnateGothicBayTraceryGeometries(lowPoly = false): {
   for (const p of darkGalleryBackParts) p.dispose();
   for (const p of galleryFloorParts) p.dispose();
 
-  return { stoneGeo, filigreePanelGeo, warmRecessGeo, darkGalleryBackGeo, galleryFloorGeo };
+  return {
+    stoneGeo,
+    filigreePanelGeo,
+    warmRecessGeo,
+    darkGalleryBackGeo,
+    galleryFloorGeo,
+    gableFinialLocalOffset,
+  };
 }
 
 /**
@@ -2609,6 +2728,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
   }>;
   torchHaloAnchors: Array<{ x: number; y: number; z: number; sx: number; sy: number }>;
   sconceFlameAnchors: Array<{ x: number; y: number; z: number; scale: number; phase: number }>;
+  finialAnchors: GothicFinialMountAnchor[];
   stairVaultRibZPositions: number[];
 } {
   const pierParts: THREE.BufferGeometry[] = [];
@@ -2628,6 +2748,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
   }> = [];
   const torchHaloAnchors: Array<{ x: number; y: number; z: number; sx: number; sy: number }> = [];
   const sconceFlameAnchors: Array<{ x: number; y: number; z: number; scale: number; phase: number }> = [];
+  const finialAnchors: GothicFinialMountAnchor[] = [];
 
   const Y_MID = 4.2;
   const Y_TOP = CATHEDRAL_GALLERY_FLOOR_Y;
@@ -2665,13 +2786,15 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
     floorParts.push(box);
   };
 
-  const pushNewelPostWithFinial = (wx: number, baseY: number, wz: number) => {
+  const pushNewelPostWithFinial = (wx: number, baseY: number, wz: number, includeFinial = true) => {
     const post = applyMetricBoxUvs(new THREE.BoxGeometry(0.26, 1.24, 0.26));
     post.translate(wx, baseY + 0.62, wz);
     const cap = applyMetricBoxUvs(new THREE.BoxGeometry(0.34, 0.10, 0.34));
     cap.translate(wx, baseY + 1.26, wz);
     trimParts.push(post, cap);
-    pushSculptedFleurDeLisFinial(trimParts, wx, baseY + 1.30, wz, 0.44, lowPoly);
+    if (includeFinial) {
+      finialAnchors.push({ x: wx, y: baseY + 1.305, z: wz, heightM: 0.48, kind: 'newel-post' });
+    }
   };
 
   let sconcePhaseIdx = 0;
@@ -2990,7 +3113,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
           trimParts.push(buildSideExtrude(spShape, 0.12, 7.06, 0.28, 0.014));
         }
       }
-      pushSculptedFleurDeLisFinial(trimParts, xAbs(7.00), 7.44, -5.9, 0.62, lowPoly);
+      finialAnchors.push({ x: xAbs(7.00), y: 7.46, z: -5.9, heightM: 0.66, kind: 'stairwell-gable' });
       // Ornate Gothic wall sconce seated flush on solid masonry below `viewArch2` (clear of clustered pier `-3.6`!)
       pushWallTorch(xAbs(lowPoly ? 7.178 : 7.160), 2.48, 0.42, -sgn, 0);
 
@@ -3434,10 +3557,11 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
     trimParts.push(bal);
   }
   for (const bx of [-7.12, -2.42, 2.42, 7.12]) {
-    pushNewelPostWithFinial(bx, Y_TOP, 0.90);
-    if (Math.abs(bx) < 4.0) {
+    const hasCandlestick = Math.abs(bx) < 4.0;
+    pushNewelPostWithFinial(bx, Y_TOP, 0.90, !hasCandlestick);
+    if (hasCandlestick) {
       // Turned Gothic multi-knop antique-brass newel candlestick + flared bobeche + sculpted beeswax candle
-      const standBaseY = Y_TOP + 1.29;
+      const standBaseY = Y_TOP + 1.305;
       const latheSegs = lowPoly ? 8 : 14;
       const standProfile = [
         new THREE.Vector2(0.001, 0.0),
@@ -3539,6 +3663,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
     stairWindowGlassPositions,
     torchHaloAnchors,
     sconceFlameAnchors,
+    finialAnchors,
     stairVaultRibZPositions: [...STAIR_VAULT_RIB_Z],
   };
 }

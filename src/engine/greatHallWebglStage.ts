@@ -41,9 +41,11 @@ import {
   createSculptedTeardropFlameGeometry,
   createSoaringGothicVaultGeometry,
   createVestibuleStairwayAndMezzanineGeometries,
+  prepareSculptedStoneFinialGeometry,
   tracePointedTriforiumOpeningPath,
   traceRoundedGothicArchPath,
   traceScholarLancetOpeningPath,
+  type GothicFinialMountAnchor,
 } from './greatHallCathedralGeometry';
 import {
   GREAT_HALL_ARCHWAYS,
@@ -197,6 +199,7 @@ export interface GreatHallMaterialUrls {
     mendel: string;
   };
   portraitsBasePath?: string;
+  finialModelUrl?: string;
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -1931,6 +1934,7 @@ export function mountGreatHallWebglStage(
     phase: number;
     haloIndex: number;
   }> = [];
+  const gothicFinialAnchors: GothicFinialMountAnchor[] = [];
   let sconceFlameSeed = 0;
   const pushLiveSconceFlame = (
     x: number,
@@ -3309,6 +3313,7 @@ export function mountGreatHallWebglStage(
         halo?.sy ?? 1.05
       );
     }
+    gothicFinialAnchors.push(...stairMez.finialAnchors);
 
     // Pier-to-pier quadripartite diagonal vault ribs over the Stairway Entry Bay (`-5.9`) and Mezzanine Bay (`-0.1`)
     for (const vBay of [
@@ -3446,6 +3451,15 @@ export function mountGreatHallWebglStage(
       ornateDarkGalleryMesh,
       ornateGalleryFloorMesh
     );
+
+    const gf = bayTraceryGeos.gableFinialLocalOffset;
+    gothicFinialAnchors.push({
+      x: arch.worldX - sideSign * (0.08 + gf.z),
+      y: gf.y,
+      z: arch.worldZ + sideSign * gf.x,
+      heightM: gf.heightM,
+      kind: 'subject-gable',
+    });
 
     // Ornate Gothic wall sconces bolted flush onto the outer 2nd-level scholar stained-glass pier
     // (`worldX = ±11.84m`, centered cleanly between each bay's twin sunlit scholar lancet windows!)
@@ -3917,6 +3931,66 @@ export function mountGreatHallWebglStage(
         }
       });
     };
+
+    // Ultra-lightweight carved Gothic limestone fleuron finial GLB (4.9 KB, zero Draco) instanced across all
+    // 22 non-candlestick cathedral locations (8 subject gables, 2 stairwell gables, 10 stairwell & 2 outer mezzanine newels)
+    if (gothicFinialAnchors.length > 0) {
+      const finialUrl = hallTextureUrls.finialModelUrl ?? './assets/models/Odyssey-Finial.glb';
+      const finialLoader = new GLTFLoader();
+      void finialLoader
+        .loadAsync(finialUrl)
+        .then((gltf) => {
+          if (disposed) {
+            disposeObjectTree(gltf.scene);
+            return;
+          }
+          let sourceGeo: THREE.BufferGeometry | null = null;
+          gltf.scene.traverse((obj) => {
+            if (sourceGeo) return;
+            const m = obj as THREE.Mesh;
+            if (m.isMesh && m.geometry) {
+              sourceGeo = m.geometry;
+            }
+          });
+          if (!sourceGeo) {
+            disposeObjectTree(gltf.scene);
+            console.warn(`[great-hall] No mesh geometry found inside ${finialUrl}`);
+            return;
+          }
+          const { geometry: finialGeo, nativeHeight } = prepareSculptedStoneFinialGeometry(sourceGeo);
+          disposeObjectTree(gltf.scene);
+          track(finialGeo);
+
+          const finialInstances = new THREE.InstancedMesh(
+            finialGeo,
+            trimStoneMat,
+            gothicFinialAnchors.length
+          );
+          finialInstances.name = 'GreatHallSculptedGothicFinials';
+          finialInstances.castShadow = false;
+          finialInstances.receiveShadow = !isSoftwareVisuals;
+          finialInstances.frustumCulled = false;
+
+          const dummy = new THREE.Object3D();
+          for (let fi = 0; fi < gothicFinialAnchors.length; fi++) {
+            const anchor = gothicFinialAnchors[fi];
+            const scale = anchor.heightM / nativeHeight;
+            dummy.position.set(anchor.x, anchor.y, anchor.z);
+            dummy.rotation.set(0, anchor.rotationY ?? 0, 0);
+            dummy.scale.setScalar(scale);
+            dummy.updateMatrix();
+            finialInstances.setMatrixAt(fi, dummy.matrix);
+          }
+          finialInstances.instanceMatrix.needsUpdate = true;
+          finialInstances.computeBoundingSphere();
+          disposables.push(finialInstances);
+          scene.add(finialInstances);
+          requestRender();
+        })
+        .catch((err) => {
+          console.warn(`[great-hall] Failed to load Gothic finial GLB (${finialUrl}):`, err);
+        });
+    }
 
     const portraitsGroup = new THREE.Group();
     portraitsGroup.name = 'GreatHallStairwellPortraits';
