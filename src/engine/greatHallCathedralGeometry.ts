@@ -2992,7 +2992,7 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       }
       pushSculptedFleurDeLisFinial(trimParts, xAbs(7.00), 7.44, -5.9, 0.62, lowPoly);
       // Ornate Gothic wall sconce seated flush on solid masonry below `viewArch2` (clear of clustered pier `-3.6`!)
-      pushWallTorch(xAbs(7.162), 2.48, 0.42, -sgn, 0);
+      pushWallTorch(xAbs(lowPoly ? 7.178 : 7.160), 2.48, 0.42, -sgn, 0);
 
       for (const vc of [vCler1, vCler2, vCler3]) {
         stairWindowGlassPositions.push({ sideSign: sgn, x: xAbs(7.42), z: 0, spec: vc });
@@ -3159,8 +3159,8 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       capParts.push(underNiche.foliateCapGeo);
       interiorParts.push(underNiche.recessGeo);
 
-      // Warm live flickering beeswax candle sconce illuminating the undercroft niche & lower flagstones!
-      pushWallTorch(bkCx, 2.15, Z_START - 0.01, 0, -1);
+      // Warm live flickering beeswax candle sconce seated flush against the recessed undercroft niche panel (`Z_START - 0.005`)!
+      pushWallTorch(bkCx, 2.15, Z_START - 0.006, 0, -1);
     }
 
     // D. Flight 1 — 21 Centuries-Worn Sculpted Limestone Steps (`|x| = 7.66 .. 9.60m`, `z = -4.55 -> +1.75m`, `y = 0 -> 4.20m`)
@@ -3354,11 +3354,10 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
     pushNewelPostWithFinial(xAbs(9.73), Y_TOP, Z_START - 0.10);
     pushNewelPostWithFinial(xAbs(9.64), Y_TOP, 3.44);
 
-    // Ornate Gothic wall sconces bolted flush onto solid stairwell masonry piers!
-    pushWallTorch(xAbs(OUTER_WALL_INNER_U - 0.24), 5.55, 3.59, 0, -1);
-    pushWallTorch(xAbs(OUTER_WALL_INNER_U - 0.02), 7.65, -1.45, -sgn, 0);
-    pushWallTorch(xAbs(OUTER_WALL_INNER_U - 0.02), 10.22, -4.82, -sgn, 0);
-    pushWallTorch(xAbs(7.638), 2.35, -1.55, sgn, 0);
+    // Ornate Gothic wall sconces bolted flush onto solid outer stairwell masonry piers (clear of windows, stairs & balustrades!)
+    const outerWallSconceU = OUTER_WALL_INNER_U - (lowPoly ? 0.002 : 0.022);
+    pushWallTorch(xAbs(outerWallSconceU), 8.20, -1.55, -sgn, 0);
+    pushWallTorch(xAbs(outerWallSconceU), 10.22, -4.55, -sgn, 0);
   }
 
   // ── 2. Grand Rear Rose Window Mezzanine Balcony (`y = 8.40m`, `z = +0.84 .. +3.58m`, flush butt-joint at `±7.52m`) ─
@@ -3553,8 +3552,9 @@ export interface GothicWallSconceGeometries {
 }
 
 /**
- * Traces the symmetric pointed-Gothic escutcheon silhouette (`u` = horizontal width, `v` = height)
- * used for both the recessed darkened-bronze plaque and its proud burnished antique-brass moulding.
+ * Traces the sleek straight-sided pointed-Gothic escutcheon silhouette (`u` = horizontal width, `v` = height)
+ * matching our medieval cathedral sconce reference: crisp parallel vertical sides tapering via subtle Gothic
+ * ogee shoulder cusps into sharp pointed top and bottom tips.
  */
 function traceGothicSconcePlaquePath(
   path: THREE.Shape | THREE.Path,
@@ -3563,49 +3563,60 @@ function traceGothicSconcePlaquePath(
 ): void {
   const w = (x: number) => x * scaleW;
   const h = (y: number) => y * scaleH;
-  path.moveTo(0, h(-0.245));
-  path.quadraticCurveTo(w(0.036), h(-0.195), w(0.080), h(-0.132));
-  path.quadraticCurveTo(w(0.090), h(-0.095), w(0.074), h(-0.032));
-  path.quadraticCurveTo(w(0.068), h(0.015), w(0.078), h(0.062));
-  path.quadraticCurveTo(w(0.094), h(0.118), w(0.082), h(0.160));
-  path.quadraticCurveTo(w(0.052), h(0.218), 0, h(0.265));
-  path.quadraticCurveTo(w(-0.052), h(0.218), w(-0.082), h(0.160));
-  path.quadraticCurveTo(w(-0.094), h(0.118), w(-0.078), h(0.062));
-  path.quadraticCurveTo(w(-0.068), h(0.015), w(-0.074), h(-0.032));
-  path.quadraticCurveTo(w(-0.090), h(-0.095), w(-0.080), h(-0.132));
-  path.quadraticCurveTo(w(-0.036), h(-0.195), 0, h(-0.245));
+  path.moveTo(0, h(-0.218));
+  path.quadraticCurveTo(w(0.020), h(-0.184), w(0.044), h(-0.164));
+  path.quadraticCurveTo(w(0.058), h(-0.148), w(0.070), h(-0.132));
+  path.lineTo(w(0.070), h(0.118));
+  path.quadraticCurveTo(w(0.056), h(0.144), w(0.042), h(0.166));
+  path.quadraticCurveTo(w(0.020), h(0.194), 0, h(0.232));
+  path.quadraticCurveTo(w(-0.020), h(0.194), w(-0.042), h(0.166));
+  path.quadraticCurveTo(w(-0.056), h(0.144), w(-0.070), h(0.118));
+  path.lineTo(w(-0.070), h(-0.132));
+  path.quadraticCurveTo(w(-0.058), h(-0.148), w(-0.044), h(-0.164));
+  path.quadraticCurveTo(w(-0.020), h(-0.184), 0, h(-0.218));
   path.closePath();
 }
 
 /**
  * Builds a museum-grade Ornate Gothic Cathedral Wall Sconce oriented with its backplate flush on `x = 0`
- * and its sculpted S-scroll bracket & dripping beeswax candle projecting cleanly along `+X`:
- *   • Pointed-Gothic recessed darkened-bronze backplate framed by proud burnished antique-brass moulding
- *   • Raised antique-brass Gothic trefoil crest medallion in upper gable + lower drop fleur-de-lis accent
- *   • Turned circular brass rosette mounting boss + swan-neck S-scroll arm + inner C-scroll volute + hanging acorn finial
- *   • Multi-tiered turned antique-brass bobeche drip-pan & flared candle socket cup
- *   • Hand-dipped sculpted beeswax pillar candle with scalloped melted rim, 3D wax drips, and curved braided wick
+ * and its single continuous S-scroll bracket & dripping beeswax candle projecting cleanly along `+X`:
+ *   • Sleek straight-sided pointed-Gothic darkened-bronze plaque framed by proud burnished antique-brass moulding
+ *   • Sculpted antique-brass Gothic trefoil crest medallion in the upper gable + single clean lower brass stud
+ *   • ONE single graceful continuous forged S-scroll bar curling tightly against the plaque & sweeping into the cup stem
+ *   • Ribbed turned acorn drop finial & chunky 12-petal scalloped/fluted antique-brass chalice bobeche cup
+ *   • Proportional hand-dipped beeswax pillar candle with melted rim, 3D wax drips, and curved braided wick
+ *   • Optional `curvedColumnMount` contoured dark-bronze rear plinth saddle so sconces sit cleanly proud of round shafts
  */
-export function createGothicWallSconceGeometries(lowPoly = false): GothicWallSconceGeometries {
+export function createGothicWallSconceGeometries(
+  lowPoly = false,
+  curvedColumnMount = false
+): GothicWallSconceGeometries {
   const ironParts: THREE.BufferGeometry[] = [];
   const brassParts: THREE.BufferGeometry[] = [];
   const waxParts: THREE.BufferGeometry[] = [];
 
   const curveSegs = lowPoly ? 5 : 10;
-  const latheSegs = lowPoly ? 9 : 16;
-  const cupX = 0.246;
+  const cupX = 0.228;
 
-  // 1. Darkened Bronze / Wrought-Iron Recessed Pointed-Gothic Backplate Field (`x = 0.002 .. 0.015m`)
+  // 0. Optional Contoured Dark-Bronze Rear Column Mounting Saddle (`x = -0.027 .. +0.003m`)
+  // Bridges round fluted nave pier curvature cleanly with zero center burial and zero side gap.
+  if (curvedColumnMount) {
+    const saddlePad = new THREE.BoxGeometry(0.030, 0.244, 0.106);
+    saddlePad.translate(-0.012, -0.007, 0);
+    ironParts.push(saddlePad);
+  }
+
+  // 1. Darkened Bronze / Wrought-Iron Recessed Pointed-Gothic Backplate Field (`x = 0.002 .. 0.014m`)
   {
     const innerFieldShape = new THREE.Shape();
-    traceGothicSconcePlaquePath(innerFieldShape, 0.92, 0.94);
+    traceGothicSconcePlaquePath(innerFieldShape, 0.92, 0.95);
     const fieldGeo = new THREE.ExtrudeGeometry(innerFieldShape, {
-      depth: 0.011,
+      depth: 0.010,
       bevelEnabled: !lowPoly,
       bevelSegments: 1,
       steps: 1,
-      bevelSize: 0.0025,
-      bevelThickness: 0.0025,
+      bevelSize: 0.002,
+      bevelThickness: 0.002,
       curveSegments: curveSegs,
     });
     fieldGeo.rotateY(Math.PI * 0.5);
@@ -3613,12 +3624,12 @@ export function createGothicWallSconceGeometries(lowPoly = false): GothicWallSco
     ironParts.push(fieldGeo);
   }
 
-  // 2. Proud Burnished Antique-Brass Hollow Gothic Frame Moulding (`x = 0.001 .. 0.022m`)
+  // 2. Proud Burnished Antique-Brass Hollow Gothic Frame Moulding (`x = 0.000 .. 0.021m`)
   {
     const rimShape = new THREE.Shape();
     traceGothicSconcePlaquePath(rimShape, 1.0, 1.0);
     const rimHole = new THREE.Path();
-    traceGothicSconcePlaquePath(rimHole, 0.78, 0.84);
+    traceGothicSconcePlaquePath(rimHole, 0.78, 0.85);
     rimShape.holes.push(rimHole);
 
     const rimGeo = new THREE.ExtrudeGeometry(rimShape, {
@@ -3626,183 +3637,175 @@ export function createGothicWallSconceGeometries(lowPoly = false): GothicWallSco
       bevelEnabled: !lowPoly,
       bevelSegments: lowPoly ? 1 : 2,
       steps: 1,
-      bevelSize: 0.004,
-      bevelThickness: 0.004,
+      bevelSize: 0.0035,
+      bevelThickness: 0.0035,
       curveSegments: curveSegs,
     });
     rimGeo.rotateY(Math.PI * 0.5);
-    rimGeo.translate(0.003, 0, 0);
+    rimGeo.translate(0.0035, 0, 0);
     brassParts.push(rimGeo);
   }
 
-  // 3. Carved Antique-Brass Gothic Trefoil Crest Medallion (upper gable) + Lower Drop Ornament + Bosses
+  // 3. Sculpted Antique-Brass Gothic Trefoil Crest Medallion (upper gable) + Single Clean Lower Brass Stud
   {
-    const trefoilY = 0.138;
-    const trefoilX = 0.019;
-    const lobeR = 0.0195;
+    const trefoilY = 0.124;
+    const trefoilX = 0.017;
+    const lobeR = 0.0145;
     const tubeR = 0.0046;
     const lobeOffsets: Array<[number, number]> = [
-      [0, 0.018],
-      [-0.017, -0.011],
-      [0.017, -0.011],
+      [0, 0.0145],
+      [-0.0135, -0.0085],
+      [0.0135, -0.0085],
     ];
     for (const [oz, oy] of lobeOffsets) {
       const ring = new THREE.TorusGeometry(lobeR, tubeR, lowPoly ? 4 : 6, lowPoly ? 8 : 14);
       ring.rotateY(Math.PI * 0.5);
       ring.translate(trefoilX, trefoilY + oy, oz);
       brassParts.push(ring);
+
+      const lobeBack = new THREE.CylinderGeometry(lobeR * 0.86, lobeR * 0.92, 0.005, lowPoly ? 6 : 10);
+      lobeBack.rotateZ(-Math.PI * 0.5);
+      lobeBack.translate(trefoilX - 0.001, trefoilY + oy, oz);
+      brassParts.push(lobeBack);
+
+      if (!lowPoly) {
+        const lobeDot = new THREE.SphereGeometry(0.0048, 6, 5);
+        lobeDot.scale(0.6, 1, 1);
+        lobeDot.translate(trefoilX + 0.0025, trefoilY + oy, oz);
+        brassParts.push(lobeDot);
+      }
     }
-    const centerBoss = new THREE.SphereGeometry(0.0075, lowPoly ? 5 : 8, lowPoly ? 4 : 6);
+    const centerBoss = new THREE.SphereGeometry(0.0065, lowPoly ? 5 : 8, lowPoly ? 4 : 6);
     centerBoss.scale(0.6, 1, 1);
-    centerBoss.translate(trefoilX + 0.002, trefoilY, 0);
+    centerBoss.translate(trefoilX + 0.0025, trefoilY, 0);
     brassParts.push(centerBoss);
 
-    // Subtle vertical Gothic spine rib & top/bottom brass studs
-    const spineRib = new THREE.CylinderGeometry(0.0035, 0.0045, 0.088, lowPoly ? 4 : 6);
-    spineRib.translate(0.0175, 0.044, 0);
-    brassParts.push(spineRib);
-
-    // Inverted miniature lower drop fleur-de-lis accent
-    for (const sz of [-1, 0, 1] as const) {
-      const petal = new THREE.SphereGeometry(sz === 0 ? 0.011 : 0.008, lowPoly ? 4 : 7, lowPoly ? 4 : 6);
-      petal.scale(0.55, sz === 0 ? 1.7 : 1.35, 0.9);
-      petal.rotateX(sz * 0.38);
-      petal.translate(0.019, sz === 0 ? -0.158 : -0.144, sz * 0.014);
-      brassParts.push(petal);
-    }
-    for (const py of [0.236, -0.214]) {
-      const stud = new THREE.SphereGeometry(0.0065, lowPoly ? 4 : 6, lowPoly ? 4 : 6);
-      stud.scale(0.65, 1, 1);
-      stud.translate(0.020, py, 0);
-      brassParts.push(stud);
-    }
+    // Single crisp round antique-brass mounting stud centered in the lower pointed apron
+    const lowerStud = new THREE.SphereGeometry(0.0085, lowPoly ? 5 : 8, lowPoly ? 4 : 6);
+    lowerStud.scale(0.58, 1, 1);
+    lowerStud.translate(0.016, -0.148, 0);
+    brassParts.push(lowerStud);
   }
 
-  // 4. Turned Circular Antique-Brass Rosette Arm-Mount Boss (`x = 0.014 .. 0.038m`, `y = -0.034m`)
+  // 4. ONE Single Clean Continuous Forged S-Scroll Arm (tight spiral ear at plaque -> graceful lower sweep -> cup stem)
   {
-    const bossProfile = [
-      new THREE.Vector2(0.001, 0.0),
-      new THREE.Vector2(0.034, 0.0),
-      new THREE.Vector2(0.032, 0.007),
-      new THREE.Vector2(0.024, 0.012),
-      new THREE.Vector2(0.026, 0.017),
-      new THREE.Vector2(0.016, 0.024),
-      new THREE.Vector2(0.001, 0.024),
-    ];
-    const bossGeo = new THREE.LatheGeometry(bossProfile, latheSegs);
-    bossGeo.rotateZ(-Math.PI * 0.5);
-    bossGeo.translate(0.014, -0.034, 0);
-    brassParts.push(bossGeo);
+    // Slim forged mounting lug anchoring the back curl flush onto the recessed plaque
+    const mountLug = new THREE.BoxGeometry(0.010, 0.068, 0.022);
+    mountLug.translate(0.015, -0.036, 0);
+    brassParts.push(mountLug);
+
+    const singleScrollCurve = new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(0.040, -0.044, 0),
+        new THREE.Vector3(0.028, -0.056, 0),
+        new THREE.Vector3(0.016, -0.034, 0),
+        new THREE.Vector3(0.024, -0.006, 0),
+        new THREE.Vector3(0.048, 0.008, 0),
+        new THREE.Vector3(0.076, -0.016, 0),
+        new THREE.Vector3(0.114, -0.064, 0),
+        new THREE.Vector3(0.158, -0.084, 0),
+        new THREE.Vector3(0.200, -0.066, 0),
+        new THREE.Vector3(0.222, -0.028, 0),
+        new THREE.Vector3(cupX, 0.012, 0),
+      ],
+      false,
+      'centripetal',
+      0.5
+    );
+    brassParts.push(
+      new THREE.TubeGeometry(singleScrollCurve, lowPoly ? 16 : 32, 0.0096, lowPoly ? 5 : 8, false)
+    );
+
+    // Smooth rounded brass cap finishing the inner spiral eye
+    const spiralEyeCap = new THREE.SphereGeometry(0.0108, lowPoly ? 5 : 8, lowPoly ? 4 : 6);
+    spiralEyeCap.scale(1, 1, 0.85);
+    spiralEyeCap.translate(0.040, -0.044, 0);
+    brassParts.push(spiralEyeCap);
   }
 
-  // 5. Graceful Swan-Neck S-Scroll Forged Arm + Inner C-Scroll Volute + Upper Tendril + Hanging Acorn Finial
+  // 5. Ribbed Turned Antique-Brass Acorn Drop Finial & Turned Collar Stem (`y = -0.104 .. +0.040m`)
   {
-    const mainArmCurve = new THREE.CubicBezierCurve3(
-      new THREE.Vector3(0.028, -0.034, 0),
-      new THREE.Vector3(0.095, -0.136, 0),
-      new THREE.Vector3(0.216, -0.094, 0),
-      new THREE.Vector3(cupX, 0.030, 0)
-    );
-    brassParts.push(
-      new THREE.TubeGeometry(mainArmCurve, lowPoly ? 10 : 20, 0.0115, lowPoly ? 5 : 8, false)
-    );
-
-    // Forged decorative mid-arm collar ring catching warm specular highlights
-    const midPt = mainArmCurve.getPoint(0.48);
-    const midTan = mainArmCurve.getTangent(0.48);
-    const midCollar = new THREE.TorusGeometry(0.0145, 0.0042, lowPoly ? 4 : 6, lowPoly ? 7 : 10);
-    const midAngle = Math.atan2(midTan.y, midTan.x);
-    midCollar.rotateY(Math.PI * 0.5);
-    midCollar.rotateZ(midAngle);
-    midCollar.translate(midPt.x, midPt.y, 0);
-    brassParts.push(midCollar);
-
-    // Graceful inner spiral C-scroll volute curling beneath the swan-neck sweep
-    const lowerVolute = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.062, -0.072, 0),
-      new THREE.Vector3(0.118, -0.138, 0),
-      new THREE.Vector3(0.178, -0.128, 0),
-      new THREE.Vector3(0.194, -0.090, 0),
-      new THREE.Vector3(0.168, -0.072, 0),
-    ]);
-    brassParts.push(
-      new THREE.TubeGeometry(lowerVolute, lowPoly ? 8 : 16, 0.0064, lowPoly ? 4 : 6, false)
-    );
-    const voluteBead = new THREE.SphereGeometry(0.0095, lowPoly ? 5 : 8, lowPoly ? 4 : 6);
-    voluteBead.translate(0.166, -0.072, 0);
-    brassParts.push(voluteBead);
-
-    // Upper anchor scroll tendril hugging the rosette junction
-    if (!lowPoly) {
-      const upperCurl = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(0.024, 0.010, 0),
-        new THREE.Vector3(0.062, -0.012, 0),
-        new THREE.Vector3(0.088, -0.068, 0)
-      );
-      brassParts.push(new THREE.TubeGeometry(upperCurl, 10, 0.0058, 6, false));
-    }
-
-    // Hanging turned antique-brass acorn drop finial suspended directly beneath the bobeche cup
     const finialProfile = [
-      new THREE.Vector2(0.001, -0.076),
-      new THREE.Vector2(0.006, -0.066),
-      new THREE.Vector2(0.016, -0.048),
-      new THREE.Vector2(0.015, -0.032),
-      new THREE.Vector2(0.008, -0.020),
-      new THREE.Vector2(0.018, -0.009),
-      new THREE.Vector2(0.014, 0.006),
-      new THREE.Vector2(0.018, 0.024),
+      new THREE.Vector2(0.001, -0.104),
+      new THREE.Vector2(0.0055, -0.096),
+      new THREE.Vector2(0.0145, -0.082),
+      new THREE.Vector2(0.0185, -0.066),
+      new THREE.Vector2(0.0155, -0.050),
+      new THREE.Vector2(0.0078, -0.038),
+      new THREE.Vector2(0.0155, -0.028),
+      new THREE.Vector2(0.0135, -0.018),
+      new THREE.Vector2(0.0160, 0.008),
+      new THREE.Vector2(0.0245, 0.016),
+      new THREE.Vector2(0.0195, 0.024),
+      new THREE.Vector2(0.0235, 0.034),
+      new THREE.Vector2(0.0210, 0.040),
     ];
-    const finialGeo = new THREE.LatheGeometry(finialProfile, latheSegs);
+    const finialGeo = new THREE.LatheGeometry(finialProfile, lowPoly ? 16 : 24);
+    const fPos = finialGeo.attributes.position;
+    for (let i = 0; i < fPos.count; i++) {
+      const vx = fPos.getX(i);
+      const vy = fPos.getY(i);
+      const vz = fPos.getZ(i);
+      if (vy >= -0.092 && vy <= -0.048) {
+        const theta = Math.atan2(vz, vx);
+        const bulbW = 1 - Math.abs((vy + 0.068) / 0.024);
+        const ribScale = 1 + 0.075 * Math.max(0, bulbW) * Math.cos(theta * 8);
+        fPos.setXYZ(i, vx * ribScale, vy, vz * ribScale);
+      }
+    }
+    fPos.needsUpdate = true;
+    finialGeo.computeVertexNormals();
     finialGeo.translate(cupX, 0, 0);
     brassParts.push(finialGeo);
   }
 
-  // 6. Multi-Tiered Turned Antique-Brass Bobeche Drip-Pan & Flared Candle Socket Cup (`y = 0.022 .. 0.128m`)
+  // 6. Chunky 12-Petal Scalloped & Fluted Antique-Brass Chalice Bobeche Cup (`y = +0.038 .. +0.094m`)
   {
-    const bobecheProfile = [
-      new THREE.Vector2(0.016, 0.022),
-      new THREE.Vector2(0.026, 0.034),
-      new THREE.Vector2(0.018, 0.046),
-      new THREE.Vector2(0.034, 0.058),
-      new THREE.Vector2(0.068, 0.068),
-      new THREE.Vector2(0.086, 0.080),
-      new THREE.Vector2(0.082, 0.087),
-      new THREE.Vector2(0.064, 0.076),
-      new THREE.Vector2(0.044, 0.072),
-      new THREE.Vector2(0.042, 0.106),
-      new THREE.Vector2(0.048, 0.122),
-      new THREE.Vector2(0.042, 0.127),
-      new THREE.Vector2(0.033, 0.118),
-      new THREE.Vector2(0.033, 0.088),
-      new THREE.Vector2(0.001, 0.086),
+    const cupProfile = [
+      new THREE.Vector2(0.020, 0.038),
+      new THREE.Vector2(0.038, 0.046),
+      new THREE.Vector2(0.056, 0.060),
+      new THREE.Vector2(0.068, 0.076),
+      new THREE.Vector2(0.077, 0.088),
+      new THREE.Vector2(0.073, 0.094),
+      new THREE.Vector2(0.061, 0.091),
+      new THREE.Vector2(0.044, 0.074),
+      new THREE.Vector2(0.034, 0.066),
+      new THREE.Vector2(0.001, 0.065),
     ];
-    const bobecheGeo = new THREE.LatheGeometry(bobecheProfile, latheSegs);
-    bobecheGeo.translate(cupX, 0, 0);
-    brassParts.push(bobecheGeo);
-
-    // Subtle scalloped bead ring kissing the bobeche underside
-    if (!lowPoly) {
-      for (let bi = 0; bi < 8; bi++) {
-        const ba = (bi / 8) * Math.PI * 2;
-        const bead = new THREE.SphereGeometry(0.0075, 6, 5);
-        bead.translate(cupX + Math.cos(ba) * 0.068, 0.067, Math.sin(ba) * 0.068);
-        brassParts.push(bead);
+    const cupGeo = new THREE.LatheGeometry(cupProfile, lowPoly ? 24 : 48);
+    const cPos = cupGeo.attributes.position;
+    for (let i = 0; i < cPos.count; i++) {
+      const vx = cPos.getX(i);
+      const vy = cPos.getY(i);
+      const vz = cPos.getZ(i);
+      const r = Math.hypot(vx, vz);
+      if (r > 0.026 && vy > 0.042) {
+        const theta = Math.atan2(vz, vx);
+        const petalWave = Math.cos(theta * 12);
+        const bowlWeight = Math.min(1, Math.max(0, (vy - 0.042) / 0.046));
+        const radScale = 1 + (0.045 + 0.065 * bowlWeight) * petalWave;
+        const yLift = vy > 0.078 ? 0.0042 * petalWave * Math.min(1, (vy - 0.078) / 0.016) : 0;
+        cPos.setXYZ(i, vx * radScale, vy + yLift, vz * radScale);
       }
     }
+    cPos.needsUpdate = true;
+    cupGeo.computeVertexNormals();
+    cupGeo.translate(cupX, 0, 0);
+    brassParts.push(cupGeo);
   }
 
-  // 7. Hand-Dipped Sculpted Beeswax Pillar Candle with Melted Rim, 3D Wax Drips & Curved Braided Wick
+  // 7. Hand-Dipped Sculpted Beeswax Pillar Candle Seated Directly Inside the Scalloped Chalice Cup
   {
-    const candleBaseY = 0.105;
-    const candleH = 0.214;
-    const candleR = 0.032;
+    const candleBaseY = 0.068;
+    const candleH = 0.178;
+    const candleR = 0.031;
     const candleProfile = [
       new THREE.Vector2(0.001, 0.0),
       new THREE.Vector2(0.96 * candleR, 0.0),
-      new THREE.Vector2(1.02 * candleR, 0.06 * candleH),
-      new THREE.Vector2(0.98 * candleR, 0.38 * candleH),
-      new THREE.Vector2(1.01 * candleR, 0.72 * candleH),
+      new THREE.Vector2(1.02 * candleR, 0.08 * candleH),
+      new THREE.Vector2(0.98 * candleR, 0.42 * candleH),
+      new THREE.Vector2(1.01 * candleR, 0.74 * candleH),
       new THREE.Vector2(1.04 * candleR, 0.94 * candleH),
       new THREE.Vector2(0.96 * candleR, 1.00 * candleH),
       new THREE.Vector2(0.76 * candleR, 0.95 * candleH),
@@ -3818,7 +3821,7 @@ export function createGothicWallSconceGeometries(lowPoly = false): GothicWallSco
       const yFrac = vy / candleH;
       if (yFrac > 0.72) {
         const theta = Math.atan2(vz, vx);
-        const rimWave = (Math.sin(theta * 2 + 0.6) * 0.005 + Math.cos(theta * 3) * 0.003) * ((yFrac - 0.72) / 0.28);
+        const rimWave = (Math.sin(theta * 2 + 0.6) * 0.0045 + Math.cos(theta * 3) * 0.0028) * ((yFrac - 0.72) / 0.28);
         wPos.setY(i, vy + rimWave);
       }
     }
@@ -3830,14 +3833,14 @@ export function createGothicWallSconceGeometries(lowPoly = false): GothicWallSco
     // Sculpted 3D melted wax drips clinging naturally down the upper beeswax shaft
     const dripDefs: Array<{ ang: number; len: number; rad: number }> = lowPoly
       ? [
-          { ang: 0.4, len: 0.085, rad: 0.0042 },
-          { ang: 2.6, len: 0.062, rad: 0.0038 },
+          { ang: 0.4, len: 0.072, rad: 0.0042 },
+          { ang: 2.6, len: 0.052, rad: 0.0038 },
         ]
       : [
-          { ang: 0.35, len: 0.095, rad: 0.0044 },
-          { ang: 1.72, len: 0.058, rad: 0.0038 },
-          { ang: 3.15, len: 0.112, rad: 0.0046 },
-          { ang: 4.82, len: 0.072, rad: 0.0040 },
+          { ang: 0.35, len: 0.078, rad: 0.0043 },
+          { ang: 1.72, len: 0.048, rad: 0.0038 },
+          { ang: 3.15, len: 0.092, rad: 0.0045 },
+          { ang: 4.82, len: 0.060, rad: 0.0040 },
         ];
     for (const dr of dripDefs) {
       const yTop = candleBaseY + candleH * 0.96;
@@ -3866,11 +3869,11 @@ export function createGothicWallSconceGeometries(lowPoly = false): GothicWallSco
     const wickBaseY = candleBaseY + candleH * 0.91;
     const wickCurve = new THREE.CubicBezierCurve3(
       new THREE.Vector3(cupX, wickBaseY, 0),
-      new THREE.Vector3(cupX + 0.001, wickBaseY + 0.012, 0.0005),
-      new THREE.Vector3(cupX + 0.003, wickBaseY + 0.024, 0.001),
-      new THREE.Vector3(cupX + 0.0055, wickBaseY + 0.032, 0.0015)
+      new THREE.Vector3(cupX + 0.0008, wickBaseY + 0.010, 0.0004),
+      new THREE.Vector3(cupX + 0.0024, wickBaseY + 0.020, 0.0008),
+      new THREE.Vector3(cupX + 0.0045, wickBaseY + 0.026, 0.0012)
     );
-    ironParts.push(new THREE.TubeGeometry(wickCurve, lowPoly ? 4 : 8, 0.0024, lowPoly ? 4 : 6, false));
+    ironParts.push(new THREE.TubeGeometry(wickCurve, lowPoly ? 4 : 8, 0.0023, lowPoly ? 4 : 6, false));
   }
 
   const ironGeo = mergeStaticGeometries(ironParts);
@@ -3884,7 +3887,7 @@ export function createGothicWallSconceGeometries(lowPoly = false): GothicWallSco
     ironGeo,
     brassGeo,
     waxGeo,
-    flameOffset: { x: cupX + 0.002, y: 0.318, z: 0.0008 },
+    flameOffset: { x: cupX + 0.0018, y: 0.250, z: 0.0006 },
   };
 }
 

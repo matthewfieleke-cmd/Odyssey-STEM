@@ -1897,13 +1897,13 @@ export function mountGreatHallWebglStage(
     if (ctx) {
       // Canvas Y=0 is top (`v = 1`, flame tip); Canvas Y=128 is bottom (`v = 0`, wick base)
       const grad = ctx.createLinearGradient(0, 128, 0, 0);
-      grad.addColorStop(0.0, 'rgba(66, 130, 255, 0.72)');
-      grad.addColorStop(0.11, 'rgba(182, 224, 255, 0.94)');
-      grad.addColorStop(0.24, 'rgba(255, 252, 226, 1.0)');
-      grad.addColorStop(0.48, 'rgba(255, 236, 152, 1.0)');
-      grad.addColorStop(0.76, 'rgba(255, 174, 54, 0.97)');
-      grad.addColorStop(0.93, 'rgba(255, 106, 22, 0.88)');
-      grad.addColorStop(1.0, 'rgba(255, 76, 12, 0.55)');
+      grad.addColorStop(0.0, 'rgba(64, 120, 248, 0.78)');
+      grad.addColorStop(0.08, 'rgba(218, 232, 255, 0.94)');
+      grad.addColorStop(0.18, 'rgba(255, 252, 224, 1.0)');
+      grad.addColorStop(0.42, 'rgba(255, 234, 138, 1.0)');
+      grad.addColorStop(0.72, 'rgba(255, 170, 44, 0.98)');
+      grad.addColorStop(0.92, 'rgba(255, 108, 20, 0.90)');
+      grad.addColorStop(1.0, 'rgba(255, 74, 10, 0.52)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 64, 128);
     }
@@ -1917,8 +1917,9 @@ export function mountGreatHallWebglStage(
     new THREE.MeshBasicMaterial({
       map: liveCandleFlameTex,
       transparent: true,
-      opacity: 0.97,
+      opacity: 0.98,
       depthWrite: false,
+      toneMapped: false,
       side: THREE.DoubleSide,
     })
   );
@@ -1951,12 +1952,16 @@ export function mountGreatHallWebglStage(
     });
   };
 
-  // Shared Ornate Gothic Cathedral Wall Sconce geometry (pointed dark-bronze backplate, proud antique-brass
-  // trim & trefoil crest, swan-neck S-scroll arm, bobeche drip-pan, sculpted dripping beeswax candle & wick)
-  const gothicSconceGeos = createGothicWallSconceGeometries(fireTv.isFireTv);
+  // Shared Ornate Gothic Cathedral Wall Sconce geometries (flat wall mount + contoured curved-column saddle mount)
+  const gothicSconceGeos = createGothicWallSconceGeometries(fireTv.isFireTv, false);
   track(gothicSconceGeos.ironGeo);
   track(gothicSconceGeos.brassGeo);
   track(gothicSconceGeos.waxGeo);
+
+  const gothicColumnSconceGeos = createGothicWallSconceGeometries(fireTv.isFireTv, true);
+  track(gothicColumnSconceGeos.ironGeo);
+  track(gothicColumnSconceGeos.brassGeo);
+  track(gothicColumnSconceGeos.waxGeo);
 
   const addGothicWallSconce = (opts: {
     parent: THREE.Group;
@@ -1972,21 +1977,23 @@ export function mountGreatHallWebglStage(
     worldInwardZ: number;
     flameScale?: number;
     haloSize?: number;
+    curvedColumnMount?: boolean;
   }) => {
+    const geos = opts.curvedColumnMount ? gothicColumnSconceGeos : gothicSconceGeos;
     const sconceGroup = new THREE.Group();
     sconceGroup.position.set(opts.lx, opts.ly, opts.lz);
     sconceGroup.rotation.y = Math.atan2(-opts.localInwardZ, opts.localInwardX);
     sconceGroup.add(
-      new THREE.Mesh(gothicSconceGeos.ironGeo, wroughtIronMat),
-      new THREE.Mesh(gothicSconceGeos.brassGeo, antiqueBrassMat),
-      new THREE.Mesh(gothicSconceGeos.waxGeo, beeswaxMat)
+      new THREE.Mesh(geos.ironGeo, wroughtIronMat),
+      new THREE.Mesh(geos.brassGeo, antiqueBrassMat),
+      new THREE.Mesh(geos.waxGeo, beeswaxMat)
     );
     opts.parent.add(sconceGroup);
 
     const wRy = Math.atan2(-opts.worldInwardZ, opts.worldInwardX);
     const cosW = Math.cos(wRy);
     const sinW = Math.sin(wRy);
-    const fo = gothicSconceGeos.flameOffset;
+    const fo = geos.flameOffset;
     const fx = opts.worldX + fo.x * cosW + fo.z * sinW;
     const fy = opts.worldY + fo.y;
     const fz = opts.worldZ - fo.x * sinW + fo.z * cosW;
@@ -2582,17 +2589,17 @@ export function mountGreatHallWebglStage(
     ringPull.position.set(sideSign * 0.34, 2.18, -0.262);
     backWallGroup.add(pullPlate, pullBoss, ringPull);
 
-    // Ornate Gothic wall sconces flanking the Rose Window on the Mezzanine Balcony!
+    // Ornate Gothic wall sconces flanking the Rose Window on the Mezzanine Balcony (centered cleanly between blind arches & flush on rear wall face `z = -0.075`)!
     addGothicWallSconce({
       parent: backWallGroup,
-      lx: sideSign * 3.36,
+      lx: sideSign * 2.95,
       ly: 10.62,
-      lz: -0.005,
+      lz: -0.077,
       localInwardX: 0,
       localInwardZ: -1,
-      worldX: sideSign * 3.36,
+      worldX: sideSign * 2.95,
       worldY: 10.62,
-      worldZ: 3.595,
+      worldZ: 3.523,
       worldInwardX: 0,
       worldInwardZ: -1,
       flameScale: 0.92,
@@ -2876,22 +2883,24 @@ export function mountGreatHallWebglStage(
       const foliateCapsMesh = new THREE.Mesh(clusteredPierGeos.foliateCapsGeo, foliateCapitalMat);
       pierGroup.add(bundledShaftsMesh, mouldedBasesCapsMesh, foliateCapsMesh);
 
-      // Ornate Gothic wall sconce seated cleanly onto each clustered nave pier's central fluted shaft (`x_local = 0.57m`)
+      // Ornate Gothic wall sconce seated cleanly proud of each clustered nave pier's central fluted shaft (`apex = 0.603m`)
+      // using the contoured dark-bronze rear column saddle so neither the plaque center buries nor the side edges float!
       if (pz < 2.5) {
         addGothicWallSconce({
           parent: pierGroup,
-          lx: 0.57,
+          lx: 0.604,
           ly: 3.62,
           lz: 0,
           localInwardX: 1,
           localInwardZ: 0,
-          worldX: sideSign * PIER_ARCADE_X + inwardDir * 0.57,
+          worldX: sideSign * PIER_ARCADE_X + inwardDir * 0.604,
           worldY: 3.62,
           worldZ: pz,
           worldInwardX: inwardDir,
           worldInwardZ: 0,
           flameScale: 0.94,
           haloSize: 0.90,
+          curvedColumnMount: true,
         });
       }
 
@@ -3456,24 +3465,6 @@ export function mountGreatHallWebglStage(
         worldInwardZ: 0,
         flameScale: 0.90,
         haloSize: 0.84,
-      });
-
-      // Secondary ornate Gothic wall sconce bolted flush onto the solid inner arcade pier cheek (`z_local = +2.98m`)
-      const cheekX = sideSign * 0.70;
-      addGothicWallSconce({
-        parent: archGroup,
-        lx: cheekX,
-        ly: 10.22,
-        lz: 2.98,
-        localInwardX: 0,
-        localInwardZ: -1,
-        worldX: arch.worldX + cheekX,
-        worldY: 10.22,
-        worldZ: arch.worldZ + 2.98,
-        worldInwardX: 0,
-        worldInwardZ: -1,
-        flameScale: 0.86,
-        haloSize: 0.80,
       });
     }
 

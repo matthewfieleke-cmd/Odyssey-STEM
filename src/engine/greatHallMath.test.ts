@@ -1859,34 +1859,40 @@ test('Freestanding Rear Rose Window Mezzanine Balcony support columns (±6.08m, 
   }
 });
 
-test('Ornate Gothic Wall Sconce builder generates flush dark-bronze backplate, sculpted brass S-scroll/trefoil/bobeche, dripping beeswax candle, and aligned flame offset', () => {
+test('Ornate Gothic Wall Sconce builder generates sleek straight-sided plaque, single S-scroll bar, scalloped chalice cup, beeswax candle, and curved-column saddle variant', () => {
   for (const lowPoly of [false, true]) {
-    const sc = createGothicWallSconceGeometries(lowPoly);
-    assert.ok(sc.ironGeo.attributes.position.count > 120, `Expected recessed bronze backplate + curved wick (lowPoly=${lowPoly})`);
-    assert.ok(sc.brassGeo.attributes.position.count > 800, `Expected sculpted brass Gothic frame, trefoil, S-scroll arm & bobeche (lowPoly=${lowPoly})`);
-    assert.ok(sc.waxGeo.attributes.position.count > 200, `Expected sculpted beeswax candle with 3D wax drips (lowPoly=${lowPoly})`);
+    for (const curvedColumnMount of [false, true]) {
+      const sc = createGothicWallSconceGeometries(lowPoly, curvedColumnMount);
+      assert.ok(sc.ironGeo.attributes.position.count > 100, `Expected recessed bronze backplate + curved wick (lowPoly=${lowPoly})`);
+      assert.ok(sc.brassGeo.attributes.position.count > 700, `Expected sculpted brass Gothic frame, trefoil, single S-scroll arm & scalloped chalice cup (lowPoly=${lowPoly})`);
+      assert.ok(sc.waxGeo.attributes.position.count > 200, `Expected sculpted beeswax candle with 3D wax drips (lowPoly=${lowPoly})`);
 
-    sc.ironGeo.computeBoundingBox();
-    sc.brassGeo.computeBoundingBox();
-    sc.waxGeo.computeBoundingBox();
-    const ib = sc.ironGeo.boundingBox!;
-    const bb = sc.brassGeo.boundingBox!;
-    const wb = sc.waxGeo.boundingBox!;
+      sc.ironGeo.computeBoundingBox();
+      sc.brassGeo.computeBoundingBox();
+      sc.waxGeo.computeBoundingBox();
+      const ib = sc.ironGeo.boundingBox!;
+      const bb = sc.brassGeo.boundingBox!;
+      const wb = sc.waxGeo.boundingBox!;
 
-    // Backplate mounts flush on `x = 0` (`>= -0.005m`) and projects cleanly outward along `+X` (`~0.33m`)
-    assert.ok(ib.min.x >= -0.005, `Iron backplate should mount flush on x=0, got min.x=${ib.min.x}`);
-    assert.ok(bb.min.x >= -0.005, `Brass trim should mount flush on x=0, got min.x=${bb.min.x}`);
-    assert.ok(bb.max.x >= 0.30 && bb.max.x <= 0.36, `Bobeche outward reach unexpected: max.x=${bb.max.x.toFixed(3)}`);
-    // Pointed Gothic backplate proportions (~0.50m tall, ~0.19m wide)
-    assert.ok(bb.max.y - bb.min.y >= 0.45 && bb.max.y - bb.min.y <= 0.56, `Gothic plaque height unexpected: ${(bb.max.y - bb.min.y).toFixed(3)}`);
-    assert.ok(bb.max.z - bb.min.z >= 0.16 && bb.max.z - bb.min.z <= 0.22, `Gothic plaque width unexpected: ${(bb.max.z - bb.min.z).toFixed(3)}`);
-    // Flame offset sits directly atop the sculpted beeswax pillar crater & curved wick
-    assert.ok(Math.abs(sc.flameOffset.x - (wb.min.x + wb.max.x) * 0.5) < 0.02);
-    assert.ok(sc.flameOffset.y >= wb.max.y - 0.02 && sc.flameOffset.y <= wb.max.y + 0.02);
+      // Flat wall mount sits flush on `x = 0`; curved column mount adds recessed rear bronze saddle (`<= -0.020m`)
+      if (curvedColumnMount) {
+        assert.ok(ib.min.x <= -0.020, `Curved-column saddle pad should extend behind x=0, got min.x=${ib.min.x}`);
+      } else {
+        assert.ok(ib.min.x >= -0.005, `Iron backplate should mount flush on x=0, got min.x=${ib.min.x}`);
+      }
+      assert.ok(bb.min.x >= -0.005, `Brass trim should stay proud of x=0, got min.x=${bb.min.x}`);
+      assert.ok(bb.max.x >= 0.28 && bb.max.x <= 0.34, `Scalloped chalice outward reach unexpected: max.x=${bb.max.x.toFixed(3)}`);
+      // Sleek straight-sided pointed Gothic backplate proportions (~0.45m tall, ~0.146m wide)
+      assert.ok(bb.max.y - bb.min.y >= 0.42 && bb.max.y - bb.min.y <= 0.50, `Gothic plaque height unexpected: ${(bb.max.y - bb.min.y).toFixed(3)}`);
+      assert.ok(bb.max.z - bb.min.z >= 0.14 && bb.max.z - bb.min.z <= 0.20, `Scalloped cup / plaque width unexpected: ${(bb.max.z - bb.min.z).toFixed(3)}`);
+      // Flame offset sits directly atop the sculpted beeswax pillar crater & curved wick
+      assert.ok(Math.abs(sc.flameOffset.x - (wb.min.x + wb.max.x) * 0.5) < 0.02);
+      assert.ok(sc.flameOffset.y >= wb.max.y - 0.02 && sc.flameOffset.y <= wb.max.y + 0.02);
 
-    sc.ironGeo.dispose();
-    sc.brassGeo.dispose();
-    sc.waxGeo.dispose();
+      sc.ironGeo.dispose();
+      sc.brassGeo.dispose();
+      sc.waxGeo.dispose();
+    }
   }
 });
 
