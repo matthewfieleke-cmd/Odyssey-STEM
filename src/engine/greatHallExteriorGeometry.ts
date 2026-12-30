@@ -51,9 +51,75 @@ import {
   CATHEDRAL_TOWER_TOP_Y,
 } from './greatHallCourtyardMath';
 
+export interface ExteriorPinnaclePlacement {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  /** Y-axis rotation (radians); `0` points the sculpted rainwater spout along `+X`, `PI` along `-X`, `-PI/2` along `+Z`, `+PI/2` along `-Z`. */
+  readonly yawRad: number;
+  readonly scale: number;
+}
+
+/**
+ * Canonical 28 Gothic Pinnacle mounting crowns around all 4 cathedral elevations
+ * (14 East/West flying-buttress piers + 2 South Entrance Porch wings + 8 Belfry Tower corners + 4 North Apse buttresses).
+ */
+export const EXTERIOR_PINNACLE_PLACEMENTS: readonly ExteriorPinnaclePlacement[] = (() => {
+  const out: ExteriorPinnaclePlacement[] = [];
+  const NAVE_X = 7.62;
+  const AISLE_X = CATHEDRAL_EXTERIOR_HALF_X; // 12.16m
+  const nZ = CATHEDRAL_EXTERIOR_NORTH_Z - 0.16; // -35.41m
+
+  for (const sgn of [-1, 1] as const) {
+    // 1. All 14 East/West Flying-Buttress Pier Crowns (`y = 16.06m`, outer plinth edge flush at `|x| = 13.78m`!)
+    for (const pz of CATHEDRAL_PIER_Z_LINES) {
+      out.push({
+        x: sgn * 13.23,
+        y: 16.06,
+        z: pz,
+        yawRad: sgn === 1 ? 0 : Math.PI,
+        scale: 1.0,
+      });
+    }
+    // 2. Twin South Entrance Porch Wing Buttress Crowns (`y = 7.50m`, spout pointing cleanly South `+Z`)
+    out.push({
+      x: sgn * 2.96,
+      y: 7.50,
+      z: 4.98,
+      yawRad: -Math.PI * 0.5,
+      scale: 0.66,
+    });
+    // 3. Eight South Belfry Tower Corner Pinnacles (`y = 25.60m`, spouts pointing outward away from tower roofs)
+    for (const [pz, isSouth] of [
+      [-1.15 + 0.30, false],
+      [4.22 - 0.30, true],
+    ] as const) {
+      out.push({
+        x: sgn * (NAVE_X + 0.42),
+        y: CATHEDRAL_TOWER_TOP_Y,
+        z: pz,
+        yawRad: isSouth ? -Math.PI * 0.5 : Math.PI * 0.5,
+        scale: 0.86,
+      });
+      out.push({
+        x: sgn * (AISLE_X - 0.42),
+        y: CATHEDRAL_TOWER_TOP_Y,
+        z: pz,
+        yawRad: sgn === 1 ? 0 : Math.PI,
+        scale: 0.86,
+      });
+    }
+    // 4. Four North Apse Buttress Pinnacles (spout pointing cleanly North `-Z`)
+    out.push({ x: sgn * 7.62, y: 16.45, z: nZ - 0.36, yawRad: Math.PI * 0.5, scale: 0.72 });
+    out.push({ x: sgn * 3.85, y: 15.80, z: nZ - 0.36, yawRad: Math.PI * 0.5, scale: 0.70 });
+  }
+  return out;
+})();
+
 export interface GreatHallExteriorGeometries {
   ashlarGeo: THREE.BufferGeometry;
   trimGeo: THREE.BufferGeometry;
+  pinnacleFallbackGeo: THREE.BufferGeometry;
   slateRoofGeo: THREE.BufferGeometry;
   darkIronGeo: THREE.BufferGeometry;
   brassGeo: THREE.BufferGeometry;
@@ -252,6 +318,7 @@ function pushPointedHoodArchYZ(
 export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExteriorGeometries {
   const ashlarParts: THREE.BufferGeometry[] = [];
   const trimParts: THREE.BufferGeometry[] = [];
+  const pinnacleFallbackParts: THREE.BufferGeometry[] = [];
   const slateParts: THREE.BufferGeometry[] = [];
   const ironParts: THREE.BufferGeometry[] = [];
   const brassParts: THREE.BufferGeometry[] = [];
@@ -313,23 +380,23 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       }
       // Moulded cornice & sloped coping cap crowning each porch buttress + ornate crocketed spirelet pinnacle!
       pushBox(trimParts, cheekMinX - 0.09, cheekMaxX + 0.09, 7.24, 7.50, 4.00, 5.44);
-      pushOctagonalPinnacle(trimParts, sgn * 2.96, 7.50, 4.98, 0.26, 1.25, 1.35, lowPoly);
+      pushOctagonalPinnacle(pinnacleFallbackParts, sgn * 2.96, 7.50, 4.98, 0.26, 1.25, 1.35, lowPoly);
     }
 
-    // Recessed Carved Limestone Tympanum & Chamfered Lintel (`y = 4.92..7.55m`, flush behind inner order)
-    pushBox(trimParts, -2.30, 2.30, 4.92, 5.26, 4.06, 4.52);
-    pushBox(trimParts, -2.36, 2.36, 5.22, 5.34, 4.06, 4.62); // Chamfered lintel cornice overhang
+    // Recessed Carved Limestone Tympanum & Chamfered Lintel (`y = 4.92..7.55m`, strictly behind inner order)
+    pushBox(trimParts, -2.30, 2.30, 4.92, 5.20, 4.06, 4.50);
+    pushBox(trimParts, -2.36, 2.36, 5.20, 5.32, 4.06, 4.58); // Chamfered lintel cornice overhang
     {
-      // Solid pointed stone tympanum slab closing the arch head cleanly above the oak door lintel
+      // Solid pointed stone tympanum slab closing the arch head cleanly behind Order 1 (`z = 4.08..4.36m`)
       const tympShape = new THREE.Shape();
-      tympShape.moveTo(-2.12, 5.24);
-      tympShape.lineTo(2.12, 5.24);
-      tympShape.quadraticCurveTo(1.42, 6.72, 0, 7.42);
-      tympShape.quadraticCurveTo(-1.42, 6.72, -2.12, 5.24);
+      tympShape.moveTo(-2.03, 5.32);
+      tympShape.lineTo(2.03, 5.32);
+      tympShape.quadraticCurveTo(1.36, 6.72, 0, 7.36);
+      tympShape.quadraticCurveTo(-1.36, 6.72, -2.03, 5.32);
       tympShape.closePath();
       const tympGeo = applyCardinalBoxStoneUvs(
         new THREE.ExtrudeGeometry(tympShape, {
-          depth: 0.34,
+          depth: 0.28,
           bevelEnabled: false,
           steps: 1,
           curveSegments: lowPoly ? 8 : 16,
@@ -339,7 +406,7 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       tympGeo.translate(0, 0, 4.08);
       ashlarParts.push(tympGeo);
 
-      // Three carved Gothic relief trefoil medallions adorning the recessed stone tympanum!
+      // Three carved Gothic relief trefoil medallions adorning the recessed stone tympanum (`z = 4.42m`, clear of tympanum face `4.36m`)!
       for (const [mx, my, mr] of [
         [0, 6.32, 0.44],
         [-0.96, 5.80, 0.28],
@@ -350,13 +417,12 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
           2 * Math.PI * mr,
           0.055
         );
-        med.translate(mx, my, 4.44);
+        med.translate(mx, my, 4.42);
         trimParts.push(med);
       }
     }
 
-    // Three Stepped Solid Concentric Pointed-Arch Stone Vault Orders (`z = 4.10..4.56`, `4.54..4.96`, `4.94..5.34m`)
-    // Every order is solid extruded stone (ZERO gaps between archivolts!) + crisp outer torus roll-moulding!
+    // Three Stepped Solid Concentric Pointed-Arch Stone Vault Orders — strictly non-overlapping in Z & XY (ZERO Z-fighting!)
     const archOrders: Array<{
       innerW: number;
       outerW: number;
@@ -365,20 +431,21 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       zStart: number;
       depth: number;
       rollR: number;
+      springY: number;
     }> = [
-      { innerW: 2.04, outerW: 2.42, innerApex: 7.36, outerApex: 7.72, zStart: 4.10, depth: 0.46, rollR: 0.09 },
-      { innerW: 2.34, outerW: 2.74, innerApex: 7.66, outerApex: 8.06, zStart: 4.52, depth: 0.44, rollR: 0.10 },
-      { innerW: 2.66, outerW: 3.12, innerApex: 8.00, outerApex: 8.46, zStart: 4.92, depth: 0.42, rollR: 0.11 },
+      { innerW: 2.02, outerW: 2.38, innerApex: 7.34, outerApex: 7.70, zStart: 4.10, depth: 0.40, rollR: 0.088, springY: 5.20 },
+      { innerW: 2.38, outerW: 2.75, innerApex: 7.70, outerApex: 8.08, zStart: 4.51, depth: 0.40, rollR: 0.098, springY: 5.206 },
+      { innerW: 2.75, outerW: 3.12, innerApex: 8.08, outerApex: 8.46, zStart: 4.92, depth: 0.42, rollR: 0.108, springY: 5.212 },
     ];
     for (const ord of archOrders) {
-      const springY = 5.20;
+      const springY = ord.springY;
       const ringShape = new THREE.Shape();
       ringShape.moveTo(-ord.outerW, springY);
       ringShape.quadraticCurveTo(-ord.outerW * 0.68, springY + (ord.outerApex - springY) * 0.72, 0, ord.outerApex);
       ringShape.quadraticCurveTo(ord.outerW * 0.68, springY + (ord.outerApex - springY) * 0.72, ord.outerW, springY);
       ringShape.lineTo(ord.innerW, springY);
-      ringShape.quadraticCurveTo(ord.innerW * 0.66, springY + (ord.innerApex - springY) * 0.72, 0, ord.innerApex);
-      ringShape.quadraticCurveTo(-ord.innerW * 0.66, springY + (ord.innerApex - springY) * 0.72, -ord.innerW, springY);
+      ringShape.quadraticCurveTo(ord.innerW * 0.68, springY + (ord.innerApex - springY) * 0.72, 0, ord.innerApex);
+      ringShape.quadraticCurveTo(-ord.innerW * 0.68, springY + (ord.innerApex - springY) * 0.72, -ord.innerW, springY);
       ringShape.closePath();
 
       const ringGeo = applyCardinalBoxStoneUvs(
@@ -400,7 +467,7 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         ord.outerW - 0.04,
         springY,
         ord.outerApex - 0.02,
-        ord.zStart + ord.depth,
+        ord.zStart + ord.depth + 0.015,
         ord.rollR,
         lowPoly,
         0.68,
@@ -408,29 +475,30 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       );
     }
 
-    // Solid Sculpted Gothic Porch Gablet Pediment (`y = 5.20..9.55m`, flush on top of all 3 vault orders!)
+    // Solid Sculpted Gothic Porch Gablet Pediment (`y = 5.22..9.52m`), cut strictly OUTSIDE Order 3 (`outerW = 3.12, apex = 8.46`)
+    // so zero pediment stone faces ever overlap the 3 stepped vault orders!
     {
       const gableShape = new THREE.Shape();
-      gableShape.moveTo(-3.14, 5.20);
-      gableShape.lineTo(-2.66, 5.20);
-      gableShape.quadraticCurveTo(-2.66 * 0.66, 5.20 + (8.00 - 5.20) * 0.72, 0, 8.00);
-      gableShape.quadraticCurveTo(2.66 * 0.66, 5.20 + (8.00 - 5.20) * 0.72, 2.66, 5.20);
-      gableShape.lineTo(3.14, 5.20);
-      gableShape.lineTo(3.14, 5.72);
+      gableShape.moveTo(-3.16, 5.22);
+      gableShape.lineTo(-3.12, 5.22);
+      gableShape.quadraticCurveTo(-3.12 * 0.68, 5.22 + (8.47 - 5.22) * 0.72, 0, 8.47);
+      gableShape.quadraticCurveTo(3.12 * 0.68, 5.22 + (8.47 - 5.22) * 0.72, 3.12, 5.22);
+      gableShape.lineTo(3.16, 5.22);
+      gableShape.lineTo(3.16, 5.72);
       gableShape.lineTo(0, 9.52);
-      gableShape.lineTo(-3.14, 5.72);
+      gableShape.lineTo(-3.16, 5.72);
       gableShape.closePath();
 
       const gabletGeo = applyCardinalBoxStoneUvs(
         new THREE.ExtrudeGeometry(gableShape, {
-          depth: 1.24,
+          depth: 1.18,
           bevelEnabled: false,
           steps: 1,
           curveSegments: lowPoly ? 8 : 16,
         }),
         STONE_TILES_PER_METER
       );
-      gabletGeo.translate(0, 0, 4.08);
+      gabletGeo.translate(0, 0, 4.10);
       ashlarParts.push(gabletGeo);
 
       // Recessed ornamental quatrefoil stone medallion centered in the triangular porch gablet apex
@@ -637,8 +705,8 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
 
       // Gothic crenellated tower parapet + 4 soaring octagonal corner pinnacles crowning each tower (`y = 25.6..29.2m`)
       for (const pz of [tMinZ + 0.30, tMaxZ - 0.30]) {
-        pushOctagonalPinnacle(trimParts, sgn * (NAVE_X + 0.42), CATHEDRAL_TOWER_TOP_Y, pz, 0.34, 1.65, 1.85, lowPoly);
-        pushOctagonalPinnacle(trimParts, sgn * (AISLE_X - 0.42), CATHEDRAL_TOWER_TOP_Y, pz, 0.34, 1.65, 1.85, lowPoly);
+        pushOctagonalPinnacle(pinnacleFallbackParts, sgn * (NAVE_X + 0.42), CATHEDRAL_TOWER_TOP_Y, pz, 0.34, 1.65, 1.85, lowPoly);
+        pushOctagonalPinnacle(pinnacleFallbackParts, sgn * (AISLE_X - 0.42), CATHEDRAL_TOWER_TOP_Y, pz, 0.34, 1.65, 1.85, lowPoly);
       }
       // Subtle weathered pyramid lead tower roof cap nestled behind the parapet
       const capH = 2.25;
@@ -861,12 +929,12 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       // Crown Cornice Table, Sloped Weathering Cap & Projecting Carved Waterspout Corbel (`y = 15.64 -> 16.08m`)
       pushBox(trimParts, midMinX - 0.07, midMaxX + 0.07, 15.64, 15.86, pz - 0.62, pz + 0.62);
       pushSlopedWeatheringX(12.88, midOuterAbs + 0.08, 15.84, 15.94, 16.12, pz - 0.60, pz + 0.60);
-      // Sculpted projecting stone waterspout / gargoyle corbel jutting outward beneath the pinnacle plinth
+      // Fallback projecting stone waterspout corbel (hidden once sculpted GothicPinnacle.glb loads!)
       const spoutX0 = sgn === 1 ? midOuterAbs - 0.04 : -(midOuterAbs + 0.66);
       const spoutX1 = sgn === 1 ? midOuterAbs + 0.66 : -(midOuterAbs - 0.04);
-      pushBox(trimParts, spoutX0, spoutX1, 15.68, 15.88, pz - 0.13, pz + 0.13);
+      pushBox(pinnacleFallbackParts, spoutX0, spoutX1, 15.68, 15.88, pz - 0.13, pz + 0.13);
       pushBox(
-        trimParts,
+        pinnacleFallbackParts,
         sgn === 1 ? midOuterAbs - 0.04 : -(midOuterAbs + 0.34),
         sgn === 1 ? midOuterAbs + 0.34 : -(midOuterAbs - 0.04),
         15.44,
@@ -952,8 +1020,8 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         pushPointedHoodArchYZ(trimParts, uFaceX, pz, 0.28, 13.66, 14.86, 0.068, lowPoly);
       }
 
-      // 5. Soaring Octagonal Crocketed Gothic Tabernacle Spirelet weighting every outer pier (`y = 16.06..19.7m`)!
-      pushOctagonalPinnacle(trimParts, pierMidX, 16.06, pz, 0.38, 1.62, 1.88, lowPoly);
+      // 5. Fallback procedural pinnacle (swapped out seamlessly once sculpted GothicPinnacle.glb loads!)
+      pushOctagonalPinnacle(pinnacleFallbackParts, pierMidX, 16.06, pz, 0.38, 1.62, 1.88, lowPoly);
 
       // 6. Double-Tier Sculpted Carved-Stone Arched Gothic Flyers (sloped rainwater coping top + curved soffit ribs!)
       if (!isSouthTowerLine) {
@@ -1135,7 +1203,7 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         pushBox(ashlarParts, bx - 0.45, bx + 0.45, 0, 8.40, nZ - 0.92, nZ + 0.04);
         pushBox(trimParts, bx - 0.52, bx + 0.52, 8.36, 8.58, nZ - 1.00, nZ + 0.06);
         pushBox(ashlarParts, bx - 0.38, bx + 0.38, 8.58, topY, nZ - 0.68, nZ + 0.04);
-        pushOctagonalPinnacle(trimParts, bx, topY, nZ - 0.36, 0.28, 1.35, 1.45, lowPoly);
+        pushOctagonalPinnacle(pinnacleFallbackParts, bx, topY, nZ - 0.36, 0.28, 1.35, 1.45, lowPoly);
       }
     }
 
@@ -1183,23 +1251,26 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
 
   const ashlarGeo = mergeStaticGeometries(ashlarParts);
   const trimGeo = mergeStaticGeometries(trimParts);
+  const pinnacleFallbackGeo = mergeStaticGeometries(pinnacleFallbackParts);
   const slateRoofGeo = mergeStaticGeometries(slateParts);
   const darkIronGeo = mergeStaticGeometries(ironParts);
   const brassGeo = mergeStaticGeometries(brassParts);
 
-  for (const arr of [ashlarParts, trimParts, slateParts, ironParts, brassParts]) {
+  for (const arr of [ashlarParts, trimParts, pinnacleFallbackParts, slateParts, ironParts, brassParts]) {
     for (const g of arr) g.dispose();
   }
 
   return {
     ashlarGeo,
     trimGeo,
+    pinnacleFallbackGeo,
     slateRoofGeo,
     darkIronGeo,
     brassGeo,
     dispose: () => {
       ashlarGeo.dispose();
       trimGeo.dispose();
+      pinnacleFallbackGeo.dispose();
       slateRoofGeo.dispose();
       darkIronGeo.dispose();
       brassGeo.dispose();

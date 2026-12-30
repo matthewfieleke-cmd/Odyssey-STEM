@@ -73,6 +73,7 @@ import {
   createWeatheredSlateRoofTexture,
 } from './greatHallCourtyardGeometry';
 import { createGreatHallCourtyardTreesRuntime } from './greatHallCourtyardTreesRuntime';
+import { createGreatHallCourtyardSculpturesRuntime } from './greatHallCourtyardSculpturesRuntime';
 import { createCourtyardWildlifeRuntime } from './greatHallWildlifeRuntime';
 import {
   GREAT_HALL_ARCHWAYS,
@@ -249,6 +250,7 @@ export interface GreatHallMaterialUrls {
   portraitsBasePath?: string;
   wildlifeBasePath?: string;
   treesBasePath?: string;
+  courtyardModelsBasePath?: string;
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -4118,14 +4120,22 @@ export function mountGreatHallWebglStage(
   const exteriorGeos = createGreatHallExteriorGeometries(fireTv.isFireTv);
   const extAshlarMesh = new THREE.Mesh(exteriorGeos.ashlarGeo, pierStoneMat);
   const extTrimMesh = new THREE.Mesh(exteriorGeos.trimGeo, trimStoneMat);
+  const extPinnacleFallbackMesh = new THREE.Mesh(exteriorGeos.pinnacleFallbackGeo, trimStoneMat);
   const extSlateMesh = new THREE.Mesh(exteriorGeos.slateRoofGeo, slateRoofMat);
   const extIronMesh = new THREE.Mesh(exteriorGeos.darkIronGeo, doorForgedIronMat);
   const extBrassMesh = new THREE.Mesh(exteriorGeos.brassGeo, antiqueBrassMat);
-  for (const m of [extAshlarMesh, extTrimMesh, extSlateMesh]) {
+  for (const m of [extAshlarMesh, extTrimMesh, extPinnacleFallbackMesh, extSlateMesh]) {
     m.receiveShadow = !isSoftwareVisuals;
     m.castShadow = !isSoftwareVisuals && !fireTv.isFireTv;
   }
-  exteriorWorldGroup.add(extAshlarMesh, extTrimMesh, extSlateMesh, extIronMesh, extBrassMesh);
+  exteriorWorldGroup.add(
+    extAshlarMesh,
+    extTrimMesh,
+    extPinnacleFallbackMesh,
+    extSlateMesh,
+    extIronMesh,
+    extBrassMesh
+  );
 
   const courtyardAssembly = createGreatHallCourtyardStageAssembly(
     {
@@ -4157,6 +4167,34 @@ export function mountGreatHallWebglStage(
     },
   });
   exteriorWorldGroup.add(courtyardTreesRuntime.group);
+  const courtyardSculpturesRuntime = createGreatHallCourtyardSculpturesRuntime({
+    modelsBasePath: hallTextureUrls.courtyardModelsBasePath ?? './assets/models/courtyard/',
+    dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
+    lowPoly: fireTv.isFireTv,
+    isMobile: mobileGpu.isMobileGpu,
+    maxAnisotropy: maxAniso,
+    onIvyReady: () => {
+      if (disposed) return;
+      courtyardAssembly.setProceduralIvyVisible(false);
+      requestRender();
+    },
+    onHedgesReady: () => {
+      if (disposed) return;
+      courtyardAssembly.setProceduralHedgesVisible(false);
+      requestRender();
+    },
+    onFlowersReady: () => {
+      if (disposed) return;
+      courtyardAssembly.setProceduralFlowersVisible(false);
+      requestRender();
+    },
+    onPinnaclesReady: () => {
+      if (disposed) return;
+      extPinnacleFallbackMesh.visible = false;
+      requestRender();
+    },
+  });
+  exteriorWorldGroup.add(courtyardSculpturesRuntime.group);
   const wildlifeRuntime = createCourtyardWildlifeRuntime({
     basePath: hallTextureUrls.wildlifeBasePath ?? './assets/models/wildlife/',
     dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
@@ -5363,6 +5401,12 @@ export function mountGreatHallWebglStage(
       activeEntranceDoorLeaf = dc.leaf;
       const floorForLeaf = dc.leaf === 'right' ? 'courtyard' : 'main';
       if (dc.phase === 'walk-to') {
+        const prevU =
+          dc.walkDurationSec > 1e-4 ? Math.min(1, dc.phaseElapsedSec / dc.walkDurationSec) : 1;
+        const prevEaseU = prevU * prevU * (3 - 2 * prevU);
+        const prevScriptX = dc.startX + (dc.targetX - dc.startX) * prevEaseU;
+        const prevScriptZ = dc.startZ + (dc.targetZ - dc.startZ) * prevEaseU;
+
         dc.phaseElapsedSec += simDtSec;
         const u =
           dc.walkDurationSec > 1e-4 ? Math.min(1, dc.phaseElapsedSec / dc.walkDurationSec) : 1;
@@ -5372,7 +5416,7 @@ export function mountGreatHallWebglStage(
         // Face forward along travel path cleanly (never sideways sliding!)
         const turnToPath01 = Math.min(1, u * 3.5);
         const nextYaw = lerpAngleShortest(dc.startYaw, dc.walkYaw, turnToPath01);
-        const movedDist = Math.hypot(nextX - navState.wizardX, nextZ - navState.wizardZ);
+        const movedDist = Math.hypot(nextX - prevScriptX, nextZ - prevScriptZ);
         courtyardScriptedPose = {
           x: nextX,
           z: nextZ,
@@ -5437,6 +5481,12 @@ export function mountGreatHallWebglStage(
     } else if (benchSitState) {
       const bs = benchSitState;
       if (bs.phase === 'walk-to') {
+        const prevU =
+          bs.walkDurationSec > 1e-4 ? Math.min(1, bs.elapsedSec / bs.walkDurationSec) : 1;
+        const prevEaseU = prevU * prevU * (3 - 2 * prevU);
+        const prevScriptX = bs.startX + (bs.sitX - bs.startX) * prevEaseU;
+        const prevScriptZ = bs.startZ + (bs.sitZ - bs.startZ) * prevEaseU;
+
         bs.elapsedSec += simDtSec;
         const u =
           bs.walkDurationSec > 1e-4 ? Math.min(1, bs.elapsedSec / bs.walkDurationSec) : 1;
@@ -5446,7 +5496,7 @@ export function mountGreatHallWebglStage(
         // Face naturally along travel direction while walking calmly up to the bench
         const turnToPath01 = Math.min(1, u * 3.0);
         const nextYaw = lerpAngleShortest(bs.startYaw, bs.walkYaw, turnToPath01);
-        const movedDist = Math.hypot(nextX - navState.wizardX, nextZ - navState.wizardZ);
+        const movedDist = Math.hypot(nextX - prevScriptX, nextZ - prevScriptZ);
         courtyardScriptedPose = {
           x: nextX,
           z: nextZ,
@@ -5535,6 +5585,7 @@ export function mountGreatHallWebglStage(
           weight01: fadeOut * fadeOut * (3 - 2 * fadeOut),
         };
         if (bs.elapsedSec >= standUpDur - 1e-4) {
+          navState.exitingBenchId = bs.bench.id;
           benchSitState = null;
         }
       }
@@ -5811,16 +5862,23 @@ export function mountGreatHallWebglStage(
       pendingGroundedWheelMeters = 0;
     }
 
+    if (navState.exitingBenchId) {
+      const exitBench = COURTYARD_BENCHES.find((b) => b.id === navState.exitingBenchId);
+      if (
+        !exitBench ||
+        navState.floorLevel !== 'courtyard' ||
+        Math.hypot(navState.wizardX - exitBench.x, navState.wizardZ - exitBench.z) > 0.90
+      ) {
+        navState.exitingBenchId = null;
+      }
+    }
+
     let frameMovedDist = 0;
     let res: ReturnType<typeof stepGreatHallState>;
     if (courtyardScriptedPose) {
-      // Advance timeSec and free 360° camera orbit (`gazeYaw`/`gazePitch`) while keeping exact scripted door/bench root locked!
-      navState.targetWizardX = navState.wizardX;
-      navState.targetWizardZ = navState.wizardZ;
-      stepGreatHallState(navState, simDtSec, {
-        isPortraitMobile,
-        reducedMotion: reduced,
-      });
+      // Lock exact scripted door/bench root BEFORE stepping clock & free 360° camera orbit with
+      // `skipWalkableClamp: true` — eliminates the 60 Hz clamp snap (`2.78m -> 2.10m`) that caused
+      // machine-gun footsteps & leg blur during OpenDoorPush/OpenDoorPull!
       navState.wizardX = courtyardScriptedPose.x;
       navState.wizardY = 0;
       navState.wizardZ = courtyardScriptedPose.z;
@@ -5829,12 +5887,28 @@ export function mountGreatHallWebglStage(
       navState.wizardBodyYaw = courtyardScriptedPose.yaw;
       navState.floorLevel = courtyardScriptedPose.floorLevel;
       navState.stairSide = 0;
-      frameMovedDist = courtyardScriptedPose.movedDist;
-      navState.walkSpeedMps = simDtSec > 1e-4 ? frameMovedDist / simDtSec : 0;
-      res = stepGreatHallState(navState, 0, {
+      res = stepGreatHallState(navState, simDtSec, {
         isPortraitMobile,
         reducedMotion: reduced,
+        skipWalkableClamp: true,
       });
+      // Re-assert exact scripted yaw & emit calm distance-locked footsteps strictly from true walk-to motion!
+      navState.wizardBodyYaw = courtyardScriptedPose.yaw;
+      frameMovedDist = courtyardScriptedPose.movedDist;
+      navState.walkSpeedMps = simDtSec > 1e-4 ? frameMovedDist / simDtSec : 0;
+      res.footstepSide = null;
+      if (frameMovedDist > 1e-4) {
+        navState.stridePhaseRad += (frameMovedDist / 1.18) * Math.PI;
+        const stepIdx = Math.floor(navState.stridePhaseRad / Math.PI);
+        if (stepIdx > navState.lastFootstepIndex) {
+          navState.lastFootstepIndex = stepIdx;
+          res.footstepSide = navState.nextFootstepSide;
+          navState.nextFootstepSide = navState.nextFootstepSide === 'left' ? 'right' : 'left';
+        }
+        res.strideAmplitude01 = Math.min(1, navState.walkSpeedMps / 2.2);
+      } else {
+        res.strideAmplitude01 = 0;
+      }
     } else if (staffGroundedLocked) {
       // Never translate the actor while the staff is lying on the ground during JumpingJacks
       // (including the brief 0.065s rapid floor-staff dissolve-out after player input interrupts).
@@ -6294,6 +6368,8 @@ export function mountGreatHallWebglStage(
       courtyardAssembly.update(navState.timeSec, _camPosScratch, reduced);
       courtyardTreesRuntime.startLoading();
       courtyardTreesRuntime.update(navState.timeSec, reduced);
+      courtyardSculpturesRuntime.startLoading();
+      courtyardSculpturesRuntime.update(navState.timeSec, reduced);
       wildlifeRuntime.ensureLoaded();
     }
 
@@ -6726,7 +6802,7 @@ export function mountGreatHallWebglStage(
         const dist = Math.hypot(dx, dz);
         const needsWalk = dist > 0.14;
         const walkYaw = needsWalk ? Math.atan2(-dx, -dz) : navState.wizardBodyYaw;
-        const walkDurationSec = needsWalk ? Math.max(0.22, Math.min(1.15, dist / 1.85)) : 0;
+        const walkDurationSec = needsWalk ? Math.max(0.28, Math.min(3.4, dist / 1.40)) : 0;
         const turnAngleRad = Math.abs(normalizeAngleDelta(walkYaw, anchor.yawRad));
         const turnDurationSec =
           turnAngleRad > 0.08 ? Math.max(0.14, Math.min(0.32, (turnAngleRad / Math.PI) * 0.30)) : 0;
@@ -7256,6 +7332,7 @@ export function mountGreatHallWebglStage(
       exteriorGeos.dispose();
       courtyardAssembly.dispose();
       courtyardTreesRuntime.dispose();
+      courtyardSculpturesRuntime.dispose();
       wildlifeRuntime.dispose();
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);

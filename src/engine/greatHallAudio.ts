@@ -937,14 +937,73 @@ export function playEntranceDoorSound(opening: boolean, muted: boolean): void {
 
 let courtyardAmbienceNodes: {
   source: AudioBufferSourceNode;
+  lfo: OscillatorNode;
   fountainGain: GainNode;
+  dropletBus: GainNode;
   breezeGain: GainNode;
   masterGain: GainNode;
+  dropletTimer: number | null;
+  currentOutdoor: number;
+  currentProx: number;
 } | null = null;
 
+function scheduleNextFountainDroplet(): void {
+  const nodes = courtyardAmbienceNodes;
+  if (!nodes || !hallAudioCtx || hallAudioCtx.state !== 'running') {
+    if (nodes) nodes.dropletTimer = null;
+    return;
+  }
+  const activeLevel = nodes.currentOutdoor * nodes.currentProx;
+  if (activeLevel <= 0.04) {
+    nodes.dropletTimer = null;
+    return;
+  }
+
+  const ctx = hallAudioCtx;
+  const now = ctx.currentTime;
+  const intensity = Math.max(0.15, Math.min(1, activeLevel));
+
+  // Synthesize 1-2 crisp Minnaert water-bubble droplet plinks hitting the stone basin pool!
+  // Real falling water drops create tiny air cavities that chirp smoothly UP in pitch (f0 -> 1.48*f0).
+  const dropCount = Math.random() < 0.42 ? 2 : 1;
+  for (let d = 0; d < dropCount; d++) {
+    const startT = now + d * (0.025 + Math.random() * 0.045);
+    const f0 = 760 + Math.random() * 1450;
+    const dur = 0.024 + Math.random() * 0.032;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f0, startT);
+    osc.frequency.exponentialRampToValueAtTime(f0 * (1.38 + Math.random() * 0.24), startT + dur);
+
+    const env = ctx.createGain();
+    const peak = (0.011 + Math.random() * 0.017) * intensity;
+    env.gain.setValueAtTime(0.0001, startT);
+    env.gain.linearRampToValueAtTime(peak, startT + 0.004);
+    env.gain.exponentialRampToValueAtTime(0.0001, startT + dur);
+
+    osc.connect(env);
+    if (typeof ctx.createStereoPanner === 'function') {
+      const pan = ctx.createStereoPanner();
+      pan.pan.setValueAtTime((Math.random() - 0.5) * 0.65, startT);
+      env.connect(pan);
+      pan.connect(nodes.dropletBus);
+    } else {
+      env.connect(nodes.dropletBus);
+    }
+    osc.start(startT);
+    osc.stop(startT + dur + 0.015);
+  }
+
+  // Natural organic cadence (~55..145ms between fountain basin plinks, slightly sparser when further away)
+  const delayMs = Math.round((52 + Math.random() * 92) / (0.65 + 0.55 * intensity));
+  nodes.dropletTimer = window.setTimeout(scheduleNextFountainDroplet, delayMs);
+}
+
 /**
- * Smoothly modulates subtle stereo outdoor courtyard ambience (stone fountain water trickle
- * scaled by proximity to `(0, 20m)` + gentle late-afternoon garden breeze) as Odysseus walks outside.
+ * Smoothly modulates peaceful outdoor courtyard ambience:
+ *   • Authentic tiered stone garden fountain (airy modulated high-shimmer water trickle +
+ *     live randomized Minnaert water-droplet plinks & basin bubbles — ZERO waterfall roar!)
+ *   • Whisper-soft late-afternoon Cotswold garden breeze
  */
 export function setCourtyardAmbienceLevel(
   outdoorBlend01: number,
@@ -954,6 +1013,12 @@ export function setCourtyardAmbienceLevel(
   const clampedOut = muted ? 0 : Math.max(0, Math.min(1, outdoorBlend01));
   if (clampedOut <= 0.01) {
     if (courtyardAmbienceNodes && hallAudioCtx) {
+      courtyardAmbienceNodes.currentOutdoor = 0;
+      courtyardAmbienceNodes.currentProx = 0;
+      if (courtyardAmbienceNodes.dropletTimer !== null) {
+        window.clearTimeout(courtyardAmbienceNodes.dropletTimer);
+        courtyardAmbienceNodes.dropletTimer = null;
+      }
       const now = hallAudioCtx.currentTime;
       courtyardAmbienceNodes.masterGain.gain.setTargetAtTime(0.0001, now, 0.22);
     }
@@ -970,25 +1035,49 @@ export function setCourtyardAmbienceLevel(
     source.buffer = noise;
     source.loop = true;
 
-    const fountainFilter = ctx.createBiquadFilter();
-    fountainFilter.type = 'bandpass';
-    fountainFilter.frequency.value = 1350;
-    fountainFilter.Q.value = 0.85;
+    // Airy high-band stone-basin trickle shimmer (zero low/mid waterfall static!)
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1850;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 3150;
+    bp.Q.value = 1.45;
+
+    // Gentle organic water-stream undulation LFO so the trickle breathes naturally
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.68;
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = 0.0038;
+    const lfoModGain = ctx.createGain();
+    lfoModGain.gain.value = 1.0;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(bp.frequency); // subtle 3150 Hz shimmer modulation
+
     const fountainGain = ctx.createGain();
     fountainGain.gain.value = 0.0001;
 
+    const dropletBus = ctx.createGain();
+    dropletBus.gain.value = 1.0;
+
+    // Subtle open-air breeze whisper (far quieter & warmer so it never mimics rushing water)
     const breezeFilter = ctx.createBiquadFilter();
     breezeFilter.type = 'lowpass';
-    breezeFilter.frequency.value = 420;
+    breezeFilter.frequency.value = 310;
     const breezeGain = ctx.createGain();
     breezeGain.gain.value = 0.0001;
 
     const masterGain = ctx.createGain();
     masterGain.gain.value = 0.0001;
 
-    source.connect(fountainFilter);
-    fountainFilter.connect(fountainGain);
+    source.connect(hp);
+    hp.connect(bp);
+    bp.connect(lfoModGain);
+    lfoModGain.connect(fountainGain);
     fountainGain.connect(masterGain);
+
+    dropletBus.connect(masterGain);
 
     source.connect(breezeFilter);
     breezeFilter.connect(breezeGain);
@@ -996,20 +1085,44 @@ export function setCourtyardAmbienceLevel(
 
     masterGain.connect(ctx.destination);
     source.start();
-    courtyardAmbienceNodes = { source, fountainGain, breezeGain, masterGain };
+    lfo.start();
+    courtyardAmbienceNodes = {
+      source,
+      lfo,
+      fountainGain,
+      dropletBus,
+      breezeGain,
+      masterGain,
+      dropletTimer: null,
+      currentOutdoor: 0,
+      currentProx: 0,
+    };
   }
 
   const now = ctx.currentTime;
-  const fountainProx = Math.max(0.08, Math.min(1, 1 - Math.max(0, distToFountainM - 4.5) / 26));
-  courtyardAmbienceNodes.fountainGain.gain.setTargetAtTime(0.042 * fountainProx, now, 0.18);
-  courtyardAmbienceNodes.breezeGain.gain.setTargetAtTime(0.022, now, 0.24);
+  // Tight natural courtyard fountain rolloff: crisp & lively near the stone basin, fades cleanly away!
+  const linearProx = Math.max(0, Math.min(1, 1 - Math.max(0, distToFountainM - 3.6) / 17.5));
+  const fountainProx = linearProx * linearProx;
+  courtyardAmbienceNodes.currentOutdoor = clampedOut;
+  courtyardAmbienceNodes.currentProx = fountainProx;
+  courtyardAmbienceNodes.fountainGain.gain.setTargetAtTime(0.014 * fountainProx, now, 0.18);
+  courtyardAmbienceNodes.dropletBus.gain.setTargetAtTime(0.95 * fountainProx, now, 0.15);
+  courtyardAmbienceNodes.breezeGain.gain.setTargetAtTime(0.0085, now, 0.28);
   courtyardAmbienceNodes.masterGain.gain.setTargetAtTime(clampedOut, now, 0.22);
+
+  if (clampedOut * fountainProx > 0.04 && courtyardAmbienceNodes.dropletTimer === null) {
+    scheduleNextFountainDroplet();
+  }
 }
 
 export function stopCourtyardAmbience(): void {
   if (!courtyardAmbienceNodes) return;
   try {
+    if (courtyardAmbienceNodes.dropletTimer !== null) {
+      window.clearTimeout(courtyardAmbienceNodes.dropletTimer);
+    }
     courtyardAmbienceNodes.source.stop();
+    courtyardAmbienceNodes.lfo.stop();
     courtyardAmbienceNodes.masterGain.disconnect();
   } catch {
     // Ignore

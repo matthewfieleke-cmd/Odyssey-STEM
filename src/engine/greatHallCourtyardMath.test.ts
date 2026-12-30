@@ -50,17 +50,26 @@ import {
   createCarvedNorthApseWallGeometry,
   createGreatHallOakEntranceDoorGeometries,
 } from './greatHallCathedralGeometry';
-import { createGreatHallExteriorGeometries } from './greatHallExteriorGeometry';
+import {
+  EXTERIOR_PINNACLE_PLACEMENTS,
+  createGreatHallExteriorGeometries,
+} from './greatHallExteriorGeometry';
 import { createGreatHallCourtyardStageAssembly } from './greatHallCourtyardGeometry';
 
 test('Cathedral exterior pier lines match interior HALL_PIER_Z_POSITIONS 1-to-1 and build valid 4-elevation geometry', () => {
   assert.deepEqual([...CATHEDRAL_PIER_Z_LINES], [...HALL_PIER_Z_POSITIONS]);
+  assert.equal(
+    EXTERIOR_PINNACLE_PLACEMENTS.length,
+    28,
+    'Expected all 28 canonical Gothic pinnacle crowns (14 buttress + 2 porch + 8 tower + 4 apse)'
+  );
 
   for (const lowPoly of [false, true]) {
     const ext = createGreatHallExteriorGeometries(lowPoly);
     for (const [name, geo] of [
       ['ashlarGeo', ext.ashlarGeo],
       ['trimGeo', ext.trimGeo],
+      ['pinnacleFallbackGeo', ext.pinnacleFallbackGeo],
       ['slateRoofGeo', ext.slateRoofGeo],
       ['darkIronGeo', ext.darkIronGeo],
       ['brassGeo', ext.brassGeo],
@@ -74,7 +83,11 @@ test('Cathedral exterior pier lines match interior HALL_PIER_Z_POSITIONS 1-to-1 
     const ashBb = ext.ashlarGeo.boundingBox!;
     assert.ok(ashBb.max.x >= 14.0 && ashBb.min.x <= -14.0, 'Flying buttress piers must extend to ±14m');
     assert.ok(ashBb.min.z <= -35.5 && ashBb.max.z >= 4.8, 'Exterior shell must span full Apse-to-Porch length');
-    assert.ok(ext.trimGeo.boundingBox!.max.y >= 28.0, 'Twin Stairwell Tower pinnacles must soar >= 28m');
+    assert.ok(ext.trimGeo.boundingBox!.max.y >= 25.4, 'Twin Stairwell Tower parapets must reach >= 25.4m');
+    assert.ok(
+      ext.pinnacleFallbackGeo.boundingBox!.max.y >= 28.0,
+      'Twin Stairwell Tower fallback pinnacles must soar >= 28m'
+    );
     assert.ok(ext.slateRoofGeo.boundingBox!.max.y >= 24.3, 'Pitched slate nave roof must peak >= 24.3m');
     ext.dispose();
 
@@ -199,19 +212,27 @@ test('Full 360-degree abbey perimeter walk, fountain, parterres, 6 exact-spec 0.
     assert.equal(near?.bench.id, b.id, `Approach spot for bench ${b.id} must match nearest bench`);
     const hitBench = clampToGreatHallCourtyard(b.x + 0.05, b.z + 0.05, 1);
     assert.ok(
-      Math.hypot(hitBench.x - b.x, hitBench.z - b.z) >= 0.37,
-      `Bench ${b.id} OBB must block walk-through clipping across the 0.48m seat depth`
+      Math.hypot(hitBench.x - b.x, hitBench.z - b.z) >= 0.76,
+      `Bench ${b.id} walking OBB must keep cloak & SunStaff >= 0.78m clear of oak slats`
     );
     const sit = computeBenchSitPose(b);
-    const clampedSit = clampToGreatHallCourtyard(sit.sitX, sit.sitZ, 1);
+    const clampedSitExiting = clampToGreatHallCourtyard(sit.sitX, sit.sitZ, 1, 'left', b.id);
     assert.ok(
-      Math.hypot(clampedSit.x - sit.sitX, clampedSit.z - sit.sitZ) < 0.01,
-      `Bench ${b.id} sit root (0.400m from seat center) must clear OBB with ZERO push-out snap`
+      Math.hypot(clampedSitExiting.x - sit.sitX, clampedSitExiting.z - sit.sitZ) < 0.01,
+      `Bench ${b.id} sit root (0.400m from seat center) must clear OBB with ZERO push-out snap while exiting`
     );
   }
 
-  // All 12 trees & exterior flying buttress piers deflect cleanly
+  // All 12 trees (including Oak 1.32m stone kerbs & root flares!) & exterior flying buttress piers deflect cleanly
   assert.equal(COURTYARD_TREES.length, 12);
+  for (const t of COURTYARD_TREES) {
+    const hitTree = clampToGreatHallCourtyard(t.x + 0.25, t.z + 0.25, 1);
+    const minClear = t.kind === 'oak' ? 1.84 : 1.34;
+    assert.ok(
+      Math.hypot(hitTree.x - t.x, hitTree.z - t.z) >= minClear,
+      `Tree ${t.id} (${t.kind}) must keep cloak & SunStaff >= ${minClear}m clear of trunk & stone tree-pit kerb`
+    );
+  }
   assert.ok(CATHEDRAL_EXTERIOR_OBSTACLES.length >= 18);
 
   // Outdoor camera clamp keeps camera inside outer abbey walls and outside building masonry
@@ -481,6 +502,20 @@ test('Outdoor atmosphere blend, courtyard navigation step, and headless courtyar
   assert.equal(nav.floorLevel, 'courtyard');
   assert.ok(Number.isFinite(step.camera.camX) && Number.isFinite(step.camera.camZ));
 
+  // Verify skipWalkableClamp holds OpenDoorPush root (`z = 2.78m`) steady with ZERO clamp snap or fake footsteps!
+  const doorNav = createGreatHallNavigationState();
+  doorNav.floorLevel = 'main';
+  doorNav.wizardX = -0.10;
+  doorNav.wizardZ = 2.78;
+  doorNav.targetWizardX = -0.10;
+  doorNav.targetWizardZ = 2.78;
+  doorNav.entranceDoorOpen01 = 0;
+  for (let i = 0; i < 30; i++) {
+    const dStep = stepGreatHallState(doorNav, 0.016, { skipWalkableClamp: true });
+    assert.ok(Math.abs(doorNav.wizardZ - 2.78) < 1e-4, 'skipWalkableClamp must preserve door push anchor Z');
+    assert.equal(dStep.footstepSide, null, 'Planted door-push choreography must NEVER emit clamp-snap footsteps');
+  }
+
   // Verify courtyard 3D stage assembly builds, updates, toggles fallback trees, and disposes cleanly in headless Node
   const stubMat = new THREE.MeshStandardMaterial();
   const shared = {
@@ -501,6 +536,12 @@ test('Outdoor atmosphere blend, courtyard navigation step, and headless courtyar
     assert.ok(assembly.rootGroup.children.length >= 10, 'Expected full courtyard architecture, fountain & flora meshes');
     assembly.setProceduralTreesVisible(false);
     assembly.setProceduralTreesVisible(true);
+    assembly.setProceduralHedgesVisible(false);
+    assembly.setProceduralHedgesVisible(true);
+    assembly.setProceduralFlowersVisible(false);
+    assembly.setProceduralFlowersVisible(true);
+    assembly.setProceduralIvyVisible(false);
+    assembly.setProceduralIvyVisible(true);
     assembly.update(1.5, new THREE.Vector3(0, 2, 15), false);
     assert.equal(assembly.skyDomeMesh.position.z, 15, 'Late-afternoon sky dome must track camera world position');
     assembly.dispose();
@@ -508,7 +549,7 @@ test('Outdoor atmosphere blend, courtyard navigation step, and headless courtyar
   stubMat.dispose();
 });
 
-test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird) and hero tree GLBs (OakTree, CypressTree) match exact contracts', () => {
+test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird), hero tree GLBs (OakTree, CypressTree), and courtyard sculpture GLBs match exact contracts', () => {
   const wildlifeDir = path.resolve(process.cwd(), 'public/assets/models/wildlife');
   const expected: Array<{ file: string; clips: readonly string[]; minMeshes: number }> = [
     {
@@ -569,5 +610,50 @@ test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird) and hero tree GL
     );
     const foliagePrim = gltf.meshes?.find((m) => m.name?.toLowerCase().includes('foliage'))?.primitives?.[0];
     assert.ok(foliagePrim?.attributes?.TEXCOORD_1 !== undefined, `${file} foliage must include TEXCOORD_1 (uv1) for wind`);
+  }
+
+  // Verify sculpted courtyard flora & Gothic pinnacle GLBs in `public/assets/models/courtyard`
+  const courtyardDir = path.resolve(process.cwd(), 'public/assets/models/courtyard');
+  const expectedCourtyard: Array<{
+    file: string;
+    meshNames: readonly string[];
+    requireUv1: boolean;
+  }> = [
+    { file: 'WallIvy.glb', meshNames: ['WallIvyMesh'], requireUv1: true },
+    { file: 'BoxwoodHedge.glb', meshNames: ['BoxwoodHedgeMesh'], requireUv1: true },
+    {
+      file: 'EnglishFlowers.glb',
+      meshNames: ['EnglishRoseClusterMesh', 'EnglishLavenderClusterMesh', 'FoxgloveDelphiniumClusterMesh'],
+      requireUv1: true,
+    },
+    { file: 'GothicPinnacle.glb', meshNames: ['GothicPinnacleMesh'], requireUv1: false },
+  ];
+
+  for (const spec of expectedCourtyard) {
+    const filePath = path.join(courtyardDir, spec.file);
+    assert.equal(fs.existsSync(filePath), true, `Expected ${spec.file} in public/assets/models/courtyard`);
+    const buf = fs.readFileSync(filePath);
+    assert.equal(buf.toString('ascii', 0, 4), 'glTF', `${spec.file} must have valid glTF binary header`);
+    const jsonLen = buf.readUInt32LE(12);
+    const gltf = JSON.parse(buf.toString('utf8', 20, 20 + jsonLen)) as {
+      meshes?: Array<{ name?: string; primitives?: Array<{ attributes?: Record<string, number> }> }>;
+      extensionsUsed?: string[];
+    };
+    assert.ok(
+      gltf.extensionsUsed?.includes('KHR_draco_mesh_compression'),
+      `${spec.file} must declare KHR_draco_mesh_compression`
+    );
+    const actualMeshNames = (gltf.meshes ?? []).map((m) => m.name ?? '');
+    assert.deepEqual(actualMeshNames, [...spec.meshNames], `${spec.file} mesh names must match runtime contract`);
+    for (const mesh of gltf.meshes ?? []) {
+      const attrs = mesh.primitives?.[0]?.attributes;
+      assert.ok(attrs?.POSITION !== undefined && attrs?.NORMAL !== undefined && attrs?.TEXCOORD_0 !== undefined);
+      if (spec.requireUv1) {
+        assert.ok(
+          attrs?.TEXCOORD_1 !== undefined,
+          `${spec.file} (${mesh.name}) must include TEXCOORD_1 (uv1) for independent wind shader`
+        );
+      }
+    }
   }
 });

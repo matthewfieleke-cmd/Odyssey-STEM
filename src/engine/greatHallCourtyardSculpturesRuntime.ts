@@ -1,0 +1,722 @@
+/**
+ * GPU-Instanced Museum-Grade Abbey Courtyard Flora & Gothic Stonework Runtime:
+ *   • `WallIvy.glb`        (`WallIvyMesh`, 960 5-lobed leaves draping UP & OVER the Y = 3.73m stone coping!)
+ *   • `BoxwoodHedge.glb`   (`BoxwoodHedgeMesh`, 2.00m organic hand-sheared boxwood parterre borders)
+ *   • `EnglishFlowers.glb` (`EnglishRoseCluster`, `EnglishLavenderCluster`, `FoxgloveDelphiniumCluster`)
+ *   • `GothicPinnacle.glb` (`GothicPinnacleMesh`, pierced 4-arch tabernacle + 8 crocketed ridges + spout)
+ *
+ * All 6 meshes render in just 6 GPU `InstancedMesh` draw calls on Desktop & Mobile/iPad (`!lowPoly`),
+ * while Fire TV (`lowPoly`) gracefully retains the ultra-lean procedural fallbacks with zero GLB overhead.
+ */
+
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import {
+  COURTYARD_NORTH_WALL_Z,
+  COURTYARD_PARTERRE_BEDS,
+  COURTYARD_SOUTH_WALL_Z,
+  COURTYARD_WALL_HALF_X,
+  type CourtyardParterreBedSpec,
+} from './greatHallCourtyardMath';
+import { EXTERIOR_PINNACLE_PLACEMENTS } from './greatHallExteriorGeometry';
+
+export interface GreatHallCourtyardSculpturesOptions {
+  readonly modelsBasePath: string;
+  readonly dracoDecoderPath?: string;
+  readonly lowPoly: boolean;
+  readonly isMobile: boolean;
+  readonly maxAnisotropy: number;
+  readonly onIvyReady?: () => void;
+  readonly onHedgesReady?: () => void;
+  readonly onFlowersReady?: () => void;
+  readonly onPinnaclesReady?: () => void;
+}
+
+export interface GreatHallCourtyardSculpturesRuntime {
+  readonly group: THREE.Group;
+  readonly startLoading: () => void;
+  readonly update: (timeSec: number, reducedMotion: boolean) => void;
+  readonly dispose: () => void;
+}
+
+function seededRand(seed: number): () => number {
+  let s = (seed | 0) || 1;
+  return () => {
+    s = (s * 1664525 + 1013904223) | 0;
+    return ((s >>> 0) % 100000) / 100000;
+  };
+}
+
+/** Exact gently domed garden loam mound height matching `greatHallCourtyardGeometry.ts` 1-to-1. */
+function getParterreMoundY(bed: CourtyardParterreBedSpec, x: number, z: number): number {
+  const cx = (bed.minX + bed.maxX) * 0.5;
+  const cz = (bed.minZ + bed.maxZ) * 0.5;
+  const halfW = Math.max(0.5, (bed.maxX - bed.minX) * 0.5 - 0.24);
+  const halfD = Math.max(0.5, (bed.maxZ - bed.minZ) * 0.5 - 0.24);
+  const nx = Math.min(1, Math.abs(x - cx) / halfW);
+  const nz = Math.min(1, Math.abs(z - cz) / halfD);
+  const dome = Math.cos(nx * Math.PI * 0.5) * Math.cos(nz * Math.PI * 0.5);
+  return 0.14 + Math.max(0, dome) * 0.14;
+}
+
+function configureStandardMaterial(
+  rawMat: THREE.Material | THREE.Material[],
+  opts: {
+    alphaTest: number;
+    doubleSided: boolean;
+    maxAnisotropy: number;
+    fallbackColor: number;
+    roughnessBoost?: number;
+  }
+): THREE.MeshStandardMaterial {
+  const src = Array.isArray(rawMat) ? rawMat[0] : rawMat;
+  const mat =
+    src instanceof THREE.MeshStandardMaterial
+      ? src.clone()
+      : new THREE.MeshStandardMaterial({
+          color: opts.fallbackColor,
+          roughness: 0.78,
+          metalness: 0.0,
+        });
+
+  mat.metalness = 0.0;
+  if (opts.roughnessBoost !== undefined) {
+    mat.roughness = Math.min(0.95, Math.max(0.35, mat.roughness * opts.roughnessBoost));
+  }
+  mat.transparent = false;
+  mat.alphaTest = opts.alphaTest;
+  mat.side = opts.doubleSided ? THREE.DoubleSide : THREE.FrontSide;
+
+  const aniso = Math.min(8, opts.maxAnisotropy);
+  if (mat.map) {
+    mat.map.colorSpace = THREE.SRGBColorSpace;
+    mat.map.anisotropy = aniso;
+    mat.map.needsUpdate = true;
+  }
+  if (mat.normalMap) {
+    mat.normalMap.anisotropy = aniso;
+    mat.normalMap.needsUpdate = true;
+  }
+  if (mat.roughnessMap) {
+    mat.roughnessMap.anisotropy = aniso;
+    mat.roughnessMap.needsUpdate = true;
+  }
+  // CRITICAL: `uv1` stores wind weight/phase on botanical GLBs — lock `aoMap` strictly to UV channel 0!
+  if (mat.aoMap) {
+    mat.aoMap.channel = 0;
+    mat.aoMap.anisotropy = aniso;
+    mat.aoMap.needsUpdate = true;
+  }
+  return mat;
+}
+
+/**
+ * Independent per-leaf / per-stem breeze shader driven by baked `TEXCOORD_1` (`uv1`):
+ *   • `uv1.x`: attachment-to-tip wind weight (`0` anchored -> `1` free tip)
+ *   • `uv1.y`: randomized per-leaf / per-stem phase `[0..1]` so leaves flutter independently
+ *              instead of swaying rigidly as one sheet!
+ */
+function attachIndependentPlantWindShader(
+  mat: THREE.MeshStandardMaterial,
+  windTimeUniform: { value: number },
+  primaryAmp: number,
+  flutterAmp: number,
+  cacheTag: string
+): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSculptWindTime = windTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+#ifndef USE_UV1
+attribute vec2 uv1;
+#endif
+uniform float uSculptWindTime;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          float instSeed = instanceMatrix[3][0] * 0.43 + instanceMatrix[3][2] * 0.37;
+        #else
+          float instSeed = 0.0;
+        #endif
+        float tipW = clamp(uv1.x, 0.0, 1.0);
+        float leafPhase = uv1.y * 6.2831853 + instSeed;
+        float sway = sin(uSculptWindTime * 1.55 + instSeed + uv1.y * 1.65) * 0.65
+                   + sin(uSculptWindTime * 0.72 + instSeed * 0.5) * 0.35;
+        float flutterA = sin(uSculptWindTime * 3.75 + leafPhase);
+        float flutterB = cos(uSculptWindTime * 5.15 - leafPhase * 1.37);
+        float pAmp = ${primaryAmp.toFixed(4)} * tipW;
+        float fAmp = ${flutterAmp.toFixed(4)} * tipW;
+        transformed.x += sway * pAmp + flutterA * fAmp;
+        transformed.z += cos(uSculptWindTime * 1.28 + leafPhase * 0.65) * pAmp * 0.75 + flutterB * fAmp * 0.85;
+        transformed.y += (flutterA * 0.55 - flutterB * 0.45) * fAmp * 0.45;`
+      );
+  };
+  mat.customProgramCacheKey = () => `abbey-sculpt-wind-${cacheTag}`;
+}
+
+function buildMaskedDepthMaterial(mat: THREE.MeshStandardMaterial): THREE.MeshDepthMaterial {
+  return new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking,
+    map: mat.map ?? null,
+    alphaTest: mat.alphaTest,
+  });
+}
+
+function extractFirstMesh(gltf: GLTF): THREE.Mesh | null {
+  let found: THREE.Mesh | null = null;
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((obj) => {
+    if (!found && obj instanceof THREE.Mesh) {
+      found = obj;
+    }
+  });
+  return found;
+}
+
+function extractMeshUnderNode(gltf: GLTF, nameFragment: string): THREE.Mesh | null {
+  const needle = nameFragment.toLowerCase();
+  let found: THREE.Mesh | null = null;
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((obj) => {
+    if (found) return;
+    if (obj instanceof THREE.Mesh) {
+      const parentName = obj.parent?.name ?? '';
+      if (obj.name.toLowerCase().includes(needle) || parentName.toLowerCase().includes(needle)) {
+        found = obj;
+      }
+    }
+  });
+  return found;
+}
+
+function cloneBakedGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
+  const geo = mesh.geometry.clone();
+  if (!mesh.matrixWorld.equals(new THREE.Matrix4())) {
+    geo.applyMatrix4(mesh.matrixWorld);
+  }
+  return geo;
+}
+
+/**
+ * Generates wall-bay-aligned over-the-coping `WallIvy.glb` transforms around all 4 abbey perimeter walls:
+ *   • Origin sits strictly at `Y = 3.73m` on the inner stone coping corner (`0.12m` overhang inside wall face)
+ *   • Local `+Z` points inward into the courtyard so woody branches run `0.78m` back over the stone coping!
+ *   • Cleanly avoids every `7.4m`-spaced abbey wall stone buttress pier!
+ */
+function buildWallIvyMatrices(isMobile: boolean): THREE.Matrix4[] {
+  const rand = seededRand(4157);
+  const dummy = new THREE.Object3D();
+  const out: THREE.Matrix4[] = [];
+
+  const TOP_COPING_Y = 3.73;
+  const HX_INNER = COURTYARD_WALL_HALF_X - 0.12; // 20.88m inner coping face
+  const NZ_INNER = COURTYARD_NORTH_WALL_Z + 0.12; // -46.38m
+  const SZ_INNER = COURTYARD_SOUTH_WALL_Z - 0.12; // +38.88m
+
+  // Clear bay centers between `7.4m`-spaced West/East abbey wall piers (starting at `NZ + 2.0 = -44.5m`)
+  // Bays: [-40.8, -33.4, -26.0, -18.6, -11.2, -3.8, +3.6, +11.0, +18.4, +25.8, +33.2]
+  const flankBayZs = [-40.8, -33.4, -26.0, -18.6, -11.2, -3.8, 3.6, 11.0, 18.4, 25.8, 33.2];
+  const activeFlankBays = isMobile
+    ? [3.6, 11.0, 18.4, 25.8, 33.2, -11.2, -26.0] // Hero courtyard + flank walk bays on mobile
+    : flankBayZs;
+
+  for (const bz of activeFlankBays) {
+    // West Abbey Wall (`+Z` local -> `+X` into courtyard)
+    const wJitter = (rand() - 0.5) * 1.6;
+    dummy.position.set(-HX_INNER, TOP_COPING_Y, bz + wJitter);
+    dummy.rotation.set(0, Math.PI * 0.5, 0);
+    dummy.scale.set(0.92 + rand() * 0.28, 0.86 + rand() * 0.26, 1.0);
+    dummy.updateMatrix();
+    out.push(dummy.matrix.clone());
+
+    // East Abbey Wall (`+Z` local -> `-X` into courtyard)
+    const eJitter = (rand() - 0.5) * 1.6;
+    dummy.position.set(HX_INNER, TOP_COPING_Y, bz + eJitter);
+    dummy.rotation.set(0, -Math.PI * 0.5, 0);
+    dummy.scale.set(0.92 + rand() * 0.28, 0.86 + rand() * 0.26, 1.0);
+    dummy.updateMatrix();
+    out.push(dummy.matrix.clone());
+  }
+
+  // South Courtyard Wall clear bays between gate pier (`±3.66m`), piers (`±9.5m`, `±15.8m`), and corners (`±21.0m`)
+  const southXs = isMobile ? [-12.65, -6.6, 6.6, 12.65] : [-18.5, -12.65, -6.6, 6.6, 12.65, 18.5];
+  for (const sx of southXs) {
+    dummy.position.set(sx + (rand() - 0.5) * 0.7, TOP_COPING_Y, SZ_INNER);
+    dummy.rotation.set(0, Math.PI, 0);
+    dummy.scale.set(0.90 + rand() * 0.24, 0.86 + rand() * 0.24, 1.0);
+    dummy.updateMatrix();
+    out.push(dummy.matrix.clone());
+  }
+
+  // North Apse Orchard Wall clear bays strictly between `7.5m`-spaced piers (`-15, -7.5, 0, +7.5, +15`)
+  const northXs = isMobile
+    ? [-11.25, -3.75, 3.75, 11.25]
+    : [-18.0, -11.25, -3.75, 3.75, 11.25, 18.0];
+  for (const nx of northXs) {
+    dummy.position.set(nx + (rand() - 0.5) * 0.9, TOP_COPING_Y, NZ_INNER);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(0.92 + rand() * 0.24, 0.85 + rand() * 0.25, 1.0);
+    dummy.updateMatrix();
+    out.push(dummy.matrix.clone());
+  }
+
+  return out;
+}
+
+/**
+ * Generates exact modular `BoxwoodHedge.glb` transforms framing all 4 English parterre beds
+ * (`2.00m` base length along X, `0.58m` width along Z, `0.62m` height, seamless 90° miter corners!).
+ */
+function buildBoxwoodHedgeMatrices(): THREE.Matrix4[] {
+  const dummy = new THREE.Object3D();
+  const out: THREE.Matrix4[] = [];
+  const HEDGE_BASE_LEN = 2.0;
+  const HEDGE_HALF_W = 0.29;
+  const KERB_OFFSET = 0.22 + 0.04 + HEDGE_HALF_W; // 0.55m from outer kerb edge to hedge centerline
+  const BASE_Y = 0.14; // Grounded cleanly in the mounded dark soil rim right inside the 0.24m limestone kerb
+
+  let segIdx = 0;
+  for (const bed of COURTYARD_PARTERRE_BEDS) {
+    const cx0 = bed.minX + KERB_OFFSET;
+    const cx1 = bed.maxX - KERB_OFFSET;
+    const cz0 = bed.minZ + KERB_OFFSET;
+    const cz1 = bed.maxZ - KERB_OFFSET;
+
+    // 1. North & South horizontal runs (spanning corner-to-corner including corner width `±0.29m`)
+    const runStartX = cx0 - HEDGE_HALF_W;
+    const runEndX = cx1 + HEDGE_HALF_W;
+    const totalLenX = runEndX - runStartX;
+    const countX = Math.max(2, Math.round(totalLenX / HEDGE_BASE_LEN));
+    const stepX = totalLenX / countX;
+    const scaleX = stepX / HEDGE_BASE_LEN;
+
+    for (const hz of [cz0, cz1]) {
+      for (let i = 0; i < countX; i++) {
+        const mx = runStartX + (i + 0.5) * stepX;
+        dummy.position.set(mx, BASE_Y, hz);
+        // Alternate 0 / PI flip so adjoining segments read organically varied
+        dummy.rotation.set(0, (segIdx++ % 2 === 0 ? 0 : Math.PI), 0);
+        dummy.scale.set(scaleX, 1.0, 1.0);
+        dummy.updateMatrix();
+        out.push(dummy.matrix.clone());
+      }
+    }
+
+    // 2. West & East vertical runs meeting cleanly flush against the inner faces of the North/South hedges
+    const runStartZ = cz0 + HEDGE_HALF_W;
+    const runEndZ = cz1 - HEDGE_HALF_W;
+    const totalLenZ = runEndZ - runStartZ;
+    const countZ = Math.max(2, Math.round(totalLenZ / HEDGE_BASE_LEN));
+    const stepZ = totalLenZ / countZ;
+    const scaleZ = stepZ / HEDGE_BASE_LEN;
+
+    for (const hx of [cx0, cx1]) {
+      for (let i = 0; i < countZ; i++) {
+        const mz = runStartZ + (i + 0.5) * stepZ;
+        dummy.position.set(hx, BASE_Y, mz);
+        dummy.rotation.set(0, Math.PI * 0.5 + (segIdx++ % 2 === 0 ? 0 : Math.PI), 0);
+        dummy.scale.set(scaleZ, 1.0, 1.0);
+        dummy.updateMatrix();
+        out.push(dummy.matrix.clone());
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Generates tiered English Abbey botanical flowerbed plantings for all 3 true-3D flower species:
+ *   • Tall `FoxgloveDelphiniumCluster` spires crowning the center spine of each mounded bed
+ *   • Billowing cupped `EnglishRoseCluster` shrub roses mid-bed
+ *   • Fragrant `EnglishLavenderCluster` bordering just inside the clipped boxwood hedges
+ *   • Subtle sunlit abbey wall border accents so zero 2D flower cards remain anywhere!
+ */
+function buildEnglishFlowerMatrices(isMobile: boolean): {
+  roses: THREE.Matrix4[];
+  lavender: THREE.Matrix4[];
+  foxgloves: THREE.Matrix4[];
+} {
+  const rand = seededRand(7331);
+  const dummy = new THREE.Object3D();
+  const roses: THREE.Matrix4[] = [];
+  const lavender: THREE.Matrix4[] = [];
+  const foxgloves: THREE.Matrix4[] = [];
+
+  const scaleBoost = isMobile ? 1.12 : 1.0;
+
+  const pushCluster = (
+    dest: THREE.Matrix4[],
+    x: number,
+    y: number,
+    z: number,
+    scMin: number,
+    scMax: number
+  ) => {
+    const sc = (scMin + rand() * (scMax - scMin)) * scaleBoost;
+    dummy.position.set(x, y - 0.02, z);
+    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+    dummy.scale.set(sc, sc * (0.92 + rand() * 0.16), sc);
+    dummy.updateMatrix();
+    dest.push(dummy.matrix.clone());
+  };
+
+  for (const bed of COURTYARD_PARTERRE_BEDS) {
+    const inMinX = bed.minX + 1.02;
+    const inMaxX = bed.maxX - 1.02;
+    const inMinZ = bed.minZ + 1.02;
+    const inMaxZ = bed.maxZ - 1.02;
+    const cx = (bed.minX + bed.maxX) * 0.5;
+    const cz = (bed.minZ + bed.maxZ) * 0.5;
+    const spanX = inMaxX - inMinX;
+    const spanZ = inMaxZ - inMinZ;
+
+    // 1. Central elevated spine: tall blue delphiniums & blush foxglove spires (`1.08m`)
+    const foxCols = isMobile ? 4 : 6;
+    for (let i = 0; i < foxCols; i++) {
+      const fx = inMinX + ((i + 0.5) / foxCols) * spanX + (rand() - 0.5) * 0.55;
+      const fz = cz + (rand() - 0.5) * (spanZ * 0.36);
+      pushCluster(foxgloves, fx, getParterreMoundY(bed, fx, fz), fz, 0.88, 1.16);
+    }
+
+    // 2. Lush mid-bed billows: cupped David Austin English shrub roses (two staggered rows!)
+    const roseCols = isMobile ? 4 : 6;
+    for (const rowSign of [-1, 1] as const) {
+      for (let i = 0; i < roseCols; i++) {
+        // Keep slight organic rhythm so every bed has balanced variety matching its palette
+        if (isMobile && (i + (rowSign > 0 ? 1 : 0)) % 3 === 2) continue;
+        const rx = inMinX + ((i + 0.5) / roseCols) * spanX + (rand() - 0.5) * 0.45;
+        const rz = cz + rowSign * (spanZ * 0.26) + (rand() - 0.5) * 0.42;
+        pushCluster(roses, rx, getParterreMoundY(bed, rx, rz), rz, 0.94, 1.24);
+      }
+    }
+
+    // 3. Outer fragrant lavender border framing all 4 sides right inside the clipped boxwood hedge!
+    const lavColsX = isMobile ? 4 : 6;
+    for (const edgeZ of [inMinZ + 0.22, inMaxZ - 0.22]) {
+      for (let i = 0; i < lavColsX; i++) {
+        if (isMobile && i % 2 === 1 && edgeZ === inMaxZ - 0.22) continue;
+        const lx = inMinX + ((i + 0.5) / lavColsX) * spanX + (rand() - 0.5) * 0.35;
+        const lz = edgeZ + (rand() - 0.5) * 0.22;
+        pushCluster(lavender, lx, getParterreMoundY(bed, lx, lz), lz, 0.92, 1.22);
+      }
+    }
+    const lavColsZ = isMobile ? 2 : 3;
+    for (const edgeX of [inMinX + 0.24, inMaxX - 0.24]) {
+      for (let i = 0; i < lavColsZ; i++) {
+        const lx = edgeX + (rand() - 0.5) * 0.20;
+        const lz = inMinZ + ((i + 0.5) / lavColsZ) * spanZ + (rand() - 0.5) * 0.28;
+        pushCluster(lavender, lx, getParterreMoundY(bed, lx, lz), lz, 0.90, 1.18);
+      }
+    }
+
+    // Fill center crown pockets with a pair of extra roses so beds read lush & continuous with zero bare patches
+    for (let k = 0; k < (isMobile ? 2 : 3); k++) {
+      const rx = cx + (k - 1) * (spanX * 0.28) + (rand() - 0.5) * 0.4;
+      const rz = cz + (rand() - 0.5) * 0.5;
+      pushCluster(roses, rx, getParterreMoundY(bed, rx, rz), rz, 0.96, 1.22);
+    }
+  }
+
+  // 4. Tasteful sunlit Abbey Wall border accents (replaces old 2D wall flower cards!)
+  const wallZs = isMobile ? [12.5, 27.5] : [6.5, 13.5, 26.5, 32.5];
+  for (const sgn of [-1, 1] as const) {
+    const wx = sgn * (COURTYARD_WALL_HALF_X - 0.72);
+    for (let i = 0; i < wallZs.length; i++) {
+      const wz = wallZs[i] + (rand() - 0.5) * 0.8;
+      if (i % 2 === 0) {
+        pushCluster(roses, wx, 0.02, wz, 0.88, 1.12);
+      } else {
+        pushCluster(lavender, wx, 0.02, wz, 0.90, 1.16);
+      }
+    }
+  }
+
+  return { roses, lavender, foxgloves };
+}
+
+function buildGothicPinnacleMatrices(): THREE.Matrix4[] {
+  const dummy = new THREE.Object3D();
+  const out: THREE.Matrix4[] = [];
+  for (const p of EXTERIOR_PINNACLE_PLACEMENTS) {
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, p.yawRad, 0);
+    dummy.scale.setScalar(p.scale);
+    dummy.updateMatrix();
+    out.push(dummy.matrix.clone());
+  }
+  return out;
+}
+
+function createInstancedLayer(
+  name: string,
+  geo: THREE.BufferGeometry,
+  mat: THREE.MeshStandardMaterial,
+  matrices: readonly THREE.Matrix4[],
+  castShadow: boolean,
+  receiveShadow: boolean,
+  customDepthMat?: THREE.Material
+): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
+  mesh.name = name;
+  for (let i = 0; i < matrices.length; i++) {
+    mesh.setMatrixAt(i, matrices[i]);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = receiveShadow;
+  mesh.frustumCulled = false;
+  if (customDepthMat) {
+    mesh.customDepthMaterial = customDepthMat;
+  }
+  return mesh;
+}
+
+export function createGreatHallCourtyardSculpturesRuntime(
+  opts: GreatHallCourtyardSculpturesOptions
+): GreatHallCourtyardSculpturesRuntime {
+  const group = new THREE.Group();
+  group.name = 'GreatHallCourtyardHeroSculptures';
+
+  const windTimeUniform = { value: 0 };
+  const disposables = new Set<{ dispose: () => void }>();
+  let loadStarted = false;
+  let disposed = false;
+
+  const trackMaterialTextures = (mat: THREE.MeshStandardMaterial) => {
+    for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap]) {
+      if (tex) disposables.add(tex);
+    }
+  };
+
+  const disposeGltfTemplate = (gltf: GLTF, disposeTextures = false) => {
+    const seenTex = new Set<THREE.Texture>();
+    gltf.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry?.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (disposeTextures && m instanceof THREE.MeshStandardMaterial) {
+            for (const tex of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) {
+              if (tex && !seenTex.has(tex)) {
+                seenTex.add(tex);
+                tex.dispose();
+              }
+            }
+          }
+          m?.dispose();
+        }
+      }
+    });
+  };
+
+  const startLoading = () => {
+    // Keep Fire TV (`lowPoly`) on its ultra-lean procedural fallback so VRAM & FPS stay rock-solid!
+    if (loadStarted || disposed || opts.lowPoly) return;
+    loadStarted = true;
+
+    const basePath = opts.modelsBasePath.endsWith('/') ? opts.modelsBasePath : `${opts.modelsBasePath}/`;
+    const draco = new DRACOLoader();
+    draco.setDecoderPath(opts.dracoDecoderPath ?? './draco/');
+    draco.setWorkerLimit(1);
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(draco);
+    disposables.add(draco);
+
+    const loadGlb = async (filename: string): Promise<GLTF | null> => {
+      try {
+        const res = await fetch(`${basePath}${filename}`, { cache: 'default' });
+        if (!res.ok) return null;
+        const buf = await res.arrayBuffer();
+        if (disposed) return null;
+        return await new Promise<GLTF>((resolve, reject) => {
+          loader.parse(buf, basePath, resolve, reject);
+        });
+      } catch (err) {
+        console.warn(`[courtyard-sculptures] Failed to load ${filename}:`, err);
+        return null;
+      }
+    };
+
+    const castShadows = !opts.isMobile;
+    const receiveShadows = true;
+
+    // 1. Over-the-Coping 3D English Wall Ivy (`WallIvy.glb` -> 1 InstancedMesh draw call)
+    void loadGlb('WallIvy.glb').then((gltf) => {
+      if (!gltf) return;
+      if (disposed) {
+        disposeGltfTemplate(gltf, true);
+        return;
+      }
+      const srcMesh = extractFirstMesh(gltf);
+      if (!srcMesh) {
+        disposeGltfTemplate(gltf, true);
+        return;
+      }
+      const geo = cloneBakedGeometry(srcMesh);
+      const mat = configureStandardMaterial(srcMesh.material, {
+        alphaTest: 0.45,
+        doubleSided: true,
+        maxAnisotropy: opts.maxAnisotropy,
+        fallbackColor: 0x2c4b22,
+      });
+      trackMaterialTextures(mat);
+      disposeGltfTemplate(gltf);
+      // Tiny primary sway (0.008m keeps woody stems hugging the stone coping) + lively per-leaf flutter (0.018m)!
+      attachIndependentPlantWindShader(mat, windTimeUniform, 0.008, 0.018, 'wall-ivy-v1');
+      const depthMat = buildMaskedDepthMaterial(mat);
+      const matrices = buildWallIvyMatrices(opts.isMobile);
+      const inst = createInstancedLayer('CourtyardHeroWallIvy', geo, mat, matrices, castShadows, receiveShadows, depthMat);
+      group.add(inst);
+      disposables.add(geo);
+      disposables.add(mat);
+      disposables.add(depthMat);
+      disposables.add(inst);
+      opts.onIvyReady?.();
+    });
+
+    // 2. Organic Hand-Sheared English Boxwood Parterre Hedges (`BoxwoodHedge.glb` -> 1 InstancedMesh draw call)
+    void loadGlb('BoxwoodHedge.glb').then((gltf) => {
+      if (!gltf) return;
+      if (disposed) {
+        disposeGltfTemplate(gltf, true);
+        return;
+      }
+      const srcMesh = extractFirstMesh(gltf);
+      if (!srcMesh) {
+        disposeGltfTemplate(gltf, true);
+        return;
+      }
+      const geo = cloneBakedGeometry(srcMesh);
+      const mat = configureStandardMaterial(srcMesh.material, {
+        alphaTest: 0.45,
+        doubleSided: true,
+        maxAnisotropy: opts.maxAnisotropy,
+        fallbackColor: 0x355926,
+      });
+      trackMaterialTextures(mat);
+      disposeGltfTemplate(gltf);
+      attachIndependentPlantWindShader(mat, windTimeUniform, 0.004, 0.008, 'boxwood-v1');
+      const depthMat = buildMaskedDepthMaterial(mat);
+      const matrices = buildBoxwoodHedgeMatrices();
+      const inst = createInstancedLayer('CourtyardHeroBoxwoodHedges', geo, mat, matrices, castShadows, receiveShadows, depthMat);
+      group.add(inst);
+      disposables.add(geo);
+      disposables.add(mat);
+      disposables.add(depthMat);
+      disposables.add(inst);
+      opts.onHedgesReady?.();
+    });
+
+    // 3. Three True-3D English Botanical Flower Clusters (`EnglishFlowers.glb` -> 3 OPAQUE InstancedMesh draw calls)
+    void loadGlb('EnglishFlowers.glb').then((gltf) => {
+      if (!gltf) return;
+      if (disposed) {
+        disposeGltfTemplate(gltf, true);
+        return;
+      }
+      const roseMesh = extractMeshUnderNode(gltf, 'EnglishRose');
+      const lavMesh = extractMeshUnderNode(gltf, 'EnglishLavender');
+      const foxMesh = extractMeshUnderNode(gltf, 'FoxgloveDelphinium');
+      if (!roseMesh && !lavMesh && !foxMesh) {
+        disposeGltfTemplate(gltf, true);
+        return;
+      }
+
+      const { roses, lavender, foxgloves } = buildEnglishFlowerMatrices(opts.isMobile);
+      const sampleMatSrc = (roseMesh ?? lavMesh ?? foxMesh)!.material;
+      const sharedFlowerMat = configureStandardMaterial(sampleMatSrc, {
+        alphaTest: 0,
+        doubleSided: true,
+        maxAnisotropy: opts.maxAnisotropy,
+        fallbackColor: 0x8b6eb5,
+      });
+      trackMaterialTextures(sharedFlowerMat);
+      attachIndependentPlantWindShader(sharedFlowerMat, windTimeUniform, 0.026, 0.013, 'english-flowers-v1');
+      disposables.add(sharedFlowerMat);
+
+      let mountedAny = false;
+      if (roseMesh && roses.length > 0) {
+        const geo = cloneBakedGeometry(roseMesh);
+        const inst = createInstancedLayer('CourtyardHeroEnglishRoses', geo, sharedFlowerMat, roses, castShadows, receiveShadows);
+        group.add(inst);
+        disposables.add(geo);
+        disposables.add(inst);
+        mountedAny = true;
+      }
+      if (lavMesh && lavender.length > 0) {
+        const geo = cloneBakedGeometry(lavMesh);
+        const inst = createInstancedLayer('CourtyardHeroEnglishLavender', geo, sharedFlowerMat, lavender, castShadows, receiveShadows);
+        group.add(inst);
+        disposables.add(geo);
+        disposables.add(inst);
+        mountedAny = true;
+      }
+      if (foxMesh && foxgloves.length > 0) {
+        const geo = cloneBakedGeometry(foxMesh);
+        const inst = createInstancedLayer('CourtyardHeroFoxgloveDelphinium', geo, sharedFlowerMat, foxgloves, castShadows, receiveShadows);
+        group.add(inst);
+        disposables.add(geo);
+        disposables.add(inst);
+        mountedAny = true;
+      }
+      disposeGltfTemplate(gltf);
+      if (mountedAny) {
+        opts.onFlowersReady?.();
+      }
+    });
+
+    // 4. Carved High-Gothic Crocketed Tabernacle Pinnacles (`GothicPinnacle.glb` -> 1 OPAQUE InstancedMesh draw call)
+    void loadGlb('GothicPinnacle.glb').then((gltf) => {
+      if (!gltf) return;
+      if (disposed) {
+        disposeGltfTemplate(gltf, true);
+        return;
+      }
+      const srcMesh = extractFirstMesh(gltf);
+      if (!srcMesh) {
+        disposeGltfTemplate(gltf, true);
+        return;
+      }
+      const geo = cloneBakedGeometry(srcMesh);
+      const mat = configureStandardMaterial(srcMesh.material, {
+        alphaTest: 0,
+        doubleSided: false,
+        maxAnisotropy: opts.maxAnisotropy,
+        fallbackColor: 0xc1b094,
+      });
+      trackMaterialTextures(mat);
+      disposeGltfTemplate(gltf);
+      const matrices = buildGothicPinnacleMatrices();
+      const inst = createInstancedLayer('CathedralHeroGothicPinnacles', geo, mat, matrices, castShadows, receiveShadows);
+      group.add(inst);
+      disposables.add(geo);
+      disposables.add(mat);
+      disposables.add(inst);
+      opts.onPinnaclesReady?.();
+    });
+  };
+
+  return {
+    group,
+    startLoading,
+    update: (timeSec: number, reducedMotion: boolean) => {
+      windTimeUniform.value = reducedMotion ? 0 : timeSec;
+    },
+    dispose: () => {
+      disposed = true;
+      for (const d of disposables) {
+        try {
+          d.dispose();
+        } catch {
+          // ignore
+        }
+      }
+      disposables.clear();
+    },
+  };
+}

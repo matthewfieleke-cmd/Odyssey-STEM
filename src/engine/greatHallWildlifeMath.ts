@@ -379,13 +379,13 @@ export function stepPeacockState(
     nx = clampNum(nx, -4.4, 4.4);
     nz = clampNum(nz, -9.8, doorOpen ? 3.45 : 2.15);
   } else {
-    // Outside in the sunlit Courtyard: gently curve around the Central Stone Fountain (`r = 4.35m` clearance)
+    // Outside in the sunlit Courtyard: gently curve around the Central Stone Fountain (`r = 4.70m` clearance)
     const fx = nx - COURTYARD_FOUNTAIN.x;
     const fz = nz - COURTYARD_FOUNTAIN.z;
     const fd = Math.hypot(fx, fz);
-    if (fd < 4.35 && fd > 1e-4) {
-      nx = COURTYARD_FOUNTAIN.x + (fx / fd) * 4.35;
-      nz = COURTYARD_FOUNTAIN.z + (fz / fd) * 4.35;
+    if (fd < 4.70 && fd > 1e-4) {
+      nx = COURTYARD_FOUNTAIN.x + (fx / fd) * 4.70;
+      nz = COURTYARD_FOUNTAIN.z + (fz / fd) * 4.70;
     }
     nx = clampNum(nx, -(COURTYARD_WALL_HALF_X - 2.0), COURTYARD_WALL_HALF_X - 2.0);
     nz = clampNum(nz, doorOpen ? 3.45 : 5.65, COURTYARD_SOUTH_WALL_Z - 2.2);

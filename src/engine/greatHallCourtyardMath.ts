@@ -70,8 +70,8 @@ export const COURTYARD_FOUNTAIN = {
   basinRimY: 0.72,
   waterSurfaceY: 0.56,
   totalHeightM: 3.45,
-  /** Walkable collision radius (`outerStepRadiusM + 0.55m` cloak/staff clearance). */
-  collisionRadiusM: 4.20,
+  /** Walkable collision radius (`outerStepRadiusM + 0.80m` full hat/cloak/staff clearance). */
+  collisionRadiusM: 4.45,
 } as const;
 
 // ── 4. Four-Quadrant Botanical Parterre Beds (Walkable Paths Run Between & Around All Four) ──
@@ -170,20 +170,21 @@ export interface CourtyardTreeSpec {
 
 export const COURTYARD_TREES: readonly CourtyardTreeSpec[] = [
   // Broad golden-lit gnarled Courtyard Oaks framing the four outer corners of the South Courtyard
-  { id: 'oak-sw', x: -17.6, z: 34.8, kind: 'oak', heightM: 9.2, crownRadiusM: 4.3, trunkCollisionRadiusM: 1.05, seed: 11 },
-  { id: 'oak-se', x: 17.6, z: 34.8, kind: 'oak', heightM: 9.6, crownRadiusM: 4.5, trunkCollisionRadiusM: 1.05, seed: 23 },
-  { id: 'oak-nw', x: -18.2, z: 8.0, kind: 'oak', heightM: 8.6, crownRadiusM: 3.9, trunkCollisionRadiusM: 1.00, seed: 37 },
-  { id: 'oak-ne', x: 18.2, z: 8.0, kind: 'oak', heightM: 8.8, crownRadiusM: 4.0, trunkCollisionRadiusM: 1.00, seed: 43 },
+  // (`trunkCollisionRadiusM = 1.88m` clears the 1.32m stone kerb & flared root buttress + Odysseus's cloak/SunStaff!)
+  { id: 'oak-sw', x: -17.6, z: 34.8, kind: 'oak', heightM: 9.2, crownRadiusM: 4.3, trunkCollisionRadiusM: 1.88, seed: 11 },
+  { id: 'oak-se', x: 17.6, z: 34.8, kind: 'oak', heightM: 9.6, crownRadiusM: 4.5, trunkCollisionRadiusM: 1.88, seed: 23 },
+  { id: 'oak-nw', x: -18.2, z: 8.0, kind: 'oak', heightM: 8.6, crownRadiusM: 3.9, trunkCollisionRadiusM: 1.86, seed: 37 },
+  { id: 'oak-ne', x: 18.2, z: 8.0, kind: 'oak', heightM: 8.8, crownRadiusM: 4.0, trunkCollisionRadiusM: 1.86, seed: 43 },
   // Slender Tuscan Cypress pairs accenting the South Vista Gate & East/West Cloister entries
-  { id: 'cyp-gate-w', x: -5.4, z: 36.8, kind: 'cypress', heightM: 8.4, crownRadiusM: 1.25, trunkCollisionRadiusM: 0.82, seed: 59 },
-  { id: 'cyp-gate-e', x: 5.4, z: 36.8, kind: 'cypress', heightM: 8.6, crownRadiusM: 1.25, trunkCollisionRadiusM: 0.82, seed: 67 },
-  { id: 'cyp-mid-w', x: -18.8, z: 20.0, kind: 'cypress', heightM: 7.8, crownRadiusM: 1.15, trunkCollisionRadiusM: 0.78, seed: 73 },
-  { id: 'cyp-mid-e', x: 18.8, z: 20.0, kind: 'cypress', heightM: 7.9, crownRadiusM: 1.15, trunkCollisionRadiusM: 0.78, seed: 79 },
+  { id: 'cyp-gate-w', x: -5.4, z: 36.8, kind: 'cypress', heightM: 8.4, crownRadiusM: 1.25, trunkCollisionRadiusM: 1.38, seed: 59 },
+  { id: 'cyp-gate-e', x: 5.4, z: 36.8, kind: 'cypress', heightM: 8.6, crownRadiusM: 1.25, trunkCollisionRadiusM: 1.38, seed: 67 },
+  { id: 'cyp-mid-w', x: -18.8, z: 20.0, kind: 'cypress', heightM: 7.8, crownRadiusM: 1.15, trunkCollisionRadiusM: 1.35, seed: 73 },
+  { id: 'cyp-mid-e', x: 18.8, z: 20.0, kind: 'cypress', heightM: 7.9, crownRadiusM: 1.15, trunkCollisionRadiusM: 1.35, seed: 79 },
   // Flanking North Apse Orchard trees framing the glowing Tri-Lancet Stained-Glass Apse from behind
-  { id: 'oak-apse-w', x: -14.8, z: -40.2, kind: 'oak', heightM: 8.8, crownRadiusM: 4.1, trunkCollisionRadiusM: 1.00, seed: 89 },
-  { id: 'oak-apse-e', x: 14.8, z: -40.2, kind: 'oak', heightM: 8.9, crownRadiusM: 4.2, trunkCollisionRadiusM: 1.00, seed: 97 },
-  { id: 'cyp-flank-w', x: -19.2, z: -18.0, kind: 'cypress', heightM: 8.0, crownRadiusM: 1.18, trunkCollisionRadiusM: 0.78, seed: 103 },
-  { id: 'cyp-flank-e', x: 19.2, z: -18.0, kind: 'cypress', heightM: 8.1, crownRadiusM: 1.18, trunkCollisionRadiusM: 0.78, seed: 109 },
+  { id: 'oak-apse-w', x: -14.8, z: -40.2, kind: 'oak', heightM: 8.8, crownRadiusM: 4.1, trunkCollisionRadiusM: 1.86, seed: 89 },
+  { id: 'oak-apse-e', x: 14.8, z: -40.2, kind: 'oak', heightM: 8.9, crownRadiusM: 4.2, trunkCollisionRadiusM: 1.86, seed: 97 },
+  { id: 'cyp-flank-w', x: -19.2, z: -18.0, kind: 'cypress', heightM: 8.0, crownRadiusM: 1.18, trunkCollisionRadiusM: 1.35, seed: 103 },
+  { id: 'cyp-flank-e', x: 19.2, z: -18.0, kind: 'cypress', heightM: 8.1, crownRadiusM: 1.18, trunkCollisionRadiusM: 1.35, seed: 109 },
 ] as const;
 
 // ── 7. Exterior Flying Buttress, South Tower Buttress & Porch Pier Colliders ─────────────────
@@ -542,7 +543,8 @@ export function clampToGreatHallCourtyard(
   x: number,
   z: number,
   doorOpen01: number,
-  activeLeaf: EntranceDoorLeafSide = 'left'
+  activeLeaf: EntranceDoorLeafSide = 'left',
+  ignoreBenchId: string | null = null
 ): { x: number; z: number; enteredInteriorHall: boolean } {
   const doorPassable = doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01;
   const passBounds = getEntranceDoorPassBoundsX(activeLeaf);
@@ -602,7 +604,7 @@ export function clampToGreatHallCourtyard(
     cz = p.z;
   }
 
-  // 3. Deflect around the Central Carved Stone Fountain (`x = 0, z = +20.0m, r = 4.20m`)
+  // 3. Deflect around the Central Carved Stone Fountain (`x = 0, z = +20.0m, r = 4.45m`)
   const fnt = deflectFromCircle(
     cx,
     cz,
@@ -628,9 +630,9 @@ export function clampToGreatHallCourtyard(
     cz = p.z;
   }
 
-  // 5. Deflect around all 6 Carved Limestone & Weathered Oak Garden Benches using an exact local-space OBB
-  //    (`halfW = 1.34m` across the 2.16m width, `halfD = 0.38m` across the 0.48m depth) so Odysseus can walk
-  //    right up to the exact `0.400m` sit/stand anchor in front of the slats with ZERO push-out snap!
+  // 5. Deflect around all 6 Carved Limestone & Weathered Oak Garden Benches using an exact local-space OBB:
+  //    Full robe & SunStaff clearance (`halfW = 1.62m`, `halfD = 0.78m`) while walking freely, relaxing
+  //    strictly on `ignoreBenchId` to `0.38m` while Odysseus smoothly walks away right after StandUp!
   for (let i = 0; i < COURTYARD_BENCHES.length; i++) {
     const b = COURTYARD_BENCHES[i];
     const fwdX = -Math.sin(b.facingYawRad);
@@ -641,8 +643,9 @@ export function clampToGreatHallCourtyard(
     const relZ = cz - b.z;
     const localR = relX * rightX + relZ * rightZ;
     const localF = relX * fwdX + relZ * fwdZ;
-    const halfW = 1.34;
-    const halfD = 0.38;
+    const exitingThisBench = ignoreBenchId !== null && b.id === ignoreBenchId;
+    const halfW = exitingThisBench ? 1.34 : 1.62;
+    const halfD = exitingThisBench ? 0.38 : 0.78;
     if (Math.abs(localR) < halfW && Math.abs(localF) < halfD) {
       const penR = halfW - Math.abs(localR);
       const penF = halfD - Math.abs(localF);
@@ -666,9 +669,33 @@ export function clampToGreatHallCourtyard(
     cz = p.z;
   }
 
-  // Final abbey wall clamp so no obstacle slide pushes Odysseus through the outer boundary walls
+  // Final abbey wall clamp + exact tree-vs-wall chord slide so walking into the narrow gap between
+  // an outer Oak/Cypress and the Abbey boundary wall NEVER squeezes Odysseus back into the trunk!
   cx = clampNum(cx, -COURTYARD_WALK_MAX_ABS_X, COURTYARD_WALK_MAX_ABS_X);
   cz = clampNum(cz, COURTYARD_WALK_MIN_Z, COURTYARD_WALK_MAX_Z);
+  for (let i = 0; i < COURTYARD_TREES.length; i++) {
+    const t = COURTYARD_TREES[i];
+    const dx = cx - t.x;
+    const dz = cz - t.z;
+    const d = Math.hypot(dx, dz);
+    if (d < t.trunkCollisionRadiusM) {
+      const r = t.trunkCollisionRadiusM + 0.01;
+      if (Math.abs(cx) >= COURTYARD_WALK_MAX_ABS_X - 0.02 && Math.abs(dx) < r) {
+        const dzNeed = Math.sqrt(Math.max(0, r * r - dx * dx));
+        cz = clampNum(t.z + (dz >= 0 ? 1 : -1) * dzNeed, COURTYARD_WALK_MIN_Z, COURTYARD_WALK_MAX_Z);
+      } else if (
+        (cz >= COURTYARD_WALK_MAX_Z - 0.02 || cz <= COURTYARD_WALK_MIN_Z + 0.02) &&
+        Math.abs(dz) < r
+      ) {
+        const dxNeed = Math.sqrt(Math.max(0, r * r - dz * dz));
+        cx = clampNum(t.x + (dx >= 0 ? 1 : -1) * dxNeed, -COURTYARD_WALK_MAX_ABS_X, COURTYARD_WALK_MAX_ABS_X);
+      } else {
+        const p = deflectFromCircle(cx, cz, t.x, t.z, r);
+        cx = clampNum(p.x, -COURTYARD_WALK_MAX_ABS_X, COURTYARD_WALK_MAX_ABS_X);
+        cz = clampNum(p.z, COURTYARD_WALK_MIN_Z, COURTYARD_WALK_MAX_Z);
+      }
+    }
+  }
 
   return { x: cx, z: cz, enteredInteriorHall: false };
 }

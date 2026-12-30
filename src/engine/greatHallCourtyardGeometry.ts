@@ -51,6 +51,9 @@ export interface GreatHallCourtyardStageAssembly {
   rootGroup: THREE.Group;
   skyDomeMesh: THREE.Mesh;
   setProceduralTreesVisible: (visible: boolean) => void;
+  setProceduralHedgesVisible: (visible: boolean) => void;
+  setProceduralFlowersVisible: (visible: boolean) => void;
+  setProceduralIvyVisible: (visible: boolean) => void;
   update: (timeSec: number, cameraWorldPos: THREE.Vector3, reducedMotion: boolean) => void;
   dispose: () => void;
 }
@@ -154,22 +157,22 @@ function createEnglishMeadowLawnTexture(size = 512, maxAnisotropy = 8): THREE.Ca
   const { canvas, ctx } = c;
   const rand = seededRand(7109);
 
-  // Rich sunlit English abbey turf undertone (deep earthy olive-emerald, never flat or neon)
-  ctx.fillStyle = '#364b29';
+  // Lush sunlit Cotswold abbey lawn base (warm natural meadow green, matching 3D blade roots!)
+  ctx.fillStyle = '#435e2d';
   ctx.fillRect(0, 0, size, size);
 
-  // Organic dappled turf & warm afternoon sun patches (wrapped cleanly across edges)
-  for (let i = 0; i < 280; i++) {
+  // Broad organic sunlit-vs-shaded meadow color sweeps (wrapped seamlessly across tile edges)
+  for (let i = 0; i < 240; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const rad = 12 + rand() * 40;
+    const rad = 16 + rand() * 48;
     const tone = rand();
     const fill =
-      tone < 0.38
-        ? 'rgba(92, 112, 48, 0.22)'
-        : tone < 0.72
-          ? 'rgba(34, 52, 26, 0.26)'
-          : 'rgba(66, 78, 38, 0.20)';
+      tone < 0.42
+        ? 'rgba(116, 142, 62, 0.22)'
+        : tone < 0.76
+          ? 'rgba(46, 72, 32, 0.22)'
+          : 'rgba(84, 114, 48, 0.20)';
     ctx.fillStyle = fill;
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
@@ -181,42 +184,44 @@ function createEnglishMeadowLawnTexture(size = 512, maxAnisotropy = 8): THREE.Ca
     }
   }
 
-  // Dense multi-layered crisp grass blades, sunlit golden-olive tips & shaded soil crevices
-  const bladeCount = size >= 512 ? 6400 : 2800;
+  // Dense multi-layered crisp fine curved meadow grass blades (sunlit tips + deep root crevices)
+  const bladeCount = size >= 512 ? 9500 : 3800;
   for (let i = 0; i < bladeCount; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const len = 5 + rand() * 14;
-    const ang = (rand() - 0.5) * 1.7 - Math.PI * 0.5;
-    const g = 72 + Math.floor(rand() * 62);
-    const warm = rand() > 0.74 ? 18 : 0;
-    const r = Math.min(200, Math.floor(g * (0.62 + rand() * 0.24)) + warm);
-    const b = Math.floor(g * (0.33 + rand() * 0.12));
-    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.76)`;
-    ctx.lineWidth = 1.0 + rand() * 0.7;
+    const len = 5 + rand() * 13;
+    const ang = (rand() - 0.5) * 2.2 - Math.PI * 0.5;
+    const g = 88 + Math.floor(rand() * 72);
+    const warm = rand() > 0.68 ? 22 : 0;
+    const r = Math.min(212, Math.floor(g * (0.64 + rand() * 0.22)) + warm);
+    const b = Math.floor(g * (0.31 + rand() * 0.11));
+    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.74)`;
+    ctx.lineWidth = 0.85 + rand() * 0.65;
+    const cx = x + Math.cos(ang + 0.25) * (len * 0.55);
+    const cy = y + Math.sin(ang + 0.25) * (len * 0.55);
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    ctx.quadraticCurveTo(cx, cy, x + Math.cos(ang) * len, y + Math.sin(ang) * len);
     ctx.stroke();
   }
 
-  // Delicate tiny clover clusters & subtle tiny cream-white meadow daisies scattered naturally
-  const cloverCount = size >= 512 ? 120 : 48;
+  // Subtle fine clover leaves & rare tiny white English lawn daisies
+  const cloverCount = size >= 512 ? 95 : 40;
   for (let i = 0; i < cloverCount; i++) {
     const cx = rand() * size;
     const cy = rand() * size;
-    if (rand() > 0.22) {
-      ctx.fillStyle = 'rgba(62, 92, 42, 0.52)';
+    if (rand() > 0.18) {
+      ctx.fillStyle = 'rgba(78, 114, 48, 0.44)';
       for (let l = 0; l < 3; l++) {
         const a = (l / 3) * Math.PI * 2 + rand();
         ctx.beginPath();
-        ctx.arc(cx + Math.cos(a) * 2.5, cy + Math.sin(a) * 2.5, 2.2, 0, Math.PI * 2);
+        ctx.arc(cx + Math.cos(a) * 2.0, cy + Math.sin(a) * 2.0, 1.8, 0, Math.PI * 2);
         ctx.fill();
       }
     } else {
-      ctx.fillStyle = 'rgba(242, 236, 208, 0.48)';
+      ctx.fillStyle = 'rgba(246, 240, 214, 0.54)';
       ctx.beginPath();
-      ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 1.5, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -375,23 +380,28 @@ function createCourtyardFlagstoneTextures(
   const { canvas: roughCanvas, ctx: rCtx } = cRough;
   const rand = seededRand(6427);
 
-  // 1. Dark weathered earth/moss mortar bed underneath all flagstones
-  mCtx.fillStyle = '#3d362b';
+  // 1. Weathered sandy-limestone mortar bed (softer historic abbey grout, never harsh black gaps!)
+  mCtx.fillStyle = '#6c6352';
   mCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = '#222222'; // deeply recessed mortar grooves
+  bCtx.fillStyle = '#424242'; // gently recessed mortar joints
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#f2f2f2'; // matte earthy mortar joints
+  rCtx.fillStyle = '#ededed'; // matte sandy-earth mortar joints
   rCtx.fillRect(0, 0, size, size);
 
-  // Subtle organic mortar grain & moss smudges inside joints
-  for (let i = 0; i < 420; i++) {
+  // Fine sandy mortar aggregate grain + subtle mossy crevice variation right inside the grout
+  const groutGrains = size >= 512 ? 1200 : 480;
+  for (let i = 0; i < groutGrains; i++) {
     const mx = rand() * size;
     const my = rand() * size;
-    const mr = 2 + rand() * 7;
-    mCtx.fillStyle = rand() > 0.45 ? 'rgba(64, 78, 42, 0.36)' : 'rgba(34, 28, 22, 0.42)';
-    mCtx.beginPath();
-    mCtx.arc(mx, my, mr, 0, Math.PI * 2);
-    mCtx.fill();
+    const mr = 0.7 + rand() * 1.6;
+    const pick = rand();
+    mCtx.fillStyle =
+      pick < 0.34
+        ? 'rgba(72, 92, 44, 0.42)'
+        : pick < 0.68
+          ? 'rgba(54, 48, 38, 0.36)'
+          : 'rgba(138, 126, 106, 0.34)';
+    mCtx.fillRect(mx, my, mr, mr);
   }
 
   // 2. Irregular historic abbey limestone courses (varied row heights & varied slab widths wrapping cleanly!)
@@ -408,15 +418,15 @@ function createCourtyardFlagstoneTextures(
 
   // Six authentic aged Cotswold / Yorkstone abbey flagstone stone tones (never uniform!)
   const stonePalette: Array<[number, number, number]> = [
-    [186, 166, 132], // Warm Cotswold honey limestone
-    [172, 148, 114], // Sun-baked amber-ochre ashlar
-    [152, 144, 128], // Weathered abbey cool taupe-grey
-    [198, 184, 154], // Pale Bath limestone cream
-    [164, 138, 108], // Warm weathered russet sandstone
-    [154, 150, 126], // Lichen-washed sage limestone
+    [188, 170, 138], // Warm Cotswold honey limestone
+    [176, 156, 124], // Sun-baked amber-ochre ashlar
+    [158, 150, 136], // Weathered abbey cool taupe-grey
+    [198, 186, 158], // Pale Bath limestone cream
+    [168, 146, 118], // Warm weathered russet sandstone
+    [162, 158, 138], // Soft weathered sage-buff limestone
   ];
 
-  const joint = Math.max(3.0, size * 0.0115);
+  const joint = Math.max(2.0, size * 0.0072);
 
   const traceChippedSlabPath = (
     ctx: CanvasRenderingContext2D,
@@ -468,141 +478,132 @@ function createCourtyardFlagstoneTextures(
       const sRand = seededRand((r + 1) * 919 + Math.round(wrappedX * 0.5) * 37 + colIdx * 131);
 
       const baseCol = stonePalette[Math.floor(sRand() * stonePalette.length)];
-      const lumShift = Math.floor((sRand() - 0.5) * 24);
-      const sr = Math.min(226, Math.max(108, baseCol[0] + lumShift));
-      const sg = Math.min(216, Math.max(100, baseCol[1] + lumShift));
-      const sb = Math.min(192, Math.max(82, baseCol[2] + lumShift));
+      const lumShift = Math.floor((sRand() - 0.5) * 22);
+      const sr = Math.min(224, Math.max(118, baseCol[0] + lumShift));
+      const sg = Math.min(216, Math.max(110, baseCol[1] + lumShift));
+      const sb = Math.min(194, Math.max(92, baseCol[2] + lumShift));
 
       const corners = [
-        2.5 + sRand() * 4.5,
-        2.5 + sRand() * 4.5,
-        2.5 + sRand() * 4.5,
-        2.5 + sRand() * 4.5,
+        1.8 + sRand() * 3.0,
+        1.8 + sRand() * 3.0,
+        1.8 + sRand() * 3.0,
+        1.8 + sRand() * 3.0,
       ];
-      const edgeJitter = Array.from({ length: 12 }, () => (sRand() - 0.5) * 2.2);
+      const edgeJitter = Array.from({ length: 12 }, () => (sRand() - 0.5) * 1.4);
 
-      // A. Albedo stone face + hand-dressed bevels + mineral clouding + hairline cracks + moss
+      // A. Albedo stone face + gentle natural limestone bedding gradient + micro mineral grain (ZERO fake lines/circles!)
       mCtx.save();
       traceChippedSlabPath(mCtx, sx, sy, sw, sh, corners, edgeJitter);
-      mCtx.fillStyle = `rgb(${sr}, ${sg}, ${sb})`;
+      const gradAng = sRand() * Math.PI;
+      const gx = Math.cos(gradAng) * sw * 0.5;
+      const gy = Math.sin(gradAng) * sh * 0.5;
+      const stoneGrad = mCtx.createLinearGradient(
+        sx + sw * 0.5 - gx,
+        sy + sh * 0.5 - gy,
+        sx + sw * 0.5 + gx,
+        sy + sh * 0.5 + gy
+      );
+      stoneGrad.addColorStop(0, `rgb(${Math.min(232, sr + 8)}, ${Math.min(224, sg + 7)}, ${Math.min(204, sb + 5)})`);
+      stoneGrad.addColorStop(0.52, `rgb(${sr}, ${sg}, ${sb})`);
+      stoneGrad.addColorStop(1, `rgb(${Math.max(96, sr - 10)}, ${Math.max(88, sg - 9)}, ${Math.max(74, sb - 8)})`);
+      mCtx.fillStyle = stoneGrad;
       mCtx.fill();
       mCtx.clip();
 
-      // Organic weathered mineral clouds inside each stone (warm ochre & pale chalky limestone)
-      for (let w = 0; w < 6; w++) {
-        const wx = sx + sRand() * sw;
-        const wy = sy + sRand() * sh;
-        const wr = Math.max(sw, sh) * (0.22 + sRand() * 0.34);
-        const warmWash = sRand() > 0.5;
-        mCtx.fillStyle = warmWash ? 'rgba(126, 98, 62, 0.14)' : 'rgba(242, 232, 206, 0.14)';
-        mCtx.beginPath();
-        mCtx.ellipse(wx, wy, wr, wr * (0.55 + sRand() * 0.4), sRand() * Math.PI, 0, Math.PI * 2);
-        mCtx.fill();
+      // Subtle natural sedimentary bedding bands across the quarried slab face
+      for (let b = 0; b < 4; b++) {
+        const by = sy + sRand() * sh;
+        const bh = 3 + sRand() * 9;
+        mCtx.fillStyle = sRand() > 0.5 ? 'rgba(132, 114, 86, 0.06)' : 'rgba(244, 236, 214, 0.07)';
+        mCtx.fillRect(sx - 2, by, sw + 4, bh);
       }
 
-      // Fine hand-tooled stone pitting & mineral speckles
-      const pits = size >= 512 ? 48 : 20;
-      for (let p = 0; p < pits; p++) {
+      // Authentic fine hand-tooled sandstone micro-speckles (`0.6–1.6px` — natural grain, zero large polka dots!)
+      const grains = size >= 512 ? 95 : 36;
+      for (let p = 0; p < grains; p++) {
         const px = sx + sRand() * sw;
         const py = sy + sRand() * sh;
-        const pr = 0.8 + sRand() * 2.6;
-        mCtx.fillStyle = sRand() > 0.52 ? 'rgba(68, 56, 42, 0.17)' : 'rgba(248, 240, 218, 0.16)';
-        mCtx.beginPath();
-        mCtx.arc(px, py, pr, 0, Math.PI * 2);
-        mCtx.fill();
+        const pw = 0.7 + sRand() * 1.4;
+        const ph = 0.7 + sRand() * 1.3;
+        mCtx.fillStyle = sRand() > 0.52 ? 'rgba(78, 66, 52, 0.14)' : 'rgba(250, 244, 226, 0.15)';
+        mCtx.fillRect(px, py, pw, ph);
       }
 
-      // Occasional subtle centuries-old hairline fissure across ~38% of abbey slabs
-      let crackPts: Array<[number, number]> | null = null;
-      if (sRand() > 0.62) {
-        const xStart = sx + sw * (0.15 + sRand() * 0.7);
-        const yStart = sy + (sRand() > 0.5 ? 0 : sh);
-        const xMid = sx + sw * (0.25 + sRand() * 0.5);
-        const yMid = sy + sh * (0.3 + sRand() * 0.4);
-        const xEnd = xMid + (sRand() - 0.5) * sw * 0.45;
-        const yEnd = yMid + (yStart === sy ? sh * 0.35 : -sh * 0.35);
-        crackPts = [
-          [xStart, yStart],
-          [xMid, yMid],
-          [xEnd, yEnd],
-        ];
-        mCtx.strokeStyle = 'rgba(54, 45, 34, 0.42)';
-        mCtx.lineWidth = 1.1;
-        mCtx.beginPath();
-        mCtx.moveTo(xStart, yStart);
-        mCtx.lineTo(xMid, yMid);
-        mCtx.lineTo(xEnd, yEnd);
-        mCtx.stroke();
-      }
-
-      // Soft warm edge wear bevel & dark crevice AO hugging the chipped stone rim
-      mCtx.strokeStyle = 'rgba(42, 34, 24, 0.34)';
-      mCtx.lineWidth = 4.2;
+      // Subtle warm chamfered edge wear & gentle crevice AO hugging the stone perimeter
+      mCtx.strokeStyle = 'rgba(54, 46, 36, 0.22)';
+      mCtx.lineWidth = 2.6;
       traceChippedSlabPath(mCtx, sx, sy, sw, sh, corners, edgeJitter);
       mCtx.stroke();
 
-      mCtx.strokeStyle = 'rgba(252, 244, 224, 0.22)';
-      mCtx.lineWidth = 2.0;
+      mCtx.strokeStyle = 'rgba(252, 246, 228, 0.20)';
+      mCtx.lineWidth = 1.5;
       mCtx.beginPath();
       mCtx.moveTo(sx + corners[3], sy + sh - corners[3]);
-      mCtx.lineTo(sx + 2, sy + corners[0]);
-      mCtx.lineTo(sx + sw - corners[1], sy + 2);
+      mCtx.lineTo(sx + 1.5, sy + corners[0]);
+      mCtx.lineTo(sx + sw - corners[1], sy + 1.5);
       mCtx.stroke();
-
-      // Soft creeping moss & weathered lichen tucked into shaded slab corners
-      if (sRand() > 0.48) {
-        const mx = sRand() > 0.5 ? sx + 4 : sx + sw - 4;
-        const my = sRand() > 0.5 ? sy + 4 : sy + sh - 4;
-        mCtx.fillStyle = 'rgba(74, 92, 46, 0.36)';
-        for (let m = 0; m < 4; m++) {
-          mCtx.beginPath();
-          mCtx.arc(mx + (sRand() - 0.5) * 14, my + (sRand() - 0.5) * 12, 3 + sRand() * 6, 0, Math.PI * 2);
-          mCtx.fill();
-        }
-      }
       mCtx.restore();
 
-      // B. Synced Bump Map (raised slab face + per-stone height variance + bevel + etched hairline cracks!)
-      const slabHeight = 172 + Math.floor(sRand() * 48);
+      // Delicate organic fine-stippled creeping moss wisps nestled STRICTLY inside mortar crevices!
+      if (sRand() > 0.44) {
+        const alongHorizontal = sRand() > 0.45;
+        const segLen = (alongHorizontal ? sw : sh) * (0.24 + sRand() * 0.42);
+        const startOffset = (alongHorizontal ? sw : sh) * (0.08 + sRand() * 0.45);
+        const edgeSide = sRand() > 0.5 ? 0 : 1;
+        const mossDots = size >= 512 ? 34 : 16;
+        for (let m = 0; m < mossDots; m++) {
+          const t = m / mossDots + (sRand() - 0.5) * 0.06;
+          const spread = (sRand() - 0.5) * (joint * 1.45);
+          const mx = alongHorizontal
+            ? sx + startOffset + t * segLen
+            : edgeSide === 0
+              ? sx - joint * 0.25 + spread
+              : sx + sw + joint * 0.25 + spread;
+          const my = alongHorizontal
+            ? edgeSide === 0
+              ? sy - joint * 0.25 + spread
+              : sy + sh + joint * 0.25 + spread
+            : sy + startOffset + t * segLen;
+          const sz = 0.8 + sRand() * 1.5;
+          const shade = sRand();
+          mCtx.fillStyle =
+            shade < 0.35
+              ? 'rgba(66, 88, 38, 0.56)'
+              : shade < 0.72
+                ? 'rgba(84, 108, 48, 0.48)'
+                : 'rgba(50, 68, 28, 0.52)';
+          mCtx.fillRect(mx, my, sz, sz);
+        }
+      }
+
+      // B. Synced Bump Map (raised slab face + per-stone height variance + soft bevel + fine stone tooth!)
+      const slabHeight = 178 + Math.floor(sRand() * 40);
       bCtx.save();
       traceChippedSlabPath(bCtx, sx, sy, sw, sh, corners, edgeJitter);
       bCtx.fillStyle = `rgb(${slabHeight}, ${slabHeight}, ${slabHeight})`;
       bCtx.fill();
       bCtx.clip();
-      // Soft bevel ramp down into recessed mortar
-      bCtx.strokeStyle = 'rgba(58, 58, 58, 0.72)';
-      bCtx.lineWidth = 5.5;
+      bCtx.strokeStyle = 'rgba(72, 72, 72, 0.62)';
+      bCtx.lineWidth = 3.8;
       traceChippedSlabPath(bCtx, sx, sy, sw, sh, corners, edgeJitter);
       bCtx.stroke();
-      // Micro surface stone texture
-      for (let p = 0; p < 28; p++) {
+      for (let p = 0; p < 40; p++) {
         const px = sx + sRand() * sw;
         const py = sy + sRand() * sh;
-        const pr = 1.2 + sRand() * 4.2;
-        bCtx.fillStyle = sRand() > 0.5 ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.11)';
-        bCtx.beginPath();
-        bCtx.arc(px, py, pr, 0, Math.PI * 2);
-        bCtx.fill();
-      }
-      if (crackPts) {
-        bCtx.strokeStyle = 'rgba(42, 42, 42, 0.85)';
-        bCtx.lineWidth = 1.6;
-        bCtx.beginPath();
-        bCtx.moveTo(crackPts[0][0], crackPts[0][1]);
-        bCtx.lineTo(crackPts[1][0], crackPts[1][1]);
-        bCtx.lineTo(crackPts[2][0], crackPts[2][1]);
-        bCtx.stroke();
+        const ps = 0.9 + sRand() * 2.0;
+        bCtx.fillStyle = sRand() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.09)';
+        bCtx.fillRect(px, py, ps, ps);
       }
       bCtx.restore();
 
       // C. Synced Roughness Map (foot-worn stone centers slightly smoother for warm golden afternoon grazing sheen!)
-      const slabRough = 174 + Math.floor(sRand() * 36);
+      const slabRough = 174 + Math.floor(sRand() * 34);
       rCtx.save();
       traceChippedSlabPath(rCtx, sx, sy, sw, sh, corners, edgeJitter);
       rCtx.fillStyle = `rgb(${slabRough}, ${slabRough}, ${slabRough})`;
       rCtx.fill();
-      rCtx.strokeStyle = 'rgba(245, 245, 245, 0.85)';
-      rCtx.lineWidth = 4.5;
+      rCtx.strokeStyle = 'rgba(242, 242, 242, 0.80)';
+      rCtx.lineWidth = 3.4;
       rCtx.stroke();
       rCtx.restore();
 
@@ -2046,21 +2047,156 @@ function createCrossedCardGeometry(width = 1, height = 1, anchorBottom = true): 
 }
 
 /**
- * 3-plane star grass tuft (`0° / 60° / 120°`) with gentle `±16°` outward blade splay so sunlit
- * English meadow grass reads dense and velvety from both eye-level AND steep downward camera angles!
+ * True 3D individual curved English lawn grass-blade clump (ZERO crossed alpha-card X-stars!):
+ * Scatters 22 slender, arched, tapered 3-triangle grass blades organically across a 0.50m turf patch
+ * with a natural shaded-root -> meadow-emerald -> golden-sunlit-tip vertex color gradient!
  */
-function createThreePlaneGrassTuftGeometry(width = 0.92, height = 0.26): THREE.BufferGeometry {
-  const planes: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 3; i++) {
-    const p = new THREE.PlaneGeometry(width, height);
-    p.translate(0, height * 0.5, 0); // Anchor bottom at y = 0 before tilting
-    p.rotateX((i % 2 === 0 ? 1 : -1) * 0.28); // ~16° natural outward blade splay for top-down fullness
-    p.rotateY((i * Math.PI) / 3);
-    planes.push(p);
+function createSculpted3DGrassClumpGeometry(bladeCount = 22, patchRadiusM = 0.27): THREE.BufferGeometry {
+  const rand = seededRand(8419);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+
+  const goldenAngle = 2.39996323;
+  let vBase = 0;
+
+  for (let i = 0; i < bladeCount; i++) {
+    const r = Math.sqrt((i + 0.4) / bladeCount) * patchRadiusM;
+    const theta = i * goldenAngle + (rand() - 0.5) * 0.45;
+    const bx = Math.cos(theta) * r;
+    const bz = Math.sin(theta) * r;
+
+    const leanYaw = rand() * Math.PI * 2;
+    const lx = Math.cos(leanYaw);
+    const lz = Math.sin(leanYaw);
+    // Perpendicular blade width vector
+    const px = -lz;
+    const pz = lx;
+
+    const h = 0.075 + rand() * 0.092; // Varied natural lawn blade height (7.5–16.7 cm)
+    const halfW = 0.014 + rand() * 0.008;
+    const arch = 0.032 + rand() * 0.048; // Natural outward parabolic droop so top-down views look lush!
+
+    const midY = h * 0.52;
+    const midOff = arch * 0.34;
+    const tipOff = arch;
+    const midHalfW = halfW * 0.64;
+
+    // 5 vertices: 0=baseL, 1=baseR, 2=midL, 3=midR, 4=tip
+    positions.push(
+      bx - px * halfW, 0.0, bz - pz * halfW,
+      bx + px * halfW, 0.0, bz + pz * halfW,
+      bx + lx * midOff - px * midHalfW, midY, bz + lz * midOff - pz * midHalfW,
+      bx + lx * midOff + px * midHalfW, midY, bz + lz * midOff + pz * midHalfW,
+      bx + lx * tipOff, h, bz + lz * tipOff
+    );
+    uvs.push(0, 0, 1, 0, 0, 0.52, 1, 0.52, 0.5, 1.0);
+
+    // Subtle per-blade tone variation (linear-friendly lush Cotswold meadow greens)
+    const toneShift = (rand() - 0.5) * 0.06;
+    const r0 = Math.max(0.04, 0.085 + toneShift * 0.4);
+    const g0 = Math.max(0.08, 0.165 + toneShift * 0.6);
+    const b0 = Math.max(0.02, 0.045 + toneShift * 0.2);
+
+    const r1 = Math.max(0.06, 0.165 + toneShift);
+    const g1 = Math.max(0.12, 0.315 + toneShift);
+    const b1 = Math.max(0.03, 0.072 + toneShift * 0.4);
+
+    const r2 = Math.min(0.62, 0.32 + toneShift * 1.4);
+    const g2 = Math.min(0.72, 0.46 + toneShift * 1.2);
+    const b2 = Math.max(0.04, 0.10 + toneShift * 0.5);
+
+    colors.push(
+      r0, g0, b0,
+      r0, g0, b0,
+      r1, g1, b1,
+      r1, g1, b1,
+      r2, g2, b2
+    );
+
+    indices.push(
+      vBase, vBase + 1, vBase + 3,
+      vBase, vBase + 3, vBase + 2,
+      vBase + 2, vBase + 3, vBase + 4
+    );
+    vBase += 5;
   }
-  const merged = mergeStaticGeometries(planes);
-  for (const p of planes) p.dispose();
-  return merged;
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds a single continuous hollow octagonal stone ring (ZERO overlapping mitered box corners,
+ * ZERO Z-fighting!) aligned with `CylinderGeometry(..., 8)` rotated by `Math.PI / 8`.
+ */
+function createHollowOctagonalRingGeometry(
+  outerRadius: number,
+  innerRadius: number,
+  height: number,
+  tilesPerMeter: number
+): THREE.BufferGeometry {
+  const outerShape = new THREE.Shape();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const x = Math.cos(a) * outerRadius;
+    const y = Math.sin(a) * outerRadius;
+    if (i === 0) outerShape.moveTo(x, y);
+    else outerShape.lineTo(x, y);
+  }
+  outerShape.closePath();
+
+  const innerHole = new THREE.Path();
+  for (let i = 0; i < 8; i++) {
+    const a = ((7 - i) / 8) * Math.PI * 2 + Math.PI / 8;
+    const x = Math.cos(a) * innerRadius;
+    const y = Math.sin(a) * innerRadius;
+    if (i === 0) innerHole.moveTo(x, y);
+    else innerHole.lineTo(x, y);
+  }
+  innerHole.closePath();
+  outerShape.holes.push(innerHole);
+
+  const raw = new THREE.ExtrudeGeometry(outerShape, {
+    depth: height,
+    bevelEnabled: false,
+    steps: 1,
+    curveSegments: 1,
+  });
+  // ExtrudeGeometry builds in XY extruding along +Z; rotate -PI/2 around X so ring stands upright along +Y (`y = 0..height`)
+  raw.rotateX(-Math.PI * 0.5);
+  const g = raw.index ? raw.toNonIndexed() : raw;
+  if (g !== raw) raw.dispose();
+  g.computeVertexNormals();
+  const pos = g.getAttribute('position');
+  const norm = g.getAttribute('normal');
+  const uvArr = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const nx = Math.abs(norm.getX(i));
+    const ny = Math.abs(norm.getY(i));
+    const nz = Math.abs(norm.getZ(i));
+    if (ny >= nx && ny >= nz) {
+      uvArr[i * 2] = vx * tilesPerMeter;
+      uvArr[i * 2 + 1] = vz * tilesPerMeter;
+    } else if (nx >= nz) {
+      uvArr[i * 2] = vz * tilesPerMeter;
+      uvArr[i * 2 + 1] = vy * tilesPerMeter;
+    } else {
+      uvArr[i * 2] = vx * tilesPerMeter;
+      uvArr[i * 2 + 1] = vy * tilesPerMeter;
+    }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+  return g;
 }
 
 /**
@@ -2597,27 +2733,28 @@ export function createGreatHallCourtyardStageAssembly(
     basinFloor.translate(fx, 0.19, fz);
     ashlarParts.push(basinFloor);
 
-    // Eight carved limestone basin walls + overhanging chamfered octagonal rim coping (`y = 0.14..0.72m`)
+    // Continuous extruded hollow octagonal stone basin wall (`y = 0.145..0.670m`) + overhanging
+    // octagonal stone coping ring (`y = 0.670..0.785m`) — ZERO mitered box overlap, ZERO Z-fighting!
+    const basinWallRing = createHollowOctagonalRingGeometry(outerR, innerR, rimY - 0.195, STONE_TILES_PER_METER);
+    basinWallRing.translate(fx, 0.145, fz);
+    ashlarParts.push(basinWallRing);
+
+    const basinCopingRing = createHollowOctagonalRingGeometry(
+      outerR + 0.12,
+      innerR - 0.10,
+      0.115,
+      STONE_TILES_PER_METER
+    );
+    basinCopingRing.translate(fx, rimY - 0.05, fz);
+    trimParts.push(basinCopingRing);
+
+    // Carved stone ornamental relief medallion centered cleanly on each of the 8 outer octagon faces
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      const sideMidR = (outerR + innerR) * 0.5 * Math.cos(Math.PI / 8);
-      const sideW = 2 * outerR * Math.sin(Math.PI / 8) + 0.12;
-      const wall = applyMetricBoxUvs(new THREE.BoxGeometry(sideW, rimY - 0.14, outerR - innerR), STONE_TILES_PER_METER);
-      wall.rotateY(-a + Math.PI * 0.5);
-      wall.translate(fx + Math.cos(a) * sideMidR, 0.14 + (rimY - 0.14) * 0.5, fz + Math.sin(a) * sideMidR);
-      ashlarParts.push(wall);
-
-      // Wide overhanging bevelled stone coping lip on each of the 8 faces
-      const cope = applyMetricBoxUvs(new THREE.BoxGeometry(sideW + 0.16, 0.11, outerR - innerR + 0.22), STONE_TILES_PER_METER);
-      cope.rotateY(-a + Math.PI * 0.5);
-      cope.translate(fx + Math.cos(a) * sideMidR, rimY + 0.02, fz + Math.sin(a) * sideMidR);
-      trimParts.push(cope);
-
-      // Carved stone ornamental relief medallion on every octagon face
-      const medR = outerR * Math.cos(Math.PI / 8) + 0.03;
+      const medR = outerR * Math.cos(Math.PI / 8) + 0.035;
       const med = new THREE.TorusGeometry(0.17, 0.032, 6, lowPoly ? 8 : 14);
       med.rotateY(-a + Math.PI * 0.5);
-      med.translate(fx + Math.cos(a) * medR, 0.44, fz + Math.sin(a) * medR);
+      med.translate(fx + Math.cos(a) * medR, 0.41, fz + Math.sin(a) * medR);
       trimParts.push(med);
     }
 
@@ -2794,12 +2931,20 @@ export function createGreatHallCourtyardStageAssembly(
     mesh.castShadow = castShadow && !lowPoly;
     parent.add(mesh);
   };
+  const proceduralHedgesGroup = new THREE.Group();
+  proceduralHedgesGroup.name = 'CourtyardProceduralHedgesFallback';
+  const proceduralFlowersGroup = new THREE.Group();
+  proceduralFlowersGroup.name = 'CourtyardProceduralFlowersFallback';
+  const proceduralIvyGroup = new THREE.Group();
+  proceduralIvyGroup.name = 'CourtyardProceduralIvyFallback';
+  rootGroup.add(proceduralHedgesGroup, proceduralFlowersGroup, proceduralIvyGroup);
+
   addMerged(ashlarParts, sharedMats.pierStoneMat, true);
   addMerged(trimParts, sharedMats.trimStoneMat, true);
   addMerged(oakParts, sharedMats.englishOakMat, true);
   addMerged(ironParts, sharedMats.forgedIronMat, false);
   addMerged(brassParts, sharedMats.antiqueBrassMat, false);
-  addMerged(hedgeCoreParts, hedgeCoreMat, true);
+  addMerged(hedgeCoreParts, hedgeCoreMat, true, proceduralHedgesGroup);
   addMerged(soilParts, soilMat, false);
 
   // ── D. Photorealistic Live Animated Fountain Water Rig ────────────────────────────────────
@@ -2868,7 +3013,6 @@ export function createGreatHallCourtyardStageAssembly(
   const foxgloveTex = trackTex(createBotanicalCardTexture('foxglove', heroFlowerTexSize));
   const fernTex = trackTex(createBotanicalCardTexture('fern', heroFlowerTexSize));
   const grassTex = trackTex(createBotanicalCardTexture('grass', treeTexSize));
-  const lawnGrassTex = trackTex(createBotanicalCardTexture('lawnGrass', treeTexSize));
 
   const addInstancedCards = (
     geo: THREE.BufferGeometry,
@@ -3108,9 +3252,9 @@ export function createGreatHallCourtyardStageAssembly(
     };
 
     // High-visibility hero lawn panels (East/West cathedral flank bays & South Tower flanking lawns)
-    const heroStep = lowPoly ? 1.40 : isMobile ? 0.68 : 0.52;
+    const heroStep = lowPoly ? 1.10 : isMobile ? 0.56 : 0.44;
     // Outer abbey perimeter strips & South gate corner lawns
-    const outerStep = lowPoly ? 1.95 : isMobile ? 0.92 : 0.70;
+    const outerStep = lowPoly ? 1.50 : isMobile ? 0.72 : 0.56;
     for (const sgn of [-1, 1] as const) {
       // 1. East & West Cathedral Flank Meadow Bays (`|x| = 12.38..14.56m`, `z = -34.8..+8.9m`)
       scatterLawnGrid(
@@ -3119,7 +3263,7 @@ export function createGreatHallCourtyardStageAssembly(
         -34.8,
         8.9,
         heroStep,
-        1.02
+        1.08
       );
       // 2. Sunlit South Belfry Tower Flanking Lawns (`|x| = 6.05..12.38m`, `z = 5.4..9.08m`)
       scatterLawnGrid(
@@ -3128,7 +3272,7 @@ export function createGreatHallCourtyardStageAssembly(
         5.4,
         9.08,
         heroStep,
-        1.0
+        1.06
       );
       // 3. Outer East & West Abbey Wall Meadow Strips (`|x| = 18.46..20.68m`, `z = -43.0..+36.4m`)
       scatterLawnGrid(
@@ -3137,7 +3281,7 @@ export function createGreatHallCourtyardStageAssembly(
         -43.0,
         36.4,
         outerStep,
-        1.05
+        1.12
       );
       // 4. South Corner Lawns flanking the wrought-iron countryside gate (`|x| = 3.55..20.5m`, `z = 36.5..38.65m`)
       scatterLawnGrid(
@@ -3146,11 +3290,11 @@ export function createGreatHallCourtyardStageAssembly(
         36.5,
         38.65,
         outerStep,
-        1.02
+        1.08
       );
     }
     // 5. Near sunlit meadow apron just outside the wrought-iron vista gate (`x = -13..+13m`, `z = 39.6..44.5m`)
-    scatterLawnGrid(-13.0, 13.0, 39.6, 44.5, outerStep * 1.35, 1.15);
+    scatterLawnGrid(-13.0, 13.0, 39.6, 44.5, outerStep * 1.35, 1.18);
   }
 
   // 5. Beautiful Grounded Climbing English Ivy & Coping-Draping Ivy Curtains (ZERO Floating Mid-Wall Blobs!)
@@ -3213,21 +3357,88 @@ export function createGreatHallCourtyardStageAssembly(
 
   const tuftCardGeo = trackGeo(createCrossedCardGeometry(0.95, 0.90, true));
   const fernCardGeo = trackGeo(createCrossedCardGeometry(1.05, 0.62, true));
-  const lawnCardGeo = trackGeo(createThreePlaneGrassTuftGeometry(0.92, 0.27));
+  const lawnBladeGeo = trackGeo(createSculpted3DGrassClumpGeometry(lowPoly ? 12 : isMobile ? 18 : 22, 0.30));
+  const lawnBladeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      roughness: 0.78,
+      metalness: 0.0,
+    })
+  );
+  if (!lowPoly) {
+    lawnBladeMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = windUniforms.uWindTime;
+      shader.vertexShader = `uniform float uWindTime;\n` + shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+        #else
+          vec3 instOrigin = vec3(0.0);
+        #endif
+        float tipW = clamp(position.y / 0.16, 0.0, 1.0);
+        tipW = tipW * tipW;
+        float wave = sin(uWindTime * 1.85 + instOrigin.x * 0.55 + instOrigin.z * 0.48 + position.x * 4.2);
+        float gust = cos(uWindTime * 1.15 - instOrigin.z * 0.38 + position.z * 3.6);
+        transformed.x += (wave * 0.022 + gust * 0.010) * tipW;
+        transformed.z += (gust * 0.016 - wave * 0.008) * tipW;`
+      );
+    };
+    lawnBladeMat.customProgramCacheKey = () => 'courtyard-3d-grass-blade-v1';
+  }
   const ivyClimbGeo = trackGeo(new THREE.PlaneGeometry(1.85, 2.45));
   ivyClimbGeo.translate(0, 1.225, 0); // Strictly grounded at `y = 0`!
   const ivyDrapeGeo = trackGeo(new THREE.PlaneGeometry(1.85, 2.15));
   ivyDrapeGeo.translate(0, -1.075, 0); // Strictly anchored at top coping!
 
-  addInstancedCards(treeCardGeo, makeSwayFoliageMat(boxwoodLeafTex, 0x2f4d28, 0.014), boxwoodMatrices);
-  addInstancedCards(tuftCardGeo, makeSwayFoliageMat(lavenderTex, 0x7a62b5, 0.064), lavenderMatrices);
-  addInstancedCards(tuftCardGeo, makeSwayFoliageMat(roseTex, 0xebb894, 0.044), roseMatrices);
-  addInstancedCards(tuftCardGeo, makeSwayFoliageMat(foxgloveTex, 0xedd6c8, 0.058), foxgloveMatrices);
+  addInstancedCards(
+    treeCardGeo,
+    makeSwayFoliageMat(boxwoodLeafTex, 0x2f4d28, 0.014),
+    boxwoodMatrices,
+    false,
+    proceduralHedgesGroup
+  );
+  addInstancedCards(
+    tuftCardGeo,
+    makeSwayFoliageMat(lavenderTex, 0x7a62b5, 0.064),
+    lavenderMatrices,
+    false,
+    proceduralFlowersGroup
+  );
+  addInstancedCards(
+    tuftCardGeo,
+    makeSwayFoliageMat(roseTex, 0xebb894, 0.044),
+    roseMatrices,
+    false,
+    proceduralFlowersGroup
+  );
+  addInstancedCards(
+    tuftCardGeo,
+    makeSwayFoliageMat(foxgloveTex, 0xedd6c8, 0.058),
+    foxgloveMatrices,
+    false,
+    proceduralFlowersGroup
+  );
   addInstancedCards(fernCardGeo, makeSwayFoliageMat(fernTex, 0x3b632d, 0.036), fernMatrices);
   addInstancedCards(tuftCardGeo, makeSwayFoliageMat(grassTex, 0x5d7a3c, 0.072), grassMatrices);
-  addInstancedCards(lawnCardGeo, makeSwayFoliageMat(lawnGrassTex, 0x4c6e32, 0.038, 0.28), lawnGrassMatrices);
-  addInstancedCards(ivyClimbGeo, makeSwayFoliageMat(ivyClimbTex, 0x264121, 0.012, 0.32), ivyClimbMatrices);
-  addInstancedCards(ivyDrapeGeo, makeSwayFoliageMat(ivyDrapeTex, 0x264121, 0.020, 0.32), ivyDrapeMatrices);
+  addInstancedCards(lawnBladeGeo, lawnBladeMat, lawnGrassMatrices);
+  addInstancedCards(
+    ivyClimbGeo,
+    makeSwayFoliageMat(ivyClimbTex, 0x264121, 0.012, 0.32),
+    ivyClimbMatrices,
+    false,
+    proceduralIvyGroup
+  );
+  addInstancedCards(
+    ivyDrapeGeo,
+    makeSwayFoliageMat(ivyDrapeTex, 0x264121, 0.020, 0.32),
+    ivyDrapeMatrices,
+    false,
+    proceduralIvyGroup
+  );
 
   // ── F. Drifting Sunlit Late-Afternoon Golden Pollen Motes ─────────────────────────────────
   const moteCount = lowPoly ? 60 : isMobile ? 120 : 200;
@@ -3284,6 +3495,15 @@ export function createGreatHallCourtyardStageAssembly(
     skyDomeMesh: skyDome.mesh,
     setProceduralTreesVisible: (visible: boolean) => {
       proceduralTreesGroup.visible = visible;
+    },
+    setProceduralHedgesVisible: (visible: boolean) => {
+      proceduralHedgesGroup.visible = visible;
+    },
+    setProceduralFlowersVisible: (visible: boolean) => {
+      proceduralFlowersGroup.visible = visible;
+    },
+    setProceduralIvyVisible: (visible: boolean) => {
+      proceduralIvyGroup.visible = visible;
     },
     update: (timeSec: number, cameraWorldPos: THREE.Vector3, reducedMotion: boolean) => {
       skyDome.mesh.position.copy(cameraWorldPos);

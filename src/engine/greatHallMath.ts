@@ -1013,12 +1013,13 @@ export function clampToGreatHallWalkable(
   prevLevel: GreatHallFloorLevel = 'main',
   prevStairSide: -1 | 0 | 1 = 0,
   doorOpen01 = 0,
-  activeLeaf: EntranceDoorLeafSide = 'left'
+  activeLeaf: EntranceDoorLeafSide = 'left',
+  ignoreBenchId: string | null = null
 ): GreatHallWalkableClampResult {
   const flightRun = HALL_STAIR_FLIGHT_END_Z - HALL_STAIR_FLIGHT_START_Z; // 6.30m
 
   if (prevLevel === 'courtyard') {
-    const out = clampToGreatHallCourtyard(rawX, rawZ, doorOpen01, activeLeaf);
+    const out = clampToGreatHallCourtyard(rawX, rawZ, doorOpen01, activeLeaf, ignoreBenchId);
     if (out.enteredInteriorHall) {
       return {
         x: out.x,
@@ -1055,7 +1056,7 @@ export function clampToGreatHallWalkable(
       }
       if (rawX >= passBounds.minX - 0.45 && rawX <= passBounds.maxX + 0.45) {
         const passX = clampHall(rawX, passBounds.minX, passBounds.maxX);
-        const out = clampToGreatHallCourtyard(passX, rawZ, doorOpen01, activeLeaf);
+        const out = clampToGreatHallCourtyard(passX, rawZ, doorOpen01, activeLeaf, ignoreBenchId);
         return {
           x: out.x,
           y: 0,
@@ -1279,6 +1280,8 @@ export interface GreatHallNavigationState {
   entranceDoorOpen01?: number;
   /** Which cathedral oak door leaf is actively swung open (`'left'` for inside Push, `'right'` for outside Pull). */
   entranceDoorLeaf?: EntranceDoorLeafSide;
+  /** Optional bench ID currently being exited right after StandUp (relaxes that single bench's OBB until clear). */
+  exitingBenchId?: string | null;
 }
 
 export interface GreatHallCameraPose {
@@ -1591,7 +1594,8 @@ export function applyGreatHallScrollThrust(
     state.floorLevel ?? 'main',
     state.stairSide ?? 0,
     state.entranceDoorOpen01 ?? 0,
-    state.entranceDoorLeaf ?? 'left'
+    state.entranceDoorLeaf ?? 'left',
+    state.exitingBenchId ?? null
   );
 
   const leadDx = clamped.x - state.wizardX;
@@ -1680,7 +1684,8 @@ export function applyGreatHallStickMove(
     state.floorLevel ?? 'main',
     state.stairSide ?? 0,
     state.entranceDoorOpen01 ?? 0,
-    state.entranceDoorLeaf ?? 'left'
+    state.entranceDoorLeaf ?? 'left',
+    state.exitingBenchId ?? null
   );
   state.targetWizardX = clamped.x;
   state.targetWizardZ = clamped.z;
@@ -1829,6 +1834,8 @@ export function stepGreatHallState(
     explorerMotion?: ExplorerMotionAdapter;
     /** Dev-only Explorer v4 travel controller adapter (uses `createTravel()` directly). */
     v4TravelMotion?: V4GreatHallTravelAdapter;
+    /** When true, preserves scripted choreography root `(wizardX, wizardZ)` without running walkable clamp. */
+    skipWalkableClamp?: boolean;
   }
 ): GreatHallStepResult {
   const dt = clampHall(dtSec, 0, 0.22);
@@ -2053,7 +2060,8 @@ export function stepGreatHallState(
           state.floorLevel ?? 'main',
           state.stairSide ?? 0,
           state.entranceDoorOpen01 ?? 0,
-          state.entranceDoorLeaf ?? 'left'
+          state.entranceDoorLeaf ?? 'left',
+          state.exitingBenchId ?? null
         );
         state.targetWizardX = projClamped.x;
         state.targetWizardZ = projClamped.z;
@@ -2095,7 +2103,8 @@ export function stepGreatHallState(
         state.floorLevel ?? 'main',
         state.stairSide ?? 0,
         state.entranceDoorOpen01 ?? 0,
-        state.entranceDoorLeaf ?? 'left'
+        state.entranceDoorLeaf ?? 'left',
+        state.exitingBenchId ?? null
       );
       state.wizardX = clampedFloor.x;
       state.wizardY = clampedFloor.y;
@@ -2193,24 +2202,27 @@ export function stepGreatHallState(
         }
       }
 
-      const clampedFloor = clampToGreatHallWalkable(
-        state.wizardX,
-        state.wizardZ,
-        state.floorLevel ?? 'main',
-        state.stairSide ?? 0,
-        state.entranceDoorOpen01 ?? 0,
-        state.entranceDoorLeaf ?? 'left'
-      );
-      state.wizardX = clampedFloor.x;
-      state.wizardY = clampedFloor.y;
-      state.wizardZ = clampedFloor.z;
-      state.floorLevel = clampedFloor.floorLevel;
-      state.stairSide = clampedFloor.stairSide;
-      if (useExplorerMotion && state.explorerStickActive) {
-        state.targetWizardX = state.wizardX;
-        state.targetWizardZ = state.wizardZ;
+      if (!options?.skipWalkableClamp) {
+        const clampedFloor = clampToGreatHallWalkable(
+          state.wizardX,
+          state.wizardZ,
+          state.floorLevel ?? 'main',
+          state.stairSide ?? 0,
+          state.entranceDoorOpen01 ?? 0,
+          state.entranceDoorLeaf ?? 'left',
+          state.exitingBenchId ?? null
+        );
+        state.wizardX = clampedFloor.x;
+        state.wizardY = clampedFloor.y;
+        state.wizardZ = clampedFloor.z;
+        state.floorLevel = clampedFloor.floorLevel;
+        state.stairSide = clampedFloor.stairSide;
+        if (useExplorerMotion && state.explorerStickActive) {
+          state.targetWizardX = state.wizardX;
+          state.targetWizardZ = state.wizardZ;
+        }
+        commitManualCrossing(state, prevX, clampedFloor.insidePortalArchway);
       }
-      commitManualCrossing(state, prevX, clampedFloor.insidePortalArchway);
     }
   }
 

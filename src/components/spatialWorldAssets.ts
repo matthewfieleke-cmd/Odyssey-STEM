@@ -50,6 +50,7 @@ export interface GreatHallTextureUrls {
   portraitsBasePath?: string;
   wildlifeBasePath?: string;
   treesBasePath?: string;
+  courtyardModelsBasePath?: string;
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -103,6 +104,9 @@ export const BUILT_IN_WILDLIFE_BASE_PATH = `${resolveBuiltInAssetUrl('assets/mod
 /** Self-hosted directory containing sculpted Draco-compressed Courtyard Tree GLBs (`OakTree.glb`, `CypressTree.glb`). */
 export const BUILT_IN_TREES_BASE_PATH = `${resolveBuiltInAssetUrl('assets/models/trees').replace(/\/+$/, '')}/`;
 
+/** Self-hosted directory containing sculpted Courtyard Flora & Gothic Stonework GLBs (`WallIvy.glb`, `BoxwoodHedge.glb`, `EnglishFlowers.glb`, `GothicPinnacle.glb`). */
+export const BUILT_IN_COURTYARD_MODELS_BASE_PATH = `${resolveBuiltInAssetUrl('assets/models/courtyard').replace(/\/+$/, '')}/`;
+
 /**
  * Returns `BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL` strictly on Fire TV / Android TV devices
  * and `BUILT_IN_ODYSSEUS_V5_MODEL_URL` untouched on Desktop and Mobile.
@@ -146,6 +150,7 @@ export const GREAT_HALL_TEXTURE_URLS: GreatHallTextureUrls = {
   portraitsBasePath: BUILT_IN_PORTRAITS_BASE_PATH,
   wildlifeBasePath: BUILT_IN_WILDLIFE_BASE_PATH,
   treesBasePath: BUILT_IN_TREES_BASE_PATH,
+  courtyardModelsBasePath: BUILT_IN_COURTYARD_MODELS_BASE_PATH,
   gothicFiligreeStone: hallGothicFiligreeStoneImg,
   gothicFlutedColumnStone: hallGothicFlutedColumnStoneImg,
 };
