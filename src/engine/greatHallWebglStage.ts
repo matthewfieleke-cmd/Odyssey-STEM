@@ -35,6 +35,7 @@ import {
   createExtrudedGothicBlindArchGeometries,
   createFilmMatchedChandelierGeometries,
   createGothicWallSconceGeometries,
+  createGreatHallOakEntranceDoorGeometries,
   createInnerPortalGoldRimGeometry,
   createOrnateGothicBayTraceryGeometries,
   createPointedArchPortalVistaGeometry,
@@ -1538,14 +1539,41 @@ export function mountGreatHallWebglStage(
 
   const englishOakMat = track(
     makeHallSurfaceMat({
-      color: 0xc2aa90,
-      fireTvColor: 0xd0b89e,
+      color: 0xc8af94,
+      fireTvColor: 0xd4bc9f,
       map: oakMicro.fallbackAlbedo,
       bumpMap: useMicroDetailMaps ? oakMicro.bump : null,
       bumpScale: 0.042,
-      roughness: 0.64,
+      roughness: 0.62,
       metalness: 0.04,
-      envMapIntensity: 0.34,
+      envMapIntensity: 0.36,
+    })
+  );
+
+  // Rich slightly-deeper carved aged-oak trim material so recessed Gothic trefoil panels, kick plinths, and center oak astragal pop with authentic carpentry depth
+  const englishOakTrimMat = track(
+    makeHallSurfaceMat({
+      color: 0x94795d,
+      fireTvColor: 0xa6896b,
+      map: oakMicro.fallbackAlbedo,
+      bumpMap: useMicroDetailMaps ? oakMicro.bump : null,
+      bumpScale: 0.048,
+      roughness: 0.56,
+      metalness: 0.05,
+      envMapIntensity: 0.42,
+    })
+  );
+
+  // Hand-forged burnished charcoal-pewter cathedral ironwork so ornate hinge barrels, bevelled C-scrolls, fleur-de-lis finials, & rivets gleam softly in candlelight instead of reading as flat black bars!
+  const doorForgedIronMat = track(
+    makeHallSurfaceMat({
+      color: 0x564d44,
+      fireTvColor: 0x645b51,
+      emissive: 0x181410,
+      emissiveIntensity: 0.09,
+      roughness: 0.33,
+      metalness: 0.80,
+      envMapIntensity: 1.42,
     })
   );
 
@@ -1867,20 +1895,28 @@ export function mountGreatHallWebglStage(
   });
 
   loadHallTexture(hallTextureUrls.weatheredOakWood, THREE.RepeatWrapping, (tex, srcImg) => {
-    tex.repeat.set(1.5, 2.2);
+    // True 1:1 repeat over metric-scaled door UVs (`OAK_UV = 0.44` tiles/m) for crisp vertical medieval oak boards!
+    tex.repeat.set(1.0, 1.0);
     tex.center.set(0.5, 0.5);
     tex.rotation = Math.PI * 0.5; // Vertical medieval oak door planks
     track(tex);
     englishOakMat.map = tex;
-    if (useMicroDetailMaps && srcImg && englishOakMat instanceof THREE.MeshStandardMaterial) {
-      const oakBump = buildLuminanceBumpTexture(srcImg, 1.5, 2.2, THREE.RepeatWrapping, Math.PI * 0.5);
+    englishOakTrimMat.map = tex;
+    if (useMicroDetailMaps && srcImg) {
+      const oakBump = buildLuminanceBumpTexture(srcImg, 1.0, 1.0, THREE.RepeatWrapping, Math.PI * 0.5);
       if (oakBump) {
         track(oakBump);
-        englishOakMat.bumpMap = oakBump;
+        if (englishOakMat instanceof THREE.MeshStandardMaterial) {
+          englishOakMat.bumpMap = oakBump;
+        }
+        if (englishOakTrimMat instanceof THREE.MeshStandardMaterial) {
+          englishOakTrimMat.bumpMap = oakBump;
+        }
       }
     }
     disposeTextureFully(oakMicro.fallbackAlbedo);
     englishOakMat.needsUpdate = true;
+    englishOakTrimMat.needsUpdate = true;
     requestRender();
   });
 
@@ -2856,46 +2892,37 @@ export function mountGreatHallWebglStage(
   }
   backWallGroup.add(backFlankGroup);
 
+  // Museum-Grade Hinged Great Hall Cathedral Oak Entrance Doors (`width = 3.92m`, `y = 0.24..4.91m`):
+  // Outer-jamb-pivoted leaves with carved oak meeting astragal (no stone center pillar!), recessed Gothic
+  // trefoil/quatrefoil oak panels, 3 hand-forged ornate C-scroll & fleur-de-lis wrought-iron strap hinges
+  // anchored to real hinge barrels, and ergonomic sculpted antique-brass sanctuary ring pulls at `y = 1.24m`!
+  const oakEntranceDoors = createGreatHallOakEntranceDoorGeometries(fireTv.isFireTv);
+  for (const [name, leaf, pivot] of [
+    ['GreatHallEntranceDoorLeft', oakEntranceDoors.leftLeaf, oakEntranceDoors.leftHingePivot],
+    ['GreatHallEntranceDoorRight', oakEntranceDoors.rightLeaf, oakEntranceDoors.rightHingePivot],
+  ] as const) {
+    track(leaf.oakGeo);
+    track(leaf.oakTrimGeo);
+    track(leaf.ironGeo);
+    track(leaf.brassGeo);
+    const doorGroup = new THREE.Group();
+    doorGroup.name = name;
+    doorGroup.position.set(pivot.x, pivot.y, pivot.z);
+    doorGroup.add(
+      new THREE.Mesh(leaf.oakGeo, englishOakMat),
+      new THREE.Mesh(leaf.oakTrimGeo, englishOakTrimMat),
+      new THREE.Mesh(leaf.ironGeo, doorForgedIronMat),
+      new THREE.Mesh(leaf.brassGeo, antiqueBrassMat)
+    );
+    backWallGroup.add(doorGroup);
+  }
+
   for (const sideSign of [-1, 1] as const) {
-    const doorLeaf = new THREE.Mesh(track(new THREE.BoxGeometry(1.94, 4.78, 0.18)), englishOakMat);
-    doorLeaf.position.set(sideSign * 1.01, 2.50, -0.08);
-    backWallGroup.add(doorLeaf);
-
-    if (!fireTv.isFireTv) {
-      for (const sx of [-0.72, 0.0, 0.72]) {
-        const muntin = new THREE.Mesh(track(new THREE.BoxGeometry(0.11, 4.54, 0.06)), englishOakMat);
-        muntin.position.set(sideSign * 1.01 + sx, 2.50, -0.175);
-        backWallGroup.add(muntin);
-      }
-      for (const ry of [0.52, 2.50, 4.58]) {
-        const rail = new THREE.Mesh(track(new THREE.BoxGeometry(1.88, 0.14, 0.06)), englishOakMat);
-        rail.position.set(sideSign * 1.01, ry, -0.175);
-        backWallGroup.add(rail);
-      }
-    }
-
     const stoneJamb = new THREE.Mesh(track(new THREE.CylinderGeometry(0.20, 0.23, 4.82, 10)), flutedPierMat);
     stoneJamb.position.set(sideSign * 2.16, 2.52, -0.16);
     const stoneJambCap = new THREE.Mesh(track(new THREE.CylinderGeometry(0.32, 0.21, 0.34, 10)), foliateCapitalMat);
     stoneJambCap.position.set(sideSign * 2.16, 5.02, -0.16);
     backWallGroup.add(stoneJamb, stoneJambCap);
-
-    // Wrought-iron medieval strap hinges & antique brass ring pull on rosette backplate
-    for (const hy of [1.15, 2.48, 3.82]) {
-      const strap = new THREE.Mesh(track(new THREE.BoxGeometry(1.52, 0.095, 0.045)), wroughtIronMat);
-      strap.position.set(sideSign * 1.15, hy, -0.205);
-      backWallGroup.add(strap);
-    }
-    // Offset brass pull plate cleanly proud of the oak muntin front face (`z = -0.205`) to eliminate Z-fighting!
-    const pullPlate = new THREE.Mesh(track(new THREE.CylinderGeometry(0.12, 0.125, 0.032, 12)), antiqueBrassMat);
-    pullPlate.rotation.x = Math.PI * 0.5;
-    pullPlate.position.set(sideSign * 0.34, 2.22, -0.222);
-    const pullBoss = new THREE.Mesh(track(new THREE.CylinderGeometry(0.038, 0.044, 0.028, 8)), antiqueBrassMat);
-    pullBoss.rotation.x = Math.PI * 0.5;
-    pullBoss.position.set(sideSign * 0.34, 2.26, -0.246);
-    const ringPull = new THREE.Mesh(track(new THREE.TorusGeometry(0.135, 0.023, 8, 18)), antiqueBrassMat);
-    ringPull.position.set(sideSign * 0.34, 2.18, -0.262);
-    backWallGroup.add(pullPlate, pullBoss, ringPull);
 
     // Ornate Gothic wall sconces flanking the Rose Window on the Mezzanine Balcony (centered cleanly between blind arches & flush on rear wall face `z = -0.075`)!
     addGothicWallSconce({
@@ -2914,11 +2941,9 @@ export function mountGreatHallWebglStage(
       haloSize: 0.88,
     });
   }
-  const centerMullion = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(0.18, 4.86, 0.24))), trimStoneMat);
-  centerMullion.position.set(0, 2.54, -0.14);
   const doorTransom = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(4.56, 0.22, 0.32))), trimStoneMat);
   doorTransom.position.set(0, 5.02, -0.17);
-  backWallGroup.add(centerMullion, doorTransom);
+  backWallGroup.add(doorTransom);
 
   for (const sgn of [-1, 1] as const) {
     const portalArch2 = new THREE.QuadraticBezierCurve3(

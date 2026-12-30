@@ -5084,3 +5084,436 @@ export function createFilmMatchedChandelierGeometries(lowPoly = false): {
 
   return { ironGeo, brassGeo, waxGeo, flameGeo, candleHaloOffsets };
 }
+
+export interface GreatHallOakEntranceDoorLeafGeometries {
+  /** Primary weathered English oak door planks, bevelled stiles, rails, and (on left leaf) meeting astragal. */
+  oakGeo: THREE.BufferGeometry;
+  /** Darker carved Gothic lancet/trefoil recessed moulding trim & linenfold panels for rich wood relief. */
+  oakTrimGeo: THREE.BufferGeometry;
+  /** Hand-forged burnished wrought-iron outer hinge barrels, tapered straps, Gothic C-scrolls, fleur-de-lis finials, and rivets. */
+  ironGeo: THREE.BufferGeometry;
+  /** Ergonomic sculpted antique-brass octofoil sanctuary rosette, clasp staple, beaded pull ring, and keyhole escutcheon. */
+  brassGeo: THREE.BufferGeometry;
+}
+
+export interface GreatHallOakEntranceDoorsGeometries {
+  leftLeaf: GreatHallOakEntranceDoorLeafGeometries;
+  rightLeaf: GreatHallOakEntranceDoorLeafGeometries;
+  /** Exact world-space height (m) of the rosette/ring pull grasp center (ergonomic for Odysseus). */
+  handleCenterY: number;
+  /** Exact leaf-local outer hinge barrel Z/X anchor metadata (`backWallGroup` local coordinates). */
+  leftHingePivot: { x: number; y: number; z: number };
+  rightHingePivot: { x: number; y: number; z: number };
+  /** Heights (m) of the 3 ornate forged wrought-iron strap hinges. */
+  hingeHeightsY: readonly [number, number, number];
+}
+
+/**
+ * Builds museum-grade, outer-jamb-pivoted Great Hall Cathedral Oak Double Entrance Doors
+ * (`width = 3.92m` total across both leaves, `y = 0.24 .. 4.91m` seated on `doorPlinth` below `doorTransom`),
+ * replacing the old stone center pillar with a carved Gothic oak meeting astragal so both doors can
+ * eventually swing wide open into one grand unobstructed entrance!
+ *
+ * Leaf-local coordinates:
+ *   • Origin `(0, 0, 0)` sits dead-center on each leaf's outer forged-iron hinge knuckle (`x = ±1.96m, z = -0.17m` in `backWallGroup`).
+ *   • Front face looks along `-Z` straight into the Great Hall nave.
+ *   • Left leaf extends `+X` (`0 .. +1.955m`); Right leaf extends `-X` (`-1.955 .. 0m`).
+ */
+export function createGreatHallOakEntranceDoorGeometries(
+  lowPoly = false
+): GreatHallOakEntranceDoorsGeometries {
+  const LEAF_W = 1.955; // Spans |x| = 1.960 .. 0.005 (clean 1cm center shadow seam covered by oak astragal!)
+  const BASE_Y = 0.24; // Seated cleanly atop `doorPlinth` (`y = 0.24m`)
+  const TOP_Y = 4.91; // Seated cleanly beneath `doorTransom` (`y = 4.91m`)
+  const LEAF_H = TOP_Y - BASE_Y; // 4.67m
+  const CORE_D = 0.16; // Solid oak core slab `z = 0.00 .. +0.16` (front face at `z = 0.00`)
+  const OAK_UV = 0.44;
+  const HINGE_YS: readonly [number, number, number] = [0.78, 2.27, 4.18];
+  const HANDLE_Y = 1.24; // Ergonomic hand/forearm grasp height for ~1.82m Odysseus (ring bottom ~1.07m)
+  const HANDLE_U = 1.68; // Centered on the inner meeting stile (`world |x| = 0.28m`)
+
+  const buildCanonicalLeftParts = (includeAstragal: boolean, includeKeyhole: boolean) => {
+    const oakParts: THREE.BufferGeometry[] = [];
+    const oakTrimParts: THREE.BufferGeometry[] = [];
+    const ironParts: THREE.BufferGeometry[] = [];
+    const brassParts: THREE.BufferGeometry[] = [];
+
+    const pushOakBox = (
+      x0: number,
+      x1: number,
+      y0: number,
+      y1: number,
+      zFront: number,
+      zBack: number,
+      target: THREE.BufferGeometry[] = oakParts
+    ) => {
+      const w = x1 - x0;
+      const h = y1 - y0;
+      const d = zBack - zFront;
+      const g = applyMetricBoxUvs(new THREE.BoxGeometry(w, h, d), OAK_UV);
+      g.translate((x0 + x1) * 0.5, (y0 + y1) * 0.5, (zFront + zBack) * 0.5);
+      target.push(g);
+    };
+
+    // 1. Solid Core English Oak Plank Leaf (`u = 0.00 .. 1.955`, `y = 0.24 .. 4.91`, `z = 0.00 .. +0.16`)
+    pushOakBox(0, LEAF_W, BASE_Y, TOP_Y, 0.0, CORE_D, oakParts);
+
+    // 2. Sculpted Chamfered Stiles & Rails framing 2 soaring vertical Gothic cathedral bays (`z = -0.036 .. +0.004`)
+    // Outer hinge stile (`0.00 .. 0.22`), center vertical mullion stile (`0.84 .. 0.98`), wide inner lock stile (`1.56 .. 1.955`)
+    pushOakBox(0.0, 0.22, BASE_Y, TOP_Y, -0.036, 0.004, oakParts);
+    pushOakBox(0.84, 0.98, 0.60, 4.66, -0.034, 0.004, oakParts);
+    pushOakBox(1.56, LEAF_W, BASE_Y, TOP_Y, -0.036, 0.004, oakParts);
+
+    // Heavy stepped bottom kick-plinth (`0.24 .. 0.60`) + sloped oak weather-cap (`0.60 .. 0.65`)
+    pushOakBox(0.0, LEAF_W, BASE_Y, 0.60, -0.044, 0.004, oakTrimParts);
+    pushOakBox(0.0, LEAF_W, 0.60, 0.645, -0.038, 0.004, oakTrimParts);
+    // Horizontal cross-ledges carrying the 3 ornate wrought-iron strap hinges + top frieze rail
+    pushOakBox(0.22, 1.56, 0.68, 0.88, -0.034, 0.004, oakParts); // Lower hinge ledge (`y = 0.78`)
+    pushOakBox(0.22, 1.56, 2.16, 2.38, -0.034, 0.004, oakParts); // Middle lock rail (`y = 2.27`)
+    pushOakBox(0.22, 1.56, 4.07, 4.29, -0.034, 0.004, oakParts); // Upper hinge ledge (`y = 4.18`)
+    pushOakBox(0.0, LEAF_W, 4.66, TOP_Y, -0.038, 0.004, oakParts); // Top frieze rail
+
+    // Subtle dark-oak bevelled inner frame mouldings & crisp vertical linenfold ribs tucked flush into every bay
+    const bayIntervals: Array<[number, number]> = [
+      [0.215, 0.845],
+      [0.975, 1.565],
+    ];
+    const buildCarvedOakGothicPanel = (
+      x0: number,
+      x1: number,
+      y0: number,
+      y1: number,
+      isQuatrefoil = false
+    ) => {
+      const cx = (x0 + x1) * 0.5;
+      const hw = (x1 - x0) * 0.5;
+      const h = y1 - y0;
+      const frame = new THREE.Shape();
+      frame.moveTo(x0, y0);
+      frame.lineTo(x1, y0);
+      frame.lineTo(x1, y1);
+      frame.lineTo(x0, y1);
+      frame.closePath();
+
+      if (isQuatrefoil) {
+        const qr = Math.min(hw * 0.60, h * 0.36);
+        frame.holes.push(buildPointedQuatrefoilPath(cx, (y0 + y1) * 0.5, qr, qr * 0.92));
+      } else {
+        const inHw = Math.max(0.10, hw - 0.085);
+        const inBot = y0 + 0.085;
+        const inApex = y1 - 0.085;
+        const inSpring = inBot + (inApex - inBot) * 0.64;
+        frame.holes.push(buildCuspedTrefoilPath(cx, inHw, inBot, inSpring, inApex));
+      }
+
+      const panelGeo = applyCardinalBoxStoneUvs(
+        new THREE.ExtrudeGeometry(frame, {
+          depth: 0.024,
+          bevelEnabled: !lowPoly,
+          bevelSegments: 1,
+          steps: 1,
+          bevelSize: 0.008,
+          bevelThickness: 0.008,
+          curveSegments: lowPoly ? 5 : 10,
+        }),
+        OAK_UV
+      );
+      panelGeo.translate(0, 0, -0.024);
+      oakTrimParts.push(panelGeo);
+
+      // Clean carved vertical oak linenfold flutes recessed inside each pointed Gothic panel (zero grazing-angle speckle!)
+      if (!isQuatrefoil && !lowPoly) {
+        const ribY0 = y0 + 0.13;
+        const ribY1 = y0 + h * 0.56;
+        for (const frac of [-0.36, 0, 0.36]) {
+          const rx = cx + frac * (hw - 0.10);
+          pushOakBox(rx - 0.015, rx + 0.015, ribY0, ribY1, -0.014, 0.002, oakTrimParts);
+        }
+      }
+    };
+
+    for (const [bx0, bx1] of bayIntervals) {
+      // Lower lancet bay (`0.88 .. 2.16`, 1.28m tall, tucked flush into stiles & rails)
+      buildCarvedOakGothicPanel(bx0, bx1, 0.875, 2.165, false);
+      // Tall upper cathedral lancet bay (`2.38 .. 4.07`, 1.69m tall)
+      buildCarvedOakGothicPanel(bx0, bx1, 2.375, 4.075, false);
+      // Crown quatrefoil frieze panel (`4.29 .. 4.66`, 0.37m tall)
+      buildCarvedOakGothicPanel(bx0, bx1, 4.285, 4.665, true);
+    }
+
+    // 3. Carved Gothic Oak Meeting Astragal (replaces the old grey stone center pillar!)
+    // Mounted cleanly on the Left leaf's inner edge (`x = LEAF_W + 0.005`, world `x = 0.00`) so both doors can swing open wide!
+    if (includeAstragal) {
+      const ax = LEAF_W + 0.005;
+      // Bevelled dark-oak cover strip overlapping the 1cm seam between both doors
+      pushOakBox(ax - 0.064, ax + 0.064, BASE_Y, TOP_Y, -0.052, 0.002, oakTrimParts);
+      // Slender central half-round oak colonnette reed with moulded base plinth & bell capital
+      const reedH = LEAF_H - 0.44;
+      const reed = applyMetricCylinderUvs(
+        new THREE.CylinderGeometry(0.026, 0.028, reedH, lowPoly ? 6 : 10),
+        OAK_UV
+      );
+      reed.translate(ax, BASE_Y + 0.22 + reedH * 0.5, -0.054);
+      const reedPlinth = applyMetricBoxUvs(new THREE.BoxGeometry(0.145, 0.22, 0.072), OAK_UV);
+      reedPlinth.translate(ax, BASE_Y + 0.11, -0.036);
+      const reedCap = applyMetricCylinderUvs(
+        new THREE.CylinderGeometry(0.058, 0.028, 0.18, lowPoly ? 6 : 10),
+        OAK_UV
+      );
+      reedCap.translate(ax, TOP_Y - 0.15, -0.054);
+      const reedAbacus = applyMetricBoxUvs(new THREE.BoxGeometry(0.150, 0.065, 0.078), OAK_UV);
+      reedAbacus.translate(ax, TOP_Y - 0.035, -0.039);
+      oakTrimParts.push(reed, reedPlinth, reedCap, reedAbacus);
+    }
+
+    // 4. Three Hand-Forged Ornate Gothic Wrought-Iron Strap Hinges (`y = 0.78, 2.27, 4.18m`)
+    // Anchored to real vertical outer hinge barrels at `x = 0.00` (`world |x| = 1.96m`), sweeping across the oak
+    // ledges with tapering bevelled straps, symmetrical Gothic C-scroll tendrils, fleur-de-lis finials, & domed rivets!
+    const zIronFront = -0.056; // Cleanly proud of `-0.036` oak stiles & rails (ZERO Z-fighting!)
+    const rivetSegs = lowPoly ? 5 : 8;
+    const pushRivet = (rx: number, ry: number, rz: number, r = 0.013) => {
+      const stud = new THREE.SphereGeometry(r, rivetSegs, Math.max(4, Math.floor(rivetSegs * 0.6)));
+      stud.scale(1, 1, 0.62);
+      stud.translate(rx, ry, rz);
+      ironParts.push(stud);
+    };
+
+    for (const hy of HINGE_YS) {
+      // A. Outer Vertical Hinge Barrel / Pintle Knuckle seated against the outer stone jamb (`x = 0.00`)
+      const barrel = new THREE.CylinderGeometry(0.034, 0.034, 0.23, lowPoly ? 7 : 12);
+      barrel.translate(0.0, hy, -0.036);
+      const gudgeon = new THREE.BoxGeometry(0.12, 0.075, 0.055);
+      gudgeon.translate(-0.04, hy, -0.034);
+      ironParts.push(barrel, gudgeon);
+      for (const ks of [-1, 1] as const) {
+        const collar = new THREE.CylinderGeometry(0.044, 0.044, 0.024, lowPoly ? 7 : 10);
+        collar.translate(0.0, hy + ks * 0.118, -0.036);
+        const knop = new THREE.SphereGeometry(0.032, lowPoly ? 6 : 9, 6);
+        knop.scale(1, 1.35, 1);
+        knop.translate(0.0, hy + ks * 0.155, -0.036);
+        ironParts.push(collar, knop);
+      }
+
+      // B. Tapered Bevelled Main Forged Strap (`x = 0.01 .. 1.32m`, height `0.092m -> 0.046m`) + Pointed Fleur-de-Lis Terminal (`1.28 .. 1.48m`)
+      const strapShape = new THREE.Shape();
+      strapShape.moveTo(0.01, hy - 0.048);
+      strapShape.lineTo(0.24, hy - 0.044);
+      strapShape.lineTo(0.86, hy - 0.031);
+      strapShape.lineTo(1.26, hy - 0.023);
+      // Lower scrolled barb of fleur-de-lis spear finial
+      strapShape.quadraticCurveTo(1.30, hy - 0.068, 1.24, hy - 0.094);
+      strapShape.quadraticCurveTo(1.34, hy - 0.088, 1.37, hy - 0.032);
+      // Central Gothic spearhead tip
+      strapShape.quadraticCurveTo(1.43, hy - 0.020, 1.49, hy);
+      strapShape.quadraticCurveTo(1.43, hy + 0.020, 1.37, hy + 0.032);
+      // Upper scrolled barb of fleur-de-lis spear finial
+      strapShape.quadraticCurveTo(1.34, hy + 0.088, 1.24, hy + 0.094);
+      strapShape.quadraticCurveTo(1.30, hy + 0.068, 1.26, hy + 0.023);
+      strapShape.lineTo(0.86, hy + 0.031);
+      strapShape.lineTo(0.24, hy + 0.044);
+      strapShape.lineTo(0.01, hy + 0.048);
+      strapShape.closePath();
+
+      const strapGeo = new THREE.ExtrudeGeometry(strapShape, {
+        depth: 0.016,
+        bevelEnabled: !lowPoly,
+        bevelSegments: 1,
+        steps: 1,
+        bevelSize: 0.0045,
+        bevelThickness: 0.0045,
+        curveSegments: lowPoly ? 5 : 10,
+      });
+      strapGeo.translate(0, 0, zIronFront);
+      ironParts.push(strapGeo);
+
+      // C. Symmetrical Forged Gothic C-Scroll Foliate Tendrils branching cleanly above & below the main strap
+      const scrollTubular = lowPoly ? 8 : 16;
+      const scrollRadSegs = lowPoly ? 5 : 7;
+      for (const vs of [-1, 1] as const) {
+        // Primary grand Gothic C-scroll springing near hinge base (`x = 0.22 .. 0.62`, sweeping `±0.19m`!)
+        const primaryScroll = new THREE.CubicBezierCurve3(
+          new THREE.Vector3(0.22, hy + vs * 0.034, zIronFront + 0.008),
+          new THREE.Vector3(0.46, hy + vs * 0.042, zIronFront + 0.008),
+          new THREE.Vector3(0.66, hy + vs * 0.215, zIronFront + 0.008),
+          new THREE.Vector3(0.44, hy + vs * 0.205, zIronFront + 0.008)
+        );
+        const primaryVolute = new THREE.CubicBezierCurve3(
+          new THREE.Vector3(0.44, hy + vs * 0.205, zIronFront + 0.008),
+          new THREE.Vector3(0.35, hy + vs * 0.196, zIronFront + 0.008),
+          new THREE.Vector3(0.36, hy + vs * 0.125, zIronFront + 0.008),
+          new THREE.Vector3(0.44, hy + vs * 0.142, zIronFront + 0.008)
+        );
+        ironParts.push(
+          new THREE.TubeGeometry(primaryScroll, scrollTubular, 0.0155, scrollRadSegs, false),
+          new THREE.TubeGeometry(primaryVolute, Math.max(6, scrollTubular - 4), 0.012, scrollRadSegs, false)
+        );
+        pushRivet(0.44, hy + vs * 0.142, zIronFront + 0.002, 0.016);
+
+        // Secondary mid-strap counter-curled tendril (`x = 0.72 .. 1.08`, sweeping `±0.13m`)
+        const secScroll = new THREE.CubicBezierCurve3(
+          new THREE.Vector3(0.72, hy + vs * 0.026, zIronFront + 0.008),
+          new THREE.Vector3(0.92, hy + vs * 0.030, zIronFront + 0.008),
+          new THREE.Vector3(1.10, hy + vs * 0.145, zIronFront + 0.008),
+          new THREE.Vector3(0.94, hy + vs * 0.136, zIronFront + 0.008)
+        );
+        ironParts.push(new THREE.TubeGeometry(secScroll, Math.max(6, scrollTubular - 2), 0.0125, scrollRadSegs, false));
+        pushRivet(0.94, hy + vs * 0.136, zIronFront + 0.002, 0.013);
+      }
+
+      // D. Forged Domed Iron Rivet Studs spaced down the strap centerline + decorative iron collar bands
+      for (const rx of [0.14, 0.34, 0.56, 0.78, 0.98, 1.18, 1.34]) {
+        pushRivet(rx, hy, zIronFront - 0.002, 0.0135);
+      }
+      // Accent iron nail-head studs along the outer hinge stile above/below each hinge
+      if (!lowPoly) {
+        pushRivet(0.11, hy - 0.12, -0.042, 0.012);
+        pushRivet(0.11, hy + 0.12, -0.042, 0.012);
+      }
+    }
+
+    // Perimeter forged iron nail-head studs along the bottom kick-plinth & top frieze rail for handcrafted heft
+    if (!lowPoly) {
+      for (const sx of [0.16, 0.52, 0.91, 1.28, 1.66]) {
+        pushRivet(sx, 0.42, -0.048, 0.013);
+        pushRivet(sx, 4.78, -0.042, 0.013);
+      }
+    }
+
+    // 5. Ergonomic Sculpted Antique-Brass Cathedral Sanctuary Ring Pull (`u = 1.68`, `y = 1.24m`, hand grasp height!)
+    {
+      const zBrassBase = -0.040; // Cleanly proud of `-0.036` inner oak stile
+      // A. Octofoil Scalloped Gothic Rosette Backplate (`r = 0.108m`)
+      const roseShape = new THREE.Shape();
+      const roseSegs = lowPoly ? 32 : 64;
+      for (let i = 0; i <= roseSegs; i++) {
+        const a = (i / roseSegs) * Math.PI * 2;
+        const r = 0.096 + 0.015 * Math.cos(8 * a);
+        const px = HANDLE_U + Math.cos(a) * r;
+        const py = HANDLE_Y + Math.sin(a) * r;
+        if (i === 0) roseShape.moveTo(px, py);
+        else roseShape.lineTo(px, py);
+      }
+      roseShape.closePath();
+
+      const roseGeo = new THREE.ExtrudeGeometry(roseShape, {
+        depth: 0.018,
+        bevelEnabled: !lowPoly,
+        bevelSegments: 1,
+        steps: 1,
+        bevelSize: 0.005,
+        bevelThickness: 0.005,
+      });
+      roseGeo.translate(0, 0, zBrassBase - 0.018);
+      brassParts.push(roseGeo);
+
+      // Inner moulded brass boss ring + 8 perimeter decorative brass studs
+      const innerBoss = new THREE.CylinderGeometry(0.056, 0.068, 0.022, lowPoly ? 10 : 16);
+      innerBoss.rotateX(Math.PI * 0.5);
+      innerBoss.translate(HANDLE_U, HANDLE_Y, zBrassBase - 0.026);
+      const centerDome = new THREE.SphereGeometry(0.038, lowPoly ? 8 : 12, 8);
+      centerDome.scale(1, 1, 0.65);
+      centerDome.translate(HANDLE_U, HANDLE_Y, zBrassBase - 0.036);
+      brassParts.push(innerBoss, centerDome);
+
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const bStud = new THREE.SphereGeometry(0.009, 6, 5);
+        bStud.scale(1, 1, 0.6);
+        bStud.translate(
+          HANDLE_U + Math.cos(a) * 0.088,
+          HANDLE_Y + Math.sin(a) * 0.088,
+          zBrassBase - 0.020
+        );
+        brassParts.push(bStud);
+      }
+
+      // B. Sculpted Brass Clasp Loop physically holding the top of the sanctuary pull ring!
+      const claspCurve = new THREE.CubicBezierCurve3(
+        new THREE.Vector3(HANDLE_U, HANDLE_Y + 0.024, zBrassBase - 0.032),
+        new THREE.Vector3(HANDLE_U, HANDLE_Y + 0.028, zBrassBase - 0.076),
+        new THREE.Vector3(HANDLE_U, HANDLE_Y - 0.028, zBrassBase - 0.076),
+        new THREE.Vector3(HANDLE_U, HANDLE_Y - 0.024, zBrassBase - 0.032)
+      );
+      brassParts.push(new THREE.TubeGeometry(claspCurve, lowPoly ? 8 : 14, 0.013, lowPoly ? 6 : 8, false));
+
+      // C. Heavy Beaded Antique-Brass Sanctuary Pull Ring hanging cleanly from the clasp (`y = 1.07 .. 1.24m`)
+      const ringR = 0.084;
+      const ringCenterY = HANDLE_Y - ringR; // 1.156m (top of ring passes straight through the clasp at `HANDLE_Y`!)
+      const ringZ = zBrassBase - 0.062;
+      const pullRing = new THREE.TorusGeometry(ringR, 0.0165, lowPoly ? 7 : 12, lowPoly ? 16 : 28);
+      pullRing.translate(HANDLE_U, ringCenterY, ringZ);
+      brassParts.push(pullRing);
+
+      // Decorative sculpted brass collar beads around the ring + teardrop bottom knop
+      for (const deg of [-90, 0, 180]) {
+        const rad = (deg * Math.PI) / 180;
+        const bead = new THREE.SphereGeometry(deg === -90 ? 0.024 : 0.021, lowPoly ? 6 : 10, 8);
+        bead.translate(HANDLE_U + Math.cos(rad) * ringR, ringCenterY + Math.sin(rad) * ringR, ringZ);
+        brassParts.push(bead);
+      }
+      const bottomKnop = new THREE.ConeGeometry(0.017, 0.036, lowPoly ? 6 : 8);
+      bottomKnop.rotateX(Math.PI);
+      bottomKnop.translate(HANDLE_U, ringCenterY - ringR - 0.028, ringZ);
+      brassParts.push(bottomKnop);
+
+      // D. Pointed-Gothic Keyhole Escutcheon Plate (mounted on Right leaf directly below the ring pull!)
+      if (includeKeyhole) {
+        const keyY = 0.96;
+        const escShape = new THREE.Shape();
+        escShape.moveTo(HANDLE_U, keyY + 0.095);
+        escShape.quadraticCurveTo(HANDLE_U + 0.036, keyY + 0.055, HANDLE_U + 0.038, keyY - 0.010);
+        escShape.quadraticCurveTo(HANDLE_U + 0.032, keyY - 0.065, HANDLE_U, keyY - 0.095);
+        escShape.quadraticCurveTo(HANDLE_U - 0.032, keyY - 0.065, HANDLE_U - 0.038, keyY - 0.010);
+        escShape.quadraticCurveTo(HANDLE_U - 0.036, keyY + 0.055, HANDLE_U, keyY + 0.095);
+        escShape.closePath();
+
+        const escGeo = new THREE.ExtrudeGeometry(escShape, {
+          depth: 0.012,
+          bevelEnabled: !lowPoly,
+          bevelSegments: 1,
+          steps: 1,
+          bevelSize: 0.003,
+          bevelThickness: 0.003,
+        });
+        escGeo.translate(0, 0, zBrassBase - 0.012);
+        brassParts.push(escGeo);
+
+        // Dark recessed wrought-iron keyhole silhouette proud 2mm of the brass escutcheon
+        const keyCircle = new THREE.CylinderGeometry(0.011, 0.011, 0.006, 8);
+        keyCircle.rotateX(Math.PI * 0.5);
+        keyCircle.translate(HANDLE_U, keyY + 0.016, zBrassBase - 0.015);
+        const keySlot = new THREE.BoxGeometry(0.011, 0.038, 0.006);
+        keySlot.translate(HANDLE_U, keyY - 0.008, zBrassBase - 0.015);
+        ironParts.push(keyCircle, keySlot);
+      }
+    }
+
+    const oakGeo = mergeStaticGeometries(oakParts);
+    const oakTrimGeo = mergeStaticGeometries(oakTrimParts);
+    const ironGeo = mergeStaticGeometries(ironParts);
+    const brassGeo = mergeStaticGeometries(brassParts);
+    for (const p of oakParts) p.dispose();
+    for (const p of oakTrimParts) p.dispose();
+    for (const p of ironParts) p.dispose();
+    for (const p of brassParts) p.dispose();
+    return { oakGeo, oakTrimGeo, ironGeo, brassGeo };
+  };
+
+  const leftLeaf = buildCanonicalLeftParts(true, false);
+  const rightRaw = buildCanonicalLeftParts(false, true);
+  // Mirror canonical leaf across X (`0 .. -1.955`) and flip triangle winding so Right leaf normals face strictly outward!
+  for (const g of [rightRaw.oakGeo, rightRaw.oakTrimGeo, rightRaw.ironGeo, rightRaw.brassGeo]) {
+    g.scale(-1, 1, 1);
+    flipTriangleWinding(g);
+  }
+
+  return {
+    leftLeaf,
+    rightLeaf: rightRaw,
+    handleCenterY: HANDLE_Y,
+    leftHingePivot: { x: -1.96, y: 0, z: -0.17 },
+    rightHingePivot: { x: 1.96, y: 0, z: -0.17 },
+    hingeHeightsY: HINGE_YS,
+  };
+}
+

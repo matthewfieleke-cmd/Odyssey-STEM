@@ -79,6 +79,7 @@ import {
   createClusteredGothicPierGeometries,
   createExtrudedGothicBlindArchGeometries,
   createGothicWallSconceGeometries,
+  createGreatHallOakEntranceDoorGeometries,
   createOrnateGothicBayTraceryGeometries,
   createOrnateGothicPierCapitalGeometry,
   createPointedArchPortalVistaGeometry,
@@ -2088,6 +2089,80 @@ test('Twin 2nd-level Mezzanine Crossing Portals are 100% open (zero wall or rear
     stairMez.flameGeo.dispose();
   }
 });
+
+test('Hinged Great Hall Gothic oak entrance doors place sanctuary ring pulls at ergonomic hand height, anchor ornate strap hinges to outer hinge barrels, and replace stone center post with carved oak astragal', () => {
+  for (const lowPoly of [false, true]) {
+    const doors = createGreatHallOakEntranceDoorGeometries(lowPoly);
+    assert.ok(
+      doors.handleCenterY >= 1.12 && doors.handleCenterY <= 1.32,
+      `Door handle center Y must sit at ergonomic hand height (1.12..1.32m), got ${doors.handleCenterY}`
+    );
+    assert.equal(doors.hingeHeightsY.length, 3, 'Expected 3 ornate wrought-iron strap hinges per leaf');
+    assert.ok(Math.abs(doors.leftHingePivot.x + 1.96) < 1e-4, 'Left door pivot must sit at outer jamb x=-1.96m');
+    assert.ok(Math.abs(doors.rightHingePivot.x - 1.96) < 1e-4, 'Right door pivot must sit at outer jamb x=+1.96m');
+
+    for (const [side, leaf, pivot] of [
+      ['left', doors.leftLeaf, doors.leftHingePivot],
+      ['right', doors.rightLeaf, doors.rightHingePivot],
+    ] as const) {
+      for (const [partName, geo] of [
+        ['oakGeo', leaf.oakGeo],
+        ['oakTrimGeo', leaf.oakTrimGeo],
+        ['ironGeo', leaf.ironGeo],
+        ['brassGeo', leaf.brassGeo],
+      ] as const) {
+        assert.ok(
+          geo.attributes.position.count > 40,
+          `Expected rich geometry for ${side}.${partName} (lowPoly=${lowPoly})`
+        );
+        geo.computeBoundingBox();
+      }
+
+      // Ergonomic brass ring pull & rosette stay cleanly in Odysseus's reachable chest/hand zone (strictly below 1.45m!)
+      const brassBb = leaf.brassGeo.boundingBox!;
+      assert.ok(
+        brassBb.min.y >= 0.84 && brassBb.max.y <= 1.42,
+        `${side} brass handle/escutcheon Y bounds [${brassBb.min.y.toFixed(3)}, ${brassBb.max.y.toFixed(3)}] must sit at reachable hand height (well below Odysseus's head!)`
+      );
+      // Brass hardware projects proudly forward into the nave (-Z) ahead of oak stile face (-0.036)
+      assert.ok(brassBb.min.z < -0.09, `${side} sanctuary ring pull must project proudly in front of oak stile`);
+
+      // Ornate wrought-iron hinges anchor directly onto the outer hinge barrel (`x = 0` in leaf-local space)
+      const ironBb = leaf.ironGeo.boundingBox!;
+      if (side === 'left') {
+        assert.ok(ironBb.min.x <= 0.0, 'Left door hinge barrel/gudgeon must anchor at outer pivot x <= 0');
+        assert.ok(pivot.x + ironBb.max.x < -0.05, 'Left door ironwork must stay strictly clear of center seam');
+      } else {
+        assert.ok(ironBb.max.x >= 0.0, 'Right door hinge barrel/gudgeon must anchor at outer pivot x >= 0');
+        assert.ok(pivot.x + ironBb.min.x > 0.05, 'Right door ironwork must stay strictly clear of center seam');
+      }
+      assert.ok(
+        ironBb.min.y >= 0.30 && ironBb.max.y <= 4.88,
+        `${side} ironwork Y bounds [${ironBb.min.y.toFixed(2)}, ${ironBb.max.y.toFixed(2)}] must fit cleanly on door`
+      );
+
+      // Carved oak meeting astragal on Left leaf overlaps exact center `x = 0` cleanly; Right leaf stays on `+X`
+      const trimBb = leaf.oakTrimGeo.boundingBox!;
+      if (side === 'left') {
+        assert.ok(
+          pivot.x + trimBb.max.x >= 0.04,
+          `Left leaf oak meeting astragal must overlap center x=0 (got world maxX=${(pivot.x + trimBb.max.x).toFixed(3)})`
+        );
+      } else {
+        assert.ok(
+          pivot.x + trimBb.min.x >= 0.0,
+          `Right leaf oak trim must stop cleanly at center seam (got world minX=${(pivot.x + trimBb.min.x).toFixed(3)})`
+        );
+      }
+
+      leaf.oakGeo.dispose();
+      leaf.oakTrimGeo.dispose();
+      leaf.ironGeo.dispose();
+      leaf.brassGeo.dispose();
+    }
+  }
+});
+
 
 
 
