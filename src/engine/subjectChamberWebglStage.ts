@@ -70,8 +70,10 @@ import {
   buildSubjectPerimeterLandmarksGroup,
   paintHighCraftSeamless360SubjectDome,
   updateBigHistoryBrazierFireBindings,
+  updateEeTeslaPlasmaBindings,
   type BigHistoryBrazierFireBinding,
   type CathedralVaultMaterialOverrides,
+  type EeTeslaPlasmaBinding,
 } from './subjectChamberGraphics';
 import {
   applyCardinalBoxStoneUvs,
@@ -802,13 +804,13 @@ function createLiveChamberCandleFlameTexture(): THREE.CanvasTexture {
   const ctx = c.getContext('2d');
   if (ctx) {
     const grad = ctx.createLinearGradient(0, 128, 0, 0);
-    grad.addColorStop(0.0, 'rgba(64, 120, 248, 0.78)');
-    grad.addColorStop(0.08, 'rgba(218, 232, 255, 0.94)');
-    grad.addColorStop(0.18, 'rgba(255, 252, 224, 1.0)');
-    grad.addColorStop(0.42, 'rgba(255, 234, 138, 1.0)');
-    grad.addColorStop(0.72, 'rgba(255, 170, 44, 0.98)');
-    grad.addColorStop(0.92, 'rgba(255, 108, 20, 0.90)');
-    grad.addColorStop(1.0, 'rgba(255, 74, 10, 0.52)');
+    grad.addColorStop(0.0, 'rgba(72, 124, 236, 0.68)');
+    grad.addColorStop(0.09, 'rgba(224, 230, 245, 0.88)');
+    grad.addColorStop(0.20, 'rgba(255, 240, 182, 1.0)');
+    grad.addColorStop(0.46, 'rgba(255, 210, 96, 1.0)');
+    grad.addColorStop(0.74, 'rgba(255, 148, 34, 0.96)');
+    grad.addColorStop(0.92, 'rgba(240, 92, 16, 0.78)');
+    grad.addColorStop(1.0, 'rgba(220, 62, 10, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 128);
   }
@@ -825,10 +827,10 @@ function createWarmCandleHaloTexture(): THREE.CanvasTexture {
   const ctx = c.getContext('2d');
   if (ctx) {
     const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
-    g.addColorStop(0, 'rgba(255, 248, 212, 0.92)');
-    g.addColorStop(0.24, 'rgba(255, 206, 104, 0.54)');
-    g.addColorStop(0.58, 'rgba(245, 146, 36, 0.16)');
-    g.addColorStop(1, 'rgba(245, 130, 20, 0)');
+    g.addColorStop(0.0, 'rgba(255, 224, 142, 0.78)');
+    g.addColorStop(0.28, 'rgba(255, 174, 62, 0.38)');
+    g.addColorStop(0.62, 'rgba(235, 112, 22, 0.12)');
+    g.addColorStop(1.0, 'rgba(220, 90, 14, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
   }
@@ -1337,11 +1339,11 @@ export function mountSubjectChamberWebglStage(
   );
   const cathedralBeeswaxMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf6e8c8,
-      roughness: 0.38,
+      color: 0xf4e3be,
+      roughness: 0.46,
       metalness: 0.0,
-      emissive: new THREE.Color(0x8c5918),
-      emissiveIntensity: 0.56,
+      emissive: new THREE.Color(0x6e4414),
+      emissiveIntensity: 0.30,
     })
   );
 
@@ -1535,24 +1537,14 @@ export function mountSubjectChamberWebglStage(
   });
   scene.add(landmarksGroup);
 
-  const eeLightningArcs: Array<{
-    group: THREE.Object3D;
-    phase: number;
-    baseYaw: number;
-    slot: number;
-  }> = [];
+  const eePlasmaBindings: EeTeslaPlasmaBinding[] = [];
   if (subjectId === 'ee') {
     landmarksGroup.traverse((obj) => {
-      const tag = obj.userData?.eeLightningArc as
-        | { phase: number; baseYaw: number; slot: number }
+      const binding = obj.userData?.eeTeslaPlasmaSystem as
+        | EeTeslaPlasmaBinding
         | undefined;
-      if (tag) {
-        eeLightningArcs.push({
-          group: obj,
-          phase: tag.phase,
-          baseYaw: tag.baseYaw,
-          slot: tag.slot,
-        });
+      if (binding) {
+        eePlasmaBindings.push(binding);
       }
     });
   }
@@ -1880,11 +1872,11 @@ export function mountSubjectChamberWebglStage(
   const pierCollarGeo = trackGeo(new THREE.TorusGeometry(0.60, 0.042, 8, 24));
   // Continuous 360° brass annulet bands (`r = 0.615m`) wrapping cleanly around ALL 9 clustered shafts (zero broken bars!)
   const pierShaftBandGeo = trackGeo(new THREE.TorusGeometry(0.615, 0.034, 8, 28));
-  const pierAbacusLowerGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.22, 0.12, 1.32)));
-  const pierAbacusUpperGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.38, 0.14, 1.48)));
-  const pierAbacusBrassGeo = trackGeo(new THREE.BoxGeometry(1.42, 0.042, 1.52));
+  const pierAbacusLowerGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.22, 0.12, 1.26)));
+  const pierAbacusUpperGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(1.40, 0.14, 1.54)));
+  const pierAbacusBrassGeo = trackGeo(new THREE.BoxGeometry(1.44, 0.044, 1.58));
 
-  // Openwork Gothic Corner Pinnacle Tabernacle Geometries (`y = 4.86 .. 7.47m`, framing the gable from outside!)
+  // Openwork Gothic Corner Pinnacle Tabernacle Geometries (`y = 4.89 .. 7.50m`, seated strictly above abacusBrass!)
   const pinPlinthGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.86, 0.20, 0.86)));
   const pinCoreGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.40, 0.76, 0.40)));
   const pinCornerShaftGeo = trackGeo(
@@ -1951,16 +1943,17 @@ export function mountSubjectChamberWebglStage(
     foliateCap.position.set(0, 3.74, 0);
     foliateCap.scale.set(1.12, 0.78, 0.90);
 
+    // Non-coplanar stepped capital abacus + proud brass capping (`y = 4.846..4.890m`, 4cm clear above eaveCornice top!)
     const abacusLow = new THREE.Mesh(pierAbacusLowerGeo, cathedralTrimStoneMat);
-    abacusLow.position.y = 4.62;
+    abacusLow.position.y = 4.59;
     const abacusHigh = new THREE.Mesh(pierAbacusUpperGeo, cathedralAshlarMat);
     abacusHigh.position.y = 4.75;
     const abacusBrass = new THREE.Mesh(pierAbacusBrassGeo, cathedralAntiqueBrassMat);
-    abacusBrass.position.y = 4.84;
+    abacusBrass.position.y = 4.868;
 
-    // Soaring Openwork Gothic Corner Pinnacle Tabernacle (`x_world = ±2.12m`, inner edge `±1.69m`)
+    // Soaring Openwork Gothic Corner Pinnacle Tabernacle (`x_world = ±2.12m`, bottom seated cleanly at `y = 4.890m`)
     const pinnacle = new THREE.Group();
-    pinnacle.position.set(side * 0.07, 4.86, 0);
+    pinnacle.position.set(side * 0.07, 4.892, 0);
     const pinPlinth = new THREE.Mesh(pinPlinthGeo, cathedralAshlarMat);
     pinPlinth.position.y = 0.10;
     const pinCore = new THREE.Mesh(pinCoreGeo, cathedralRecessStoneMat);
@@ -2072,17 +2065,19 @@ export function mountSubjectChamberWebglStage(
   }
 
   // 4. Stepped Horizontal Eave Cornice, Dentil Corbel Frieze, & Steep Crocketed Wimperg Gable Copings
+  //    Spans `y = 4.67..4.85m, z = ±0.74m` — cleanly recessed 3cm inside pier abacusHigh (`z = ±0.77`) and
+  //    4cm below abacusBrass top (`y = 4.89m`) for ZERO mobile depth-buffer Z-fighting!
   const eaveCornice = new THREE.Mesh(
-    trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(portalOuterHalfW * 2 + 0.56, 0.20, 1.48))),
+    trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(portalOuterHalfW * 2 + 0.50, 0.18, 1.48))),
     cathedralTrimStoneMat
   );
   eaveCornice.position.set(0, portalEaveY, 0);
 
   const eaveBrassFillet = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(portalOuterHalfW * 2 + 0.44, 0.044, 1.38)),
+    trackGeo(new THREE.BoxGeometry(portalOuterHalfW * 2 + 0.42, 0.044, 1.38)),
     cathedralAntiqueBrassMat
   );
-  eaveBrassFillet.position.set(0, portalEaveY - 0.12, 0);
+  eaveBrassFillet.position.set(0, portalEaveY - 0.114, 0);
   returnArchGroup.add(eaveCornice, eaveBrassFillet);
 
   // Carved stone dentil corbel blocks beneath both front & rear eave cornices
@@ -2110,7 +2105,7 @@ export function mountSubjectChamberWebglStage(
   const tympanumGeo = trackGeo(rawTympanumGeo);
   for (const zSign of [-1, 1] as const) {
     const tymp = new THREE.Mesh(tympanumGeo, cathedralFiligreeMat);
-    tymp.position.z = zSign * 0.562;
+    tymp.position.z = zSign * 0.574;
     returnArchGroup.add(tymp);
   }
 
@@ -2285,7 +2280,7 @@ export function mountSubjectChamberWebglStage(
 
     // Monumental 12-Spoke Carved Gothic Rose Window Medallion centered in the soaring gable
     const rosette = new THREE.Group();
-    rosette.position.set(0, 5.62, zSign * 0.585);
+    rosette.position.set(0, 5.62, zSign * 0.602);
     const glassDisc = new THREE.Mesh(roseGlassDiscGeo, roseGlassGlowMat);
     glassDisc.position.z = -zSign * 0.014;
     rosette.add(
@@ -2313,11 +2308,11 @@ export function mountSubjectChamberWebglStage(
     for (const xSide of [-1, 1] as const) {
       const nicheX = xSide * 0.88;
       const pocket = new THREE.Mesh(blindPocketGeo, cathedralRecessStoneMat);
-      pocket.position.set(nicheX, 0, zSign * 0.578);
+      pocket.position.set(nicheX, 0, zSign * 0.590);
       const frame = new THREE.Mesh(blindFrameGeo, cathedralTrimStoneMat);
-      frame.position.set(nicheX, 0, zSign * 0.595);
+      frame.position.set(nicheX, 0, zSign * 0.608);
       const sill = new THREE.Mesh(blindSillGeo, cathedralTrimStoneMat);
-      sill.position.set(nicheX, 4.89, zSign * 0.595);
+      sill.position.set(nicheX, 4.89, zSign * 0.608);
       returnArchGroup.add(pocket, frame, sill);
     }
 
@@ -2336,10 +2331,10 @@ export function mountSubjectChamberWebglStage(
     new THREE.MeshBasicMaterial({
       map: liveChamberFlameTex,
       transparent: true,
-      opacity: 0.98,
+      opacity: 0.96,
       depthWrite: false,
-      toneMapped: false,
-      side: THREE.DoubleSide,
+      toneMapped: true,
+      side: THREE.FrontSide,
     })
   );
   const portalFlameGeo = trackGeo(createSculptedTeardropFlameGeometry(portalLowPoly));
@@ -2371,6 +2366,7 @@ export function mountSubjectChamberWebglStage(
       const fOff = portalSconceGeos.flameOffset;
       const flameMesh = new THREE.Mesh(portalFlameGeo, liveChamberFlameMat);
       flameMesh.position.set(fOff.x, fOff.y, fOff.z);
+      flameMesh.renderOrder = 3;
       flameMesh.userData.dynamic = true;
       sconceMount.add(flameMesh);
 
@@ -2378,15 +2374,18 @@ export function mountSubjectChamberWebglStage(
         new THREE.SpriteMaterial({
           map: warmCandleHaloTex,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.36,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
-          toneMapped: false,
+          toneMapped: true,
         })
       );
       const haloSprite = new THREE.Sprite(haloMat);
-      haloSprite.position.set(fOff.x, fOff.y + 0.085, fOff.z);
-      haloSprite.scale.set(0.56, 0.56, 1);
+      // Raised cleanly to flame heart (`+0.115m`) & compact `0.34m` radius with fixed `renderOrder = 2`
+      // so it never washes over the beeswax pillar or swaps draw order with `flameMesh` (`renderOrder = 3`)!
+      haloSprite.position.set(fOff.x, fOff.y + 0.115, fOff.z);
+      haloSprite.scale.set(0.34, 0.34, 1);
+      haloSprite.renderOrder = 2;
       haloSprite.userData.dynamic = true;
       sconceMount.add(haloSprite);
 
@@ -3728,31 +3727,13 @@ export function mountSubjectChamberWebglStage(
     // distance from every inch of the 70m arena (eliminates perimeter wall blur & horizon shift!)
     domeSphere.position.set(camera.position.x, camera.position.y + 1.8, camera.position.z);
 
-    // Subtle live electric crackling cadence on Electrical Engineering Wardenclyffe Tesla coil arcs
-    if (eeLightningArcs.length > 0) {
-      const t = navState.timeSec;
-      for (let i = 0; i < eeLightningArcs.length; i++) {
-        const arc = eeLightningArcs[i];
-        if (options.reducedMotion) {
-          arc.group.visible = arc.slot !== 2;
-          arc.group.scale.setScalar(1);
-          continue;
-        }
-        // Deterministic multi-harmonic high-voltage spark pulse (`~72%` duty cycle with rapid jitter)
-        const wave =
-          Math.sin(t * 7.8 + arc.phase) +
-          0.55 * Math.sin(t * 19.3 + arc.phase * 2.1) +
-          0.35 * Math.cos(t * 31.7 + arc.slot * 1.9);
-        const active = wave > -0.45;
-        arc.group.visible = active;
-        if (active) {
-          const pulse = 0.88 + 0.18 * Math.max(0, Math.min(1, (wave + 0.45) / 2.2));
-          arc.group.scale.set(pulse, 0.92 + 0.14 * pulse, pulse);
-          // Occasional discrete angular snap around the breakout electrode
-          const snapStep = Math.floor(t * 6.5 + arc.phase) % 3;
-          arc.group.rotation.y = arc.baseYaw + (snapStep - 1) * 0.09;
-        }
-      }
+    // Living grounded GLSL high-voltage plasma discharges & St. Elmo's Fire coronas on EE Tesla coils
+    if (eePlasmaBindings.length > 0) {
+      updateEeTeslaPlasmaBindings(
+        eePlasmaBindings,
+        navState.timeSec,
+        Boolean(options.reducedMotion)
+      );
     }
 
     // Living flickering temple fire braziers, pulsing coals, warm halos & rising sparks in Big History
@@ -3772,23 +3753,23 @@ export function mountSubjectChamberWebglStage(
         if (options.reducedMotion) {
           sf.flame.scale.setScalar(sf.baseScale);
           sf.flame.rotation.set(0, 0, 0);
-          sf.halo.scale.set(0.56, 0.56, 1);
+          sf.halo.scale.set(0.34, 0.34, 1);
           continue;
         }
         const wave =
-          Math.sin(t * 7.2 + sf.phase * 2.1) * 0.58 +
-          Math.sin(t * 14.9 + sf.phase * 3.7) * 0.28 +
-          Math.cos(t * 23.1 + sf.phase * 1.4) * 0.14;
-        const sway = Math.sin(t * 4.6 + sf.phase * 1.9) * 0.08;
-        const sx = sf.baseScale * (1.0 - wave * 0.06);
-        const sy = sf.baseScale * (1.0 + wave * 0.14);
+          Math.sin(t * 6.4 + sf.phase * 2.1) * 0.60 +
+          Math.sin(t * 13.1 + sf.phase * 3.7) * 0.28 +
+          Math.cos(t * 20.5 + sf.phase * 1.4) * 0.12;
+        const sway = Math.sin(t * 4.2 + sf.phase * 1.9) * 0.065;
+        const sx = sf.baseScale * (1.0 - wave * 0.05);
+        const sy = sf.baseScale * (1.0 + wave * 0.12);
         sf.flame.scale.set(sx, sy, sx);
-        sf.flame.rotation.set(sway * 0.7, 0, sway);
-        const hScale = 0.56 * (1.0 + wave * 0.12);
+        sf.flame.rotation.set(sway * 0.65, 0, sway);
+        const hScale = 0.34 * (1.0 + wave * 0.055);
         sf.halo.scale.set(hScale, hScale, 1);
       }
       if (!options.reducedMotion) {
-        returnPortalLight.intensity = 2.75 + Math.sin(t * 6.8) * 0.14 + Math.sin(t * 13.4) * 0.07;
+        returnPortalLight.intensity = 2.65 + Math.sin(t * 4.2) * 0.08 + Math.sin(t * 8.9) * 0.04;
       }
     }
 

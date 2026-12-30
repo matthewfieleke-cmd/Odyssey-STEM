@@ -156,115 +156,299 @@ function pushStrutPart(
   parts.push({ geo: new THREE.CylinderGeometry(rTop, rBot, len, radialSegments), matrix });
 }
 
+export interface EeTeslaPlasmaBinding {
+  plasmaTimeUniform: { value: number };
+  coronas: Array<{
+    sprite: THREE.Sprite;
+    baseScale: number;
+    baseOpacity: number;
+    phase: number;
+  }>;
+}
+
 /**
- * Builds razor-sharp, angular multi-branch 3D fractal lightning discharge meshes (incandescent
- * white-hot core + wider electric plasma corona halo) from `generateFractalLightningBolt`
- * segments with deterministic 3D depth zig-zags — replacing smooth plastic "bug antennae" tubes!
+ * Updates all Electrical Engineering Wardenclyffe Tesla coil GLSL high-voltage plasma arcs
+ * and electrode corona glow halos each frame (holds a clean static sculpture under `reducedMotion`).
  */
-function createFractalLightning3DGeometries(opts: {
-  seed: number;
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
-  subdivisions?: number;
-  zSpread?: number;
-}): { coreGeo: THREE.BufferGeometry; haloGeo: THREE.BufferGeometry } {
-  const { seed, startX, startY, endX, endY, subdivisions = 4, zSpread = 0.28 } = opts;
-  const segments = generateFractalLightningBolt(seed, startX, startY, endX, endY, subdivisions);
-
-  // Deterministic Z displacement keyed cleanly by quantized `(x, y)` so branching forks share exact 3D joints!
-  const zCache = new Map<string, number>();
-  const zRand = createSeededRng(seed ^ 0x5f3759df);
-  const startKey = `${Math.round(startX * 1000)}:${Math.round(startY * 1000)}`;
-  zCache.set(startKey, 0);
-  const getZ = (x: number, y: number): number => {
-    const k = `${Math.round(x * 1000)}:${Math.round(y * 1000)}`;
-    const existing = zCache.get(k);
-    if (existing !== undefined) return existing;
-    const distFromOrigin = Math.hypot(x - startX, y - startY);
-    const totalLen = Math.max(0.01, Math.hypot(endX - startX, endY - startY));
-    const amp = Math.min(1, distFromOrigin / totalLen) * zSpread;
-    const val = (zRand() - 0.5) * 2 * amp;
-    zCache.set(k, val);
-    return val;
-  };
-
-  const buildShell = (coreRadiusMul: number): THREE.BufferGeometry => {
-    const sides = 5;
-    const positions: number[] = [];
-    const normals: number[] = [];
-    const p0 = new THREE.Vector3();
-    const p1 = new THREE.Vector3();
-    const dir = new THREE.Vector3();
-    const uAxis = new THREE.Vector3();
-    const vAxis = new THREE.Vector3();
-    const fallback = new THREE.Vector3();
-    const a = new THREE.Vector3();
-    const b = new THREE.Vector3();
-    const c = new THREE.Vector3();
-    const d = new THREE.Vector3();
-    const n0 = new THREE.Vector3();
-    const n1 = new THREE.Vector3();
-
-    for (const seg of segments) {
-      p0.set(seg.x0, seg.y0, getZ(seg.x0, seg.y0));
-      p1.set(seg.x1, seg.y1, getZ(seg.x1, seg.y1));
-      dir.subVectors(p1, p0);
-      const len = dir.length();
-      if (len < 1e-4) continue;
-      dir.divideScalar(len);
-
-      const baseR =
-        seg.generation === 0 ? 0.016 : seg.generation === 1 ? 0.0095 : 0.0055;
-      const r0 = baseR * coreRadiusMul;
-      const r1 = r0 * 0.88;
-      // Extend endpoints slightly along `dir` so sharp kink joints overlap watertight with zero gaps
-      p0.addScaledVector(dir, -r0 * 0.45);
-      p1.addScaledVector(dir, r1 * 0.45);
-
-      fallback.set(Math.abs(dir.y) > 0.9 ? 1 : 0, Math.abs(dir.y) > 0.9 ? 0 : 1, 0);
-      uAxis.crossVectors(dir, fallback).normalize();
-      vAxis.crossVectors(dir, uAxis).normalize();
-
-      for (let s = 0; s < sides; s++) {
-        const t0 = (s / sides) * Math.PI * 2;
-        const t1 = ((s + 1) / sides) * Math.PI * 2;
-        const c0 = Math.cos(t0);
-        const s0 = Math.sin(t0);
-        const c1 = Math.cos(t1);
-        const s1 = Math.sin(t1);
-
-        n0.set(0, 0, 0).addScaledVector(uAxis, c0).addScaledVector(vAxis, s0);
-        n1.set(0, 0, 0).addScaledVector(uAxis, c1).addScaledVector(vAxis, s1);
-
-        a.copy(p0).addScaledVector(n0, r0);
-        b.copy(p0).addScaledVector(n1, r0);
-        c.copy(p1).addScaledVector(n1, r1);
-        d.copy(p1).addScaledVector(n0, r1);
-
-        positions.push(
-          a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z,
-          a.x, a.y, a.z, c.x, c.y, c.z, d.x, d.y, d.z
-        );
-        normals.push(
-          n0.x, n0.y, n0.z, n1.x, n1.y, n1.z, n1.x, n1.y, n1.z,
-          n0.x, n0.y, n0.z, n1.x, n1.y, n1.z, n0.x, n0.y, n0.z
-        );
+export function updateEeTeslaPlasmaBindings(
+  bindings: EeTeslaPlasmaBinding[],
+  timeSec: number,
+  reducedMotion: boolean
+): void {
+  if (bindings.length === 0) return;
+  const shaderTime = reducedMotion ? 1.85 : timeSec;
+  for (let i = 0; i < bindings.length; i++) {
+    const b = bindings[i];
+    b.plasmaTimeUniform.value = shaderTime;
+    for (let c = 0; c < b.coronas.length; c++) {
+      const cor = b.coronas[c];
+      if (reducedMotion) {
+        cor.sprite.scale.set(cor.baseScale, cor.baseScale, 1);
+        cor.sprite.material.opacity = cor.baseOpacity * 0.82;
+      } else {
+        const wave =
+          Math.sin(timeSec * 11.4 + cor.phase) * 0.52 +
+          Math.sin(timeSec * 24.7 + cor.phase * 1.9) * 0.30 +
+          Math.cos(timeSec * 37.3 + cor.phase * 2.7) * 0.18;
+        const flare = Math.max(0, wave);
+        const sc = cor.baseScale * (0.90 + flare * 0.32);
+        cor.sprite.scale.set(sc, sc, 1);
+        cor.sprite.material.opacity = Math.min(0.92, cor.baseOpacity * (0.68 + flare * 0.52));
       }
     }
+  }
+}
 
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    geo.computeBoundingSphere();
-    return geo;
-  };
+/**
+ * Generates a radial electric ice-white -> sky-cyan -> royal-violet ionized St. Elmo's Fire
+ * corona halo sprite texture for Wardenclyffe Tesla coil electrodes.
+ */
+function createEeCoronaHaloTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(64, 64, 1, 64, 64, 62);
+    g.addColorStop(0.0, 'rgba(242, 249, 255, 0.96)');
+    g.addColorStop(0.20, 'rgba(138, 206, 255, 0.68)');
+    g.addColorStop(0.48, 'rgba(124, 108, 252, 0.30)');
+    g.addColorStop(0.78, 'rgba(98, 64, 224, 0.08)');
+    g.addColorStop(1.0, 'rgba(76, 40, 196, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
-  return {
-    coreGeo: buildShell(1.0),
-    haloGeo: buildShell(3.1),
-  };
+interface EePlasmaArcSpec {
+  curve: THREE.Curve<THREE.Vector3>;
+  radius: number;
+  seed: number;
+  amp: number;
+}
+
+/**
+ * Builds a merged high-subdivision 3D tubular plasma-arc geometry whose vertices store exact
+ * orthogonal curve frame vectors (`aAxisU`, `aAxisV` scaled by `amp`) and per-arc `aSeed`
+ * so our GLSL shader can dynamically fork, whip, and crackle grounded arcs between physical electrodes.
+ */
+function createEeTeslaPlasmaArcGeometry(
+  arcs: EePlasmaArcSpec[],
+  lowPoly = false
+): THREE.BufferGeometry {
+  const tubularSegs = lowPoly ? 22 : 42;
+  const radialSegs = lowPoly ? 5 : 7;
+
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const seeds: number[] = [];
+  const axisUs: number[] = [];
+  const axisVs: number[] = [];
+
+  const p = new THREE.Vector3();
+  const n = new THREE.Vector3();
+
+  for (const arc of arcs) {
+    const frames = arc.curve.computeFrenetFrames(tubularSegs, false);
+    const ringPts: THREE.Vector3[][] = [];
+    const ringNorms: THREE.Vector3[][] = [];
+    const ringUs: THREE.Vector3[] = [];
+    const ringVs: THREE.Vector3[] = [];
+
+    for (let i = 0; i <= tubularSegs; i++) {
+      const u = i / tubularSegs;
+      arc.curve.getPointAt(u, p);
+      const N = frames.normals[i];
+      const B = frames.binormals[i];
+      ringUs.push(N.clone().multiplyScalar(arc.amp));
+      ringVs.push(B.clone().multiplyScalar(arc.amp));
+
+      const ptsRow: THREE.Vector3[] = [];
+      const normsRow: THREE.Vector3[] = [];
+      // Taper slightly thinner near mid-arc, flaring subtly right at electrode contact roots
+      const rLocal = arc.radius * (0.82 + 0.24 * Math.pow(Math.abs(u * 2 - 1), 2.2));
+      for (let j = 0; j <= radialSegs; j++) {
+        const theta = (j / radialSegs) * Math.PI * 2;
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        n.set(
+          cosT * N.x + sinT * B.x,
+          cosT * N.y + sinT * B.y,
+          cosT * N.z + sinT * B.z
+        ).normalize();
+        ptsRow.push(new THREE.Vector3(p.x + n.x * rLocal, p.y + n.y * rLocal, p.z + n.z * rLocal));
+        normsRow.push(n.clone());
+      }
+      ringPts.push(ptsRow);
+      ringNorms.push(normsRow);
+    }
+
+    const pushVert = (i: number, j: number) => {
+      const vp = ringPts[i][j];
+      const vn = ringNorms[i][j];
+      const au = ringUs[i];
+      const av = ringVs[i];
+      positions.push(vp.x, vp.y, vp.z);
+      normals.push(vn.x, vn.y, vn.z);
+      uvs.push(i / tubularSegs, j / radialSegs);
+      seeds.push(arc.seed);
+      axisUs.push(au.x, au.y, au.z);
+      axisVs.push(av.x, av.y, av.z);
+    };
+
+    for (let i = 0; i < tubularSegs; i++) {
+      for (let j = 0; j < radialSegs; j++) {
+        pushVert(i, j);
+        pushVert(i + 1, j);
+        pushVert(i + 1, j + 1);
+        pushVert(i, j);
+        pushVert(i + 1, j + 1);
+        pushVert(i, j + 1);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('aSeed', new THREE.Float32BufferAttribute(seeds, 1));
+  geo.setAttribute('aAxisU', new THREE.Float32BufferAttribute(axisUs, 3));
+  geo.setAttribute('aAxisV', new THREE.Float32BufferAttribute(axisVs, 3));
+  geo.computeBoundingSphere();
+  if (geo.boundingSphere) {
+    geo.boundingSphere.radius += 0.40;
+  }
+  return geo;
+}
+
+/**
+ * WebGL1/WebGL2-compatible GLSL High-Voltage Tesla Plasma Arc `ShaderMaterial`.
+ * Pins both endpoints cleanly to the physical brass electrodes (`sin(uv.x * PI)`),
+ * re-forks realistic jagged lightning paths 13×/sec in GPU vertex space, and renders
+ * an incandescent ice-white/cyan discharge core wrapped in a royal-violet ionized plasma sheath.
+ */
+function createEeTeslaPlasmaArcShaderMaterial(
+  sharedTimeUniform: { value: number },
+  isHalo: boolean
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: sharedTimeUniform,
+      uIsHalo: { value: isHalo ? 1.0 : 0.0 },
+    },
+    vertexShader: `
+      attribute float aSeed;
+      attribute vec3 aAxisU;
+      attribute vec3 aAxisV;
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vPhase;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+
+      float hash11(float p) {
+        p = fract(p * 0.1031);
+        p *= p + 33.33;
+        p *= p + p;
+        return fract(p);
+      }
+
+      void main() {
+        vUv = uv;
+        vec4 worldOrigin = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        float phase = aSeed + dot(worldOrigin.xz, vec2(0.37, 0.61));
+        vPhase = phase;
+
+        float s = clamp(uv.x, 0.0, 1.0);
+        // Strictly pinned at both electrode roots (s = 0 and s = 1)
+        float pin = sin(s * 3.14159265);
+        float pinSharp = pow(pin, 0.85);
+
+        // 13 Hz quantized lightning re-forking + continuous high-voltage ionized plasma writhing
+        float tStep = floor(uTime * 13.0 + phase * 2.7);
+        float r1 = hash11(tStep + phase * 1.13) * 6.28318;
+        float r2 = hash11(tStep * 1.71 + phase * 3.41 + 7.1) * 6.28318;
+        float r3 = hash11(tStep * 2.39 + phase * 5.19 + 19.3) * 6.28318;
+
+        float jagU =
+          sin(s * 6.28318 * 1.5 + r1 + uTime * 3.2) * 0.56 +
+          sin(s * 6.28318 * 4.0 + r2 - uTime * 8.5) * 0.30 +
+          sin(s * 6.28318 * 9.5 + r3 + uTime * 15.0) * 0.14;
+        float jagV =
+          cos(s * 6.28318 * 1.5 + r2 - uTime * 2.9) * 0.56 +
+          cos(s * 6.28318 * 4.5 + r3 + uTime * 7.8) * 0.30 +
+          sin(s * 6.28318 * 10.5 + r1 - uTime * 14.2) * 0.14;
+
+        vec3 displaced = position + aAxisU * (jagU * pinSharp) + aAxisV * (jagV * pinSharp);
+        // Subtle upward thermal buoyancy bow in heated ionized air
+        displaced.y += 0.055 * pin * (0.6 + 0.4 * sin(uTime * 5.8 + phase));
+
+        vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
+        vNormalView = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uIsHalo;
+      varying vec2 vUv;
+      varying float vPhase;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+
+      void main() {
+        float s = clamp(vUv.x, 0.0, 1.0);
+
+        // Organic staggered high-voltage discharge burst cadence (~56% active duty per arc,
+        // so arcs crackle dramatically in alternating strikes rather than staying frozen!)
+        float burstWave =
+          sin(uTime * 3.8 + vPhase * 2.3) * 0.56 +
+          sin(uTime * 9.7 + vPhase * 4.1) * 0.30 +
+          cos(uTime * 18.4 + vPhase * 1.7) * 0.14;
+        float burstGate = smoothstep(-0.14, 0.22, burstWave);
+        if (burstGate < 0.015) discard;
+
+        // High-frequency electric crackle + traveling surge wave between electrodes
+        float surge = 0.78 + 0.22 * sin(s * 24.0 - uTime * 34.0 + vPhase * 3.1);
+        float flicker = 0.84 + 0.16 * sin(uTime * 46.0 + vPhase * 7.3);
+        float endHotspot = 1.0 + 0.48 * pow(abs(s * 2.0 - 1.0), 4.0);
+        float ndv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+
+        if (uIsHalo > 0.5) {
+          float haloEdge = pow(ndv, 2.05);
+          vec3 haloCol = mix(
+            vec3(0.46, 0.28, 0.98),
+            vec3(0.42, 0.74, 1.00),
+            pow(ndv, 1.4)
+          );
+          float alpha = clamp(haloEdge * burstGate * surge * 0.58, 0.0, 0.72);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(haloCol * flicker * endHotspot, alpha);
+        } else {
+          float coreEdge = pow(ndv, 1.15);
+          vec3 coreCol = mix(
+            vec3(0.58, 0.86, 1.00),
+            vec3(0.97, 0.99, 1.00),
+            pow(ndv, 0.85)
+          );
+          float alpha = clamp(coreEdge * burstGate * surge * 0.98, 0.0, 1.0);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(coreCol * flicker * endHotspot, alpha);
+        }
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
 }
 
 /**
@@ -706,11 +890,17 @@ export function paintHighCraftSeamless360SubjectDome(
     zenithCrown.addColorStop(0.0, 'rgba(56, 189, 248, 0.28)');
     zenithCrown.addColorStop(0.55, 'rgba(245, 158, 11, 0.18)');
     zenithCrown.addColorStop(1.0, 'rgba(23, 19, 13, 0)');
+  } else if (subjectId === 'cs') {
+    zenithCrown.addColorStop(0.0, 'rgba(56, 189, 248, 0.44)');
+    zenithCrown.addColorStop(0.38, 'rgba(99, 102, 241, 0.30)');
+    zenithCrown.addColorStop(0.72, 'rgba(245, 198, 108, 0.14)');
+    zenithCrown.addColorStop(1.0, 'rgba(7, 20, 44, 0)');
   } else {
-    // cs & math
-    zenithCrown.addColorStop(0.0, 'rgba(96, 165, 250, 0.36)');
-    zenithCrown.addColorStop(0.55, 'rgba(37, 99, 235, 0.22)');
-    zenithCrown.addColorStop(1.0, 'rgba(7, 24, 48, 0)');
+    // math: radiant boreal aurora aquamarine-sapphire-gold zenith glow
+    zenithCrown.addColorStop(0.0, 'rgba(45, 212, 191, 0.42)');
+    zenithCrown.addColorStop(0.42, 'rgba(59, 130, 246, 0.28)');
+    zenithCrown.addColorStop(0.75, 'rgba(251, 211, 124, 0.12)');
+    zenithCrown.addColorStop(1.0, 'rgba(6, 22, 46, 0)');
   }
   ctx.fillStyle = zenithCrown;
   ctx.fillRect(0, 0, w, crownHeight);
@@ -832,11 +1022,13 @@ export function paintHighCraftSeamless360SubjectDome(
     }
   } else {
     // `physics`, `bighistory`, `cs`, `math`, `ce`:
-    // Rich Luminous Overhead Milky Way Galactic Core & Nebula Dust Stream sweeping seamlessly from
-    // the horizon vista all the way across the upper dome!
+    // Rich Luminous Overhead Milky Way Galactic Core, Aurora Ribbons & Nebula Dust Stream
+    // sweeping seamlessly from the horizon vista all the way across the upper dome!
     const isGalacticWarm = subjectId === 'physics' || subjectId === 'bighistory';
-    const bandTilt = subjectId === 'physics' ? 0.36 : subjectId === 'cs' ? 0.32 : 0.38;
-    const cloudCount = isGalacticWarm ? 78 : 56;
+    const isCs = subjectId === 'cs';
+    const isMath = subjectId === 'math';
+    const bandTilt = subjectId === 'physics' ? 0.36 : isCs ? 0.30 : isMath ? 0.34 : 0.38;
+    const cloudCount = isCs ? 92 : isMath ? 88 : isGalacticWarm ? 78 : 58;
 
     for (let n = 0; n < cloudCount; n++) {
       const along = (n / cloudCount) * Math.PI * 2;
@@ -851,7 +1043,7 @@ export function paintHighCraftSeamless360SubjectDome(
       const jitterP = phi + (rand() - 0.5) * 0.42;
       const cy = (jitterT / Math.PI) * h;
       const cx = (((jitterP / (Math.PI * 2)) + 1) % 1) * w;
-      const ry = h * (0.038 + rand() * 0.072);
+      const ry = h * (0.040 + rand() * 0.074);
 
       let rCol: number;
       let gCol: number;
@@ -864,6 +1056,20 @@ export function paintHighCraftSeamless360SubjectDome(
         gCol = pick === 0 ? 132 : pick === 1 ? 178 : pick === 2 ? 92 : 236;
         bCol = pick === 0 ? 252 : pick === 1 ? 142 : pick === 2 ? 246 : 228;
         alpha = 0.16 + rand() * 0.15;
+      } else if (isCs) {
+        // Match vista_cs_algorithmic_cosmos: luminous cerulean, aurora teal, royal amethyst & warm starlight-gold!
+        const pick = n % 5;
+        rCol = pick === 0 ? 56 : pick === 1 ? 45 : pick === 2 ? 139 : pick === 3 ? 246 : 99;
+        gCol = pick === 0 ? 189 : pick === 1 ? 212 : pick === 2 ? 92 : pick === 3 ? 202 : 102;
+        bCol = pick === 0 ? 248 : pick === 1 ? 191 : pick === 2 ? 246 : pick === 3 ? 124 : 241;
+        alpha = pick === 3 ? 0.18 + rand() * 0.14 : 0.19 + rand() * 0.16;
+      } else if (isMath) {
+        // Match macro_aurora_fjord: luminous glacial aquamarine, polar emerald, deep sapphire & starlight gold!
+        const pick = n % 5;
+        rCol = pick === 0 ? 45 : pick === 1 ? 56 : pick === 2 ? 96 : pick === 3 ? 250 : 129;
+        gCol = pick === 0 ? 212 : pick === 1 ? 189 : pick === 2 ? 165 : pick === 3 ? 214 : 140;
+        bCol = pick === 0 ? 191 : pick === 1 ? 248 : pick === 2 ? 250 : pick === 3 ? 138 : 248;
+        alpha = pick === 3 ? 0.16 + rand() * 0.12 : 0.20 + rand() * 0.16;
       } else {
         const pick = n % 3;
         rCol = pick === 0 ? ar : pick === 1 ? sr : 191;
@@ -871,60 +1077,241 @@ export function paintHighCraftSeamless360SubjectDome(
         bCol = pick === 0 ? ab : pick === 1 ? sb : 254;
         alpha = 0.13 + rand() * 0.13;
       }
-      drawWrappedPolarCloud(cx, cy, ry, rCol, gCol, bCol, alpha, 1.45);
+      drawWrappedPolarCloud(cx, cy, ry, rCol, gCol, bCol, alpha, 1.48);
+    }
+
+    // Sweeping Luminous Aurora Curtains across the upper dome for Computer Science & Mathematics
+    if (isCs || isMath) {
+      const ribbonCount = 3;
+      for (let rb = 0; rb < ribbonCount; rb++) {
+        const baseCy = h * (0.11 + rb * 0.068);
+        const ampY = h * (0.022 + rb * 0.008);
+        const freq = 2 + rb;
+        const phase = rb * 2.1 + (isCs ? 0.4 : 1.7);
+        const steps = 64;
+        for (let st = 0; st < steps; st++) {
+          const u = st / steps;
+          const cx = u * w;
+          const wave = Math.sin(u * Math.PI * 2 * freq + phase) + 0.45 * Math.cos(u * Math.PI * 4 + phase * 1.4);
+          const cy = baseCy + wave * ampY;
+          const ry = h * (0.026 + 0.014 * Math.sin(u * Math.PI * 6 + rb));
+          const colA = isCs
+            ? rb === 0
+              ? [45, 224, 206]
+              : rb === 1
+                ? [142, 108, 250]
+                : [248, 206, 118]
+            : rb === 0
+              ? [52, 232, 198]
+              : rb === 1
+                ? [72, 192, 252]
+                : [167, 139, 250];
+          drawWrappedPolarCloud(cx, cy, ry, colA[0], colA[1], colA[2], rb === 2 ? 0.14 : 0.19, 1.9);
+        }
+      }
     }
 
     // Dense Milky Way star-dust micro-cluster concentration along the overhead galactic arc
-    const galacticDustStars = isGalacticWarm ? 1100 : 520;
+    const galacticDustStars = isCs ? 1280 : isMath ? 1150 : isGalacticWarm ? 1100 : 540;
     for (let gs = 0; gs < galacticDustStars; gs++) {
       const along = rand() * Math.PI * 2;
       const gx = Math.cos(along);
       const gy = Math.abs(Math.cos(along * 0.5)) * 0.84 + 0.14;
       const gz = Math.sin(along) * Math.cos(bandTilt);
       const len = Math.hypot(gx, gy, gz);
-      const theta = Math.max(0.035, Math.acos(Math.min(1, gy / len)) + (rand() - 0.5) * 0.24);
-      const phi = Math.atan2(gz / len, gx / len) + (rand() - 0.5) * 0.36;
+      const theta = Math.max(0.035, Math.acos(Math.min(1, gy / len)) + (rand() - 0.5) * 0.26);
+      const phi = Math.atan2(gz / len, gx / len) + (rand() - 0.5) * 0.38;
 
       const sy = (theta / Math.PI) * h;
-      if (sy > h * 0.38) continue;
+      if (sy > h * 0.40) continue;
       const sx = (((phi / (Math.PI * 2)) + 1) % 1) * w;
       const sinTheta = Math.max(0.09, Math.sin(theta));
-      const srPx = Math.max(0.65, (w / 4096) * (0.7 + rand() * 1.35));
+      const srPx = Math.max(0.65, (w / 4096) * (0.75 + rand() * 1.4));
       const rxPx = Math.min(w * 0.035, srPx / sinTheta);
-      const a = 0.38 + rand() * 0.54;
+      const a = 0.42 + rand() * 0.54;
       ctx.fillStyle =
         gs % 3 === 0
-          ? `rgba(254, 235, 200, ${a.toFixed(3)})`
+          ? `rgba(254, 235, 192, ${a.toFixed(3)})`
           : gs % 4 === 0
-            ? `rgba(216, 180, 254, ${a.toFixed(3)})`
+            ? isMath
+              ? `rgba(153, 246, 228, ${a.toFixed(3)})`
+              : `rgba(186, 230, 253, ${a.toFixed(3)})`
             : `rgba(248, 250, 252, ${a.toFixed(3)})`;
       ctx.beginPath();
       ctx.ellipse(sx, sy, rxPx, srPx, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // For CS & Math: delicate tangent-projected astronomical constellations in the upper sky (zero 2D grid lines!)
-    if (subjectId === 'cs' || subjectId === 'math') {
-      for (let cluster = 0; cluster < 9; cluster++) {
-        const cTheta = 0.18 + (cluster % 3) * 0.19 + rand() * 0.07;
-        const cPhi = (cluster / 9) * Math.PI * 2 + rand() * 0.25;
-        const pts: Array<{ u: number; v: number }> = [];
-        for (let k = 0; k < 6; k++) {
-          const ox = (rand() - 0.5) * 0.20;
-          const oy = (rand() - 0.5) * 0.16;
-          const uv = projectSkyTangentOffsetToEquirectUv(cTheta, cPhi, ox, oy);
-          pts.push({ u: uv.u, v: uv.v });
+    // Bespoke Celestial Astrolabe Rings, Algorithmic Graph Constellations (CS),
+    // and Golden-Ratio Fibonacci & Platonic Star Constellations (Math) across the full upper dome!
+    if (isCs || isMath) {
+      const drawStarNode = (u: number, v: number, radiusPx: number, goldTint: boolean) => {
+        if (v < 0.045 || v > 0.46) return;
+        const px = u * w;
+        const py = v * h;
+        const sinTheta = Math.max(0.11, Math.sin(v * Math.PI));
+        const rx = Math.min(w * 0.028, radiusPx / sinTheta);
+        drawWrappedPolarCloud(
+          px,
+          py,
+          radiusPx * 3.8,
+          goldTint ? 253 : 125,
+          goldTint ? 224 : 211,
+          goldTint ? 132 : 252,
+          0.42,
+          1.0
+        );
+        ctx.fillStyle = goldTint ? 'rgba(255, 248, 214, 0.96)' : 'rgba(224, 248, 255, 0.96)';
+        ctx.beginPath();
+        ctx.ellipse(px, py, rx, radiusPx, 0, 0, Math.PI * 2);
+        ctx.fill();
+      };
+
+      const drawGlowConstellationEdge = (
+        u0: number,
+        v0: number,
+        u1: number,
+        v1: number,
+        isGold: boolean
+      ) => {
+        if (Math.abs(u0 - u1) > 0.30 || v0 < 0.045 || v1 < 0.045 || v0 > 0.46 || v1 > 0.46) {
+          return;
         }
-        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, 0.22)`;
-        ctx.lineWidth = Math.max(0.8, w / 2400);
-        for (let k = 0; k < pts.length - 1; k++) {
-          if (Math.abs(pts[k].u - pts[k + 1].u) > 0.3 || pts[k].v < 0.04 || pts[k + 1].v < 0.04) {
-            continue;
+        ctx.strokeStyle = isGold ? 'rgba(248, 206, 118, 0.16)' : 'rgba(96, 212, 252, 0.16)';
+        ctx.lineWidth = Math.max(2.0, w / 860);
+        ctx.beginPath();
+        ctx.moveTo(u0 * w, v0 * h);
+        ctx.lineTo(u1 * w, v1 * h);
+        ctx.stroke();
+
+        ctx.strokeStyle = isGold ? 'rgba(254, 234, 170, 0.56)' : 'rgba(165, 236, 255, 0.52)';
+        ctx.lineWidth = Math.max(0.9, w / 2100);
+        ctx.beginPath();
+        ctx.moveTo(u0 * w, v0 * h);
+        ctx.lineTo(u1 * w, v1 * h);
+        ctx.stroke();
+      };
+
+      // Gossamer antique-gold celestial astrolabe latitude rings encircling the zenith oculus
+      const ringLatitudes = isCs ? [0.135, 0.215, 0.305] : [0.145, 0.235, 0.325];
+      for (let ri = 0; ri < ringLatitudes.length; ri++) {
+        const yRing = ringLatitudes[ri] * h;
+        ctx.save();
+        ctx.strokeStyle = ri === 1 ? 'rgba(246, 206, 122, 0.36)' : 'rgba(246, 206, 122, 0.22)';
+        ctx.lineWidth = Math.max(0.9, w / 2200);
+        if (ri === 0) ctx.setLineDash([Math.max(4, w / 260), Math.max(4, w / 340)]);
+        ctx.beginPath();
+        ctx.moveTo(0, yRing);
+        ctx.lineTo(w, yRing);
+        ctx.stroke();
+        ctx.restore();
+
+        // Cardinal / subcardinal star-node jewels along the primary astrolabe ring
+        const tickCount = ri === 1 ? 16 : 8;
+        for (let tk = 0; tk < tickCount; tk++) {
+          const tu = (tk + 0.5) / tickCount;
+          drawStarNode(tu, ringLatitudes[ri], Math.max(1.2, (w / 4096) * 2.1), true);
+        }
+      }
+
+      if (isCs) {
+        // 14 Illuminated Algorithmic Tree / DAG Neural Constellation Clusters across the upper CS dome
+        for (let cluster = 0; cluster < 14; cluster++) {
+          const cTheta = 0.17 + (cluster % 3) * 0.17 + rand() * 0.08;
+          const cPhi = (cluster / 14) * Math.PI * 2 + (rand() - 0.5) * 0.18;
+          const isGoldCluster = cluster % 2 === 0;
+          const pts: Array<{ u: number; v: number }> = [];
+          // Structured binary-tree + cross-linked graph topology in tangent sky space
+          const localNodes: Array<[number, number]> = [
+            [0.0, -0.085],
+            [-0.068, -0.025],
+            [0.068, -0.020],
+            [-0.115, 0.048],
+            [-0.022, 0.055],
+            [0.032, 0.052],
+            [0.112, 0.042],
+          ];
+          const rotAng = rand() * Math.PI * 2;
+          const cosR = Math.cos(rotAng);
+          const sinR = Math.sin(rotAng);
+          for (const [lx, ly] of localNodes) {
+            const jx = lx + (rand() - 0.5) * 0.024;
+            const jy = ly + (rand() - 0.5) * 0.024;
+            const rx = jx * cosR - jy * sinR;
+            const ry = jx * sinR + jy * cosR;
+            pts.push(projectSkyTangentOffsetToEquirectUv(cTheta, cPhi, rx, ry));
           }
-          ctx.beginPath();
-          ctx.moveTo(pts[k].u * w, pts[k].v * h);
-          ctx.lineTo(pts[k + 1].u * w, pts[k + 1].v * h);
-          ctx.stroke();
+          const edges: Array<[number, number]> = [
+            [0, 1],
+            [0, 2],
+            [1, 3],
+            [1, 4],
+            [2, 5],
+            [2, 6],
+            [1, 2],
+            [4, 5],
+          ];
+          for (const [a, b] of edges) {
+            drawGlowConstellationEdge(pts[a].u, pts[a].v, pts[b].u, pts[b].v, isGoldCluster);
+          }
+          for (let k = 0; k < pts.length; k++) {
+            drawStarNode(
+              pts[k].u,
+              pts[k].v,
+              Math.max(1.3, (w / 4096) * (k === 0 ? 3.2 : 2.1)),
+              isGoldCluster || k === 0
+            );
+          }
+        }
+      } else {
+        // Mathematics: Twin Logarithmic Golden-Ratio Spirals arching gracefully around the zenith oculus
+        // + 12 Sacred Platonic / Euclidean Star-Polyhedron Constellations!
+        for (let arm = 0; arm < 2; arm++) {
+          const basePhi = arm * Math.PI;
+          let prevU = -1;
+          let prevV = -1;
+          for (let st = 0; st <= 44; st++) {
+            const frac = st / 44;
+            const v = 0.095 + frac * 0.285;
+            const u = (((basePhi + frac * Math.PI * 2.2) / (Math.PI * 2)) % 1 + 1) % 1;
+            if (prevU >= 0) {
+              drawGlowConstellationEdge(prevU, prevV, u, v, arm === 0);
+            }
+            if (st % 5 === 0) {
+              drawStarNode(u, v, Math.max(1.3, (w / 4096) * 2.6), arm === 0);
+            }
+            prevU = u;
+            prevV = v;
+          }
+        }
+
+        for (let cluster = 0; cluster < 12; cluster++) {
+          const cTheta = 0.18 + (cluster % 3) * 0.17 + rand() * 0.07;
+          const cPhi = (cluster / 12) * Math.PI * 2 + 0.12;
+          const isGoldPoly = cluster % 2 === 0;
+          const sides = cluster % 3 === 0 ? 6 : cluster % 3 === 1 ? 5 : 4;
+          const rad = 0.075 + (cluster % 2) * 0.02;
+          const centerUv = projectSkyTangentOffsetToEquirectUv(cTheta, cPhi, 0, 0);
+          const ringPts: Array<{ u: number; v: number }> = [];
+          for (let k = 0; k < sides; k++) {
+            const a = (k / sides) * Math.PI * 2 + cluster * 0.4;
+            ringPts.push(
+              projectSkyTangentOffsetToEquirectUv(cTheta, cPhi, Math.cos(a) * rad, Math.sin(a) * rad)
+            );
+          }
+          for (let k = 0; k < sides; k++) {
+            const next = ringPts[(k + 1) % sides];
+            const opp = ringPts[(k + 2) % sides];
+            drawGlowConstellationEdge(ringPts[k].u, ringPts[k].v, next.u, next.v, isGoldPoly);
+            if (k % 2 === 0) {
+              drawGlowConstellationEdge(ringPts[k].u, ringPts[k].v, centerUv.u, centerUv.v, !isGoldPoly);
+            }
+            if (sides >= 5 && k < 2) {
+              drawGlowConstellationEdge(ringPts[k].u, ringPts[k].v, opp.u, opp.v, isGoldPoly);
+            }
+            drawStarNode(ringPts[k].u, ringPts[k].v, Math.max(1.2, (w / 4096) * 2.2), isGoldPoly);
+          }
+          drawStarNode(centerUv.u, centerUv.v, Math.max(1.5, (w / 4096) * 3.0), true);
         }
       }
     }
@@ -3894,6 +4281,619 @@ function createBigHistoryTempleFlameShaderMaterial(
   });
 }
 
+/**
+ * Generates a high-craft `512×1024` engraved midnight-slate & chased antique-brass algorithmic
+ * relief tablet texture set (Turing tape cells, balanced binary graph, logic-gate astrolabe,
+ * finite-automata state ring, and Hilbert recursive fretwork) for the Computer Science monument.
+ */
+function createCsAnalyticalReliefTextureSet(maxAnisotropy: number): {
+  albedo: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+  emissive: THREE.CanvasTexture;
+} {
+  const w = 512;
+  const h = 1024;
+  const rand = createSeededRng(418273);
+
+  const ac = document.createElement('canvas');
+  ac.width = w;
+  ac.height = h;
+  const aCtx = ac.getContext('2d');
+
+  const bc = document.createElement('canvas');
+  bc.width = w;
+  bc.height = h;
+  const bCtx = bc.getContext('2d');
+
+  const ec = document.createElement('canvas');
+  ec.width = w;
+  ec.height = h;
+  const eCtx = ec.getContext('2d');
+
+  if (aCtx && bCtx && eCtx) {
+    // Rich brushed midnight-slate lapis substrate with subtle vertical patina
+    const bg = aCtx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0.0, '#182438');
+    bg.addColorStop(0.5, '#121c2e');
+    bg.addColorStop(1.0, '#0f1727');
+    aCtx.fillStyle = bg;
+    aCtx.fillRect(0, 0, w, h);
+
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, w, h);
+
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, w, h);
+
+    // Subtle stone grain speckles
+    for (let i = 0; i < 650; i++) {
+      const gx = rand() * w;
+      const gy = rand() * h;
+      const gr = 1 + rand() * 3.5;
+      aCtx.fillStyle = rand() > 0.5 ? 'rgba(148, 179, 214, 0.05)' : 'rgba(6, 10, 20, 0.14)';
+      aCtx.fillRect(gx, gy, gr, gr);
+    }
+
+    // Recessed architectural bronze/gold outer tablet molding frame
+    const drawBrassFrame = (x: number, y: number, fw: number, fh: number, lw: number) => {
+      aCtx.strokeStyle = '#d4af5c';
+      aCtx.lineWidth = lw;
+      aCtx.strokeRect(x, y, fw, fh);
+      bCtx.strokeStyle = '#c8c8c8';
+      bCtx.lineWidth = lw;
+      bCtx.strokeRect(x, y, fw, fh);
+      eCtx.strokeStyle = 'rgba(218, 172, 74, 0.22)';
+      eCtx.lineWidth = lw;
+      eCtx.strokeRect(x, y, fw, fh);
+    };
+    drawBrassFrame(22, 22, w - 44, h - 44, 6);
+    drawBrassFrame(38, 38, w - 76, h - 76, 2.5);
+
+    const drawNode = (cx: number, cy: number, r: number, cyan: boolean) => {
+      aCtx.fillStyle = cyan ? '#67e8f9' : '#f1d084';
+      aCtx.beginPath();
+      aCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      aCtx.fill();
+      aCtx.strokeStyle = '#c89e48';
+      aCtx.lineWidth = 2.5;
+      aCtx.stroke();
+
+      bCtx.fillStyle = '#e0e0e0';
+      bCtx.beginPath();
+      bCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      bCtx.fill();
+
+      eCtx.fillStyle = cyan ? 'rgba(56, 189, 248, 0.85)' : 'rgba(246, 196, 86, 0.42)';
+      eCtx.beginPath();
+      eCtx.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
+      eCtx.fill();
+    };
+
+    const drawInlayLine = (x0: number, y0: number, x1: number, y1: number, width = 3, cyan = false) => {
+      aCtx.strokeStyle = cyan ? '#7dd3fc' : '#d8b460';
+      aCtx.lineWidth = width;
+      aCtx.beginPath();
+      aCtx.moveTo(x0, y0);
+      aCtx.lineTo(x1, y1);
+      aCtx.stroke();
+
+      bCtx.strokeStyle = '#c4c4c4';
+      bCtx.lineWidth = width + 1;
+      bCtx.beginPath();
+      bCtx.moveTo(x0, y0);
+      bCtx.lineTo(x1, y1);
+      bCtx.stroke();
+
+      eCtx.strokeStyle = cyan ? 'rgba(56, 189, 248, 0.62)' : 'rgba(232, 186, 84, 0.30)';
+      eCtx.lineWidth = width;
+      eCtx.beginPath();
+      eCtx.moveTo(x0, y0);
+      eCtx.lineTo(x1, y1);
+      eCtx.stroke();
+    };
+
+    // 5 horizontal engraved architectural register dividers
+    const registerYs = [190, 396, 616, 816];
+    for (const ry of registerYs) {
+      drawInlayLine(42, ry, w - 42, ry, 3.2, false);
+      drawInlayLine(42, ry + 7, w - 42, ry + 7, 1.4, false);
+    }
+
+    // Register 1 (y = 54..182): Engraved Turing-Machine Tape & Read/Write Head Pointer
+    const tapeY = 102;
+    const cellW = 54;
+    const tapeStartX = (w - cellW * 7) * 0.5;
+    const bits = ['0', '1', '1', '0', '1', '0', '1'];
+    aCtx.font = 'bold 30px Georgia, serif';
+    aCtx.textAlign = 'center';
+    aCtx.textBaseline = 'middle';
+    eCtx.font = 'bold 30px Georgia, serif';
+    eCtx.textAlign = 'center';
+    eCtx.textBaseline = 'middle';
+    for (let i = 0; i < 7; i++) {
+      const cx = tapeStartX + i * cellW;
+      drawBrassFrame(cx, tapeY, cellW, 56, i === 3 ? 3.5 : 2.0);
+      const isActive = i === 3;
+      aCtx.fillStyle = isActive ? '#67e8f9' : '#e8c776';
+      aCtx.fillText(bits[i], cx + cellW * 0.5, tapeY + 30);
+      eCtx.fillStyle = isActive ? 'rgba(56, 189, 248, 0.85)' : 'rgba(232, 186, 84, 0.34)';
+      eCtx.fillText(bits[i], cx + cellW * 0.5, tapeY + 30);
+    }
+    // Read-head triangle above active center cell
+    drawInlayLine(w * 0.5 - 16, 68, w * 0.5, 92, 3, true);
+    drawInlayLine(w * 0.5 + 16, 68, w * 0.5, 92, 3, true);
+    drawInlayLine(w * 0.5 - 16, 68, w * 0.5 + 16, 68, 3, true);
+
+    // Register 2 (y = 208..388): Balanced Binary Tree & Spanning Graph Relief
+    const treeNodes: Array<[number, number, boolean]> = [
+      [256, 232, true],
+      [164, 290, false],
+      [348, 290, false],
+      [112, 356, true],
+      [212, 356, false],
+      [300, 356, false],
+      [400, 356, true],
+    ];
+    const treeEdges: Array<[number, number]> = [
+      [0, 1],
+      [0, 2],
+      [1, 3],
+      [1, 4],
+      [2, 5],
+      [2, 6],
+      [1, 2],
+      [4, 5],
+    ];
+    for (const [a, b] of treeEdges) {
+      drawInlayLine(treeNodes[a][0], treeNodes[a][1], treeNodes[b][0], treeNodes[b][1], 2.8, a === 0);
+    }
+    for (const [nx, ny, isCyan] of treeNodes) {
+      drawNode(nx, ny, isCyan ? 10.5 : 8.5, isCyan);
+    }
+
+    // Register 3 (y = 414..606): Central Algorithmic Astrolabe & Boolean Lattice Medallion
+    const medCx = 256;
+    const medCy = 510;
+    for (const mr of [82, 64, 34]) {
+      aCtx.strokeStyle = mr === 64 ? '#7dd3fc' : '#d8b460';
+      aCtx.lineWidth = mr === 82 ? 3.5 : 2.2;
+      aCtx.beginPath();
+      aCtx.arc(medCx, medCy, mr, 0, Math.PI * 2);
+      aCtx.stroke();
+      eCtx.strokeStyle = mr === 64 ? 'rgba(56, 189, 248, 0.52)' : 'rgba(232, 186, 84, 0.30)';
+      eCtx.lineWidth = 2.2;
+      eCtx.beginPath();
+      eCtx.arc(medCx, medCy, mr, 0, Math.PI * 2);
+      eCtx.stroke();
+    }
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      drawInlayLine(
+        medCx + Math.cos(a) * 34,
+        medCy + Math.sin(a) * 34,
+        medCx + Math.cos(a) * 82,
+        medCy + Math.sin(a) * 82,
+        2.0,
+        k % 2 === 0
+      );
+      drawNode(medCx + Math.cos(a) * 64, medCy + Math.sin(a) * 64, 5.5, k % 2 === 0);
+    }
+    drawNode(medCx, medCy, 11, true);
+
+    // Register 4 (y = 632..808): Finite-Automata 4-State Transition Diagram
+    const states: Array<[number, number, boolean]> = [
+      [148, 720, false],
+      [256, 668, true],
+      [364, 720, false],
+      [256, 772, true],
+    ];
+    for (let i = 0; i < 4; i++) {
+      const s0 = states[i];
+      const s1 = states[(i + 1) % 4];
+      drawInlayLine(s0[0], s0[1], s1[0], s1[1], 2.5, i % 2 === 0);
+    }
+    drawInlayLine(states[0][0], states[0][1], states[2][0], states[2][1], 2.0, false);
+    for (const [sx, sy, cy] of states) {
+      drawNode(sx, sy, 14, cy);
+      aCtx.strokeStyle = '#121c2e';
+      aCtx.lineWidth = 2.2;
+      aCtx.beginPath();
+      aCtx.arc(sx, sy, 9.5, 0, Math.PI * 2);
+      aCtx.stroke();
+    }
+
+    // Register 5 (y = 834..974): Geometric Hilbert / Recursive Circuit Fretwork
+    const fretBaseY = 954;
+    for (let col = 0; col < 5; col++) {
+      const fx = 86 + col * 85;
+      drawInlayLine(fx, fretBaseY, fx, 858, 2.4, col === 2);
+      drawInlayLine(fx, 858, fx + 34, 858, 2.4, col === 2);
+      drawInlayLine(fx + 34, 858, fx + 34, 916, 2.4, col === 2);
+      drawInlayLine(fx + 14, 916, fx + 34, 916, 2.2, col === 2);
+      drawNode(fx + 14, 916, 4.5, col % 2 === 0);
+    }
+  }
+
+  const finish = (c: HTMLCanvasElement, srgb: boolean) => {
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.ClampToEdgeWrapping;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    t.anisotropy = maxAnisotropy;
+    return t;
+  };
+  return {
+    albedo: finish(ac, true),
+    bump: finish(bc, false),
+    emissive: finish(ec, true),
+  };
+}
+
+/**
+ * Generates a warm weathered Pentelic/Cotswold classical limestone texture with subtle marble
+ * veining, carved Greek meander necking frieze, and inlaid antique-brass Euclidean proof bands
+ * for the Mathematics fluted monument column.
+ */
+function createMathClassicalStoneTextureSet(maxAnisotropy: number): {
+  albedo: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+} {
+  const w = 512;
+  const h = 1024;
+  const rand = createSeededRng(314159);
+
+  const ac = document.createElement('canvas');
+  ac.width = w;
+  ac.height = h;
+  const aCtx = ac.getContext('2d');
+
+  const bc = document.createElement('canvas');
+  bc.width = w;
+  bc.height = h;
+  const bCtx = bc.getContext('2d');
+
+  if (aCtx && bCtx) {
+    const grad = aCtx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0.0, '#efe6d4');
+    grad.addColorStop(0.5, '#e6dac4');
+    grad.addColorStop(1.0, '#d8c8ad');
+    aCtx.fillStyle = grad;
+    aCtx.fillRect(0, 0, w, h);
+
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, w, h);
+
+    // Subtle Pentelic marble diagonal veins + warm ashlar mineral flecks
+    for (let i = 0; i < 48; i++) {
+      const y0 = rand() * h;
+      aCtx.strokeStyle = i % 3 === 0 ? 'rgba(176, 152, 118, 0.16)' : 'rgba(255, 250, 238, 0.18)';
+      aCtx.lineWidth = 1.2 + rand() * 3.0;
+      aCtx.beginPath();
+      aCtx.moveTo(0, y0);
+      aCtx.bezierCurveTo(w * 0.35, y0 + (rand() - 0.5) * 90, w * 0.7, y0 + (rand() - 0.5) * 90, w, y0 + (rand() - 0.5) * 60);
+      aCtx.stroke();
+    }
+
+    // Horizontal classical column drum joints
+    for (const dy of [256, 512, 768]) {
+      aCtx.strokeStyle = 'rgba(116, 98, 74, 0.34)';
+      aCtx.lineWidth = 2.2;
+      aCtx.beginPath();
+      aCtx.moveTo(0, dy);
+      aCtx.lineTo(w, dy);
+      aCtx.stroke();
+      bCtx.strokeStyle = '#383838';
+      bCtx.lineWidth = 3.0;
+      bCtx.beginPath();
+      bCtx.moveTo(0, dy);
+      bCtx.lineTo(w, dy);
+      bCtx.stroke();
+    }
+
+    // Carved Greek meander / key frieze band near the column necking (`y = 48..108`)
+    const drawMeanderBand = (yTop: number) => {
+      aCtx.strokeStyle = '#b99344';
+      aCtx.lineWidth = 4;
+      aCtx.beginPath();
+      aCtx.moveTo(0, yTop);
+      aCtx.lineTo(w, yTop);
+      aCtx.moveTo(0, yTop + 48);
+      aCtx.lineTo(w, yTop + 48);
+      aCtx.stroke();
+
+      const step = 64;
+      aCtx.strokeStyle = '#8e6d2c';
+      aCtx.lineWidth = 3.2;
+      bCtx.strokeStyle = '#323232';
+      bCtx.lineWidth = 4.0;
+      for (let x = 0; x < w; x += step) {
+        const traceKey = (ctx: CanvasRenderingContext2D) => {
+          ctx.beginPath();
+          ctx.moveTo(x + 4, yTop + 38);
+          ctx.lineTo(x + 4, yTop + 10);
+          ctx.lineTo(x + 48, yTop + 10);
+          ctx.lineTo(x + 48, yTop + 36);
+          ctx.lineTo(x + 22, yTop + 36);
+          ctx.lineTo(x + 22, yTop + 22);
+          ctx.lineTo(x + 34, yTop + 22);
+          ctx.stroke();
+        };
+        traceKey(aCtx);
+        traceKey(bCtx);
+      }
+    };
+    drawMeanderBand(42);
+    drawMeanderBand(930);
+  }
+
+  const albedo = new THREE.CanvasTexture(ac);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.wrapS = THREE.RepeatWrapping;
+  albedo.wrapT = THREE.ClampToEdgeWrapping;
+  albedo.anisotropy = maxAnisotropy;
+
+  const bump = new THREE.CanvasTexture(bc);
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.ClampToEdgeWrapping;
+  bump.anisotropy = maxAnisotropy;
+
+  return { albedo, bump };
+}
+
+/**
+ * Generates a high-craft `512×1024` clean-room silicon photolithography die relief texture set
+ * (multi-core ALU/SRAM blocks, 45° golden copper interconnect traces, bond-wire pads, and subtle
+ * electric-teal micro-via glow) for the Computer Engineering monument shaft.
+ */
+function createCeSiliconDieTextureSet(maxAnisotropy: number): {
+  albedo: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+  emissive: THREE.CanvasTexture;
+} {
+  const w = 512;
+  const h = 1024;
+  const rand = createSeededRng(8086486);
+
+  const ac = document.createElement('canvas');
+  ac.width = w;
+  ac.height = h;
+  const aCtx = ac.getContext('2d');
+
+  const bc = document.createElement('canvas');
+  bc.width = w;
+  bc.height = h;
+  const bCtx = bc.getContext('2d');
+
+  const ec = document.createElement('canvas');
+  ec.width = w;
+  ec.height = h;
+  const eCtx = ec.getContext('2d');
+
+  if (aCtx && bCtx && eCtx) {
+    // Deep iridescent obsidian-silicon substrate
+    const bg = aCtx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0.0, '#101824');
+    bg.addColorStop(0.5, '#0d1520');
+    bg.addColorStop(1.0, '#141b26');
+    aCtx.fillStyle = bg;
+    aCtx.fillRect(0, 0, w, h);
+
+    bCtx.fillStyle = '#787878';
+    bCtx.fillRect(0, 0, w, h);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, w, h);
+
+    // Outer architectural gold-copper bus frame & bond-wire perimeter pads
+    aCtx.strokeStyle = '#d4a34a';
+    aCtx.lineWidth = 5;
+    aCtx.strokeRect(20, 20, w - 40, h - 40);
+    bCtx.strokeStyle = '#d0d0d0';
+    bCtx.lineWidth = 5;
+    bCtx.strokeRect(20, 20, w - 40, h - 40);
+
+    for (let py = 46; py < h - 46; py += 26) {
+      aCtx.fillStyle = '#e0b35c';
+      aCtx.fillRect(28, py, 10, 12);
+      aCtx.fillRect(w - 38, py, 10, 12);
+      bCtx.fillStyle = '#e2e2e2';
+      bCtx.fillRect(28, py, 10, 12);
+      bCtx.fillRect(w - 38, py, 10, 12);
+    }
+
+    // 4 Architectural Multi-Core Silicon Processor Die Modules stacked vertically
+    for (let tier = 0; tier < 4; tier++) {
+      const ty = 52 + tier * 238;
+      const th = 204;
+      const tx = 54;
+      const tw = w - 108;
+
+      // Subtle iridescent dark-teal/navy silicon die shimmer inside each module
+      const dieGrad = aCtx.createLinearGradient(tx, ty, tx + tw, ty + th);
+      dieGrad.addColorStop(0.0, '#14263a');
+      dieGrad.addColorStop(0.5, '#19324a');
+      dieGrad.addColorStop(1.0, '#122234');
+      aCtx.fillStyle = dieGrad;
+      aCtx.fillRect(tx, ty, tw, th);
+      aCtx.strokeStyle = '#c89844';
+      aCtx.lineWidth = 2.8;
+      aCtx.strokeRect(tx, ty, tw, th);
+      bCtx.strokeStyle = '#c8c8c8';
+      bCtx.lineWidth = 3;
+      bCtx.strokeRect(tx, ty, tw, th);
+
+      // 2×2 Cache / ALU Sub-Cores inside each die module
+      for (let gx = 0; gx < 2; gx++) {
+        for (let gy = 0; gy < 2; gy++) {
+          const sx = tx + 16 + gx * 192;
+          const sy = ty + 16 + gy * 90;
+          const sw = 176;
+          const sh = 74;
+          aCtx.fillStyle = '#0e1a28';
+          aCtx.fillRect(sx, sy, sw, sh);
+          aCtx.strokeStyle = '#b98b3e';
+          aCtx.lineWidth = 1.6;
+          aCtx.strokeRect(sx, sy, sw, sh);
+
+          // Ultra-fine microscopic copper transistor array traces
+          aCtx.fillStyle = 'rgba(214, 168, 84, 0.28)';
+          for (let r = 0; r < 6; r++) {
+            aCtx.fillRect(sx + 8, sy + 8 + r * 10, sw - 16, 2.5);
+          }
+          aCtx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+          for (let c = 0; c < 8; c++) {
+            aCtx.fillRect(sx + 10 + c * 20, sy + 8, 2.0, sh - 16);
+          }
+
+          // Subtle luminous gold & cyan logic heart pulses
+          const isHot = (tier + gx + gy) % 2 === 0;
+          eCtx.fillStyle = isHot ? 'rgba(56, 189, 248, 0.34)' : 'rgba(245, 180, 62, 0.28)';
+          eCtx.fillRect(sx + 18, sy + 20, sw - 36, sh - 40);
+        }
+      }
+
+      // 45°-chamfered golden copper inter-die bus traces between tiers
+      if (tier < 3) {
+        const yFrom = ty + th;
+        const yTo = yFrom + 34;
+        for (let tr = 0; tr < 8; tr++) {
+          const bx = tx + 42 + tr * 46;
+          const shift = tr % 2 === 0 ? 10 : -10;
+          aCtx.strokeStyle = tr % 3 === 0 ? '#67e8f9' : '#e0b054';
+          aCtx.lineWidth = 2.0;
+          aCtx.beginPath();
+          aCtx.moveTo(bx, yFrom);
+          aCtx.lineTo(bx, yFrom + 10);
+          aCtx.lineTo(bx + shift, yFrom + 22);
+          aCtx.lineTo(bx + shift, yTo);
+          aCtx.stroke();
+
+          eCtx.strokeStyle = tr % 3 === 0 ? 'rgba(56, 189, 248, 0.55)' : 'rgba(245, 180, 62, 0.30)';
+          eCtx.lineWidth = 1.8;
+          eCtx.beginPath();
+          eCtx.moveTo(bx, yFrom);
+          eCtx.lineTo(bx, yFrom + 10);
+          eCtx.lineTo(bx + shift, yFrom + 22);
+          eCtx.lineTo(bx + shift, yTo);
+          eCtx.stroke();
+        }
+      }
+    }
+
+    // Subtle micro-via dots
+    for (let i = 0; i < 160; i++) {
+      const vx = 48 + rand() * (w - 96);
+      const vy = 48 + rand() * (h - 96);
+      aCtx.fillStyle = 'rgba(240, 200, 112, 0.45)';
+      aCtx.fillRect(vx, vy, 2.2, 2.2);
+    }
+  }
+
+  const finish = (c: HTMLCanvasElement, srgb: boolean) => {
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.ClampToEdgeWrapping;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    t.anisotropy = maxAnisotropy;
+    return t;
+  };
+  return {
+    albedo: finish(ac, true),
+    bump: finish(bc, false),
+    emissive: finish(ec, true),
+  };
+}
+
+/**
+ * Generates a `512×512` museum-grade iridescent monocrystalline silicon wafer disc texture
+ * (photolithography processor die-grid with prismatic teal/sapphire/violet/gold diffraction
+ * shimmer and concentric golden calibration ticks) for the Computer Engineering crown.
+ */
+function createCeSiliconWaferTextureSet(maxAnisotropy: number): {
+  albedo: THREE.CanvasTexture;
+  emissive: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const rMax = 242;
+
+  const ac = document.createElement('canvas');
+  ac.width = size;
+  ac.height = size;
+  const aCtx = ac.getContext('2d');
+
+  const ec = document.createElement('canvas');
+  ec.width = size;
+  ec.height = size;
+  const eCtx = ec.getContext('2d');
+
+  if (aCtx && eCtx) {
+    // Deep mirror-polished monocrystalline silicon base with radial rainbow diffraction sheen
+    const bg = aCtx.createLinearGradient(0, 0, size, size);
+    bg.addColorStop(0.0, '#102840');
+    bg.addColorStop(0.28, '#174868');
+    bg.addColorStop(0.52, '#1e355e');
+    bg.addColorStop(0.76, '#144c54');
+    bg.addColorStop(1.0, '#2a2a4c');
+    aCtx.fillStyle = bg;
+    aCtx.fillRect(0, 0, size, size);
+
+    eCtx.fillStyle = '#040a14';
+    eCtx.fillRect(0, 0, size, size);
+
+    // Hundreds of crisp microscopic etched processor dies arranged across the circular wafer
+    const dieStep = 26;
+    for (let x = cx - rMax; x <= cx + rMax; x += dieStep) {
+      for (let y = cy - rMax; y <= cy + rMax; y += dieStep) {
+        const dist = Math.hypot(x + dieStep * 0.5 - cx, y + dieStep * 0.5 - cy);
+        if (dist > rMax - 12) continue;
+        const hue = (182 + ((x - y) * 0.32 + dist * 0.45)) % 360;
+        const sat = 54 + (Math.round(x + y) % 18);
+        const lit = 24 + (Math.round(dist * 0.25) % 16);
+        aCtx.fillStyle = `hsl(${hue.toFixed(0)}, ${sat}%, ${lit}%)`;
+        aCtx.fillRect(x + 2, y + 2, dieStep - 4, dieStep - 4);
+        aCtx.strokeStyle = 'rgba(226, 186, 98, 0.42)';
+        aCtx.lineWidth = 1.0;
+        aCtx.strokeRect(x + 2, y + 2, dieStep - 4, dieStep - 4);
+
+        // Micro-circuit cross inside each die
+        aCtx.fillStyle = 'rgba(255, 224, 148, 0.24)';
+        aCtx.fillRect(x + 6, y + 6, dieStep - 12, 3);
+        aCtx.fillRect(x + 6, y + dieStep - 9, dieStep - 12, 3);
+
+        if ((Math.round(x / dieStep) + Math.round(y / dieStep)) % 3 === 0) {
+          eCtx.fillStyle = `hsla(${hue.toFixed(0)}, 78%, 52%, 0.38)`;
+          eCtx.fillRect(x + 4, y + 4, dieStep - 8, dieStep - 8);
+        }
+      }
+    }
+
+    // Concentric golden photolithography alignment rings
+    for (const rr of [rMax - 6, rMax - 20, 74]) {
+      aCtx.strokeStyle = '#e5bd66';
+      aCtx.lineWidth = rr === rMax - 6 ? 6 : 2.5;
+      aCtx.beginPath();
+      aCtx.arc(cx, cy, rr, 0, Math.PI * 2);
+      aCtx.stroke();
+      eCtx.strokeStyle = 'rgba(245, 198, 92, 0.38)';
+      eCtx.lineWidth = 2.5;
+      eCtx.beginPath();
+      eCtx.arc(cx, cy, rr, 0, Math.PI * 2);
+      eCtx.stroke();
+    }
+  }
+
+  const albedo = new THREE.CanvasTexture(ac);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.anisotropy = maxAnisotropy;
+
+  const emissive = new THREE.CanvasTexture(ec);
+  emissive.colorSpace = THREE.SRGBColorSpace;
+  emissive.anisotropy = maxAnisotropy;
+
+  return { albedo, emissive };
+}
+
 interface CrystalMineralColorProfile {
   rootHex: number;
   midHex: number;
@@ -4460,276 +5460,752 @@ function buildSubjectMonumentBuilder(ctx: {
 
   switch (subjectId) {
     case 'ce': {
-      // SILICON WAFER & QUANTUM PROCESSOR SPIRE (18 parts — directly replaces the plain box in IMG_2415!)
-      const coreShape = new THREE.Shape();
-      const s = 0.86;
-      const c = 0.22;
-      coreShape.moveTo(-s + c, -s);
-      coreShape.lineTo(s - c, -s);
-      coreShape.lineTo(s, -s + c);
-      coreShape.lineTo(s, s - c);
-      coreShape.lineTo(s - c, s);
-      coreShape.lineTo(-s + c, s);
-      coreShape.lineTo(-s, s - c);
-      coreShape.lineTo(-s, -s + c);
-      coreShape.closePath();
+      // MUSEUM-GRADE CLEAN-ROOM ARCHITECTURAL SILICON MONOLITH & IRIDESCENT WAFER ASTROLABE
+      // Unified Great Hall Cotswold limestone & machined dark basalt, 512×1024 photolithography silicon-die
+      // relief faces, recessed copper-gold corner busbars (ZERO cartoon exterior pipes!), stacked machined
+      // copper heat-sink fins, and a tilted prismatic monocrystalline silicon wafer disc crown!
+      const ceDieTex = createCeSiliconDieTextureSet(maxAnisotropy);
+      trackTex(ceDieTex.albedo);
+      trackTex(ceDieTex.bump);
+      trackTex(ceDieTex.emissive);
 
-      const waferTowerGeo = trackGeo(
-        new THREE.BoxGeometry(1.56, 4.45, 1.56)
-      );
-      const cornerRibGeo = trackGeo(new THREE.CylinderGeometry(0.085, 0.105, 4.55, 8));
-      const louverCollarGeo = trackGeo(
-        new THREE.ExtrudeGeometry(coreShape, {
-          depth: 0.1,
-          bevelEnabled: true,
-          bevelThickness: 0.03,
-          bevelSize: 0.03,
-          bevelSegments: 2,
+      const ceWaferTex = createCeSiliconWaferTextureSet(maxAnisotropy);
+      trackTex(ceWaferTex.albedo);
+      trackTex(ceWaferTex.emissive);
+
+      const ceBrassScaleTex = createPhysicsBrassScaleTextureSet(maxAnisotropy);
+      trackTex(ceBrassScaleTex.albedo);
+      trackTex(ceBrassScaleTex.bump);
+
+      const ceDieMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: ceDieTex.albedo,
+          bumpMap: isSoftwareGl ? null : ceDieTex.bump,
+          bumpScale: 0.036,
+          emissiveMap: ceDieTex.emissive,
+          emissive: new THREE.Color(0x9be7ff),
+          emissiveIntensity: 0.72,
+          roughness: 0.28,
+          metalness: 0.56,
         })
       );
-      louverCollarGeo.rotateX(Math.PI * 0.5);
+      const ceWaferMat = trackMat(
+        isSoftwareGl
+          ? new THREE.MeshStandardMaterial({
+              color: 0xffffff,
+              map: ceWaferTex.albedo,
+              emissiveMap: ceWaferTex.emissive,
+              emissive: new THREE.Color(0x8be9fd),
+              emissiveIntensity: 0.55,
+              roughness: 0.16,
+              metalness: 0.78,
+            })
+          : new THREE.MeshPhysicalMaterial({
+              color: 0xffffff,
+              map: ceWaferTex.albedo,
+              emissiveMap: ceWaferTex.emissive,
+              emissive: new THREE.Color(0x8be9fd),
+              emissiveIntensity: 0.52,
+              roughness: 0.12,
+              metalness: 0.82,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.06,
+              iridescence: 0.75,
+              iridescenceIOR: 1.6,
+            })
+      );
+      const ceCopperMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xc9743c,
+          roughness: 0.26,
+          metalness: 0.88,
+          emissive: new THREE.Color(0x472009),
+          emissiveIntensity: 0.22,
+        })
+      );
+      const ceEngravedBrassMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: ceBrassScaleTex.albedo,
+          bumpMap: isSoftwareGl ? null : ceBrassScaleTex.bump,
+          bumpScale: 0.022,
+          roughness: 0.28,
+          metalness: 0.84,
+          emissive: new THREE.Color(0x5e3e0c),
+          emissiveIntensity: 0.24,
+          side: THREE.DoubleSide,
+        })
+      );
+      const ceQuartzMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfde68a,
+          roughness: 0.14,
+          metalness: 0.18,
+          emissive: new THREE.Color(0xf59e0b),
+          emissiveIntensity: 1.05,
+        })
+      );
 
-      const conduitCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(1.55, 0.85, 0),
-        new THREE.Vector3(1.42, 2.1, 0),
-        new THREE.Vector3(1.02, 3.4, 0),
-        new THREE.Vector3(0.88, 5.3, 0),
-      ]);
-      const conduitGeo = trackGeo(new THREE.TubeGeometry(conduitCurve, 18, 0.055, 8, false));
-      const terminalPylonGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.24, 0.85, 6));
-      const terminalOrbGeo = trackGeo(new THREE.OctahedronGeometry(0.16, 0));
-      const crownCapGeo = trackGeo(new THREE.CylinderGeometry(0.95, 1.18, 0.34, 8));
-      const dieCoreGeo = trackGeo(new THREE.OctahedronGeometry(0.54, 0));
-      const gyroRingOuterGeo = trackGeo(new THREE.TorusGeometry(1.16, 0.052, 10, 36));
-      const gyroRingInnerGeo = trackGeo(new THREE.TorusGeometry(0.94, 0.044, 10, 32));
-      const gyroRingCoreGeo = trackGeo(new THREE.TorusGeometry(0.76, 0.036, 8, 28));
+      const ceStoneParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const ceTrimParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const ceBasaltParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const ceCopperParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const ceBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
 
-      // Grounded Brushed-Gold Meridian U-Cradle + Vertical Clock Axis Spindle (`y = 5.82 .. 8.80m`)
-      // Raises dieCenterY to `7.22m` so outer gimbal clears `crown` (`5.85m`) by 21cm with zero clipping!
-      const ceDieCenterY = 7.22;
-      const ceCradleParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
-      ceCradleParts.push({
-        geo: new THREE.CylinderGeometry(0.24, 0.36, 0.20, 12),
-        matrix: new THREE.Matrix4().makeTranslation(0, 5.92, 0),
+      // 1. Stepped Cotswold-Limestone & Machined Basalt Clean-Room Plinth (`y = 0 .. 1.16m`)
+      const addOctCyl = (
+        arr: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }>,
+        rTop: number,
+        rBot: number,
+        h: number,
+        yMid: number,
+        applyUvs = true
+      ) => {
+        const g0 = new THREE.CylinderGeometry(rTop, rBot, h, 8);
+        if (applyUvs) applyMetricCylinderUvs(g0);
+        arr.push({
+          geo: g0,
+          matrix: new THREE.Matrix4()
+            .makeTranslation(0, yMid, 0)
+            .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 8)),
+        });
+      };
+      addOctCyl(ceStoneParts, 2.08, 2.16, 0.34, 0.17);
+      addOctCyl(ceTrimParts, 1.98, 2.04, 0.10, 0.39);
+      addOctCyl(ceBasaltParts, 1.78, 1.84, 0.44, 0.66, false);
+      addOctCyl(ceStoneParts, 1.62, 1.68, 0.24, 1.00);
+      addOctCyl(ceTrimParts, 1.46, 1.54, 0.10, 1.17);
+
+      // Brushed brass plinth step moldings & 4 precision machined corner capacitor bollards
+      for (const [ry, rr] of [
+        [0.44, 1.95],
+        [0.88, 1.76],
+        [1.14, 1.55],
+      ] as const) {
+        const rGeo = new THREE.TorusGeometry(rr, 0.028, 6, 8);
+        rGeo.rotateX(Math.PI * 0.5);
+        rGeo.rotateY(Math.PI / 8);
+        ceBrassParts.push({ geo: rGeo, matrix: new THREE.Matrix4().makeTranslation(0, ry, 0) });
+      }
+      for (let b = 0; b < 4; b++) {
+        const a = b * Math.PI * 0.5 + Math.PI * 0.25;
+        const bx = Math.cos(a) * 1.48;
+        const bz = Math.sin(a) * 1.48;
+        ceBasaltParts.push({
+          geo: new THREE.CylinderGeometry(0.14, 0.17, 0.58, 8),
+          matrix: new THREE.Matrix4().makeTranslation(bx, 1.24, bz),
+        });
+        ceCopperParts.push({
+          geo: new THREE.CylinderGeometry(0.11, 0.11, 0.16, 12),
+          matrix: new THREE.Matrix4().makeTranslation(bx, 1.60, bz),
+        });
+        ceBrassParts.push({
+          geo: new THREE.ConeGeometry(0.12, 0.18, 8),
+          matrix: new THREE.Matrix4().makeTranslation(bx, 1.77, bz),
+        });
+      }
+
+      // 2. Tapered 4-Face Architectural Silicon-Die Shaft (`y = 1.22 .. 5.06m`)
+      //    Explicit per-face UV mapping (`0..1 × 0..1`) so every processor core & trace renders razor-sharp!
+      const buildCeDieShaftGeo = (y0: number, y1: number, botH: number, topH: number) => {
+        const pos: number[] = [];
+        const norm: number[] = [];
+        const uv: number[] = [];
+        const faces: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3]> = [
+          [
+            new THREE.Vector3(-botH, y0, botH),
+            new THREE.Vector3(botH, y0, botH),
+            new THREE.Vector3(topH, y1, topH),
+            new THREE.Vector3(-topH, y1, topH),
+          ],
+          [
+            new THREE.Vector3(botH, y0, botH),
+            new THREE.Vector3(botH, y0, -botH),
+            new THREE.Vector3(topH, y1, -topH),
+            new THREE.Vector3(topH, y1, topH),
+          ],
+          [
+            new THREE.Vector3(botH, y0, -botH),
+            new THREE.Vector3(-botH, y0, -botH),
+            new THREE.Vector3(-topH, y1, -topH),
+            new THREE.Vector3(topH, y1, -topH),
+          ],
+          [
+            new THREE.Vector3(-botH, y0, -botH),
+            new THREE.Vector3(-botH, y0, botH),
+            new THREE.Vector3(-topH, y1, topH),
+            new THREE.Vector3(-topH, y1, -topH),
+          ],
+        ];
+        const e1 = new THREE.Vector3();
+        const e2 = new THREE.Vector3();
+        const n = new THREE.Vector3();
+        for (const [bl, br, tr, tl] of faces) {
+          e1.subVectors(br, bl);
+          e2.subVectors(tl, bl);
+          n.crossVectors(e1, e2).normalize();
+          const quad: Array<[THREE.Vector3, [number, number]]> = [
+            [bl, [0, 0]],
+            [br, [1, 0]],
+            [tr, [1, 1]],
+            [bl, [0, 0]],
+            [tr, [1, 1]],
+            [tl, [0, 1]],
+          ];
+          for (const [v, t] of quad) {
+            pos.push(v.x, v.y, v.z);
+            norm.push(n.x, n.y, n.z);
+            uv.push(t[0], t[1]);
+          }
+        }
+        const g0 = new THREE.BufferGeometry();
+        g0.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g0.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+        g0.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g0.computeBoundingSphere();
+        return g0;
+      };
+      const ceDieShaftGeo = trackGeo(buildCeDieShaftGeo(1.22, 5.06, 0.78, 0.62));
+
+      // 4 Sculpted Cotswold-Limestone Chamfered Corner Piers + Recessed Copper-Gold Busbar Channels
+      for (const sx of [-1, 1] as const) {
+        for (const sz of [-1, 1] as const) {
+          const botP = new THREE.Vector3(sx * 0.80, 1.22, sz * 0.80);
+          const topP = new THREE.Vector3(sx * 0.64, 5.08, sz * 0.64);
+          pushStrutPart(ceStoneParts, botP, topP, 0.145, 0.165, 8);
+          // Flush exterior copper power busbar recessed along the corner chamfer
+          pushStrutPart(
+            ceCopperParts,
+            new THREE.Vector3(sx * 0.89, 1.28, sz * 0.89),
+            new THREE.Vector3(sx * 0.73, 5.04, sz * 0.73),
+            0.042,
+            0.048,
+            8
+          );
+          // Precision machined brass pin-grid terminal finial atop each corner pier
+          ceBrassParts.push({
+            geo: new THREE.CylinderGeometry(0.11, 0.14, 0.14, 8),
+            matrix: new THREE.Matrix4().makeTranslation(sx * 0.66, 5.18, sz * 0.66),
+          });
+          ceBrassParts.push({
+            geo: new THREE.ConeGeometry(0.085, 0.24, 6),
+            matrix: new THREE.Matrix4().makeTranslation(sx * 0.66, 5.37, sz * 0.66),
+          });
+        }
+      }
+
+      // 4 Tiered Machined Copper & Brass Heat-Sink Cooling Fin Collars hugging the tapered monolith
+      for (let ti = 0; ti < 4; ti++) {
+        const ly = 2.02 + ti * 0.92;
+        const frac = (ly - 1.22) / (5.06 - 1.22);
+        const half = 0.78 - frac * (0.78 - 0.62) + 0.14;
+        const finMain = new THREE.BoxGeometry(half * 2, 0.085, half * 2);
+        ceBrassParts.push({ geo: finMain, matrix: new THREE.Matrix4().makeTranslation(0, ly, 0) });
+        const finSub = new THREE.BoxGeometry(half * 2 + 0.08, 0.036, half * 2 + 0.08);
+        ceCopperParts.push({
+          geo: finSub,
+          matrix: new THREE.Matrix4().makeTranslation(0, ly + 0.068, 0),
+        });
+      }
+
+      // Stepped Processor-Socket Limestone & Brass Entablature (`y = 5.06 .. 5.56m`)
+      ceStoneParts.push({
+        geo: applyMetricBoxUvs(new THREE.BoxGeometry(1.56, 0.24, 1.56)),
+        matrix: new THREE.Matrix4().makeTranslation(0, 5.18, 0),
       });
-      const ceArc = new THREE.TorusGeometry(1.28, 0.056, 10, 32, Math.PI);
-      ceArc.rotateZ(Math.PI);
-      ceCradleParts.push({
-        geo: ceArc,
-        matrix: new THREE.Matrix4().makeTranslation(0, ceDieCenterY, 0),
+      ceTrimParts.push({
+        geo: applyMetricBoxUvs(new THREE.BoxGeometry(1.72, 0.14, 1.72)),
+        matrix: new THREE.Matrix4().makeTranslation(0, 5.37, 0),
       });
-      ceCradleParts.push({
-        geo: new THREE.CylinderGeometry(0.036, 0.044, 2.74, 8),
-        matrix: new THREE.Matrix4().makeTranslation(0, 7.21, 0),
+      ceBrassParts.push({
+        geo: new THREE.BoxGeometry(1.76, 0.048, 1.76),
+        matrix: new THREE.Matrix4().makeTranslation(0, 5.46, 0),
       });
-      ceCradleParts.push({
-        geo: new THREE.ConeGeometry(0.082, 0.24, 6),
-        matrix: new THREE.Matrix4().makeTranslation(0, 8.68, 0),
+      ceBasaltParts.push({
+        geo: new THREE.CylinderGeometry(0.46, 0.58, 0.22, 12),
+        matrix: new THREE.Matrix4().makeTranslation(0, 5.58, 0),
       });
-      const ceCradleGeo = trackGeo(mergeSimpleStaticGeometries(ceCradleParts));
+
+      const ceStoneGeo = trackGeo(mergeSimpleStaticGeometries(ceStoneParts));
+      const ceTrimGeo = trackGeo(mergeSimpleStaticGeometries(ceTrimParts));
+      const ceBasaltGeo = trackGeo(mergeSimpleStaticGeometries(ceBasaltParts));
+      const ceCopperGeo = trackGeo(mergeSimpleStaticGeometries(ceCopperParts));
+      const ceBrassGeo = trackGeo(mergeSimpleStaticGeometries(ceBrassParts));
+
+      // 3. Iridescent Monocrystalline Silicon Wafer & Quartz Clock Astrolabe Crown (`crownY = 6.84m`)
+      const ceCrownY = 6.84;
+      const ceCrownBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const ceCrescShape = new THREE.Shape();
+      const ceSegs = isSoftwareGl ? 18 : 30;
+      for (let s = 0; s <= ceSegs; s++) {
+        const a = Math.PI + (s / ceSegs) * Math.PI;
+        const x = Math.cos(a) * 1.18;
+        const y = Math.sin(a) * 1.18;
+        if (s === 0) ceCrescShape.moveTo(x, y);
+        else ceCrescShape.lineTo(x, y);
+      }
+      for (let s = ceSegs; s >= 0; s--) {
+        const a = Math.PI + (s / ceSegs) * Math.PI;
+        ceCrescShape.lineTo(Math.cos(a) * 1.08, Math.sin(a) * 1.08);
+      }
+      ceCrescShape.closePath();
+      const ceCrescGeo = new THREE.ExtrudeGeometry(ceCrescShape, {
+        depth: 0.056,
+        bevelEnabled: !isSoftwareGl,
+        bevelThickness: 0.012,
+        bevelSize: 0.012,
+        bevelSegments: 1,
+      });
+      ceCrescGeo.translate(0, 0, -0.028);
+      ceCrownBrassParts.push({ geo: ceCrescGeo, matrix: new THREE.Matrix4() });
+
+      // Sleek vertical precision clock gnomon spindle & finial piercing the cradle
+      ceCrownBrassParts.push({
+        geo: new THREE.CylinderGeometry(0.026, 0.036, 2.38, 8),
+        matrix: new THREE.Matrix4().makeTranslation(0, 0.06, 0),
+      });
+      ceCrownBrassParts.push({
+        geo: new THREE.ConeGeometry(0.075, 0.28, 6),
+        matrix: new THREE.Matrix4().makeTranslation(0, 1.36, 0),
+      });
+      // Cradle base pedestal seated cleanly into `y = 5.66` (`ceCrownY - 1.18 = 5.66m`)
+      ceCrownBrassParts.push({
+        geo: new THREE.CylinderGeometry(0.18, 0.30, 0.20, 12),
+        matrix: new THREE.Matrix4().makeTranslation(0, -1.16, 0),
+      });
+      const ceCrownBrassGeo = trackGeo(mergeSimpleStaticGeometries(ceCrownBrassParts));
+
+      // Tilted Monocrystalline Silicon Wafer Disc (`r = 0.88m`) + Engraved Brass Wafer Chuck Ring
+      const waferDiscGeo = trackGeo(new THREE.CylinderGeometry(0.88, 0.88, 0.042, isSoftwareGl ? 28 : 44));
+      const waferBezelGeo = trackGeo(new THREE.TorusGeometry(0.91, 0.046, 10, isSoftwareGl ? 28 : 44));
+      waferBezelGeo.rotateX(Math.PI * 0.5);
+
+      const engravedChuckGeo = trackGeo(
+        new THREE.CylinderGeometry(1.06, 1.06, 0.11, isSoftwareGl ? 28 : 44, 1, true)
+      );
+      const quartzCrystalGeo = trackGeo(new THREE.OctahedronGeometry(0.24, 0));
+      quartzCrystalGeo.scale(0.85, 1.48, 0.85);
+      const copperMeridianGeo = trackGeo(
+        new THREE.TorusGeometry(1.00, 0.026, 8, isSoftwareGl ? 28 : 40)
+      );
 
       return (index: number) => {
         const g = new THREE.Group();
-        addGroundedBase(g, false);
+        const shadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+        shadow.rotation.x = -Math.PI * 0.5;
+        shadow.position.y = 0.018;
 
-        // Microprocessor IC lithography tower (`detailMappedMat` carries gold/cyan silicon wafer circuits!)
-        const tower = new THREE.Mesh(waferTowerGeo, detailMappedMat);
-        tower.position.y = 3.32;
-        g.add(tower);
+        g.add(
+          shadow,
+          new THREE.Mesh(ceStoneGeo, carvedLimestoneMat),
+          new THREE.Mesh(ceTrimGeo, trimLimestoneMat),
+          new THREE.Mesh(ceBasaltGeo, darkGraniteMat),
+          new THREE.Mesh(ceCopperGeo, ceCopperMat),
+          new THREE.Mesh(ceBrassGeo, brushedGoldMat),
+          new THREE.Mesh(ceDieShaftGeo, ceDieMat)
+        );
 
-        // 4 Brushed-Gold Structural Corner Bus Columns
-        for (const [cx, cz] of [
-          [-0.78, -0.78],
-          [0.78, -0.78],
-          [-0.78, 0.78],
-          [0.78, 0.78],
-        ]) {
-          const rib = new THREE.Mesh(cornerRibGeo, brushedGoldMat);
-          rib.position.set(cx, 3.34, cz);
-          g.add(rib);
-        }
+        const crownGroup = new THREE.Group();
+        crownGroup.position.y = ceCrownY;
+        crownGroup.rotation.y = index * 0.55;
 
-        // 4 Tiered Anodized Gold Heat-Dissipation Cooling Fin Collars
-        for (const ly of [1.85, 2.82, 3.78, 4.74]) {
-          const fin = new THREE.Mesh(louverCollarGeo, brushedGoldMat);
-          fin.position.y = ly;
-          g.add(fin);
-        }
+        const waferTiltGroup = new THREE.Group();
+        waferTiltGroup.rotation.set(0.46, 0.25, -0.28);
+        waferTiltGroup.add(
+          new THREE.Mesh(waferDiscGeo, ceWaferMat),
+          new THREE.Mesh(waferBezelGeo, brushedGoldMat),
+          new THREE.Mesh(engravedChuckGeo, ceEngravedBrassMat)
+        );
 
-        // 4 Sweeping 3D Optical Data Conduits + Base Bus Terminal Pylons
-        for (let q = 0; q < 4; q++) {
-          const arm = new THREE.Group();
-          arm.rotation.y = q * Math.PI * 0.5;
-          const conduit = new THREE.Mesh(
-            conduitGeo,
-            q % 2 === 0 ? accentGlowMat : secondaryGlowMat
-          );
-          const pylon = new THREE.Mesh(terminalPylonGeo, darkGraniteMat);
-          pylon.position.set(1.58, 0.56, 0);
-          const orb = new THREE.Mesh(
-            terminalOrbGeo,
-            q % 2 === 0 ? secondaryGlowMat : accentGlowMat
-          );
-          orb.position.set(1.58, 1.08, 0);
-          arm.add(conduit, pylon, orb);
-          g.add(arm);
-        }
+        const quartzCore = new THREE.Mesh(quartzCrystalGeo, ceQuartzMat);
+        const copperArc = new THREE.Mesh(copperMeridianGeo, ceCopperMat);
+        copperArc.rotation.set(-0.55, 0.42, 0.35);
 
-        // Stepped Processor Crown + Grounded Triple-Gimbal Quantum Clock Die (ZERO crown clipping!)
-        const crown = new THREE.Mesh(crownCapGeo, brushedGoldMat);
-        crown.position.y = 5.68;
-        crown.rotation.y = Math.PI / 8;
-
-        const ceCradle = new THREE.Mesh(ceCradleGeo, brushedGoldMat);
-        ceCradle.rotation.y = index * 0.45;
-
-        const dieCore = new THREE.Mesh(dieCoreGeo, secondaryGlowMat);
-        dieCore.position.y = ceDieCenterY;
-        dieCore.rotation.y = index * 0.5;
-
-        const ringA = new THREE.Mesh(gyroRingOuterGeo, brushedGoldMat);
-        ringA.position.y = ceDieCenterY;
-        ringA.rotation.set(0.62, index * 0.45, 0.28);
-
-        const ringB = new THREE.Mesh(gyroRingInnerGeo, secondaryGlowMat);
-        ringB.position.y = ceDieCenterY;
-        ringB.rotation.set(-0.55, -index * 0.35, 0.45);
-
-        const ringC = new THREE.Mesh(gyroRingCoreGeo, brushedGoldMat);
-        ringC.position.y = ceDieCenterY;
-        ringC.rotation.set(1.12, index * 0.25, -0.35);
-
-        g.add(crown, ceCradle, dieCore, ringA, ringB, ringC);
+        crownGroup.add(
+          new THREE.Mesh(ceCrownBrassGeo, brushedGoldMat),
+          waferTiltGroup,
+          copperArc,
+          quartzCore
+        );
+        g.add(crownGroup);
         return g;
       };
     }
 
     case 'cs': {
-      // ALGORITHMIC ASTROLABE & SAPPHIRE DATA RELIQUARY (17 parts — directly replaces the plain blue cone in IMG_2414!)
-      const reliquaryShaftGeo = trackGeo(new THREE.CylinderGeometry(0.64, 0.88, 3.85, 6));
-      const buttressShape = new THREE.Shape();
-      buttressShape.moveTo(0, 0);
-      buttressShape.lineTo(0.82, 0);
-      buttressShape.quadraticCurveTo(0.45, 1.25, 0.16, 2.65);
-      buttressShape.lineTo(0, 2.85);
-      buttressShape.closePath();
-      const buttressFinGeo = trackGeo(
-        new THREE.ExtrudeGeometry(buttressShape, {
-          depth: 0.12,
-          bevelEnabled: true,
-          bevelThickness: 0.025,
-          bevelSize: 0.025,
-          bevelSegments: 2,
+      // MUSEUM-GRADE BABBAGE–TURING BRASS ANALYTICAL SPIRE & SAPPHIRE LOGIC ASTROLABE
+      // Unified Great Hall Cotswold-limestone & midnight-slate base, 8-face tapered engraved algorithmic
+      // relief tower (Turing tape, binary graphs, automata, Hilbert fretwork), sculpted stepped stone
+      // buttresses (ZERO gumdrop fins!), extruded Babbage brass gearwork collar, faceted sapphire-glass
+      // crystal core, and ONLY 2 sleek engraved brass binary dial rings!
+      const csReliefTex = createCsAnalyticalReliefTextureSet(maxAnisotropy);
+      trackTex(csReliefTex.albedo);
+      trackTex(csReliefTex.bump);
+      trackTex(csReliefTex.emissive);
+
+      const csDialTex = createPhysicsBrassScaleTextureSet(maxAnisotropy);
+      trackTex(csDialTex.albedo);
+      trackTex(csDialTex.bump);
+
+      const csReliefMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: csReliefTex.albedo,
+          bumpMap: isSoftwareGl ? null : csReliefTex.bump,
+          bumpScale: 0.038,
+          emissiveMap: csReliefTex.emissive,
+          emissive: new THREE.Color(0x9be7ff),
+          emissiveIntensity: 0.72,
+          roughness: 0.42,
+          metalness: 0.24,
         })
       );
-      buttressFinGeo.translate(0, 0, -0.06);
-
-      const capitalCrownGeo = trackGeo(
-        new THREE.LatheGeometry(
-          [
-            new THREE.Vector2(0, 0),
-            new THREE.Vector2(0.66, 0),
-            new THREE.Vector2(1.06, 0.36),
-            new THREE.Vector2(1.14, 0.54),
-            new THREE.Vector2(0, 0.54),
-          ],
-          6
-        )
+      const csSlateMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x162238,
+          roughness: 0.48,
+          metalness: 0.28,
+          emissive: new THREE.Color(0x0b1629),
+          emissiveIntensity: 0.20,
+        })
       );
-      const innerOctaGeo = trackGeo(new THREE.OctahedronGeometry(0.58, 0));
-      const gimbalLargeGeo = trackGeo(new THREE.TorusGeometry(1.38, 0.052, 10, 40));
-      const gimbalMidGeo = trackGeo(new THREE.TorusGeometry(1.14, 0.044, 10, 36));
-      const gimbalInnerGeo = trackGeo(new THREE.TorusGeometry(0.88, 0.036, 8, 30));
-      const orbitalNodeGeo = trackGeo(new THREE.SphereGeometry(0.14, 12, 10));
+      const csEngravedBrassMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: csDialTex.albedo,
+          bumpMap: isSoftwareGl ? null : csDialTex.bump,
+          bumpScale: 0.022,
+          roughness: 0.26,
+          metalness: 0.86,
+          emissive: new THREE.Color(0x61400e),
+          emissiveIntensity: 0.26,
+          side: THREE.DoubleSide,
+        })
+      );
+      const csSapphireGlassMat = trackMat(
+        isSoftwareGl
+          ? new THREE.MeshStandardMaterial({
+              color: 0x38bdf8,
+              roughness: 0.14,
+              metalness: 0.25,
+              emissive: new THREE.Color(0x0284c7),
+              emissiveIntensity: 0.65,
+              transparent: true,
+              opacity: 0.84,
+            })
+          : new THREE.MeshPhysicalMaterial({
+              color: 0x1d4ed8,
+              roughness: 0.08,
+              metalness: 0.12,
+              transmission: 0.45,
+              thickness: 0.9,
+              ior: 1.77,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.05,
+              emissive: new THREE.Color(0x0ea5e9),
+              emissiveIntensity: 0.46,
+              transparent: true,
+              opacity: 0.90,
+            })
+      );
+      const csInnerLogicCoreMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xe0f2fe,
+          roughness: 0.14,
+          metalness: 0.22,
+          emissive: new THREE.Color(0x38bdf8),
+          emissiveIntensity: 1.25,
+        })
+      );
 
-      // Grounded Astrolabe U-Cradle & Central Vertical Axis Spindle seated squarely on `capital` (`y = 5.46m`)
-      const csCoreY = 7.08;
-      const csCradleParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
-      csCradleParts.push({
-        geo: new THREE.CylinderGeometry(0.26, 0.40, 0.22, 12),
-        matrix: new THREE.Matrix4().makeTranslation(0, 5.55, 0),
+      const csStoneParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const csTrimParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const csSlateParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const csBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+
+      // 1. Stepped Cotswold-Limestone & Midnight-Slate Octagonal Plinth (`y = 0 .. 1.22m`)
+      const addCsOct = (
+        arr: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }>,
+        rTop: number,
+        rBot: number,
+        h: number,
+        yMid: number,
+        metric = true
+      ) => {
+        const g0 = new THREE.CylinderGeometry(rTop, rBot, h, 8);
+        if (metric) applyMetricCylinderUvs(g0);
+        arr.push({
+          geo: g0,
+          matrix: new THREE.Matrix4()
+            .makeTranslation(0, yMid, 0)
+            .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 8)),
+        });
+      };
+      addCsOct(csStoneParts, 2.04, 2.12, 0.34, 0.17);
+      addCsOct(csTrimParts, 1.92, 1.98, 0.10, 0.39);
+      addCsOct(csSlateParts, 1.72, 1.78, 0.42, 0.65, false);
+      addCsOct(csStoneParts, 1.56, 1.62, 0.26, 0.99);
+      addCsOct(csTrimParts, 1.42, 1.48, 0.10, 1.17);
+
+      for (const [ry, rr] of [
+        [0.44, 1.90],
+        [0.86, 1.70],
+        [1.14, 1.52],
+      ] as const) {
+        const rGeo = new THREE.TorusGeometry(rr, 0.026, 6, 8);
+        rGeo.rotateX(Math.PI * 0.5);
+        rGeo.rotateY(Math.PI / 8);
+        csBrassParts.push({ geo: rGeo, matrix: new THREE.Matrix4().makeTranslation(0, ry, 0) });
+      }
+
+      // 2. Explicit 8-Face Tapered Carved Algorithmic Relief Tower (`y = 1.22 .. 4.78m`)
+      const buildCsOctTowerGeo = (y0: number, y1: number, rBot: number, rTop: number) => {
+        const pos: number[] = [];
+        const norm: number[] = [];
+        const uv: number[] = [];
+        const e1 = new THREE.Vector3();
+        const e2 = new THREE.Vector3();
+        const n = new THREE.Vector3();
+        for (let f = 0; f < 8; f++) {
+          const a0 = (f / 8) * Math.PI * 2 + Math.PI / 8;
+          const a1 = ((f + 1) / 8) * Math.PI * 2 + Math.PI / 8;
+          const bl = new THREE.Vector3(Math.cos(a0) * rBot, y0, Math.sin(a0) * rBot);
+          const br = new THREE.Vector3(Math.cos(a1) * rBot, y0, Math.sin(a1) * rBot);
+          const tr = new THREE.Vector3(Math.cos(a1) * rTop, y1, Math.sin(a1) * rTop);
+          const tl = new THREE.Vector3(Math.cos(a0) * rTop, y1, Math.sin(a0) * rTop);
+          e1.subVectors(br, bl);
+          e2.subVectors(tl, bl);
+          n.crossVectors(e1, e2).normalize();
+          const quad: Array<[THREE.Vector3, [number, number]]> = [
+            [bl, [0, 0]],
+            [br, [1, 0]],
+            [tr, [1, 1]],
+            [bl, [0, 0]],
+            [tr, [1, 1]],
+            [tl, [0, 1]],
+          ];
+          for (const [v, t] of quad) {
+            pos.push(v.x, v.y, v.z);
+            norm.push(n.x, n.y, n.z);
+            uv.push(t[0], t[1]);
+          }
+        }
+        const g0 = new THREE.BufferGeometry();
+        g0.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g0.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+        g0.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g0.computeBoundingSphere();
+        return g0;
+      };
+      const csReliefShaftGeo = trackGeo(buildCsOctTowerGeo(1.22, 4.78, 0.90, 0.68));
+
+      // 8 Fluted Antique-Brass Corner Arris Pilasters climbing cleanly up the tapered octagonal edges
+      for (let f = 0; f < 8; f++) {
+        const a = (f / 8) * Math.PI * 2 + Math.PI / 8;
+        pushStrutPart(
+          csBrassParts,
+          new THREE.Vector3(Math.cos(a) * 0.91, 1.22, Math.sin(a) * 0.91),
+          new THREE.Vector3(Math.cos(a) * 0.69, 4.78, Math.sin(a) * 0.69),
+          0.036,
+          0.044,
+          6
+        );
+      }
+
+      // 4 Sculpted Solid Stepped Cotswold-Limestone & Brass Architectural Corner Buttresses
+      // All 3 stepped tiers root solidly into the stone plinth (`y = 0.85m`) with ZERO gaps or floating blocks!
+      for (let b = 0; b < 4; b++) {
+        const a = b * Math.PI * 0.5 + Math.PI * 0.25;
+        const rotM = new THREE.Matrix4().makeRotationY(-a);
+        const tiers: Array<[number, number, number, number, number]> = [
+          [1.24, 1.385, 1.07, 0.54, 0.38],
+          [1.02, 1.855, 2.01, 0.44, 0.32],
+          [0.84, 2.265, 2.83, 0.34, 0.26],
+        ];
+        for (const [rad, ty, hTier, depthX, wTier] of tiers) {
+          const block = applyMetricBoxUvs(new THREE.BoxGeometry(depthX, hTier, wTier));
+          const m = rotM.clone().multiply(new THREE.Matrix4().makeTranslation(rad, ty, 0));
+          csStoneParts.push({ geo: block, matrix: m });
+          const cap = new THREE.BoxGeometry(depthX + 0.05, 0.055, wTier + 0.05);
+          const mc = rotM.clone().multiply(new THREE.Matrix4().makeTranslation(rad, ty + hTier * 0.5 + 0.025, 0));
+          csBrassParts.push({ geo: cap, matrix: mc });
+        }
+        // Sculpted limestone pyramidion finial seated squarely atop the outer buttress cap (`y = 1.97..2.31m`)
+        const pyr = new THREE.ConeGeometry(0.18, 0.34, 4);
+        pyr.rotateY(Math.PI * 0.25);
+        csTrimParts.push({
+          geo: pyr,
+          matrix: rotM.clone().multiply(new THREE.Matrix4().makeTranslation(1.28, 2.14, 0)),
+        });
+      }
+
+      // 3. Precision Extruded Babbage Analytical Engine Brass Gearwork Collar (`y = 4.78 .. 5.56m`)
+      addCsOct(csStoneParts, 0.96, 0.74, 0.28, 4.92);
+      addCsOct(csTrimParts, 1.06, 0.98, 0.14, 5.13);
+
+      const buildExtrudedBrassGear = (outerR: number, innerR: number, teeth: number, thickness: number) => {
+        const sh = new THREE.Shape();
+        const segs = teeth * 4;
+        for (let i = 0; i <= segs; i++) {
+          const ang = (i / segs) * Math.PI * 2;
+          const phase = i % 4;
+          const r = phase === 1 || phase === 2 ? outerR : outerR - 0.11;
+          const x = Math.cos(ang) * r;
+          const y = Math.sin(ang) * r;
+          if (i === 0) sh.moveTo(x, y);
+          else sh.lineTo(x, y);
+        }
+        sh.closePath();
+        const hole = new THREE.Path();
+        hole.absarc(0, 0, innerR, 0, Math.PI * 2, true);
+        sh.holes.push(hole);
+        const geo = new THREE.ExtrudeGeometry(sh, {
+          depth: thickness,
+          bevelEnabled: !isSoftwareGl,
+          bevelThickness: 0.012,
+          bevelSize: 0.010,
+          bevelSegments: 1,
+        });
+        geo.rotateX(Math.PI * 0.5);
+        return geo;
+      };
+      csBrassParts.push({
+        geo: buildExtrudedBrassGear(1.06, 0.42, 16, 0.095),
+        matrix: new THREE.Matrix4().makeTranslation(0, 5.30, 0),
       });
-      const csArc = new THREE.TorusGeometry(1.50, 0.060, 10, 36, Math.PI);
-      csArc.rotateZ(Math.PI);
-      csCradleParts.push({
-        geo: csArc,
-        matrix: new THREE.Matrix4().makeTranslation(0, csCoreY, 0),
+      csSlateParts.push({
+        geo: new THREE.CylinderGeometry(0.68, 0.72, 0.18, 16),
+        matrix: new THREE.Matrix4().makeTranslation(0, 5.36, 0),
       });
-      csCradleParts.push({
-        geo: new THREE.CylinderGeometry(0.038, 0.046, 3.18, 8),
-        matrix: new THREE.Matrix4().makeTranslation(0, 7.05, 0),
+      csBrassParts.push({
+        geo: buildExtrudedBrassGear(0.84, 0.32, 12, 0.085),
+        matrix: new THREE.Matrix4().makeTranslation(0, 5.50, 0),
       });
-      csCradleParts.push({
-        geo: new THREE.ConeGeometry(0.085, 0.26, 6),
-        matrix: new THREE.Matrix4().makeTranslation(0, 8.76, 0),
+
+      const csStoneGeo = trackGeo(mergeSimpleStaticGeometries(csStoneParts));
+      const csTrimGeo = trackGeo(mergeSimpleStaticGeometries(csTrimParts));
+      const csSlateGeo = trackGeo(mergeSimpleStaticGeometries(csSlateParts));
+      const csBrassGeo = trackGeo(mergeSimpleStaticGeometries(csBrassParts));
+
+      // 4. Illuminated Sapphire Logic Astrolabe Crown (`crownY = 6.90m`)
+      //    Grounded flat beveled meridian crescent + faceted sapphire-glass dodecahedron enclosing a glowing
+      //    inner logic core + ONLY 2 sleek flat beveled engraved brass dial bands (ZERO cluttered wire hoops!)
+      const csCoreY = 6.90;
+      const csCrownBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const csCrescShape = new THREE.Shape();
+      const csSegs = isSoftwareGl ? 18 : 30;
+      for (let s = 0; s <= csSegs; s++) {
+        const a = Math.PI + (s / csSegs) * Math.PI;
+        const x = Math.cos(a) * 1.24;
+        const y = Math.sin(a) * 1.24;
+        if (s === 0) csCrescShape.moveTo(x, y);
+        else csCrescShape.lineTo(x, y);
+      }
+      for (let s = csSegs; s >= 0; s--) {
+        const a = Math.PI + (s / csSegs) * Math.PI;
+        csCrescShape.lineTo(Math.cos(a) * 1.14, Math.sin(a) * 1.14);
+      }
+      csCrescShape.closePath();
+      const csCrescGeo = new THREE.ExtrudeGeometry(csCrescShape, {
+        depth: 0.056,
+        bevelEnabled: !isSoftwareGl,
+        bevelThickness: 0.012,
+        bevelSize: 0.012,
+        bevelSegments: 1,
       });
-      const csCradleGeo = trackGeo(mergeSimpleStaticGeometries(csCradleParts));
+      csCrescGeo.translate(0, 0, -0.028);
+      csCrownBrassParts.push({ geo: csCrescGeo, matrix: new THREE.Matrix4() });
+      csCrownBrassParts.push({
+        geo: new THREE.CylinderGeometry(0.22, 0.34, 0.24, 12),
+        matrix: new THREE.Matrix4().makeTranslation(0, -1.28, 0),
+      });
+      csCrownBrassParts.push({
+        geo: new THREE.CylinderGeometry(0.026, 0.036, 2.58, 8),
+        matrix: new THREE.Matrix4().makeTranslation(0, 0.04, 0),
+      });
+      csCrownBrassParts.push({
+        geo: new THREE.ConeGeometry(0.075, 0.28, 6),
+        matrix: new THREE.Matrix4().makeTranslation(0, 1.46, 0),
+      });
+
+      // Openwork chased antique-brass polyhedral cage struts hugging the faceted sapphire crystal core
+      const cageEdgesGeo = new THREE.EdgesGeometry(new THREE.DodecahedronGeometry(0.56, 0));
+      const cagePos = cageEdgesGeo.attributes.position;
+      const ca = new THREE.Vector3();
+      const cb = new THREE.Vector3();
+      for (let i = 0; i < cagePos.count; i += 2) {
+        ca.fromBufferAttribute(cagePos, i);
+        cb.fromBufferAttribute(cagePos, i + 1);
+        pushStrutPart(csCrownBrassParts, ca, cb, 0.018, 0.018, 5);
+      }
+      cageEdgesGeo.dispose();
+
+      const csCrownBrassGeo = trackGeo(mergeSimpleStaticGeometries(csCrownBrassParts));
+      const csSapphireCrystalGeo = trackGeo(new THREE.DodecahedronGeometry(0.52, 0));
+      const csInnerCoreGeo = trackGeo(new THREE.IcosahedronGeometry(0.26, 0));
+
+      // 2 sleek flat engraved antique-brass astronomical/binary dial bands + vernier index jewels
+      const csDialBandOuterGeo = trackGeo(
+        new THREE.CylinderGeometry(1.06, 1.06, 0.12, isSoftwareGl ? 28 : 44, 1, true)
+      );
+      const csDialRimOuterGeo = trackGeo(
+        new THREE.TorusGeometry(1.06, 0.024, 6, isSoftwareGl ? 28 : 44)
+      );
+      csDialRimOuterGeo.rotateX(Math.PI * 0.5);
+
+      const csDialBandInnerGeo = trackGeo(
+        new THREE.CylinderGeometry(0.86, 0.86, 0.095, isSoftwareGl ? 24 : 36, 1, true)
+      );
+      const csVernierPinGeo = trackGeo(new THREE.OctahedronGeometry(0.068, 0));
 
       return (index: number) => {
         const g = new THREE.Group();
-        addGroundedBase(g, false);
+        const shadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+        shadow.rotation.x = -Math.PI * 0.5;
+        shadow.position.y = 0.018;
 
-        // Engraved Sapphire & Binary-Graph Circuit Column (`detailMappedMat`)
-        const shaft = new THREE.Mesh(reliquaryShaftGeo, detailMappedMat);
-        shaft.position.y = 3.02;
-        shaft.castShadow = !isSoftwareGl;
-        g.add(shaft);
+        g.add(
+          shadow,
+          new THREE.Mesh(csStoneGeo, carvedLimestoneMat),
+          new THREE.Mesh(csTrimGeo, trimLimestoneMat),
+          new THREE.Mesh(csSlateGeo, csSlateMat),
+          new THREE.Mesh(csBrassGeo, brushedGoldMat),
+          new THREE.Mesh(csReliefShaftGeo, csReliefMat)
+        );
 
-        // 4 Beveled Brushed-Gold Gothic Flying Buttress Fins + Glowing Cyan Node Jewels
-        for (let b = 0; b < 4; b++) {
-          const finWrap = new THREE.Group();
-          finWrap.rotation.y = b * Math.PI * 0.5 + Math.PI * 0.25;
-          const fin = new THREE.Mesh(buttressFinGeo, brushedGoldMat);
-          fin.position.set(0.68, 1.08, 0);
-          const nodeOrb = new THREE.Mesh(orbitalNodeGeo, accentGlowMat);
-          nodeOrb.position.set(1.42, 1.32, 0);
-          finWrap.add(fin, nodeOrb);
-          g.add(finWrap);
+        const crownGroup = new THREE.Group();
+        crownGroup.position.y = csCoreY;
+        crownGroup.rotation.y = index * 0.5;
+
+        const outerDial = new THREE.Group();
+        outerDial.rotation.set(0.38, index * 0.35, -0.22);
+        const rimTop = new THREE.Mesh(csDialRimOuterGeo, brushedGoldMat);
+        rimTop.position.y = 0.06;
+        const rimBot = new THREE.Mesh(csDialRimOuterGeo, brushedGoldMat);
+        rimBot.position.y = -0.06;
+        outerDial.add(new THREE.Mesh(csDialBandOuterGeo, csEngravedBrassMat), rimTop, rimBot);
+        for (let vn = 0; vn < 4; vn++) {
+          const va = (vn / 4) * Math.PI * 2 + 0.4;
+          const pin = new THREE.Mesh(csVernierPinGeo, vn % 2 === 0 ? csInnerLogicCoreMat : brushedGoldMat);
+          pin.position.set(Math.cos(va) * 1.07, 0, Math.sin(va) * 1.07);
+          outerDial.add(pin);
         }
 
-        // Hexagonal Flared Astrolabe Capital
-        const capital = new THREE.Mesh(capitalCrownGeo, brushedGoldMat);
-        capital.position.y = 4.92;
-        g.add(capital);
+        const innerDial = new THREE.Mesh(csDialBandInnerGeo, csEngravedBrassMat);
+        innerDial.rotation.set(-0.62, -index * 0.4, 0.44);
 
-        // Grounded Astrolabe Cradle + Nested Polyhedral Quantum Core + 4 Solid Gimbal Rings
-        const csCradle = new THREE.Mesh(csCradleGeo, brushedGoldMat);
-        csCradle.rotation.y = index * 0.5;
+        const sapphireShell = new THREE.Mesh(csSapphireCrystalGeo, csSapphireGlassMat);
+        const innerCore = new THREE.Mesh(csInnerCoreGeo, csInnerLogicCoreMat);
 
-        const innerCore = new THREE.Mesh(innerOctaGeo, accentGlowMat);
-        innerCore.position.y = csCoreY;
-        innerCore.rotation.y = index * 0.6;
-
-        const gimA = new THREE.Mesh(gimbalLargeGeo, brushedGoldMat);
-        gimA.position.y = csCoreY;
-        gimA.rotation.set(0.45, index * 0.5, 0.2);
-
-        const gimB = new THREE.Mesh(gimbalMidGeo, accentGlowMat);
-        gimB.position.y = csCoreY;
-        gimB.rotation.set(-0.72, -index * 0.35, 0.48);
-
-        const gimC = new THREE.Mesh(gimbalLargeGeo, secondaryGlowMat);
-        gimC.position.y = csCoreY;
-        gimC.rotation.set(1.38, index * 0.25, -0.32);
-
-        const gimInner = new THREE.Mesh(gimbalInnerGeo, brushedGoldMat);
-        gimInner.position.y = csCoreY;
-        gimInner.rotation.set(0.95, -index * 0.4, -0.52);
-
-        // Anchor all 3 orbiting data nodes directly ON their gimbal tracks (ZERO floating disconnected orbs!)
-        const csRingNodes: Array<[THREE.Euler, number, number, THREE.Material]> = [
-          [gimA.rotation, 1.38, index * 0.7 + 0.4, secondaryGlowMat],
-          [gimB.rotation, 1.14, index * 0.7 + 2.5, accentGlowMat],
-          [gimC.rotation, 1.38, index * 0.7 + 4.4, secondaryGlowMat],
-        ];
-        for (const [euler, r, phi, mat] of csRingNodes) {
-          const sat = new THREE.Mesh(orbitalNodeGeo, mat);
-          const p = new THREE.Vector3(Math.cos(phi) * r, Math.sin(phi) * r, 0).applyEuler(euler);
-          sat.position.set(p.x, csCoreY + p.y, p.z);
-          g.add(sat);
-        }
-
-        g.add(csCradle, innerCore, gimA, gimB, gimC, gimInner);
+        crownGroup.add(
+          new THREE.Mesh(csCrownBrassGeo, brushedGoldMat),
+          outerDial,
+          innerDial,
+          innerCore,
+          sapphireShell
+        );
+        g.add(crownGroup);
         return g;
       };
     }
@@ -4777,30 +6253,21 @@ function buildSubjectMonumentBuilder(ctx: {
           emissiveIntensity: 0.18,
         })
       );
-      const lightningCoreMat = trackMat(
-        new THREE.MeshBasicMaterial({
-          color: 0xf8fafc,
-          toneMapped: false,
-        })
+      const sharedPlasmaTimeUniform = { value: 1.85 };
+      const plasmaCoreMat = trackMat(
+        createEeTeslaPlasmaArcShaderMaterial(sharedPlasmaTimeUniform, false)
       );
-      const lightningHaloMat = trackMat(
-        new THREE.MeshBasicMaterial({
-          color: 0x7c8cf8,
-          transparent: true,
-          opacity: 0.44,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          toneMapped: false,
-        })
+      const plasmaHaloMat = trackMat(
+        createEeTeslaPlasmaArcShaderMaterial(sharedPlasmaTimeUniform, true)
       );
+      const eeCoronaHaloTex = trackTex(createEeCoronaHaloTexture());
       const coronaTipGlowMat = trackMat(
         new THREE.MeshBasicMaterial({
-          color: 0xc4b5fd,
+          color: 0xe0f2fe,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.88,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
-          toneMapped: false,
         })
       );
 
@@ -4913,41 +6380,64 @@ function buildSubjectMonumentBuilder(ctx: {
       electrodeConeGeo.rotateZ(-Math.PI * 0.5);
       const electrodeGlowGeo = trackGeo(new THREE.SphereGeometry(0.09, 10, 8));
 
-      // 6. 3 Distinct Multi-Branch Jagged 3D Fractal Lightning Discharge Variants (ZERO smooth bug antennae!)
-      //    Two erupt dramatically upward/outward from machined side breakout electrodes (`r=1.68, y=5.86`);
-      //    one erupts jaggedly upward from the vertical Wardenclyffe corona finial rod (`r=0, y=7.25`)!
-      const boltVariants = [
-        createFractalLightning3DGeometries({
-          seed: 44109,
-          startX: 1.66,
-          startY: 5.86,
-          endX: 2.32,
-          endY: 7.45,
-          subdivisions: 4,
-          zSpread: 0.34,
-        }),
-        createFractalLightning3DGeometries({
-          seed: 78231,
-          startX: 1.66,
-          startY: 5.86,
-          endX: 2.18,
-          endY: 7.62,
-          subdivisions: 4,
-          zSpread: 0.36,
-        }),
-        createFractalLightning3DGeometries({
-          seed: 91367,
-          startX: 0.0,
-          startY: 7.22,
-          endX: 0.68,
-          endY: 8.68,
-          subdivisions: 4,
-          zSpread: 0.32,
-        }),
-      ].map((b) => ({
-        coreGeo: trackGeo(b.coreGeo),
-        haloGeo: trackGeo(b.haloGeo),
-      }));
+      // 6. Physically Grounded High-Voltage Plasma Discharge Arcs (ZERO stiff wire sticks in empty sky!)
+      //    Every arc starts and terminates strictly on real metal conductors:
+      //      • 3 primary arching plasma channels from central spire finial (`y=7.26`) -> 3 toroid breakout studs (`r=1.68, y=5.86`)
+      //      • 3 curved rim-to-rim corona arcs leaping along the chrome toroid periphery between adjacent breakout studs
+      //      • 2 slender secondary streamer arcs jumping from upper spire -> chrome toroid upper shoulder (`r=1.36, y=6.12`)
+      const coreArcSpecs: EePlasmaArcSpec[] = [];
+      const haloArcSpecs: EePlasmaArcSpec[] = [];
+      const pushGroundedArc = (
+        curve: THREE.Curve<THREE.Vector3>,
+        coreR: number,
+        haloR: number,
+        seed: number,
+        amp: number
+      ) => {
+        coreArcSpecs.push({ curve, radius: coreR, seed, amp });
+        haloArcSpecs.push({ curve, radius: haloR, seed, amp });
+      };
+
+      const spireTip = new THREE.Vector3(0, 7.26, 0);
+      for (let e = 0; e < 3; e++) {
+        const a0 = (e / 3) * Math.PI * 2;
+        const a1 = ((e + 1) / 3) * Math.PI * 2;
+        const aMid = a0 + Math.PI / 3;
+        const stud0 = new THREE.Vector3(Math.cos(a0) * 1.68, 5.86, Math.sin(a0) * 1.68);
+        const stud1 = new THREE.Vector3(Math.cos(a1) * 1.68, 5.86, Math.sin(a1) * 1.68);
+
+        // Primary spire -> breakout stud plasma arc
+        const primaryCurve = new THREE.QuadraticBezierCurve3(
+          spireTip,
+          new THREE.Vector3(Math.cos(a0) * 1.12, 7.10, Math.sin(a0) * 1.12),
+          stud0
+        );
+        pushGroundedArc(primaryCurve, 0.017, 0.072, 1.35 + e * 2.47, 0.21);
+
+        // Perimeter rim-to-rim toroid corona arc between adjacent breakout studs
+        const rimCurve = new THREE.CatmullRomCurve3([
+          stud0,
+          new THREE.Vector3(Math.cos(a0 + 0.55) * 1.80, 6.12, Math.sin(a0 + 0.55) * 1.80),
+          new THREE.Vector3(Math.cos(aMid) * 1.88, 6.26, Math.sin(aMid) * 1.88),
+          new THREE.Vector3(Math.cos(a1 - 0.55) * 1.80, 6.12, Math.sin(a1 - 0.55) * 1.80),
+          stud1,
+        ]);
+        pushGroundedArc(rimCurve, 0.012, 0.052, 9.15 + e * 3.13, 0.14);
+      }
+
+      // 2 slender secondary streamer arcs jumping from upper spire -> chrome toroid shoulder
+      for (let sf = 0; sf < 2; sf++) {
+        const sa = sf * Math.PI + Math.PI / 3;
+        const shoulderCurve = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(0, 7.18, 0),
+          new THREE.Vector3(Math.cos(sa) * 0.86, 6.92, Math.sin(sa) * 0.86),
+          new THREE.Vector3(Math.cos(sa) * 1.36, 6.12, Math.sin(sa) * 1.36)
+        );
+        pushGroundedArc(shoulderCurve, 0.010, 0.042, 19.7 + sf * 4.21, 0.16);
+      }
+
+      const eePlasmaCoreGeo = trackGeo(createEeTeslaPlasmaArcGeometry(coreArcSpecs, isSoftwareGl));
+      const eePlasmaHaloGeo = trackGeo(createEeTeslaPlasmaArcGeometry(haloArcSpecs, isSoftwareGl));
 
       return (index: number) => {
         const g = new THREE.Group();
@@ -5040,37 +6530,75 @@ function buildSubjectMonumentBuilder(ctx: {
 
         g.add(neck, lowToroid, hiToroid, cupola, topCoronaOrb);
 
-        // 3 Machined Brass Breakout Electrodes + Sharp Multi-Branch 3D Fractal Lightning Discharges
+        // 3 Machined Brass Breakout Electrodes + Aligned Live GLSL Plasma Discharge Crown + Corona Halos
+        const crownYaw = index * 0.78;
+        const plasmaCrown = new THREE.Group();
+        plasmaCrown.rotation.y = crownYaw;
+
+        const coronas: EeTeslaPlasmaBinding['coronas'] = [];
+        const addCoronaSprite = (x: number, y: number, z: number, baseScale: number, baseOpacity: number, phase: number) => {
+          const mat = trackMat(
+            new THREE.SpriteMaterial({
+              map: eeCoronaHaloTex,
+              transparent: true,
+              opacity: baseOpacity,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            })
+          );
+          const sp = new THREE.Sprite(mat);
+          sp.position.set(x, y, z);
+          sp.scale.set(baseScale, baseScale, 1);
+          sp.renderOrder = 3;
+          sp.userData.dynamic = true;
+          plasmaCrown.add(sp);
+          coronas.push({ sprite: sp, baseScale, baseOpacity, phase });
+        };
+
+        // Top Wardenclyffe spire finial ionized corona aura
+        addCoronaSprite(0, 7.26, 0, 1.05, 0.72, index * 2.13 + 0.4);
+
         for (let e = 0; e < 3; e++) {
-          const yaw = (e / 3) * Math.PI * 2 + index * 0.78;
+          const yaw = (e / 3) * Math.PI * 2;
           const electrodeMount = new THREE.Group();
           electrodeMount.rotation.y = yaw;
           const spike = new THREE.Mesh(electrodeConeGeo, brushedGoldMat);
           spike.position.set(1.56, 5.86, 0);
           const sparkGlow = new THREE.Mesh(electrodeGlowGeo, coronaTipGlowMat);
-          sparkGlow.position.set(1.7, 5.86, 0);
+          sparkGlow.position.set(1.68, 5.86, 0);
           electrodeMount.add(spike, sparkGlow);
-          g.add(electrodeMount);
+          plasmaCrown.add(electrodeMount);
+
+          // Note: Three.js `rotation.y = yaw` sends local `(+x, 0, 0)` to `(cos(yaw)*x, 0, -sin(yaw)*x)` —
+          // match plasma arc anchor coordinates `(cos(yaw)*1.68, 5.86, sin(yaw)*1.68)` cleanly by placing
+          // the breakout stud directly at `(cos(yaw)*1.56, 5.86, sin(yaw)*1.56)` with `rotation.y = -yaw`!
+          electrodeMount.rotation.y = -yaw;
+          addCoronaSprite(
+            Math.cos(yaw) * 1.68,
+            5.86,
+            Math.sin(yaw) * 1.68,
+            0.62,
+            0.64,
+            index * 2.13 + 1.8 + e * 2.47
+          );
         }
 
-        // Attach 3 sharp jagged multi-branch fractal 3D lightning discharges (2 lateral + 1 zenith spire)
-        for (let a = 0; a < 3; a++) {
-          const baseYaw =
-            a < 2 ? (a / 3) * Math.PI * 2 + index * 0.78 : index * 1.15 + 0.4;
-          const arcWrap = new THREE.Group();
-          arcWrap.rotation.y = baseYaw;
-          arcWrap.userData.eeLightningArc = {
-            phase: index * 1.73 + a * 2.41,
-            baseYaw,
-            slot: a,
-          };
-          const variant = boltVariants[a];
-          arcWrap.add(
-            new THREE.Mesh(variant.coreGeo, lightningCoreMat),
-            new THREE.Mesh(variant.haloGeo, lightningHaloMat)
-          );
-          g.add(arcWrap);
-        }
+        const plasmaHaloMesh = new THREE.Mesh(eePlasmaHaloGeo, plasmaHaloMat);
+        plasmaHaloMesh.renderOrder = 2;
+        plasmaHaloMesh.userData.dynamic = true;
+
+        const plasmaCoreMesh = new THREE.Mesh(eePlasmaCoreGeo, plasmaCoreMat);
+        plasmaCoreMesh.renderOrder = 3;
+        plasmaCoreMesh.userData.dynamic = true;
+
+        plasmaCrown.add(plasmaHaloMesh, plasmaCoreMesh);
+        g.add(plasmaCrown);
+
+        const plasmaBinding: EeTeslaPlasmaBinding = {
+          plasmaTimeUniform: sharedPlasmaTimeUniform,
+          coronas,
+        };
+        g.userData.eeTeslaPlasmaSystem = plasmaBinding;
 
         return g;
       };
@@ -7369,93 +8897,371 @@ function buildSubjectMonumentBuilder(ctx: {
 
     case 'math':
     default: {
-      // SACRED GEOMETRY HARMONIC ASTROLABE & TORUS MANIFOLD SHRINE (Grounded U-Cradle & Solid Rings — ZERO air gap or 1px wireframe!)
-      const classicalColGeo = trackGeo(
-        new THREE.LatheGeometry(
-          [
-            new THREE.Vector2(0, 0),
-            new THREE.Vector2(0.95, 0),
-            new THREE.Vector2(0.84, 0.24),
-            new THREE.Vector2(0.62, 0.42),
-            new THREE.Vector2(0.54, 2.35),
-            new THREE.Vector2(0.88, 2.68),
-            new THREE.Vector2(0.96, 2.86),
-            new THREE.Vector2(0, 2.86),
-          ],
-          18
-        )
+      // MUSEUM-GRADE EUCLIDEAN 16-FLUTE CLASSICAL LIMESTONE ROTUNDA & OPENWORK PLATONIC JEWEL SHRINE
+      // Unified Great Hall Cotswold limestone stylobate + 4 miniature Platonic solid plinth finials,
+      // true 16-flute classical shaft with Greek meander frieze, real Great Hall ornate foliate capital
+      // (ZERO spider-leg wire hooks!), articulated openwork gilded brass Dodecahedron/Icosahedron cage
+      // enclosing a luminous sapphire-aquamarine crystal trefoil torus knot, and ONE sleek engraved brass ring!
+      const mathStoneTex = createMathClassicalStoneTextureSet(maxAnisotropy);
+      trackTex(mathStoneTex.albedo);
+      trackTex(mathStoneTex.bump);
+
+      const mathScaleTex = createPhysicsBrassScaleTextureSet(maxAnisotropy);
+      trackTex(mathScaleTex.albedo);
+      trackTex(mathScaleTex.bump);
+
+      const mathFlutedStoneMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: mathStoneTex.albedo,
+          bumpMap: isSoftwareGl ? null : mathStoneTex.bump,
+          bumpScale: 0.032,
+          roughness: 0.68,
+          metalness: 0.04,
+          emissive: new THREE.Color(0x3a3225),
+          emissiveIntensity: 0.18,
+        })
       );
-      const torusKnotGeo = trackGeo(new THREE.TorusKnotGeometry(0.64, 0.17, 64, 12, 2, 3));
-      const icosaSolidGeo = trackGeo(new THREE.IcosahedronGeometry(0.74, 0));
-      const astrolabeRingAGeo = trackGeo(new THREE.TorusGeometry(1.54, 0.054, 10, 40));
-      const astrolabeRingBGeo = trackGeo(new THREE.TorusGeometry(1.34, 0.044, 10, 36));
-      const astrolabeRingCGeo = trackGeo(new THREE.TorusGeometry(1.12, 0.038, 10, 32));
-      const scrollBracketGeo = trackGeo(
-        new THREE.TorusGeometry(0.42, 0.055, 8, 18, Math.PI * 0.75)
+      const mathEngravedBrassMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: mathScaleTex.albedo,
+          bumpMap: isSoftwareGl ? null : mathScaleTex.bump,
+          bumpScale: 0.022,
+          roughness: 0.26,
+          metalness: 0.86,
+          emissive: new THREE.Color(0x5e3e0c),
+          emissiveIntensity: 0.24,
+          side: THREE.DoubleSide,
+        })
+      );
+      const mathSlateMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x1c2a3e,
+          roughness: 0.46,
+          metalness: 0.24,
+          emissive: new THREE.Color(0x0c192b),
+          emissiveIntensity: 0.18,
+        })
+      );
+      const mathCrystalCoreMat = trackMat(
+        isSoftwareGl
+          ? new THREE.MeshStandardMaterial({
+              color: 0x38bdf8,
+              roughness: 0.14,
+              metalness: 0.24,
+              emissive: new THREE.Color(0x0ea5e9),
+              emissiveIntensity: 0.92,
+            })
+          : new THREE.MeshPhysicalMaterial({
+              color: 0x0284c7,
+              roughness: 0.08,
+              metalness: 0.12,
+              transmission: 0.42,
+              thickness: 0.8,
+              ior: 1.66,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.05,
+              emissive: new THREE.Color(0x2dd4bf),
+              emissiveIntensity: 0.62,
+            })
       );
 
-      // Grounded Brushed-Gold Meridian U-Cradle & Central Vertical Harmonic Axis Spindle seated squarely on column cap (`y = 3.94m`)!
-      const mathCrownY = 5.65;
+      const mathStoneParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const mathTrimParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const mathSlateParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const mathBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+
+      const addMathOct = (
+        arr: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }>,
+        rTop: number,
+        rBot: number,
+        h: number,
+        yMid: number,
+        metric = true
+      ) => {
+        const g0 = new THREE.CylinderGeometry(rTop, rBot, h, 8);
+        if (metric) applyMetricCylinderUvs(g0);
+        arr.push({
+          geo: g0,
+          matrix: new THREE.Matrix4()
+            .makeTranslation(0, yMid, 0)
+            .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 8)),
+        });
+      };
+
+      // 1. Stepped Classical Cotswold-Limestone Temple Stylobate (`y = 0 .. 1.18m`)
+      addMathOct(mathStoneParts, 2.08, 2.16, 0.34, 0.17);
+      addMathOct(mathTrimParts, 1.96, 2.02, 0.10, 0.39);
+      addMathOct(mathSlateParts, 1.76, 1.82, 0.38, 0.63, false);
+      addMathOct(mathStoneParts, 1.62, 1.68, 0.26, 0.95);
+      addMathOct(mathTrimParts, 1.48, 1.54, 0.10, 1.13);
+
+      for (const [ry, rr] of [
+        [0.44, 1.93],
+        [0.82, 1.74],
+        [1.10, 1.56],
+      ] as const) {
+        const rGeo = new THREE.TorusGeometry(rr, 0.026, 6, 8);
+        rGeo.rotateX(Math.PI * 0.5);
+        rGeo.rotateY(Math.PI / 8);
+        mathBrassParts.push({ geo: rGeo, matrix: new THREE.Matrix4().makeTranslation(0, ry, 0) });
+      }
+
+      // 4 Miniature Sculpted Antique-Brass Platonic Solid Pedestals at the stylobate corners
+      const platonicCornerGeos = [
+        new THREE.TetrahedronGeometry(0.16, 0),
+        new THREE.OctahedronGeometry(0.15, 0),
+        new THREE.BoxGeometry(0.20, 0.20, 0.20),
+        new THREE.DodecahedronGeometry(0.15, 0),
+      ];
+      for (let p = 0; p < 4; p++) {
+        const a = p * Math.PI * 0.5 + Math.PI * 0.25;
+        const px = Math.cos(a) * 1.44;
+        const pz = Math.sin(a) * 1.44;
+        const ped = applyMetricBoxUvs(new THREE.BoxGeometry(0.32, 0.36, 0.32));
+        mathStoneParts.push({
+          geo: ped,
+          matrix: new THREE.Matrix4().makeTranslation(px, 1.24, pz),
+        });
+        mathBrassParts.push({
+          geo: new THREE.BoxGeometry(0.36, 0.044, 0.36),
+          matrix: new THREE.Matrix4().makeTranslation(px, 1.44, pz),
+        });
+        mathBrassParts.push({
+          geo: new THREE.CylinderGeometry(0.036, 0.055, 0.14, 8),
+          matrix: new THREE.Matrix4().makeTranslation(px, 1.53, pz),
+        });
+        mathBrassParts.push({
+          geo: platonicCornerGeos[p],
+          matrix: new THREE.Matrix4()
+            .makeTranslation(px, 1.72, pz)
+            .multiply(new THREE.Matrix4().makeRotationY(a + 0.4))
+            .multiply(new THREE.Matrix4().makeRotationX(0.35)),
+        });
+      }
+
+      // Classical Attic Column Base (`y = 1.18 .. 1.62m`: double torus + scotia + brass astragal)
+      const atticProfile = [
+        new THREE.Vector2(0.0, 0.0),
+        new THREE.Vector2(0.92, 0.0),
+        new THREE.Vector2(0.94, 0.08),
+        new THREE.Vector2(0.84, 0.16),
+        new THREE.Vector2(0.72, 0.24),
+        new THREE.Vector2(0.80, 0.32),
+        new THREE.Vector2(0.74, 0.40),
+        new THREE.Vector2(0.64, 0.44),
+        new THREE.Vector2(0.0, 0.44),
+      ];
+      mathTrimParts.push({
+        geo: new THREE.LatheGeometry(atticProfile, isSoftwareGl ? 18 : 28),
+        matrix: new THREE.Matrix4().makeTranslation(0, 1.18, 0),
+      });
+      const baseAstragal = new THREE.TorusGeometry(0.66, 0.034, 8, 28);
+      baseAstragal.rotateX(Math.PI * 0.5);
+      mathBrassParts.push({
+        geo: baseAstragal,
+        matrix: new THREE.Matrix4().makeTranslation(0, 1.62, 0),
+      });
+
+      // Molded Upper Abacus Deck atop the Foliate Capital (`y = 4.54 .. 4.86m`)
+      addMathOct(mathTrimParts, 1.06, 0.96, 0.14, 4.61);
+      addMathOct(mathStoneParts, 1.16, 1.08, 0.14, 4.75);
+      const abacusBrass = new THREE.CylinderGeometry(1.18, 1.18, 0.044, 8);
+      mathBrassParts.push({
+        geo: abacusBrass,
+        matrix: new THREE.Matrix4()
+          .makeTranslation(0, 4.84, 0)
+          .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 8)),
+      });
+
+      // 2. Authentic 16-Flute Classical Column Shaft (`y = 1.60 .. 3.92m`, subtle entasis taper!)
+      const buildFlutedColumnGeo = (
+        h: number,
+        rBot: number,
+        rTop: number,
+        flutes: number,
+        radialSegs: number,
+        heightSegs: number
+      ) => {
+        const g0 = new THREE.CylinderGeometry(rTop, rBot, h, radialSegs, heightSegs, false);
+        const pos = g0.attributes.position;
+        const halfH = h * 0.5;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i);
+          const y = pos.getY(i);
+          const z = pos.getZ(i);
+          const r = Math.hypot(x, z);
+          if (r < 0.01) continue;
+          const yFrac = (y + halfH) / h; // 0 at bottom -> 1 at top
+          // Classical entasis swell + smooth flute fade at very top/bottom neckings
+          const entasis = 1.0 + 0.032 * Math.sin(yFrac * Math.PI);
+          const fluteMask = Math.min(1, Math.min(yFrac / 0.08, (1 - yFrac) / 0.08));
+          const ang = Math.atan2(z, x);
+          const fluteWave = Math.max(0, Math.sin(ang * flutes));
+          const fluteDepth = 0.038 * fluteMask * Math.pow(fluteWave, 1.35);
+          const newR = r * entasis - fluteDepth;
+          const scale = newR / r;
+          pos.setXYZ(i, x * scale, y, z * scale);
+        }
+        pos.needsUpdate = true;
+        g0.computeVertexNormals();
+        return g0;
+      };
+      const flutedShaftGeo = trackGeo(
+        buildFlutedColumnGeo(2.34, 0.63, 0.55, 16, isSoftwareGl ? 48 : 64, 12)
+      );
+      const mathCapitalGeo = trackGeo(createOrnateGothicPierCapitalGeometry(isSoftwareGl));
+
+      const mathStoneGeo = trackGeo(mergeSimpleStaticGeometries(mathStoneParts));
+      const mathTrimGeo = trackGeo(mergeSimpleStaticGeometries(mathTrimParts));
+      const mathSlateGeo = trackGeo(mergeSimpleStaticGeometries(mathSlateParts));
+      const mathBrassGeo = trackGeo(mergeSimpleStaticGeometries(mathBrassParts));
+
+      // 3. Chased-Brass Caliper Meridian Cradle + Articulated Openwork Gilded Platonic Cage (`crownY = 6.26m`)
+      const mathCrownY = 6.26;
       const mathCradleParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
-      mathCradleParts.push({
-        geo: new THREE.CylinderGeometry(0.26, 0.42, 0.24, 14),
-        matrix: new THREE.Matrix4().makeTranslation(0, 4.04, 0),
+      const mathCrescShape = new THREE.Shape();
+      const mSegs = isSoftwareGl ? 18 : 30;
+      for (let s = 0; s <= mSegs; s++) {
+        const a = Math.PI + (s / mSegs) * Math.PI;
+        const x = Math.cos(a) * 1.24;
+        const y = Math.sin(a) * 1.24;
+        if (s === 0) mathCrescShape.moveTo(x, y);
+        else mathCrescShape.lineTo(x, y);
+      }
+      for (let s = mSegs; s >= 0; s--) {
+        const a = Math.PI + (s / mSegs) * Math.PI;
+        mathCrescShape.lineTo(Math.cos(a) * 1.14, Math.sin(a) * 1.14);
+      }
+      mathCrescShape.closePath();
+      const mathCrescGeo = new THREE.ExtrudeGeometry(mathCrescShape, {
+        depth: 0.056,
+        bevelEnabled: !isSoftwareGl,
+        bevelThickness: 0.012,
+        bevelSize: 0.012,
+        bevelSegments: 1,
       });
-      const mathArc = new THREE.TorusGeometry(1.66, 0.064, 10, 36, Math.PI);
-      mathArc.rotateZ(Math.PI);
+      mathCrescGeo.translate(0, 0, -0.028);
+      mathCradleParts.push({ geo: mathCrescGeo, matrix: new THREE.Matrix4() });
+
+      // Turned pedestal base (`y = 4.86 .. 5.14m` in monument space -> `-1.40 .. -1.12` relative to mathCrownY)
       mathCradleParts.push({
-        geo: mathArc,
-        matrix: new THREE.Matrix4().makeTranslation(0, mathCrownY, 0),
+        geo: new THREE.CylinderGeometry(0.24, 0.40, 0.30, 14),
+        matrix: new THREE.Matrix4().makeTranslation(0, -1.27, 0),
+      });
+      // Vertical plumbed brass axis spire + Euclidean compass finial
+      mathCradleParts.push({
+        geo: new THREE.CylinderGeometry(0.026, 0.036, 2.74, 8),
+        matrix: new THREE.Matrix4().makeTranslation(0, 0.06, 0),
       });
       mathCradleParts.push({
-        geo: new THREE.CylinderGeometry(0.038, 0.046, 3.44, 8),
-        matrix: new THREE.Matrix4().makeTranslation(0, 5.72, 0),
-      });
-      mathCradleParts.push({
-        geo: new THREE.ConeGeometry(0.082, 0.24, 6),
-        matrix: new THREE.Matrix4().makeTranslation(0, 7.56, 0),
+        geo: new THREE.ConeGeometry(0.075, 0.28, 6),
+        matrix: new THREE.Matrix4().makeTranslation(0, 1.54, 0),
       });
       const mathCradleGeo = trackGeo(mergeSimpleStaticGeometries(mathCradleParts));
 
+      // Helper: builds an articulated museum-grade openwork gilded brass Platonic polyhedron cage
+      // (beveled edge struts + machined spherical vertex rosettes — ZERO dull solid yellow block!)
+      const buildOpenworkPolyhedronCage = (baseGeo: THREE.BufferGeometry): THREE.BufferGeometry => {
+        const parts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+        const edgesGeo = new THREE.EdgesGeometry(baseGeo);
+        const ePos = edgesGeo.attributes.position;
+        const p0 = new THREE.Vector3();
+        const p1 = new THREE.Vector3();
+        const seenVerts = new Map<string, THREE.Vector3>();
+        for (let i = 0; i < ePos.count; i += 2) {
+          p0.fromBufferAttribute(ePos, i);
+          p1.fromBufferAttribute(ePos, i + 1);
+          pushStrutPart(parts, p0, p1, 0.026, 0.026, 6);
+          for (const pv of [p0, p1]) {
+            const key = `${Math.round(pv.x * 100)}:${Math.round(pv.y * 100)}:${Math.round(pv.z * 100)}`;
+            if (!seenVerts.has(key)) seenVerts.set(key, pv.clone());
+          }
+        }
+        edgesGeo.dispose();
+        baseGeo.dispose();
+        for (const vert of seenVerts.values()) {
+          parts.push({
+            geo: new THREE.SphereGeometry(0.052, 8, 6),
+            matrix: new THREE.Matrix4().makeTranslation(vert.x, vert.y, vert.z),
+          });
+        }
+        return mergeSimpleStaticGeometries(parts);
+      };
+      const dodecaCageGeo = trackGeo(buildOpenworkPolyhedronCage(new THREE.DodecahedronGeometry(0.76, 0)));
+      const icosaCageGeo = trackGeo(buildOpenworkPolyhedronCage(new THREE.IcosahedronGeometry(0.76, 0)));
+
+      // Luminous Translucent Aquamarine-Sapphire Crystal Trefoil Torus Knot Manifold nestled inside the gilded cage
+      const crystalKnotGeo = trackGeo(
+        new THREE.TorusKnotGeometry(0.36, 0.105, isSoftwareGl ? 42 : 68, isSoftwareGl ? 10 : 14, 2, 3)
+      );
+
+      // ONE sleek flat engraved antique-brass graduated protractor meridian ring (ZERO 3-ring plastic clutter!)
+      const protractorBandGeo = trackGeo(
+        new THREE.CylinderGeometry(1.06, 1.06, 0.115, isSoftwareGl ? 28 : 44, 1, true)
+      );
+      const protractorRimGeo = trackGeo(
+        new THREE.TorusGeometry(1.06, 0.024, 6, isSoftwareGl ? 28 : 44)
+      );
+      protractorRimGeo.rotateX(Math.PI * 0.5);
+
       return (index: number) => {
         const g = new THREE.Group();
-        addGroundedBase(g, true);
+        const shadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+        shadow.rotation.x = -Math.PI * 0.5;
+        shadow.position.y = 0.018;
 
-        const col = new THREE.Mesh(classicalColGeo, detailMappedMat);
-        col.position.y = 1.08;
-        g.add(col);
+        const flutedShaft = new THREE.Mesh(flutedShaftGeo, mathFlutedStoneMat);
+        flutedShaft.position.y = 2.77;
+        flutedShaft.castShadow = !isSoftwareGl;
 
-        for (let b = 0; b < 4; b++) {
-          const br = new THREE.Mesh(scrollBracketGeo, brushedGoldMat);
-          const ang = b * Math.PI * 0.5;
-          br.position.set(Math.cos(ang) * 0.78, 3.65, Math.sin(ang) * 0.78);
-          br.rotation.y = -ang;
-          g.add(br);
-        }
+        const foliateCap = new THREE.Mesh(mathCapitalGeo, foliateCapitalMat);
+        foliateCap.position.y = 3.84;
+        foliateCap.scale.set(1.18, 0.80, 1.18);
 
-        const mathCradle = new THREE.Mesh(mathCradleGeo, brushedGoldMat);
-        mathCradle.rotation.y = index * 0.4;
+        g.add(
+          shadow,
+          new THREE.Mesh(mathStoneGeo, carvedLimestoneMat),
+          new THREE.Mesh(mathTrimGeo, trimLimestoneMat),
+          new THREE.Mesh(mathSlateGeo, mathSlateMat),
+          new THREE.Mesh(mathBrassGeo, brushedGoldMat),
+          flutedShaft,
+          foliateCap
+        );
 
-        const innerManifold = new THREE.Mesh(
-          index % 2 === 0 ? torusKnotGeo : icosaSolidGeo,
+        const crownGroup = new THREE.Group();
+        crownGroup.position.y = mathCrownY;
+        crownGroup.rotation.y = index * 0.45;
+
+        const platonicCage = new THREE.Mesh(
+          index % 2 === 0 ? dodecaCageGeo : icosaCageGeo,
           brushedGoldMat
         );
-        innerManifold.position.y = mathCrownY;
-        innerManifold.rotation.set(0.35, index * 0.5, 0.2);
+        platonicCage.rotation.set(0.32, index * 0.5, 0.24);
 
-        const ringA = new THREE.Mesh(astrolabeRingAGeo, brushedGoldMat);
-        ringA.position.y = mathCrownY;
-        ringA.rotation.set(0.55, index * 0.45, 0.32);
+        const crystalCore = new THREE.Mesh(crystalKnotGeo, mathCrystalCoreMat);
+        crystalCore.rotation.set(0.45, -index * 0.6, 0.28);
 
-        const ringB = new THREE.Mesh(astrolabeRingBGeo, accentGlowMat);
-        ringB.position.y = mathCrownY;
-        ringB.rotation.set(-0.68, -index * 0.35, 0.48);
+        const protractorRing = new THREE.Group();
+        protractorRing.rotation.set(0.48, index * 0.35, -0.26);
+        const pRimTop = new THREE.Mesh(protractorRimGeo, brushedGoldMat);
+        pRimTop.position.y = 0.058;
+        const pRimBot = new THREE.Mesh(protractorRimGeo, brushedGoldMat);
+        pRimBot.position.y = -0.058;
+        protractorRing.add(
+          new THREE.Mesh(protractorBandGeo, mathEngravedBrassMat),
+          pRimTop,
+          pRimBot
+        );
 
-        const ringC = new THREE.Mesh(astrolabeRingCGeo, secondaryGlowMat);
-        ringC.position.y = mathCrownY;
-        ringC.rotation.set(1.18, index * 0.35, -0.42);
-
-        g.add(mathCradle, innerManifold, ringA, ringB, ringC);
+        crownGroup.add(
+          new THREE.Mesh(mathCradleGeo, brushedGoldMat),
+          platonicCage,
+          crystalCore,
+          protractorRing
+        );
+        g.add(crownGroup);
         return g;
       };
     }

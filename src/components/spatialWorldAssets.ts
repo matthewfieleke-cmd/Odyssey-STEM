@@ -22,7 +22,7 @@ import vistaEeLightningPeaksImg from '../assets/images/vista_ee_lightning_peaks_
 import vistaBiologyWaterfallsImg from '../assets/images/vista_biology_waterfalls_1797182966852.jpg';
 import vistaPhysicsPlanetGalaxyImg from '../assets/images/vista_physics_planet_galaxy_1797182969923.jpg';
 import vistaCeCircuitMetropolisImg from '../assets/images/vista_ce_circuit_metropolis_1797182967915.jpg';
-import cosmosDeepNebulaSkyboxImg from '../assets/images/cosmos_deep_nebula_skybox_1796939264490.jpg';
+import vistaCsAlgorithmicCosmosImg from '../assets/images/vista_cs_algorithmic_cosmos.jpg';
 import macroAuroraFjordImg from '../assets/images/macro_aurora_fjord_1796410409470.jpg';
 import macroStarlitCanyonImg from '../assets/images/macro_starlit_canyon_1796410410267.jpg';
 import innerKelpSunbeamsImg from '../assets/images/inner_kelp_sunbeams_1796410413137.jpg';
@@ -155,7 +155,7 @@ export const SUBJECT_WORLD_IMAGE_URLS: Record<SubjectId, string> = {
   bighistory: vistaBigHistoryPyramidsImg,
   chemistry: vistaChemistryCrystalsImg,
   ee: vistaEeLightningPeaksImg,
-  cs: cosmosDeepNebulaSkyboxImg,
+  cs: vistaCsAlgorithmicCosmosImg,
   biology: vistaBiologyWaterfallsImg,
   physics: vistaPhysicsPlanetGalaxyImg,
   ce: vistaCeCircuitMetropolisImg,
