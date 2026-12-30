@@ -369,25 +369,27 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       }
 
       // Solid splayed porch wing buttresses cleanly receiving all 3 archivolt orders + sloped stone weathering cap!
+      // Front face strictly at `z = 5.30m` so Order 3 (`zMax = 5.36m`) sits cleanly `+6cm` proud — ZERO mobile Z-fighting!
       const cheekMinX = sgn === 1 ? 2.58 : -3.34;
       const cheekMaxX = sgn === 1 ? 3.34 : -2.58;
-      pushBox(ashlarParts, cheekMinX, cheekMaxX, 0.44, 7.28, 4.06, 5.34);
+      pushBox(ashlarParts, cheekMinX, cheekMaxX, 0.44, 7.28, 4.06, 5.30);
       // Recessed blind Gothic lancet niche carved onto the South face of each porch wing buttress
       if (!lowPoly) {
         const nCx = sgn * 2.96;
-        pushPointedHoodArchXY(trimParts, nCx, 0.22, 4.10, 4.72, 5.36, 0.055, false);
-        pushBox(trimParts, nCx - 0.26, nCx + 0.26, 1.38, 1.50, 5.30, 5.42);
+        pushPointedHoodArchXY(trimParts, nCx, 0.22, 4.10, 4.72, 5.32, 0.052, false);
+        pushBox(trimParts, nCx - 0.26, nCx + 0.26, 1.38, 1.50, 5.26, 5.38);
       }
       // Moulded cornice & sloped coping cap crowning each porch buttress + ornate crocketed spirelet pinnacle!
-      pushBox(trimParts, cheekMinX - 0.09, cheekMaxX + 0.09, 7.24, 7.50, 4.00, 5.44);
+      pushBox(trimParts, cheekMinX - 0.09, cheekMaxX + 0.09, 7.24, 7.50, 4.00, 5.42);
       pushOctagonalPinnacle(pinnacleFallbackParts, sgn * 2.96, 7.50, 4.98, 0.26, 1.25, 1.35, lowPoly);
     }
 
     // Recessed Carved Limestone Tympanum & Chamfered Lintel (`y = 4.92..7.55m`, strictly behind inner order)
-    pushBox(trimParts, -2.30, 2.30, 4.92, 5.20, 4.06, 4.50);
-    pushBox(trimParts, -2.36, 2.36, 5.20, 5.32, 4.06, 4.58); // Chamfered lintel cornice overhang
+    // Lintel front at `z = 4.46m` -> strictly `-6cm` behind Order 1 (`zMax = 4.52m`), ZERO coplanar flicker!
+    pushBox(trimParts, -2.30, 2.30, 4.92, 5.20, 4.06, 4.46);
+    pushBox(trimParts, -2.36, 2.36, 5.20, 5.32, 4.06, 4.54); // Chamfered lintel cornice overhang
     {
-      // Solid pointed stone tympanum slab closing the arch head cleanly behind Order 1 (`z = 4.08..4.36m`)
+      // Solid pointed stone tympanum slab closing the arch head cleanly behind Order 1 (`z = 4.08..4.34m`)
       const tympShape = new THREE.Shape();
       tympShape.moveTo(-2.03, 5.32);
       tympShape.lineTo(2.03, 5.32);
@@ -396,7 +398,7 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       tympShape.closePath();
       const tympGeo = applyCardinalBoxStoneUvs(
         new THREE.ExtrudeGeometry(tympShape, {
-          depth: 0.28,
+          depth: 0.26,
           bevelEnabled: false,
           steps: 1,
           curveSegments: lowPoly ? 8 : 16,
@@ -406,7 +408,7 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       tympGeo.translate(0, 0, 4.08);
       ashlarParts.push(tympGeo);
 
-      // Three carved Gothic relief trefoil medallions adorning the recessed stone tympanum (`z = 4.42m`, clear of tympanum face `4.36m`)!
+      // Three carved Gothic relief trefoil medallions adorning the recessed stone tympanum (`z = 4.40m`, clear of tympanum face `4.34m`)!
       for (const [mx, my, mr] of [
         [0, 6.32, 0.44],
         [-0.96, 5.80, 0.28],
@@ -417,7 +419,7 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
           2 * Math.PI * mr,
           0.055
         );
-        med.translate(mx, my, 4.42);
+        med.translate(mx, my, 4.40);
         trimParts.push(med);
       }
     }
@@ -433,9 +435,9 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       rollR: number;
       springY: number;
     }> = [
-      { innerW: 2.02, outerW: 2.38, innerApex: 7.34, outerApex: 7.70, zStart: 4.10, depth: 0.40, rollR: 0.088, springY: 5.20 },
-      { innerW: 2.38, outerW: 2.75, innerApex: 7.70, outerApex: 8.08, zStart: 4.51, depth: 0.40, rollR: 0.098, springY: 5.206 },
-      { innerW: 2.75, outerW: 3.12, innerApex: 8.08, outerApex: 8.46, zStart: 4.92, depth: 0.42, rollR: 0.108, springY: 5.212 },
+      { innerW: 2.02, outerW: 2.38, innerApex: 7.34, outerApex: 7.70, zStart: 4.10, depth: 0.42, rollR: 0.088, springY: 5.20 },
+      { innerW: 2.38, outerW: 2.75, innerApex: 7.70, outerApex: 8.08, zStart: 4.53, depth: 0.40, rollR: 0.098, springY: 5.206 },
+      { innerW: 2.75, outerW: 3.12, innerApex: 8.08, outerApex: 8.46, zStart: 4.94, depth: 0.42, rollR: 0.108, springY: 5.212 },
     ];
     for (const ord of archOrders) {
       const springY = ord.springY;
@@ -476,7 +478,7 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
     }
 
     // Solid Sculpted Gothic Porch Gablet Pediment (`y = 5.22..9.52m`), cut strictly OUTSIDE Order 3 (`outerW = 3.12, apex = 8.46`)
-    // so zero pediment stone faces ever overlap the 3 stepped vault orders!
+    // and recessed cleanly (`z = 4.12..5.24m`) behind both cheek pier (`5.30m`) and Order 3 (`5.36m`) -> ZERO Z-fighting!
     {
       const gableShape = new THREE.Shape();
       gableShape.moveTo(-3.16, 5.22);
@@ -491,14 +493,14 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
 
       const gabletGeo = applyCardinalBoxStoneUvs(
         new THREE.ExtrudeGeometry(gableShape, {
-          depth: 1.18,
+          depth: 1.12,
           bevelEnabled: false,
           steps: 1,
           curveSegments: lowPoly ? 8 : 16,
         }),
         STONE_TILES_PER_METER
       );
-      gabletGeo.translate(0, 0, 4.10);
+      gabletGeo.translate(0, 0, 4.12);
       ashlarParts.push(gabletGeo);
 
       // Recessed ornamental quatrefoil stone medallion centered in the triangular porch gablet apex
@@ -541,11 +543,11 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
 
     // Horizontal Westwork stringcourses tying the central facade seamlessly into the Twin Towers
     pushBox(trimParts, -7.62, 7.62, 8.32, 8.58, fZ - 0.04, fZ + 0.34);
-    pushBox(trimParts, -7.62, 7.62, 11.24, 11.48, fZ - 0.04, fZ + 0.28);
-    // Upper gable gallery cornice tucked cleanly INSIDE the sloped nave gable rakes (`|x| <= 5.65m` at `y = 18.40m`)
-    pushBox(trimParts, -5.65, 5.65, 18.25, 18.54, fZ - 0.04, fZ + 0.34);
+    pushBox(trimParts, -7.62, 7.62, 11.16, 11.40, fZ - 0.04, fZ + 0.28);
+    // Upper gable gallery cornice tucked cleanly INSIDE the sloped nave gable rakes (`|x| <= 5.55m` at `y = 18.42m`)
+    pushBox(trimParts, -5.55, 5.55, 18.38, 18.66, fZ - 0.04, fZ + 0.34);
 
-    // Sculpted South Facade Lower Blind Lancets flanking the Entrance Porch (`|x| = 4.55, 6.05m`)
+    // Sculpted South Facade Lower Blind Lancets flanking the Entrance Porch (`|x| = 4.62, 6.12m`)
     for (const sgn of [-1, 1] as const) {
       for (const lx of [4.62, 6.12]) {
         pushPointedHoodArchXY(trimParts, sgn * lx, 0.56, 5.55, 7.15, fZ + 0.08, 0.10, lowPoly);
@@ -563,15 +565,18 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       }
     }
 
-    // C. Exterior Sculpted 5.44m Cathedral Rose Window Embrasure & Wheel Bar-Tracery (`y = 14.45m, r = 2.72m`)
+    // C. Exterior Sculpted 5.44m Cathedral Rose Window Embrasure & Framed Gothic Surround (`y = 14.45m, r = 2.72m`)
+    //    Lets the museum-grade stained-glass artwork shine unobstructed (zero clashing cylinder bars!),
+    //    framed by 3 stepped chamfered stone orders, flanking colonnettes, carved quatrefoil spandrels,
+    //    and a pointed relieving arch kissing cleanly BELOW the `18.38m` gable cornice!
     {
       const ROSE_Y = 14.45;
       const ROSE_R = 2.72;
-      const ringSegs = lowPoly ? 24 : 44;
+      const ringSegs = lowPoly ? 24 : 48;
       for (const [dr, tr, dz] of [
-        [0.04, 0.14, 0.04],
-        [0.24, 0.16, 0.14],
-        [0.46, 0.14, 0.24],
+        [0.05, 0.105, 0.04],
+        [0.23, 0.125, 0.14],
+        [0.43, 0.105, 0.24],
       ] as const) {
         const ring = applyMetricTubeUvs(
           new THREE.TorusGeometry(ROSE_R + dr, tr, lowPoly ? 7 : 10, ringSegs),
@@ -581,46 +586,61 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         ring.translate(0, ROSE_Y, fZ + dz);
         trimParts.push(ring);
       }
-      // Deeply undercut exterior stone wheel-tracery (12 radial mullions + inner oculus ring)
-      // sitting cleanly proud of the two-sided Rose Window stained glass!
-      const innerRing = applyMetricTubeUvs(
-        new THREE.TorusGeometry(0.94, 0.065, 7, lowPoly ? 20 : 32),
-        2 * Math.PI * 0.94,
-        0.065
-      );
-      innerRing.translate(0, ROSE_Y, fZ + 0.02);
-      trimParts.push(innerRing);
-      const midRing = applyMetricTubeUvs(
-        new THREE.TorusGeometry(1.88, 0.055, 6, lowPoly ? 24 : 36),
-        2 * Math.PI * 1.88,
-        0.055
-      );
-      midRing.translate(0, ROSE_Y, fZ + 0.02);
-      trimParts.push(midRing);
-      for (let k = 0; k < 12; k++) {
-        const a = (k / 12) * Math.PI * 2;
-        const spoke = applyMetricCylinderUvs(
-          new THREE.CylinderGeometry(0.048, 0.048, ROSE_R - 0.10, 6),
+      // Flanking Gothic jamb colonnettes & carved corner spandrel medallions uniting the Rose Window into the facade
+      for (const sgn of [-1, 1] as const) {
+        const jambX = sgn * 3.34;
+        const shaft = applyMetricCylinderUvs(
+          new THREE.CylinderGeometry(0.11, 0.12, 3.04, lowPoly ? 6 : 10),
           STONE_TILES_PER_METER
         );
-        spoke.rotateZ(a - Math.PI * 0.5);
-        spoke.translate(
-          Math.cos(a) * (ROSE_R * 0.5),
-          ROSE_Y + Math.sin(a) * (ROSE_R * 0.5),
-          fZ + 0.02
+        shaft.translate(jambX, 12.92, fZ + 0.18);
+        trimParts.push(shaft);
+        const cap = applyMetricCylinderUvs(
+          new THREE.CylinderGeometry(0.17, 0.12, 0.22, lowPoly ? 6 : 10),
+          STONE_TILES_PER_METER
         );
-        trimParts.push(spoke);
+        cap.translate(jambX, 14.44, fZ + 0.18);
+        trimParts.push(cap);
+        if (!lowPoly) {
+          // Carved stone spandrel oculus medallions tucked cleanly into the 4 corners around the Rose Window
+          for (const [sx, sy, sr] of [
+            [sgn * 2.66, 12.06, 0.36],
+            [sgn * 2.52, 16.92, 0.32],
+          ] as const) {
+            const spandrel = applyMetricTubeUvs(
+              new THREE.TorusGeometry(sr, 0.055, 7, 20),
+              2 * Math.PI * sr,
+              0.055
+            );
+            spandrel.translate(sx, sy, fZ + 0.14);
+            trimParts.push(spandrel);
+          }
+        }
       }
-      // Soaring exterior pointed relieving arch above the Rose Window
-      pushPointedHoodArchXY(trimParts, 0, 3.48, ROSE_Y - 0.12, 18.78, fZ + 0.22, 0.18, lowPoly);
+      // Pointed Gothic relieving arch crowning the Rose Window — apex strictly at `18.22m`, clear BELOW `18.38m` cornice!
+      pushPointedHoodArchXY(trimParts, 0, 3.34, ROSE_Y - 0.05, 18.22, fZ + 0.20, 0.145, lowPoly);
     }
 
-    // D. Central Steep Nave Gable Coping, Blind Trefoil Arcade & Ridge Spire Finial (`y = 18.5..24.4m`)
-    for (const gx of [-1.85, 0, 1.85]) {
-      const topH = gx === 0 ? 22.15 : 20.65;
-      pushPointedHoodArchXY(trimParts, gx, 0.55, topH - 0.92, topH, fZ + 0.08, 0.09, lowPoly);
+    // D. Central Steep Nave Gable Coping, Recessed Stepped Tri-Lancet Blind Arcade & Ridge Spire Finial (`y = 18.66..24.4m`)
+    for (const gx of [-1.72, 0, 1.72]) {
+      const topH = gx === 0 ? 22.10 : 20.78;
+      const hw = gx === 0 ? 0.56 : 0.48;
+      const sprY = topH - (gx === 0 ? 0.96 : 0.84);
+      pushPointedHoodArchXY(trimParts, gx, hw, sprY, topH, fZ + 0.10, 0.095, lowPoly);
       for (const ds of [-1, 1] as const) {
-        pushBox(trimParts, gx + ds * 0.55 - 0.07, gx + ds * 0.55 + 0.07, 18.54, topH - 0.90, fZ - 0.02, fZ + 0.12);
+        const jShaft = applyMetricCylinderUvs(
+          new THREE.CylinderGeometry(0.068, 0.074, sprY - 18.66, lowPoly ? 5 : 8),
+          STONE_TILES_PER_METER
+        );
+        jShaft.translate(gx + ds * hw, 18.66 + (sprY - 18.66) * 0.5, fZ + 0.08);
+        trimParts.push(jShaft);
+      }
+      // Deep recessed dark wrought-iron louvred shadow backplate inside each gable lancet for crisp Gothic relief
+      pushBox(ironParts, gx - hw + 0.07, gx + hw - 0.07, 18.70, sprY + 0.22, fZ - 0.01, fZ + 0.03);
+      if (!lowPoly) {
+        for (let ly = 19.05; ly < sprY + 0.05; ly += 0.56) {
+          pushBox(trimParts, gx - hw + 0.07, gx + hw - 0.07, ly, ly + 0.065, fZ + 0.01, fZ + 0.08);
+        }
       }
     }
     for (const sgn of [-1, 1] as const) {
@@ -696,12 +716,50 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         pushBox(ironParts, Math.min(flankX, flankX + sgn * 0.04), Math.max(flankX, flankX + sgn * 0.04), 18.85, 22.95, bz - 0.48, bz + 0.48);
       }
 
-      // Lower south-tower sculptural blind arches (`y = 1.4..7.2m` & `y = 8.9..12.6m`)
+      // Lower South-Tower sculpted blind lancet (`y = 1.35..7.15m`) with sill
       pushPointedHoodArchXY(trimParts, tCx, 1.05, 5.25, 7.15, tMaxZ + 0.08, 0.12, lowPoly);
       for (const ds of [-1, 1] as const) {
         pushBox(trimParts, tCx + ds * 1.05 - 0.09, tCx + ds * 1.05 + 0.09, 1.35, 5.28, tMaxZ - 0.02, tMaxZ + 0.14);
       }
-      pushPointedHoodArchXY(trimParts, tCx, 0.85, 11.45, 12.65, tMaxZ + 0.08, 0.10, lowPoly);
+      pushBox(trimParts, tCx - 1.18, tCx + 1.18, 1.24, 1.42, tMaxZ - 0.02, tMaxZ + 0.20);
+
+      // Mid-Story South-Tower Full-Height Twin Gothic Blind-Lancet Gallery (`y = 8.75..12.88m` — replaces lone floating arch!)
+      // Plus an upper sculpted triforium blind arcade (`y = 13.70..17.85m`) uniting the mid-story seamlessly to the belfry!
+      pushBox(trimParts, tCx - 1.38, tCx + 1.38, 8.66, 8.84, tMaxZ - 0.02, tMaxZ + 0.20);
+      for (const dOff of [-0.68, 0.68]) {
+        const mx = tCx + dOff;
+        pushPointedHoodArchXY(trimParts, mx, 0.54, 11.42, 12.56, tMaxZ + 0.09, 0.095, lowPoly);
+        for (const ds of [-1, 1] as const) {
+          pushBox(trimParts, mx + ds * 0.54 - 0.07, mx + ds * 0.54 + 0.07, 8.82, 11.45, tMaxZ - 0.02, tMaxZ + 0.13);
+        }
+        // Subtle recessed Gothic slit relief inside each twin blind lancet
+        pushBox(ironParts, mx - 0.12, mx + 0.12, 9.18, 11.62, tMaxZ - 0.01, tMaxZ + 0.025);
+      }
+      // Slender clustered central shaft + carved quatrefoil oculus uniting the twin mid-story tower lancets
+      {
+        const midShaft = applyMetricCylinderUvs(
+          new THREE.CylinderGeometry(0.085, 0.095, 2.68, lowPoly ? 6 : 10),
+          STONE_TILES_PER_METER
+        );
+        midShaft.translate(tCx, 10.16, tMaxZ + 0.12);
+        trimParts.push(midShaft);
+        const midOculus = applyMetricTubeUvs(
+          new THREE.TorusGeometry(0.28, 0.052, lowPoly ? 5 : 8, lowPoly ? 14 : 20),
+          2 * Math.PI * 0.28,
+          0.052
+        );
+        midOculus.translate(tCx, 12.66, tMaxZ + 0.12);
+        trimParts.push(midOculus);
+      }
+      // Upper-story South-Tower recessed blind lancet arcade (`y = 13.75..17.75m`, bridging cleanly to the belfry!)
+      pushBox(trimParts, tCx - 1.38, tCx + 1.38, 13.68, 13.84, tMaxZ - 0.02, tMaxZ + 0.18);
+      for (const dOff of [-0.72, 0.72]) {
+        const ux = tCx + dOff;
+        pushPointedHoodArchXY(trimParts, ux, 0.54, 16.38, 17.58, tMaxZ + 0.09, 0.095, lowPoly);
+        for (const ds of [-1, 1] as const) {
+          pushBox(trimParts, ux + ds * 0.54 - 0.07, ux + ds * 0.54 + 0.07, 13.82, 16.40, tMaxZ - 0.02, tMaxZ + 0.13);
+        }
+      }
 
       // Gothic crenellated tower parapet + 4 soaring octagonal corner pinnacles crowning each tower (`y = 25.6..29.2m`)
       for (const pz of [tMinZ + 0.30, tMaxZ - 0.30]) {
@@ -782,12 +840,23 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       const xA = sgn === 1 ? AISLE_X - 0.04 : -(AISLE_X + 0.24);
       const xB = sgn === 1 ? AISLE_X + 0.24 : -(AISLE_X - 0.04);
       pushBox(trimParts, xA, xB, 0.0, 0.65, -35.35, 3.85);
-      pushBox(trimParts, xA, xB, 8.32, 8.56, -35.35, 3.85);
+      // Break the `y = 8.32..8.56m` stringcourse cleanly around the 3 stairwell lancets that cross `y = 8.4m`
+      // (`swFlight2B` [-3.47..-2.23], `swFlight2A` [-0.87..+0.37], `swMidLanding` [+1.94..+3.22]) so ZERO stone slices glass!
+      for (const [sz0, sz1] of [
+        [-35.35, -3.58],
+        [-2.12, -0.98],
+        [0.48, 1.84],
+        [3.32, 3.85],
+      ] as const) {
+        const sxA = sz0 < -8.2 ? xA : sgn === 1 ? AISLE_X - 0.04 : -(AISLE_X + 0.16);
+        const sxB = sz0 < -8.2 ? xB : sgn === 1 ? AISLE_X + 0.16 : -(AISLE_X - 0.04);
+        pushBox(trimParts, sxA, sxB, 8.32, 8.56, sz0, sz1);
+      }
       pushBox(trimParts, xA, xB, 13.14, 13.42, -35.35, 3.85);
 
       // Exterior bevelled hood moulds & sills framing all 8 Scholar Windows + 4 Stairwell Lancets on this side,
-      // plus ground-story Gothic blind arches centered in each 6.40m nave bay (proud of wall face for crisp shadow relief!).
-      const extFaceX = sgn * (AISLE_X + 0.22);
+      // plus ground-story Gothic blind arches centered in each 6.40m nave bay (flush on wall face — zero floating gaps!).
+      const extFaceX = sgn * (AISLE_X + 0.14);
       for (const bz of naveBayCenters) {
         // Ground-level twin Gothic blind arcade recessed cleanly between the bay buttresses (`y = 1.1..7.2m`)
         for (const off of [-1.42, 1.42]) {
@@ -807,11 +876,11 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         // Exterior hood moulds & projecting stone sills for each 2nd-story Scholar Stained-Glass Window
         for (const ws of OUTER_GALLERY_WINDOW_SPECS) {
           const wz = bz + ws.cx;
-          pushPointedHoodArchYZ(trimParts, extFaceX, wz, ws.halfW + 0.08, ws.springY, ws.apexY + 0.12, 0.10, lowPoly);
+          pushPointedHoodArchYZ(trimParts, extFaceX, wz, ws.halfW + 0.07, ws.springY, ws.apexY + 0.11, 0.095, lowPoly);
           pushBox(
             trimParts,
-            Math.min(extFaceX - sgn * 0.16, extFaceX + sgn * 0.14),
-            Math.max(extFaceX - sgn * 0.16, extFaceX + sgn * 0.14),
+            Math.min(extFaceX - sgn * 0.14, extFaceX + sgn * 0.14),
+            Math.max(extFaceX - sgn * 0.14, extFaceX + sgn * 0.14),
             ws.baseY - 0.12,
             ws.baseY + 0.04,
             wz - ws.halfW - 0.14,
@@ -819,18 +888,70 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
           );
         }
       }
-      // Exterior hood moulds & sills for all 4 sunlit Stairwell Lancets on this flank
+      // Flush-seated Gothic surrounds, moulded jambs, sloped sills & carved Y-tracery mullions for all 4 Stairwell Lancets!
+      // Outer face of `outerStairWall` is strictly `|x| = AISLE_X (12.16m)` and stained glass sits at `|x| = 12.00m`.
+      const stairFaceX = sgn * (AISLE_X + 0.03);
+      const stairTraceryX = sgn * (AISLE_X - 0.08);
       for (const sw of stairOuterWindows) {
-        pushPointedHoodArchYZ(trimParts, extFaceX, sw.cx, sw.halfW + 0.08, sw.springY, sw.apexY + 0.12, 0.10, lowPoly);
+        // Flush pointed hood mould seated directly against the `12.16m` ashlar face (ZERO floating shadow gap!)
+        pushPointedHoodArchYZ(trimParts, stairFaceX, sw.cx, sw.halfW + 0.07, sw.springY, sw.apexY + 0.10, 0.088, lowPoly);
+        // Moulded vertical stone jamb shafts framing both sides of the lancet reveal
+        for (const ds of [-1, 1] as const) {
+          const jz = sw.cx + ds * (sw.halfW + 0.04);
+          pushBox(
+            trimParts,
+            Math.min(sgn * (AISLE_X - 0.14), stairFaceX + sgn * 0.06),
+            Math.max(sgn * (AISLE_X - 0.14), stairFaceX + sgn * 0.06),
+            sw.baseY,
+            sw.springY + 0.04,
+            jz - 0.065,
+            jz + 0.065
+          );
+        }
+        // Deep bevelled stone sill grounded cleanly across the lancet base
         pushBox(
           trimParts,
-          Math.min(extFaceX - sgn * 0.16, extFaceX + sgn * 0.14),
-          Math.max(extFaceX - sgn * 0.16, extFaceX + sgn * 0.14),
-          sw.baseY - 0.12,
-          sw.baseY + 0.04,
-          sw.cx - sw.halfW - 0.14,
-          sw.cx + sw.halfW + 0.14
+          Math.min(sgn * (AISLE_X - 0.16), stairFaceX + sgn * 0.14),
+          Math.max(sgn * (AISLE_X - 0.16), stairFaceX + sgn * 0.14),
+          sw.baseY - 0.14,
+          sw.baseY + 0.03,
+          sw.cx - sw.halfW - 0.15,
+          sw.cx + sw.halfW + 0.15
         );
+        // Authentic carved Gothic stone Y-tracery (central mullion shaft + twin forked arch bars + crowning head oculus!)
+        const mullionH = Math.max(0.4, sw.springY - sw.baseY);
+        const mullion = applyMetricCylinderUvs(
+          new THREE.CylinderGeometry(0.036, 0.040, mullionH, lowPoly ? 5 : 7),
+          STONE_TILES_PER_METER
+        );
+        mullion.translate(stairTraceryX, sw.baseY + mullionH * 0.5, sw.cx);
+        trimParts.push(mullion);
+        const headSpan = sw.apexY - sw.springY;
+        for (const ds of [-1, 1] as const) {
+          const forkCurve = new THREE.QuadraticBezierCurve3(
+            new THREE.Vector3(stairTraceryX, sw.springY - 0.04, sw.cx),
+            new THREE.Vector3(stairTraceryX, sw.springY + headSpan * 0.34, sw.cx + ds * sw.halfW * 0.32),
+            new THREE.Vector3(stairTraceryX, sw.springY + headSpan * 0.52, sw.cx + ds * sw.halfW * 0.68)
+          );
+          trimParts.push(
+            applyMetricTubeUvs(
+              new THREE.TubeGeometry(forkCurve, lowPoly ? 5 : 8, 0.032, 5, false),
+              forkCurve.getLength(),
+              0.032
+            )
+          );
+        }
+        if (!lowPoly) {
+          const oculusR = Math.min(0.19, sw.halfW * 0.28);
+          const oculus = applyMetricTubeUvs(
+            new THREE.TorusGeometry(oculusR, 0.028, 6, 16),
+            2 * Math.PI * oculusR,
+            0.028
+          );
+          oculus.rotateY(Math.PI * 0.5);
+          oculus.translate(stairTraceryX, sw.springY + headSpan * 0.58, sw.cx);
+          trimParts.push(oculus);
+        }
       }
     }
 

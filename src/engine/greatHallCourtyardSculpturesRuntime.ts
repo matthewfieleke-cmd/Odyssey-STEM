@@ -3,9 +3,10 @@
  *   • `WallIvy.glb`        (`WallIvyMesh`, 960 5-lobed leaves draping UP & OVER the Y = 3.73m stone coping!)
  *   • `BoxwoodHedge.glb`   (`BoxwoodHedgeMesh`, 2.00m organic hand-sheared boxwood parterre borders)
  *   • `EnglishFlowers.glb` (`EnglishRoseCluster`, `EnglishLavenderCluster`, `FoxgloveDelphiniumCluster`)
+ *   • `AbbeyShrubs.glb`    (`EnglishHydrangeaBush`, `EnglishLaurelShrub`, `WoodlandFernCluster`)
  *   • `GothicPinnacle.glb` (`GothicPinnacleMesh`, pierced 4-arch tabernacle + 8 crocketed ridges + spout)
  *
- * All 6 meshes render in just 6 GPU `InstancedMesh` draw calls on Desktop & Mobile/iPad (`!lowPoly`),
+ * All 9 sculpted meshes render in just 9 GPU `InstancedMesh` draw calls on Desktop & Mobile/iPad (`!lowPoly`),
  * while Fire TV (`lowPoly`) gracefully retains the ultra-lean procedural fallbacks with zero GLB overhead.
  */
 
@@ -16,9 +17,11 @@ import {
   COURTYARD_NORTH_WALL_Z,
   COURTYARD_PARTERRE_BEDS,
   COURTYARD_SOUTH_WALL_Z,
+  COURTYARD_TREES,
   COURTYARD_WALL_HALF_X,
   type CourtyardParterreBedSpec,
 } from './greatHallCourtyardMath';
+import { getOuterCountrysideY, getSouthLaneCenterX } from './greatHallCourtyardGeometry';
 import { EXTERIOR_PINNACLE_PLACEMENTS } from './greatHallExteriorGeometry';
 
 export interface GreatHallCourtyardSculpturesOptions {
@@ -30,6 +33,7 @@ export interface GreatHallCourtyardSculpturesOptions {
   readonly onIvyReady?: () => void;
   readonly onHedgesReady?: () => void;
   readonly onFlowersReady?: () => void;
+  readonly onShrubsReady?: () => void;
   readonly onPinnaclesReady?: () => void;
 }
 
@@ -422,10 +426,10 @@ function buildEnglishFlowerMatrices(isMobile: boolean): {
     }
   }
 
-  // 4. Tasteful sunlit Abbey Wall border accents (replaces old 2D wall flower cards!)
+  // 4. Tasteful sunlit Abbey Wall border accents (flanking East/West & North Apse walls!)
   const wallZs = isMobile ? [12.5, 27.5] : [6.5, 13.5, 26.5, 32.5];
   for (const sgn of [-1, 1] as const) {
-    const wx = sgn * (COURTYARD_WALL_HALF_X - 0.72);
+    const wx = sgn * (COURTYARD_WALL_HALF_X - 0.78);
     for (let i = 0; i < wallZs.length; i++) {
       const wz = wallZs[i] + (rand() - 0.5) * 0.8;
       if (i % 2 === 0) {
@@ -435,8 +439,151 @@ function buildEnglishFlowerMatrices(isMobile: boolean): {
       }
     }
   }
+  // North Apse border roses & lavender weaving beside the hydrangeas flanking the North Bench Alcove
+  const northFlowerXs = isMobile ? [-4.8, 4.8] : [-12.0, -4.8, 4.8, 12.0];
+  for (let i = 0; i < northFlowerXs.length; i++) {
+    const nx = northFlowerXs[i] + (rand() - 0.5) * 0.5;
+    if (i % 2 === 0) {
+      pushCluster(roses, nx, 0.02, COURTYARD_NORTH_WALL_Z + 1.48, 0.90, 1.14);
+    } else {
+      pushCluster(lavender, nx, 0.02, COURTYARD_NORTH_WALL_Z + 1.48, 0.92, 1.16);
+    }
+  }
 
   return { roses, lavender, foxgloves };
+}
+
+/**
+ * Generates lush, naturalistic English abbey shrubbery borders (`AbbeyShrubs.glb`):
+ *   • `EnglishHydrangeaBush`: billowing blue/lavender/ivory mophead hydrangeas along North, East, West & South abbey walls
+ *   • `EnglishLaurelShrub`: lush evergreen border shrubs interwoven between hydrangeas PLUS sculpted countryside
+ *     hedgerows hugging the dry-stone walls flanking the winding South Cotswold lane outside the wrought-iron gate!
+ *   • `WoodlandFernCluster`: arched 3D woodland fern rosettes tucked in front of wall borders, beneath mature oaks,
+ *     and framing the sunny outer dry-stone lane verges!
+ */
+function buildAbbeyShrubMatrices(isMobile: boolean): {
+  hydrangeas: THREE.Matrix4[];
+  laurels: THREE.Matrix4[];
+  ferns: THREE.Matrix4[];
+} {
+  const rand = seededRand(5209);
+  const dummy = new THREE.Object3D();
+  const hydrangeas: THREE.Matrix4[] = [];
+  const laurels: THREE.Matrix4[] = [];
+  const ferns: THREE.Matrix4[] = [];
+
+  const isTooCloseToTree = (x: number, z: number, pad = 1.45): boolean => {
+    for (const t of COURTYARD_TREES) {
+      if (Math.hypot(x - t.x, z - t.z) < (t.kind === 'oak' ? 1.08 : 0.68) + pad) return true;
+    }
+    return false;
+  };
+
+  const pushShrub = (
+    dest: THREE.Matrix4[],
+    x: number,
+    y: number,
+    z: number,
+    scMin: number,
+    scMax: number,
+    hStretchMin = 0.90,
+    hStretchMax = 1.14
+  ) => {
+    const sc = scMin + rand() * (scMax - scMin);
+    const scY = sc * (hStretchMin + rand() * (hStretchMax - hStretchMin));
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+    dummy.scale.set(sc, scY, sc);
+    dummy.updateMatrix();
+    dest.push(dummy.matrix.clone());
+  };
+
+  // 1. North Apse Abbey Wall Border (`z = -45.55m`, framing BOTH sides of the recessed North Bench Alcove!)
+  const northHydXs = isMobile ? [-16.6, -9.8, -3.1, 3.1, 9.8, 16.6] : [-17.4, -13.6, -9.8, -6.2, -3.0, 3.0, 6.2, 9.8, 13.6, 17.4];
+  for (let i = 0; i < northHydXs.length; i++) {
+    const nx = northHydXs[i] + (rand() - 0.5) * 0.45;
+    if (i % 2 === 0) {
+      pushShrub(hydrangeas, nx, -0.015, COURTYARD_NORTH_WALL_Z + 0.96, 0.88, 1.12);
+    } else {
+      pushShrub(laurels, nx, -0.015, COURTYARD_NORTH_WALL_Z + 0.92, 0.84, 1.08);
+    }
+    // Arching woodland fern nestled softly along the front lawn margin of alternating shrubs
+    if (!isMobile || i % 2 === 0) {
+      pushShrub(ferns, nx + (rand() - 0.5) * 0.75, -0.015, COURTYARD_NORTH_WALL_Z + 1.56, 0.78, 1.05);
+    }
+  }
+
+  // 2. West & East Abbey Perimeter Wall Borders (`|x| = 19.95m`, strictly clear of cross-walk stubs & tree pits!)
+  const flankZs = isMobile
+    ? [-39.5, -28.5, -14.5, -3.5, 11.5, 26.5, 32.8]
+    : [-41.2, -35.8, -30.2, -24.5, -14.2, -9.0, -3.2, 3.6, 11.6, 15.0, 25.0, 29.4, 32.8];
+  for (const sgn of [-1, 1] as const) {
+    for (let i = 0; i < flankZs.length; i++) {
+      const fz = flankZs[i] + (rand() - 0.5) * 0.55;
+      if (fz > 16.9 && fz < 23.1) continue; // Keep West/East cross-walk stubs clean
+      const fx = sgn * (COURTYARD_WALL_HALF_X - 0.94);
+      if (isTooCloseToTree(fx, fz, 0.95)) continue;
+      if ((i + (sgn > 0 ? 1 : 0)) % 2 === 0) {
+        pushShrub(hydrangeas, fx, -0.015, fz, 0.84, 1.08);
+      } else {
+        pushShrub(laurels, fx, -0.015, fz, 0.80, 1.04);
+      }
+      if (!isMobile || i % 2 === 0) {
+        const fernX = sgn * (COURTYARD_WALL_HALF_X - 1.48);
+        const fernZ = fz + (rand() - 0.5) * 0.9;
+        if (!isTooCloseToTree(fernX, fernZ, 0.85)) {
+          pushShrub(ferns, fernX, -0.015, fernZ, 0.72, 0.98);
+        }
+      }
+    }
+  }
+
+  // 3. South Gate Corner Abbey Wall Borders (`z = 38.05m`, framing the wrought-iron countryside gate!)
+  const southXs = isMobile ? [-13.2, -7.8, 7.8, 13.2] : [-14.2, -10.8, -7.6, 7.6, 10.8, 14.2];
+  for (let i = 0; i < southXs.length; i++) {
+    const sx = southXs[i] + (rand() - 0.5) * 0.4;
+    if (i % 2 === 0) {
+      pushShrub(hydrangeas, sx, -0.015, COURTYARD_SOUTH_WALL_Z - 0.92, 0.84, 1.08);
+    } else {
+      pushShrub(laurels, sx, -0.015, COURTYARD_SOUTH_WALL_Z - 0.90, 0.82, 1.06);
+    }
+    pushShrub(ferns, sx + (rand() - 0.5) * 0.6, -0.015, COURTYARD_SOUTH_WALL_Z - 1.46, 0.74, 0.96);
+  }
+
+  // 4. Shaded Woodland Fern Accents tucked beside the outer Cathedral Flank Bays (sunlit grass pockets between piers!)
+  const bayFernZs = isMobile ? [-27.4, -14.6] : [-30.6, -24.2, -17.8, -11.4];
+  for (const sgn of [-1, 1] as const) {
+    for (const bz of bayFernZs) {
+      pushShrub(ferns, sgn * 12.95, -0.015, bz + (rand() - 0.5) * 1.1, 0.70, 0.94);
+    }
+  }
+
+  // 5. Outer English Cotswold Countryside Hedgerows hugging the dry-stone walls outside the South wrought-iron gate!
+  //    Uses `EnglishLaurelShrub` + `WoodlandFernCluster` grounded strictly onto `getOuterCountrysideY(x, z)`!
+  const laneStep = isMobile ? 6.8 : 4.2;
+  for (let wz = 42.2; wz <= 76.0; wz += laneStep) {
+    const lcx = getSouthLaneCenterX(wz);
+    const lcxN = getSouthLaneCenterX(wz + 0.5);
+    const inv = 1 / Math.hypot(lcxN - lcx, 0.5);
+    const nx = 0.5 * inv;
+    const nz = -(lcxN - lcx) * inv;
+    for (const side of [-1, 1] as const) {
+      const off = side * (4.75 + rand() * 0.70);
+      const hx = lcx + nx * off + (rand() - 0.5) * 0.45;
+      const hz = wz + nz * off + (rand() - 0.5) * 0.45;
+      const hy = getOuterCountrysideY(hx, hz);
+      pushShrub(laurels, hx, hy - 0.02, hz, 1.02, 1.38, 0.92, 1.20);
+      // Lush fern tufts right along the near grassy verges visible through the wrought-iron gate (`z <= 56m`)
+      if (wz <= 56.0 && (!isMobile || side === 1)) {
+        const fOff = side * 3.12;
+        const fx = lcx + nx * fOff;
+        const fz = wz + nz * fOff + (rand() - 0.5) * 0.8;
+        pushShrub(ferns, fx, getOuterCountrysideY(fx, fz) - 0.02, fz, 0.80, 1.08);
+      }
+    }
+  }
+
+  return { hydrangeas, laurels, ferns };
 }
 
 function buildGothicPinnacleMatrices(): THREE.Matrix4[] {
@@ -698,6 +845,90 @@ export function createGreatHallCourtyardSculpturesRuntime(
       disposables.add(mat);
       disposables.add(inst);
       opts.onPinnaclesReady?.();
+    });
+
+    // 5. Three Sculpted English Abbey Shrubs & Woodland Ferns (`AbbeyShrubs.glb` -> 3 MASK InstancedMesh draw calls)
+    void loadGlb('AbbeyShrubs.glb').then((gltf) => {
+      if (!gltf) return;
+      if (disposed) {
+        disposeGltfTemplate(gltf, true);
+        return;
+      }
+      const hydMesh = extractMeshUnderNode(gltf, 'EnglishHydrangea');
+      const laurelMesh = extractMeshUnderNode(gltf, 'EnglishLaurel');
+      const fernMesh = extractMeshUnderNode(gltf, 'WoodlandFern');
+      if (!hydMesh && !laurelMesh && !fernMesh) {
+        disposeGltfTemplate(gltf, true);
+        return;
+      }
+
+      const { hydrangeas, laurels, ferns } = buildAbbeyShrubMatrices(opts.isMobile);
+      const sampleMatSrc = (hydMesh ?? laurelMesh ?? fernMesh)!.material;
+      const sharedShrubMat = configureStandardMaterial(sampleMatSrc, {
+        alphaTest: 0.45,
+        doubleSided: true,
+        maxAnisotropy: opts.maxAnisotropy,
+        fallbackColor: 0x355c2b,
+      });
+      trackMaterialTextures(sharedShrubMat);
+      attachIndependentPlantWindShader(sharedShrubMat, windTimeUniform, 0.014, 0.016, 'abbey-shrubs-v1');
+      const depthMat = buildMaskedDepthMaterial(sharedShrubMat);
+      disposables.add(sharedShrubMat);
+      disposables.add(depthMat);
+
+      let mountedAny = false;
+      if (hydMesh && hydrangeas.length > 0) {
+        const geo = cloneBakedGeometry(hydMesh);
+        const inst = createInstancedLayer(
+          'CourtyardHeroHydrangeas',
+          geo,
+          sharedShrubMat,
+          hydrangeas,
+          castShadows,
+          receiveShadows,
+          depthMat
+        );
+        group.add(inst);
+        disposables.add(geo);
+        disposables.add(inst);
+        mountedAny = true;
+      }
+      if (laurelMesh && laurels.length > 0) {
+        const geo = cloneBakedGeometry(laurelMesh);
+        const inst = createInstancedLayer(
+          'CourtyardHeroLaurels',
+          geo,
+          sharedShrubMat,
+          laurels,
+          castShadows,
+          receiveShadows,
+          depthMat
+        );
+        group.add(inst);
+        disposables.add(geo);
+        disposables.add(inst);
+        mountedAny = true;
+      }
+      if (fernMesh && ferns.length > 0) {
+        const geo = cloneBakedGeometry(fernMesh);
+        const inst = createInstancedLayer(
+          'CourtyardHeroWoodlandFerns',
+          geo,
+          sharedShrubMat,
+          ferns,
+          castShadows,
+          receiveShadows,
+          depthMat
+        );
+        group.add(inst);
+        disposables.add(geo);
+        disposables.add(inst);
+        mountedAny = true;
+      }
+      disposeGltfTemplate(gltf);
+      if (mountedAny) {
+        opts.onShrubsReady?.();
+      }
     });
   };
 

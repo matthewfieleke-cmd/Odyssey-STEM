@@ -542,6 +542,8 @@ test('Outdoor atmosphere blend, courtyard navigation step, and headless courtyar
     assembly.setProceduralFlowersVisible(true);
     assembly.setProceduralIvyVisible(false);
     assembly.setProceduralIvyVisible(true);
+    assembly.setProceduralShrubsVisible(false);
+    assembly.setProceduralShrubsVisible(true);
     assembly.update(1.5, new THREE.Vector3(0, 2, 15), false);
     assert.equal(assembly.skyDomeMesh.position.z, 15, 'Late-afternoon sky dome must track camera world position');
     assembly.dispose();
@@ -612,7 +614,7 @@ test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird), hero tree GLBs 
     assert.ok(foliagePrim?.attributes?.TEXCOORD_1 !== undefined, `${file} foliage must include TEXCOORD_1 (uv1) for wind`);
   }
 
-  // Verify sculpted courtyard flora & Gothic pinnacle GLBs in `public/assets/models/courtyard`
+  // Verify sculpted courtyard flora, shrubs & Gothic pinnacle GLBs in `public/assets/models/courtyard`
   const courtyardDir = path.resolve(process.cwd(), 'public/assets/models/courtyard');
   const expectedCourtyard: Array<{
     file: string;
@@ -624,6 +626,11 @@ test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird), hero tree GLBs 
     {
       file: 'EnglishFlowers.glb',
       meshNames: ['EnglishRoseClusterMesh', 'EnglishLavenderClusterMesh', 'FoxgloveDelphiniumClusterMesh'],
+      requireUv1: true,
+    },
+    {
+      file: 'AbbeyShrubs.glb',
+      meshNames: ['EnglishHydrangeaBushMesh', 'EnglishLaurelShrubMesh', 'WoodlandFernClusterMesh'],
       requireUv1: true,
     },
     { file: 'GothicPinnacle.glb', meshNames: ['GothicPinnacleMesh'], requireUv1: false },

@@ -637,28 +637,34 @@ function createCathedralEnvironmentScene(): THREE.Scene {
 }
 
 function createClerestoryLancetTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const w = 256;
-  const h = 512;
+  const w = 384;
+  const h = 768;
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d')!;
 
-  // Rich leaded medieval grisaille & amber-sapphire sunlit glass (no blown-out white)
+  // Deep jewel-toned cathedral stained-glass base (rich sapphire-cobalt lower field warming to golden amber crown)
   const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#D4B07A');
-  bg.addColorStop(0.28, '#E6C88C');
-  bg.addColorStop(0.62, '#C8A36A');
-  bg.addColorStop(1, '#7D8FA8');
+  bg.addColorStop(0.0, '#1B3A7A');
+  bg.addColorStop(0.22, '#2B4E8E');
+  bg.addColorStop(0.50, '#26447D');
+  bg.addColorStop(0.78, '#1E396E');
+  bg.addColorStop(1.0, '#152A54');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  const palette = [
-    'rgba(244, 220, 168, 0.72)',
-    'rgba(224, 178, 104, 0.68)',
-    'rgba(128, 164, 212, 0.56)',
-    'rgba(204, 114, 78, 0.48)',
-    'rgba(196, 174, 134, 0.62)',
+  // Rich Gothic diamond-quarry stained-glass mosaic inside the central field (warm amber, sapphire, emerald, ruby accents)
+  const fieldPalette = [
+    '#D9A954',
+    '#E7C272',
+    '#2E5FA8',
+    '#224A8C',
+    '#C48E44',
+    '#3B73B8',
+    '#A83A32',
+    '#2C6E58',
+    '#DFB868',
   ];
   let s = 9001;
   const rand = () => {
@@ -666,11 +672,20 @@ function createClerestoryLancetTexture(maxAnisotropy: number): THREE.CanvasTextu
     return s / 4294967296;
   };
 
-  // Classic Gothic diamond quarries with crisp dark lead cames
-  const step = 22;
+  const step = 28;
   for (let y = 0; y < h + step; y += step) {
     for (let x = 0; x < w + step; x += step) {
-      ctx.fillStyle = palette[Math.floor(rand() * palette.length)];
+      // Favor luminous warm golden-amber quarries down the central spine & deep cobalt-sapphire along borders
+      const edgeDist01 = Math.min(x / (w * 0.5), (w - x) / (w * 0.5));
+      let fillCol: string;
+      if (edgeDist01 < 0.24) {
+        fillCol = rand() > 0.35 ? '#1D3E7E' : '#9B2624';
+      } else if (edgeDist01 < 0.38) {
+        fillCol = rand() > 0.42 ? '#D9A448' : '#2A6352';
+      } else {
+        fillCol = fieldPalette[Math.floor(rand() * fieldPalette.length)];
+      }
+      ctx.fillStyle = fillCol;
       ctx.beginPath();
       ctx.moveTo(x, y - step * 0.5);
       ctx.lineTo(x + step * 0.5, y);
@@ -678,31 +693,89 @@ function createClerestoryLancetTexture(maxAnisotropy: number): THREE.CanvasTextu
       ctx.lineTo(x - step * 0.5, y);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(34, 28, 22, 0.76)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(18, 14, 12, 0.88)';
+      ctx.lineWidth = 2.4;
       ctx.stroke();
     }
   }
 
-  // Jewel-toned sapphire & amber stained-glass border band
-  ctx.strokeStyle = 'rgba(54, 92, 152, 0.72)';
-  ctx.lineWidth = 18;
-  ctx.strokeRect(12, 12, w - 24, h - 24);
-  ctx.strokeStyle = '#251F19';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(4, 4, w - 8, h - 8);
+  // Ornate twin vertical ruby-and-gold abbey border fillets framing the lancet
+  for (const bx of [22, w - 22]) {
+    ctx.strokeStyle = '#9E2424';
+    ctx.lineWidth = 20;
+    ctx.beginPath();
+    ctx.moveTo(bx, 0);
+    ctx.lineTo(bx, h);
+    ctx.stroke();
+    ctx.strokeStyle = '#E2B454';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(bx + (bx < w * 0.5 ? 13 : -13), 0);
+    ctx.lineTo(bx + (bx < w * 0.5 ? 13 : -13), h);
+    ctx.stroke();
+  }
 
-  // Dark iron saddle-bars and vertical leadings
-  ctx.strokeStyle = '#241E18';
-  ctx.lineWidth = 5;
+  // Three stacked luminous Gothic stained-glass quatrefoil medallions down the center axis (matching Chartres/Abbey lancets!)
+  const drawJewelMedallion = (cx: number, cy: number, r: number, primary: string, core: string) => {
+    // Outer ruby/gold beaded halo
+    ctx.save();
+    ctx.fillStyle = '#E8BE63';
+    ctx.strokeStyle = '#171310';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.06, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Four overlapping Gothic quatrefoil lobes
+    ctx.fillStyle = primary;
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * r * 0.42, cy + Math.sin(a) * r * 0.42, r * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Glowing inner sunburst rosette
+    const rg = ctx.createRadialGradient(cx, cy, 4, cx, cy, r * 0.52);
+    rg.addColorStop(0, '#FFF1BA');
+    rg.addColorStop(0.55, core);
+    rg.addColorStop(1, primary);
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.50, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Radial lead cames inside medallion
+    ctx.lineWidth = 3;
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * r * 0.92, cy + Math.sin(a) * r * 0.92);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  drawJewelMedallion(w * 0.5, h * 0.24, 62, '#A92826', '#F2BE5A');
+  drawJewelMedallion(w * 0.5, h * 0.52, 74, '#1F4B99', '#3FA682');
+  drawJewelMedallion(w * 0.5, h * 0.78, 66, '#8F2430', '#E8B654');
+
+  // Heavy forged-iron Gothic saddle-bars & central leaded transom frame
+  ctx.strokeStyle = '#181410';
+  ctx.lineWidth = 7;
   ctx.beginPath();
   ctx.moveTo(w * 0.5, 0);
   ctx.lineTo(w * 0.5, h);
-  for (const ry of [0.24, 0.48, 0.72]) {
+  for (const ry of [0.16, 0.36, 0.52, 0.68, 0.86]) {
     ctx.moveTo(0, h * ry);
     ctx.lineTo(w, h * ry);
   }
   ctx.stroke();
+  ctx.strokeRect(4, 4, w - 8, h - 8);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -2228,26 +2301,26 @@ export function mountGreatHallWebglStage(
   const clerestoryGlassTex = track(createClerestoryLancetTexture(maxAniso));
   const rightClerestoryMat = track(
     makeHallSurfaceMat({
-      color: 0x423626,
+      color: 0x26201a,
       fireTvColor: 0xfff0c8,
       map: clerestoryGlassTex,
-      emissive: 0xfff0c6,
+      emissive: 0xfff2d2,
       emissiveMap: clerestoryGlassTex,
-      emissiveIntensity: 2.18,
-      roughness: 0.18,
+      emissiveIntensity: 1.18,
+      roughness: 0.22,
       metalness: 0.02,
       side: THREE.DoubleSide,
     })
   );
   const leftClerestoryMat = track(
     makeHallSurfaceMat({
-      color: 0x343a44,
+      color: 0x20242c,
       fireTvColor: 0xe2ebf5,
       map: clerestoryGlassTex,
-      emissive: 0xe2ebf5,
+      emissive: 0xedf4ff,
       emissiveMap: clerestoryGlassTex,
-      emissiveIntensity: 1.56,
-      roughness: 0.20,
+      emissiveIntensity: 1.06,
+      roughness: 0.22,
       metalness: 0.02,
       side: THREE.DoubleSide,
     })
@@ -2255,15 +2328,15 @@ export function mountGreatHallWebglStage(
   const roseWindowGlassTex = track(createRoseWindowStainedGlassTexture(maxAniso));
   const roseWindowGlassMat = track(
     makeHallSurfaceMat({
-      color: 0xd6d1c7,
+      color: 0xb8b2a6,
       fireTvColor: 0xe6d8be,
       map: roseWindowGlassTex,
       bumpMap: null,
       bumpScale: 0.052,
       emissive: 0xfff3dd,
       emissiveMap: roseWindowGlassTex,
-      emissiveIntensity: 1.95,
-      roughness: 0.56,
+      emissiveIntensity: 1.72,
+      roughness: 0.48,
       metalness: 0.03,
       envMapIntensity: 0.34,
       side: THREE.DoubleSide,
@@ -4186,6 +4259,11 @@ export function mountGreatHallWebglStage(
     onFlowersReady: () => {
       if (disposed) return;
       courtyardAssembly.setProceduralFlowersVisible(false);
+      requestRender();
+    },
+    onShrubsReady: () => {
+      if (disposed) return;
+      courtyardAssembly.setProceduralShrubsVisible(false);
       requestRender();
     },
     onPinnaclesReady: () => {

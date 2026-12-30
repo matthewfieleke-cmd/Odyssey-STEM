@@ -17,7 +17,56 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { COURTYARD_TREES, type CourtyardTreeSpec } from './greatHallCourtyardMath';
+import { COURTYARD_TREES } from './greatHallCourtyardMath';
+import { getOuterCountrysideY } from './greatHallCourtyardGeometry';
+
+interface TreeInstancePlacement {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly scale: number;
+  readonly seed: number;
+}
+
+/**
+ * Curated semi-open English Cotswold near-countryside oak groves & slender cypresses
+ * outside all four abbey walls (flanking the winding South lane without blocking the open
+ * valley sightline, and peeking picturesquely above the West, East, and North abbey walls!).
+ */
+const OUTER_COUNTRYSIDE_TREES: ReadonlyArray<{
+  readonly kind: 'oak' | 'cypress';
+  readonly x: number;
+  readonly z: number;
+  readonly scale: number;
+  readonly seed: number;
+}> = [
+  // South Cotswold valley lane flanks (`z = 46..84m` — frames the winding lane & dry-stone walls right through the gate!)
+  { kind: 'oak', x: -11.5, z: 48.0, scale: 1.12, seed: 211 },
+  { kind: 'oak', x: 14.5, z: 51.0, scale: 1.18, seed: 223 },
+  { kind: 'oak', x: -4.8, z: 66.5, scale: 1.26, seed: 233 },
+  { kind: 'oak', x: -24.5, z: 62.0, scale: 1.18, seed: 227 },
+  { kind: 'oak', x: 25.5, z: 68.0, scale: 1.22, seed: 229 },
+  { kind: 'oak', x: 17.5, z: 82.0, scale: 1.26, seed: 239 },
+  { kind: 'cypress', x: -8.6, z: 45.2, scale: 1.00, seed: 241 },
+  { kind: 'cypress', x: 10.6, z: 46.8, scale: 1.04, seed: 251 },
+  // West rolling abbey meadows (`x = -29..-48m` — crowns peeking gracefully over the West wall!)
+  { kind: 'oak', x: -30.5, z: 26.5, scale: 1.10, seed: 257 },
+  { kind: 'oak', x: -35.0, z: 6.5, scale: 1.16, seed: 263 },
+  { kind: 'oak', x: -32.0, z: -15.5, scale: 1.06, seed: 269 },
+  { kind: 'oak', x: -37.5, z: -38.0, scale: 1.18, seed: 271 },
+  { kind: 'cypress', x: -28.0, z: -4.5, scale: 1.04, seed: 277 },
+  // East rolling abbey meadows (`x = +29..+48m` — crowns peeking gracefully over the East wall!)
+  { kind: 'oak', x: 31.5, z: 28.0, scale: 1.12, seed: 281 },
+  { kind: 'oak', x: 36.5, z: 8.5, scale: 1.18, seed: 283 },
+  { kind: 'oak', x: 32.5, z: -14.0, scale: 1.08, seed: 293 },
+  { kind: 'oak', x: 38.0, z: -39.5, scale: 1.20, seed: 307 },
+  { kind: 'cypress', x: 28.5, z: -2.0, scale: 1.02, seed: 311 },
+  // North Apse distant orchard groves (`z = -56..-76m` — framing the North wall horizon!)
+  { kind: 'oak', x: -20.5, z: -58.5, scale: 1.14, seed: 313 },
+  { kind: 'oak', x: 6.5, z: -64.0, scale: 1.20, seed: 317 },
+  { kind: 'oak', x: 24.5, z: -57.0, scale: 1.12, seed: 331 },
+  { kind: 'cypress', x: -7.5, z: -56.5, scale: 0.98, seed: 337 },
+];
 
 export interface GreatHallCourtyardTreesOptions {
   readonly treesBasePath: string;
@@ -155,7 +204,7 @@ uniform float uTreeWindTime;`
 function createTreeInstancedPair(
   label: string,
   parts: ExtractedTreeParts,
-  specs: readonly CourtyardTreeSpec[],
+  placements: readonly TreeInstancePlacement[],
   windTimeUniform: { value: number },
   windAmp: number,
   enableShadows: boolean,
@@ -165,14 +214,11 @@ function createTreeInstancedPair(
   pairGroup.name = `${label}InstancedGroup`;
 
   const dummy = new THREE.Object3D();
-  const matrices: THREE.Matrix4[] = specs.map((tree) => {
-    // Sit cleanly at `y = 0.08m` inside the tree-pit mulch bed so roots stay 100% buried with zero floating!
-    dummy.position.set(tree.x, 0.06, tree.z);
-    // Keep oak orientation deterministic (and unique per tree!) so silhouettes never look cloned
+  const matrices: THREE.Matrix4[] = placements.map((tree) => {
+    dummy.position.set(tree.x, tree.y, tree.z);
+    // Keep orientation deterministic (and unique per tree!) so silhouettes never look cloned
     dummy.rotation.set(0, (tree.seed * 1.37) % (Math.PI * 2), 0);
-    // Keep scale strictly at ~1.0 per Abbey-Trees.pdf specs (tiny ±4% organic height charm on non-climb trees)
-    const sc = 1.0;
-    dummy.scale.set(sc, sc, sc);
+    dummy.scale.set(tree.scale, tree.scale, tree.scale);
     dummy.updateMatrix();
     return dummy.matrix.clone();
   });
@@ -220,8 +266,8 @@ function createTreeInstancedPair(
 }
 
 /**
- * Creates a lazy GPU-instanced Courtyard Trees runtime that replaces the procedural fallback
- * oaks & cypresses with `OakTree.glb` & `CypressTree.glb` on Desktop & Mobile/iPad (`!lowPoly`).
+ * Creates a lazy GPU-instanced Courtyard & Near-Countryside Trees runtime that renders all
+ * interior abbey trees + outer Cotswold meadow groves in just 4 `InstancedMesh` draw calls!
  */
 export function createGreatHallCourtyardTreesRuntime(
   opts: GreatHallCourtyardTreesOptions
@@ -236,8 +282,46 @@ export function createGreatHallCourtyardTreesRuntime(
   let disposed = false;
 
   const basePath = opts.treesBasePath.endsWith('/') ? opts.treesBasePath : `${opts.treesBasePath}/`;
-  const oakSpecs = COURTYARD_TREES.filter((t) => t.kind === 'oak');
-  const cypressSpecs = COURTYARD_TREES.filter((t) => t.kind === 'cypress');
+  const activeOuterTrees = opts.isMobile
+    ? OUTER_COUNTRYSIDE_TREES.filter((_, idx) => idx % 2 === 0 || idx < 6)
+    : OUTER_COUNTRYSIDE_TREES;
+
+  const oakPlacements: TreeInstancePlacement[] = [
+    ...COURTYARD_TREES.filter((t) => t.kind === 'oak').map((t) => ({
+      x: t.x,
+      y: 0.06,
+      z: t.z,
+      scale: 1.0,
+      seed: t.seed,
+    })),
+    ...activeOuterTrees
+      .filter((t) => t.kind === 'oak')
+      .map((t) => ({
+        x: t.x,
+        y: getOuterCountrysideY(t.x, t.z) - 0.06,
+        z: t.z,
+        scale: t.scale,
+        seed: t.seed,
+      })),
+  ];
+  const cypressPlacements: TreeInstancePlacement[] = [
+    ...COURTYARD_TREES.filter((t) => t.kind === 'cypress').map((t) => ({
+      x: t.x,
+      y: 0.06,
+      z: t.z,
+      scale: 1.0,
+      seed: t.seed,
+    })),
+    ...activeOuterTrees
+      .filter((t) => t.kind === 'cypress')
+      .map((t) => ({
+        x: t.x,
+        y: getOuterCountrysideY(t.x, t.z) - 0.06,
+        z: t.z,
+        scale: t.scale,
+        seed: t.seed,
+      })),
+  ];
 
   const startLoading = () => {
     if (started || disposed || opts.lowPoly) return;
@@ -264,17 +348,17 @@ export function createGreatHallCourtyardTreesRuntime(
         const oakParts = extractTreeParts(oakGltf, opts.maxAnisotropy);
         const cypressParts = extractTreeParts(cypressGltf, opts.maxAnisotropy);
 
-        if (oakParts && oakSpecs.length > 0) {
+        if (oakParts && oakPlacements.length > 0) {
           group.add(
-            createTreeInstancedPair('Oak', oakParts, oakSpecs, windTimeUniform, 0.068, enableShadows, disposables)
+            createTreeInstancedPair('Oak', oakParts, oakPlacements, windTimeUniform, 0.068, enableShadows, disposables)
           );
         }
-        if (cypressParts && cypressSpecs.length > 0) {
+        if (cypressParts && cypressPlacements.length > 0) {
           group.add(
             createTreeInstancedPair(
               'Cypress',
               cypressParts,
-              cypressSpecs,
+              cypressPlacements,
               windTimeUniform,
               0.046,
               enableShadows,
