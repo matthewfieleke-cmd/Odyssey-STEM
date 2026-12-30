@@ -69,6 +69,8 @@ import {
   buildSubjectObservatoryVaultAndParapet3D,
   buildSubjectPerimeterLandmarksGroup,
   paintHighCraftSeamless360SubjectDome,
+  updateBigHistoryBrazierFireBindings,
+  type BigHistoryBrazierFireBinding,
   type CathedralVaultMaterialOverrides,
 } from './subjectChamberGraphics';
 import {
@@ -1551,6 +1553,18 @@ export function mountSubjectChamberWebglStage(
           baseYaw: tag.baseYaw,
           slot: tag.slot,
         });
+      }
+    });
+  }
+
+  const bigHistoryFireBindings: BigHistoryBrazierFireBinding[] = [];
+  if (subjectId === 'bighistory') {
+    landmarksGroup.traverse((obj) => {
+      const binding = obj.userData?.bigHistoryFireSystem as
+        | BigHistoryBrazierFireBinding
+        | undefined;
+      if (binding) {
+        bigHistoryFireBindings.push(binding);
       }
     });
   }
@@ -3741,6 +3755,15 @@ export function mountSubjectChamberWebglStage(
       }
     }
 
+    // Living flickering temple fire braziers, pulsing coals, warm halos & rising sparks in Big History
+    if (bigHistoryFireBindings.length > 0) {
+      updateBigHistoryBrazierFireBindings(
+        bigHistoryFireBindings,
+        navState.timeSec,
+        Boolean(options.reducedMotion)
+      );
+    }
+
     // Subtle organic live flame flicker on the 4 Great Hall Gothic wall sconces flanking the Return Portal
     if (portalSconceFlames.length > 0) {
       const t = navState.timeSec;
@@ -4392,6 +4415,9 @@ export function mountSubjectChamberWebglStage(
       if (envRenderTarget) {
         envRenderTarget.dispose();
         envRenderTarget = null;
+      }
+      for (const b of bigHistoryFireBindings) {
+        b.sparksMesh?.dispose();
       }
       for (const g of disposables.geos) g.dispose();
       for (const m of disposables.mats) m.dispose();

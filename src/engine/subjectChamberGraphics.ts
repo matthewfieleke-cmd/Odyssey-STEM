@@ -37,7 +37,6 @@ import {
   createOrnateGothicPierCapitalGeometry,
   createRoundedGothicArchCurve3,
   createSculptedGothicFleuronFinialGeometry,
-  createSculptedTeardropFlameGeometry,
   traceRoundedGothicArchPath,
 } from './greatHallCathedralGeometry';
 
@@ -3543,6 +3542,358 @@ function createBigHistorySolarCoreTextureSet(maxAnisotropy: number): {
   return { albedo, emissive };
 }
 
+export interface BigHistoryBrazierFireBinding {
+  flameTimeUniform: { value: number };
+  emberMat: THREE.MeshStandardMaterial;
+  halos: Array<{
+    sprite: THREE.Sprite;
+    baseScale: number;
+    baseOpacity: number;
+    phase: number;
+  }>;
+  sparksMesh: THREE.InstancedMesh | null;
+  sparkSeeds: Array<{
+    baseX: number;
+    baseY: number;
+    baseZ: number;
+    speed: number;
+    phase: number;
+    swirlRadius: number;
+    swirlFreq: number;
+    riseHeight: number;
+    baseSize: number;
+  }>;
+}
+
+const _bhBrazierSparkDummy = new THREE.Object3D();
+
+/**
+ * Updates all Big History temple brazier fire shaders, pulsing charcoal ember beds,
+ * breathing warm firelight halos, and gently drifting rising ember sparks each frame.
+ * Holds a graceful organic mid-flicker pose when `reducedMotion` is enabled.
+ */
+export function updateBigHistoryBrazierFireBindings(
+  bindings: BigHistoryBrazierFireBinding[],
+  timeSec: number,
+  reducedMotion: boolean
+): void {
+  if (bindings.length === 0) return;
+
+  const shaderTime = reducedMotion ? 2.4 : timeSec;
+  const emberPulse = reducedMotion
+    ? 1.28
+    : 1.18 + 0.28 * Math.sin(timeSec * 6.4) + 0.14 * Math.sin(timeSec * 14.3);
+
+  for (let b = 0; b < bindings.length; b++) {
+    const binding = bindings[b];
+    binding.flameTimeUniform.value = shaderTime;
+    binding.emberMat.emissiveIntensity = emberPulse;
+
+    for (let h = 0; h < binding.halos.length; h++) {
+      const halo = binding.halos[h];
+      if (reducedMotion) {
+        halo.sprite.scale.set(halo.baseScale, halo.baseScale, 1);
+        halo.sprite.material.opacity = halo.baseOpacity;
+      } else {
+        const wave =
+          Math.sin(timeSec * 7.1 + halo.phase) * 0.56 +
+          Math.sin(timeSec * 14.7 + halo.phase * 1.8) * 0.29 +
+          Math.cos(timeSec * 22.9 + halo.phase * 2.5) * 0.15;
+        const sc = halo.baseScale * (1.0 + wave * 0.13);
+        halo.sprite.scale.set(sc, sc * (1.0 + wave * 0.06), 1);
+        halo.sprite.material.opacity = Math.max(
+          0.08,
+          Math.min(0.85, halo.baseOpacity * (0.88 + wave * 0.20))
+        );
+      }
+    }
+
+    if (binding.sparksMesh && binding.sparkSeeds.length > 0) {
+      for (let i = 0; i < binding.sparkSeeds.length; i++) {
+        const s = binding.sparkSeeds[i];
+        if (reducedMotion) {
+          _bhBrazierSparkDummy.position.set(s.baseX, s.baseY, s.baseZ);
+          _bhBrazierSparkDummy.scale.setScalar(0.0001);
+          _bhBrazierSparkDummy.updateMatrix();
+          binding.sparksMesh.setMatrixAt(i, _bhBrazierSparkDummy.matrix);
+          continue;
+        }
+        const rawLife = timeSec * s.speed + s.phase;
+        const life = rawLife - Math.floor(rawLife);
+        const ang = life * s.swirlFreq + s.phase * 6.28318;
+        const rad = s.swirlRadius * (0.28 + life * 1.18);
+        const px = s.baseX + Math.cos(ang) * rad;
+        const py = s.baseY + life * s.riseHeight;
+        const pz = s.baseZ + Math.sin(ang) * rad;
+        const env = Math.sin(life * Math.PI) * (1.0 - life * 0.32);
+        const sc = Math.max(0.0001, s.baseSize * env);
+        _bhBrazierSparkDummy.position.set(px, py, pz);
+        _bhBrazierSparkDummy.rotation.set(timeSec * 2.4 + s.phase, timeSec * 1.9, 0);
+        _bhBrazierSparkDummy.scale.set(sc, sc * 1.45, sc);
+        _bhBrazierSparkDummy.updateMatrix();
+        binding.sparksMesh.setMatrixAt(i, _bhBrazierSparkDummy.matrix);
+      }
+      binding.sparksMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+}
+
+/**
+ * Generates a `256×256` glowing temple charcoal coal & molten ember fissure texture pair
+ * for the Big History hammered-bronze fire cauldrons.
+ */
+function createBigHistoryEmberBedTextureSet(maxAnisotropy: number): {
+  albedo: THREE.CanvasTexture;
+  emissive: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const rand = createSeededRng(735109);
+
+  const ac = document.createElement('canvas');
+  ac.width = size;
+  ac.height = size;
+  const aCtx = ac.getContext('2d');
+
+  const ec = document.createElement('canvas');
+  ec.width = size;
+  ec.height = size;
+  const eCtx = ec.getContext('2d');
+
+  if (aCtx && eCtx) {
+    // Molten orange-crimson glowing ember bed background (visible through coal fissures)
+    const baseA = aCtx.createRadialGradient(128, 128, 12, 128, 128, 128);
+    baseA.addColorStop(0.0, '#ffae24');
+    baseA.addColorStop(0.45, '#e84d0a');
+    baseA.addColorStop(0.82, '#7c1d08');
+    baseA.addColorStop(1.0, '#2a0e06');
+    aCtx.fillStyle = baseA;
+    aCtx.fillRect(0, 0, size, size);
+
+    const baseE = eCtx.createRadialGradient(128, 128, 10, 128, 128, 128);
+    baseE.addColorStop(0.0, '#fff0a6');
+    baseE.addColorStop(0.42, '#ff7714');
+    baseE.addColorStop(0.78, '#b82504');
+    baseE.addColorStop(1.0, '#1e0601');
+    eCtx.fillStyle = baseE;
+    eCtx.fillRect(0, 0, size, size);
+
+    // Scatter irregular charred coal chunks leaving blazing hot ember cracks between them
+    for (let i = 0; i < 95; i++) {
+      const cx = rand() * size;
+      const cy = rand() * size;
+      const rx = 10 + rand() * 18;
+      const ry = 8 + rand() * 15;
+      const rot = rand() * Math.PI;
+      const heatNearCenter = Math.max(0, 1 - Math.hypot(cx - 128, cy - 128) / 138);
+
+      aCtx.save();
+      aCtx.translate(cx, cy);
+      aCtx.rotate(rot);
+      aCtx.fillStyle = rand() > 0.35 ? '#26140e' : '#3a1a10';
+      aCtx.beginPath();
+      aCtx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      aCtx.fill();
+      aCtx.restore();
+
+      eCtx.save();
+      eCtx.translate(cx, cy);
+      eCtx.rotate(rot);
+      // Cool charred top on outer coals; subtle smoldering crimson-orange crust on hot center coals
+      eCtx.fillStyle = heatNearCenter > 0.48 ? 'rgba(90, 18, 2, 0.72)' : 'rgba(12, 4, 1, 0.90)';
+      eCtx.beginPath();
+      eCtx.ellipse(0, 0, rx * 0.86, ry * 0.86, 0, 0, Math.PI * 2);
+      eCtx.fill();
+      eCtx.restore();
+    }
+  }
+
+  const albedo = new THREE.CanvasTexture(ac);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.wrapS = THREE.RepeatWrapping;
+  albedo.wrapT = THREE.RepeatWrapping;
+  albedo.anisotropy = maxAnisotropy;
+
+  const emissive = new THREE.CanvasTexture(ec);
+  emissive.colorSpace = THREE.SRGBColorSpace;
+  emissive.wrapS = THREE.RepeatWrapping;
+  emissive.wrapT = THREE.RepeatWrapping;
+  emissive.anisotropy = maxAnisotropy;
+
+  return { albedo, emissive };
+}
+
+/**
+ * Generates a soft warm additive firelight glow aura sprite texture for temple fire braziers.
+ */
+function createBigHistoryFireHaloTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+    g.addColorStop(0.0, 'rgba(255, 228, 146, 0.84)');
+    g.addColorStop(0.26, 'rgba(255, 148, 36, 0.44)');
+    g.addColorStop(0.62, 'rgba(232, 68, 10, 0.14)');
+    g.addColorStop(1.0, 'rgba(200, 38, 0, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Builds a WebGL1/WebGL2-compatible self-luminous live flickering temple fire `ShaderMaterial`.
+ * Uses per-vertex `aAnchor` (local brazier coal-bed origin) and `aSeed` (tongue phase) plus
+ * world-position desynchronization so every brazier and every tongue dances independently
+ * in 1 shared GPU draw call per layer with rich blackbody fire gradients and soft Fresnel edges.
+ */
+function createBigHistoryTempleFlameShaderMaterial(
+  sharedTimeUniform: { value: number },
+  isInnerCore: boolean
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: sharedTimeUniform,
+      uIsInner: { value: isInnerCore ? 1.0 : 0.0 },
+    },
+    vertexShader: `
+      attribute float aSeed;
+      attribute vec3 aAnchor;
+      uniform float uTime;
+      uniform float uIsInner;
+      varying vec2 vUv;
+      varying float vSeed;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+
+      void main() {
+        vUv = uv;
+        vec4 worldAnchor = modelMatrix * vec4(aAnchor, 1.0);
+        float phase = aSeed + dot(worldAnchor.xz, vec2(0.41, 0.67));
+        vSeed = phase;
+
+        vec3 rel = position - aAnchor;
+        float h = clamp(uv.y, 0.0, 1.0);
+        float flex = pow(h, 1.38);
+
+        // Volume-conserving organic multi-harmonic flame flicker & height crackle
+        float stretch = 1.0
+          + 0.15 * sin(uTime * 7.4 + phase)
+          + 0.085 * sin(uTime * 13.9 + phase * 1.73)
+          + 0.045 * cos(uTime * 21.6 + phase * 2.41);
+        rel.y *= mix(1.0, stretch, smoothstep(0.0, 0.18, h));
+
+        float radialPulse = 1.0 - (stretch - 1.0) * 0.40 + 0.065 * sin(uTime * 10.5 - h * 4.5 + phase);
+        rel.xz *= radialPulse;
+
+        // Traveling upward S-curve desert-breeze flame whip (base stays pinned in charcoal coals)
+        float whipScale = uIsInner > 0.5 ? 0.58 : 1.0;
+        float whipX = (sin(uTime * 6.2 - h * 5.8 + phase) * 0.074
+                     + cos(uTime * 12.1 - h * 9.2 + phase * 1.6) * 0.028) * flex * whipScale;
+        float whipZ = (cos(uTime * 5.4 - h * 5.3 + phase * 1.25) * 0.066
+                     + sin(uTime * 10.8 - h * 8.6 + phase * 2.1) * 0.025) * flex * whipScale;
+        rel.x += whipX;
+        rel.z += whipZ;
+
+        vec3 animatedPos = aAnchor + rel;
+        vec4 mvPos = modelViewMatrix * vec4(animatedPos, 1.0);
+        vNormalView = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uIsInner;
+      varying vec2 vUv;
+      varying float vSeed;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        v += 0.56 * vnoise(p);
+        v += 0.29 * vnoise(p * 2.03 + vec2(3.7, 1.9));
+        v += 0.15 * vnoise(p * 4.11 + vec2(8.1, 5.3));
+        return v;
+      }
+
+      void main() {
+        float h = clamp(vUv.y, 0.0, 1.0);
+        float ang = vUv.x * 6.2831853;
+
+        // Seam-free periodic cylindrical UV wrap with rising upward fire turbulence
+        vec2 np = vec2(
+          cos(ang) * 1.35 + sin(ang) * 0.85 + vSeed * 2.7,
+          h * 3.1 - uTime * 2.55 + vSeed * 1.3
+        );
+        float n = fbm(np);
+        float nDetail = vnoise(vec2(
+          sin(ang) * 2.35 - vSeed * 2.1,
+          h * 5.6 - uTime * 4.25
+        ));
+        float turb = n * 0.72 + nDetail * 0.28;
+
+        // Organic licking flame silhouette erosion + smooth base & tip feathering
+        float bodyPresence = turb + (1.0 - h) * 0.62;
+        float flameMask = smoothstep(h * 0.94 - 0.10, h * 0.94 + 0.26, bodyPresence);
+        float baseFade = smoothstep(0.0, 0.11, h);
+        float tipFade = 1.0 - smoothstep(0.68, 1.0, h);
+        float ndv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+
+        float heat = clamp((1.0 - h) * 0.68 + turb * 0.34 + ndv * 0.26 - 0.14, 0.0, 1.0);
+        float crackle = 0.92 + 0.12 * sin(uTime * 11.4 + vSeed * 2.9 + h * 4.0);
+
+        if (uIsInner > 0.5) {
+          vec3 coreCol = mix(vec3(1.0, 0.54, 0.06), vec3(1.0, 0.97, 0.80), smoothstep(0.24, 0.80, heat));
+          float coreAlpha = clamp(flameMask * baseFade * tipFade * pow(ndv, 0.82) * 0.74, 0.0, 0.78);
+          if (coreAlpha < 0.015) discard;
+          gl_FragColor = vec4(coreCol * crackle, coreAlpha);
+        } else {
+          vec3 cDeepRed = vec3(0.84, 0.14, 0.01);
+          vec3 cBlazeOrg = vec3(1.00, 0.40, 0.03);
+          vec3 cGoldAmber = vec3(1.00, 0.76, 0.16);
+          vec3 cWhiteHot = vec3(1.00, 0.96, 0.78);
+
+          vec3 col = mix(cDeepRed, cBlazeOrg, smoothstep(0.08, 0.38, heat));
+          col = mix(col, cGoldAmber, smoothstep(0.36, 0.68, heat));
+          col = mix(col, cWhiteHot, smoothstep(0.70, 0.96, heat));
+
+          float softEdge = pow(ndv, 0.48);
+          float alpha = clamp(flameMask * baseFade * tipFade * (0.18 + 0.82 * softEdge) * 0.95, 0.0, 0.95);
+          if (alpha < 0.015) discard;
+          gl_FragColor = vec4(col * crackle, alpha);
+        }
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: isInnerCore ? THREE.AdditiveBlending : THREE.NormalBlending,
+    side: THREE.DoubleSide,
+  });
+}
+
 interface CrystalMineralColorProfile {
   rootHex: number;
   midHex: number;
@@ -6165,34 +6516,38 @@ function buildSubjectMonumentBuilder(ctx: {
           metalness: 0.25,
         })
       );
+      const emberTex = createBigHistoryEmberBedTextureSet(maxAnisotropy);
+      trackTex(emberTex.albedo);
+      trackTex(emberTex.emissive);
+      const fireHaloTex = trackTex(createBigHistoryFireHaloTexture());
+
       const emberBedMat = trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0x7c2d12,
-          roughness: 0.68,
-          metalness: 0.06,
-          emissive: new THREE.Color(0xf97316),
-          emissiveIntensity: 1.25,
+          color: 0xffffff,
+          map: emberTex.albedo,
+          emissiveMap: emberTex.emissive,
+          emissive: new THREE.Color(0xff922b),
+          emissiveIntensity: 1.28,
+          roughness: 0.78,
+          metalness: 0.04,
         })
       );
+      const sharedFlameTimeUniform = { value: 2.4 };
       const outerFlameMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xff8c1a,
-          roughness: 0.12,
-          metalness: 0.0,
-          emissive: new THREE.Color(0xff6a00),
-          emissiveIntensity: 1.55,
-          transparent: true,
-          opacity: 0.78,
-          depthWrite: false,
-        })
+        createBigHistoryTempleFlameShaderMaterial(sharedFlameTimeUniform, false)
       );
       const innerFlameMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xfffbe6,
-          roughness: 0.08,
-          metalness: 0.0,
-          emissive: new THREE.Color(0xfef08a),
-          emissiveIntensity: 1.85,
+        createBigHistoryTempleFlameShaderMaterial(sharedFlameTimeUniform, true)
+      );
+      const brazierSparkGeo = trackGeo(new THREE.OctahedronGeometry(0.017, 0));
+      const brazierSparkMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xffbc42,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
         })
       );
       const oceanEarthMat = trackMat(
@@ -6522,16 +6877,108 @@ function buildSubjectMonumentBuilder(ctx: {
       };
       const obeliskShaftGeo = trackGeo(buildTaperedObeliskGeo(2.28, 5.26, shaftBotHalf, shaftTopHalf));
 
-      // 3. Hammered Antique-Bronze Tripod Temple Fire Braziers + Sculpted Multi-Tongued Flames (ZERO yellow Easter eggs!)
+      // 3. Hammered Antique-Bronze Tripod Temple Fire Braziers + Living Flickering Multi-Tongued Fire
       const brazierBronzeParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
       const brazierGoldParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
       const brazierEmberParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
-      const brazierOuterFlameParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
-      const brazierInnerFlameParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
 
-      const baseTeardropFlame = createSculptedTeardropFlameGeometry(isSoftwareGl);
+      interface TempleFlamePart {
+        geo: THREE.BufferGeometry;
+        matrix: THREE.Matrix4;
+        seed: number;
+        anchor: [number, number, number];
+      }
+      const brazierOuterFlameParts: TempleFlamePart[] = [];
+      const brazierInnerFlameParts: TempleFlamePart[] = [];
 
-      for (const [cx, cz] of brazierCorners) {
+      // Sleek 14-ring sinuous temple-fire tongue (height = 1.0m, maxR = 0.21m) for smooth GPU vertex S-curve whipping
+      const flameProfilePts: THREE.Vector2[] = [
+        new THREE.Vector2(0.012, 0.0),
+        new THREE.Vector2(0.135, 0.06),
+        new THREE.Vector2(0.195, 0.14),
+        new THREE.Vector2(0.210, 0.23),
+        new THREE.Vector2(0.196, 0.33),
+        new THREE.Vector2(0.172, 0.43),
+        new THREE.Vector2(0.144, 0.53),
+        new THREE.Vector2(0.114, 0.63),
+        new THREE.Vector2(0.086, 0.72),
+        new THREE.Vector2(0.060, 0.80),
+        new THREE.Vector2(0.038, 0.87),
+        new THREE.Vector2(0.020, 0.93),
+        new THREE.Vector2(0.008, 0.97),
+        new THREE.Vector2(0.001, 1.0),
+      ];
+      const baseFlameTongue = new THREE.LatheGeometry(flameProfilePts, isSoftwareGl ? 8 : 12);
+      baseFlameTongue.computeVertexNormals();
+
+      const mergeTempleFlameTongues = (parts: TempleFlamePart[]): THREE.BufferGeometry => {
+        const expanded = parts.map(({ geo, matrix, seed, anchor }) => {
+          const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+          return { nonIdx, ownsNonIdx: nonIdx !== geo, srcGeo: geo, matrix, seed, anchor };
+        });
+        let totalVerts = 0;
+        for (const e of expanded) totalVerts += e.nonIdx.attributes.position.count;
+
+        const positions = new Float32Array(totalVerts * 3);
+        const normals = new Float32Array(totalVerts * 3);
+        const uvs = new Float32Array(totalVerts * 2);
+        const seeds = new Float32Array(totalVerts);
+        const anchors = new Float32Array(totalVerts * 3);
+        const normalMat = new THREE.Matrix3();
+        const v = new THREE.Vector3();
+
+        let offset = 0;
+        for (const { nonIdx, ownsNonIdx, srcGeo, matrix, seed, anchor } of expanded) {
+          normalMat.getNormalMatrix(matrix);
+          const posAttr = nonIdx.attributes.position;
+          const normAttr = nonIdx.attributes.normal;
+          const uvAttr = nonIdx.attributes.uv;
+          const count = posAttr.count;
+          for (let i = 0; i < count; i++) {
+            const idx = offset + i;
+            const d3 = idx * 3;
+            const d2 = idx * 2;
+            v.fromBufferAttribute(posAttr, i).applyMatrix4(matrix);
+            positions[d3] = v.x;
+            positions[d3 + 1] = v.y;
+            positions[d3 + 2] = v.z;
+
+            if (normAttr) {
+              v.fromBufferAttribute(normAttr, i).applyMatrix3(normalMat).normalize();
+            } else {
+              v.set(0, 1, 0);
+            }
+            normals[d3] = v.x;
+            normals[d3 + 1] = v.y;
+            normals[d3 + 2] = v.z;
+
+            uvs[d2] = uvAttr ? uvAttr.getX(i) : 0;
+            uvs[d2 + 1] = uvAttr ? uvAttr.getY(i) : 0;
+            seeds[idx] = seed;
+            anchors[d3] = anchor[0];
+            anchors[d3 + 1] = anchor[1];
+            anchors[d3 + 2] = anchor[2];
+          }
+          offset += count;
+          if (ownsNonIdx) nonIdx.dispose();
+          srcGeo.dispose();
+        }
+
+        const merged = new THREE.BufferGeometry();
+        merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+        merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+        merged.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+        merged.setAttribute('aAnchor', new THREE.BufferAttribute(anchors, 3));
+        merged.computeBoundingSphere();
+        if (merged.boundingSphere) {
+          merged.boundingSphere.radius += 0.35;
+        }
+        return merged;
+      };
+
+      for (let cornerIdx = 0; cornerIdx < brazierCorners.length; cornerIdx++) {
+        const [cx, cz] = brazierCorners[cornerIdx];
         const yBase = 1.50;
         // 3 Curved Cast-Bronze Tripod Legs rising from the stone pedestal up to clasp the temple cauldron
         for (let leg = 0; leg < 3; leg++) {
@@ -6589,49 +7036,90 @@ function buildSubjectMonumentBuilder(ctx: {
             ),
           });
         }
-        // Glowing crimson-orange temple charcoal ember bed (`y = 1.92..2.02m`, visibly mounded inside the rim)
-        const emberDome = new THREE.SphereGeometry(0.225, 10, 8);
+        // Textured glowing temple charcoal coal mound (`y = 1.92..2.02m`)
+        const emberDome = new THREE.SphereGeometry(0.225, 12, 8);
         emberDome.scale(1, 0.44, 1);
         brazierEmberParts.push({
           geo: emberDome,
           matrix: new THREE.Matrix4().makeTranslation(cx, yBase + 0.42, cz),
         });
 
-        // Multi-Tongued Sculpted Living Temple Fire (`createSculptedTeardropFlameGeometry` native r = 0.032m, h = 0.192m)
-        // Central tongue rises ~0.52m above the ember bed (r ≈ 0.144m), surrounded by 4 curling side tongues + incandescent inner core
-        const flameBaseY = yBase + 0.44;
+        // Multi-Tongued Living Flickering Temple Fire (1 tall central + 5 asymmetric outer licks + 3 bright inner furnace tongues)
+        const flameBaseY = yBase + 0.41;
+        const anchor: [number, number, number] = [cx, flameBaseY, cz];
+        const cornerSeed = cornerIdx * 4.31;
+
         brazierOuterFlameParts.push({
-          geo: baseTeardropFlame.clone(),
+          geo: baseFlameTongue.clone(),
           matrix: new THREE.Matrix4()
             .makeTranslation(cx, flameBaseY, cz)
-            .multiply(new THREE.Matrix4().makeRotationZ(0.055))
-            .multiply(new THREE.Matrix4().makeScale(4.5, 2.7, 4.5)),
+            .multiply(new THREE.Matrix4().makeRotationZ(0.045))
+            .multiply(new THREE.Matrix4().makeScale(0.66, 0.74, 0.66)),
+          seed: cornerSeed + 0.35,
+          anchor,
         });
-        for (let fl = 0; fl < 4; fl++) {
-          const fa = (fl / 4) * Math.PI * 2 + 0.45;
-          const sideScaleY = fl % 2 === 0 ? 1.9 : 1.55;
-          const sideScaleXZ = fl % 2 === 0 ? 2.65 : 2.35;
+
+        const outerLickSpecs: Array<{
+          ang: number;
+          rad: number;
+          sx: number;
+          sy: number;
+          lean: number;
+          yOff: number;
+        }> = [
+          { ang: 0.25, rad: 0.088, sx: 0.46, sy: 0.56, lean: -0.20, yOff: -0.01 },
+          { ang: 1.52, rad: 0.095, sx: 0.40, sy: 0.45, lean: -0.25, yOff: -0.015 },
+          { ang: 2.74, rad: 0.082, sx: 0.48, sy: 0.60, lean: -0.17, yOff: -0.008 },
+          { ang: 3.98, rad: 0.098, sx: 0.38, sy: 0.42, lean: -0.24, yOff: -0.016 },
+          { ang: 5.22, rad: 0.085, sx: 0.44, sy: 0.51, lean: -0.21, yOff: -0.012 },
+        ];
+        for (let fl = 0; fl < outerLickSpecs.length; fl++) {
+          const sp = outerLickSpecs[fl];
+          const fa = sp.ang + cornerIdx * 0.68;
           const m = new THREE.Matrix4()
-            .makeTranslation(cx + Math.cos(fa) * 0.095, flameBaseY - 0.015, cz + Math.sin(fa) * 0.095)
+            .makeTranslation(cx + Math.cos(fa) * sp.rad, flameBaseY + sp.yOff, cz + Math.sin(fa) * sp.rad)
             .multiply(new THREE.Matrix4().makeRotationY(-fa))
-            .multiply(new THREE.Matrix4().makeRotationZ(-0.26))
-            .multiply(new THREE.Matrix4().makeScale(sideScaleXZ, sideScaleY, sideScaleXZ));
-          brazierOuterFlameParts.push({ geo: baseTeardropFlame.clone(), matrix: m });
+            .multiply(new THREE.Matrix4().makeRotationZ(sp.lean))
+            .multiply(new THREE.Matrix4().makeScale(sp.sx, sp.sy, sp.sx));
+          brazierOuterFlameParts.push({
+            geo: baseFlameTongue.clone(),
+            matrix: m,
+            seed: cornerSeed + 1.45 + fl * 1.67,
+            anchor,
+          });
         }
+
+        // Incandescent white-gold furnace core (central heart + 2 intertwined inner tongues)
         brazierInnerFlameParts.push({
-          geo: baseTeardropFlame.clone(),
+          geo: baseFlameTongue.clone(),
           matrix: new THREE.Matrix4()
             .makeTranslation(cx, flameBaseY + 0.015, cz)
-            .multiply(new THREE.Matrix4().makeScale(2.55, 1.72, 2.55)),
+            .multiply(new THREE.Matrix4().makeScale(0.42, 0.48, 0.42)),
+          seed: cornerSeed + 0.92,
+          anchor,
         });
+        for (let ic = 0; ic < 2; ic++) {
+          const ia = ic * Math.PI + 0.7 + cornerIdx * 0.9;
+          const im = new THREE.Matrix4()
+            .makeTranslation(cx + Math.cos(ia) * 0.048, flameBaseY + 0.01, cz + Math.sin(ia) * 0.048)
+            .multiply(new THREE.Matrix4().makeRotationY(-ia))
+            .multiply(new THREE.Matrix4().makeRotationZ(-0.14))
+            .multiply(new THREE.Matrix4().makeScale(0.30, ic === 0 ? 0.36 : 0.30, 0.30));
+          brazierInnerFlameParts.push({
+            geo: baseFlameTongue.clone(),
+            matrix: im,
+            seed: cornerSeed + 3.1 + ic * 2.05,
+            anchor,
+          });
+        }
       }
-      baseTeardropFlame.dispose();
+      baseFlameTongue.dispose();
 
       const bhBrazierBronzeGeo = trackGeo(mergeSimpleStaticGeometries(brazierBronzeParts));
       const bhBrazierGoldGeo = trackGeo(mergeSimpleStaticGeometries(brazierGoldParts));
       const bhBrazierEmberGeo = trackGeo(mergeSimpleStaticGeometries(brazierEmberParts));
-      const bhBrazierOuterFlameGeo = trackGeo(mergeSimpleStaticGeometries(brazierOuterFlameParts));
-      const bhBrazierInnerFlameGeo = trackGeo(mergeSimpleStaticGeometries(brazierInnerFlameParts));
+      const bhBrazierOuterFlameGeo = trackGeo(mergeTempleFlameTongues(brazierOuterFlameParts));
+      const bhBrazierInnerFlameGeo = trackGeo(mergeTempleFlameTongues(brazierInnerFlameParts));
 
       // 4. Regal Babylonian Shamash 12-Ray Gold Sunburst & Flat Engraved Brass Sundial Crown (`crownY = 7.66m`)
       //    Replaces the chunky yellow octahedron-ball & bright neon-cyan plastic hoop!
@@ -6729,6 +7217,14 @@ function buildSubjectMonumentBuilder(ctx: {
         shadow.rotation.x = -Math.PI * 0.5;
         shadow.position.y = 0.018;
 
+        const outerFlameMesh = new THREE.Mesh(bhBrazierOuterFlameGeo, outerFlameMat);
+        outerFlameMesh.renderOrder = 2;
+        outerFlameMesh.userData.dynamic = true;
+
+        const innerFlameMesh = new THREE.Mesh(bhBrazierInnerFlameGeo, innerFlameMat);
+        innerFlameMesh.renderOrder = 3;
+        innerFlameMesh.userData.dynamic = true;
+
         // Buttressed Sumerian Ziggurat + Stepped Stone Processional Stairway + Cavetto Cornice + Pyramidion
         g.add(
           shadow,
@@ -6739,9 +7235,80 @@ function buildSubjectMonumentBuilder(ctx: {
           new THREE.Mesh(bhBrazierBronzeGeo, antiqueBronzeMat),
           new THREE.Mesh(bhBrazierGoldGeo, electrumGoldMat),
           new THREE.Mesh(bhBrazierEmberGeo, emberBedMat),
-          new THREE.Mesh(bhBrazierOuterFlameGeo, outerFlameMat),
-          new THREE.Mesh(bhBrazierInnerFlameGeo, innerFlameMat)
+          outerFlameMesh,
+          innerFlameMesh
         );
+
+        // Breathing warm firelight halo sprites + rising glowing ember sparks over all 4 bronze cauldrons
+        const halos: BigHistoryBrazierFireBinding['halos'] = [];
+        const sparkSeeds: BigHistoryBrazierFireBinding['sparkSeeds'] = [];
+        const sparkRng = createSeededRng(910421 + index * 131);
+
+        for (let ci = 0; ci < brazierCorners.length; ci++) {
+          const [cx, cz] = brazierCorners[ci];
+          const haloMat = trackMat(
+            new THREE.SpriteMaterial({
+              map: fireHaloTex,
+              transparent: true,
+              opacity: 0.48,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+              toneMapped: false,
+            })
+          );
+          const haloSprite = new THREE.Sprite(haloMat);
+          haloSprite.position.set(cx, 2.16, cz);
+          haloSprite.scale.set(1.04, 1.04, 1);
+          haloSprite.renderOrder = 3;
+          haloSprite.userData.dynamic = true;
+          g.add(haloSprite);
+
+          halos.push({
+            sprite: haloSprite,
+            baseScale: 1.04,
+            baseOpacity: 0.48,
+            phase: index * 3.17 + ci * 1.93,
+          });
+
+          if (!isSoftwareGl) {
+            for (let sp = 0; sp < 5; sp++) {
+              sparkSeeds.push({
+                baseX: cx + (sparkRng() - 0.5) * 0.14,
+                baseY: 2.04 + sparkRng() * 0.12,
+                baseZ: cz + (sparkRng() - 0.5) * 0.14,
+                speed: 0.34 + sparkRng() * 0.32,
+                phase: sparkRng(),
+                swirlRadius: 0.055 + sparkRng() * 0.095,
+                swirlFreq: 3.4 + sparkRng() * 3.2,
+                riseHeight: 0.78 + sparkRng() * 0.58,
+                baseSize: 0.65 + sparkRng() * 0.65,
+              });
+            }
+          }
+        }
+
+        let sparksMesh: THREE.InstancedMesh | null = null;
+        if (!isSoftwareGl && sparkSeeds.length > 0) {
+          sparksMesh = new THREE.InstancedMesh(
+            brazierSparkGeo,
+            brazierSparkMat,
+            sparkSeeds.length
+          );
+          sparksMesh.frustumCulled = false;
+          sparksMesh.renderOrder = 4;
+          sparksMesh.userData.dynamic = true;
+          g.add(sparksMesh);
+        }
+
+        const fireBinding: BigHistoryBrazierFireBinding = {
+          flameTimeUniform: sharedFlameTimeUniform,
+          emberMat: emberBedMat,
+          halos,
+          sparksMesh,
+          sparkSeeds,
+        };
+        updateBigHistoryBrazierFireBindings([fireBinding], 2.4, false);
+        g.userData.bigHistoryFireSystem = fireBinding;
 
         // Regal Shamash Sunburst & Engraved Brass Sundial Orrery Crown (`y = 7.66m`)
         const crownGroup = new THREE.Group();
