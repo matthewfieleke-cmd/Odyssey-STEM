@@ -596,7 +596,7 @@ test('evaluateHallWalkGlbContract validates Odysseus-Explorer-v4 (gestureRevisio
   assert.match(missingFacial.blockingError ?? '', /StaffConjure/);
 });
 
-test('evaluateHallWalkGlbContract validates Odysseus-Explorer-v5-rev3 (gestureRevision 5, 61 body joints + Mantle_* outer tunic, 7 facial morphs, exact 11 clips, stationary review actions) and rejects incomplete v5 rigs', () => {
+test('evaluateHallWalkGlbContract validates Odysseus-Explorer-v5-rev4 (gestureRevision 5, 61 body joints + Mantle_* outer tunic, 7 facial morphs, exact 16 clips, stationary review + courtyard actions) and rejects incomplete v5 rigs', () => {
   const validBounds = {
     min: { x: -0.45, y: 0, z: -0.35 },
     max: { x: 0.45, y: 1.903, z: 0.35 },
@@ -616,6 +616,11 @@ test('evaluateHallWalkGlbContract validates Odysseus-Explorer-v5-rev3 (gestureRe
     { index: 8, name: 'TransfigureSpread', durationSec: 2.0, trackCount: 221 },
     { index: 9, name: 'JumpingJacks', durationSec: 7.2, trackCount: 225 },
     { index: 10, name: 'StaffMartialArts', durationSec: 11.9, trackCount: 225 },
+    { index: 11, name: 'OpenDoorPush', durationSec: 3.4, trackCount: 159 },
+    { index: 12, name: 'OpenDoorPull', durationSec: 3.6, trackCount: 159 },
+    { index: 13, name: 'SitDown', durationSec: 1.6, trackCount: 170 },
+    { index: 14, name: 'SitIdle', durationSec: 6.0, trackCount: 170 },
+    { index: 15, name: 'StandUp', durationSec: 1.3, trackCount: 170 },
   ];
   const v5Inspection = {
     gestureRevision: 5,

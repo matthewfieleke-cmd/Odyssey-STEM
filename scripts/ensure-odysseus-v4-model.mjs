@@ -30,10 +30,10 @@ import zlib from 'node:zlib';
 // asset host is optional and subject to the same file and SHA-256 checks.
 export const ODYSSEUS_V5_RAW_URL = process.env.ODYSSEUS_V5_RAW_URL?.trim() ?? '';
 
-export const ODYSSEUS_V5_REL_OUTPUT_PATH = 'public/assets/models/Odysseus-Explorer-v5-rev3.glb';
-export const EXPECTED_ODYSSEUS_V5_BYTES = 17913464;
+export const ODYSSEUS_V5_REL_OUTPUT_PATH = 'public/assets/models/Odysseus-Explorer-v5-rev4.glb';
+export const EXPECTED_ODYSSEUS_V5_BYTES = 19326408;
 export const EXPECTED_ODYSSEUS_V5_SHA256 =
-  '75ea77e830289bab43e489d5be97a5170a613d100f49900337f6de5716392b54';
+  '734e68dbb55b94ab113800a365383f75f8715a6c59f1b5e384199875362273ed';
 
 export const EXPECTED_ODYSSEUS_V5_FACE_MORPHS = Object.freeze([
   'Curious',
@@ -57,6 +57,11 @@ export const EXPECTED_ODYSSEUS_V5_CLIPS = Object.freeze([
   'TransfigureSpread',
   'JumpingJacks',
   'StaffMartialArts',
+  'OpenDoorPush',
+  'OpenDoorPull',
+  'SitDown',
+  'SitIdle',
+  'StandUp',
 ]);
 
 export const ODYSSEUS_V4_GZ_URL =

@@ -26,7 +26,7 @@ export const ODYSSEUS_EXPLORER_V4_EXPECTED_JOINT_COUNT = 61;
 export const ODYSSEUS_EXPLORER_V4_EXPECTED_SKINNED_MESH_COUNT = 1;
 export const ODYSSEUS_EXPLORER_V4_SKIN_NAME = 'OdysseusSkin';
 
-export const ODYSSEUS_EXPLORER_V5_FILENAME = 'Odysseus-Explorer-v5-rev3.glb';
+export const ODYSSEUS_EXPLORER_V5_FILENAME = 'Odysseus-Explorer-v5-rev4.glb';
 export const ODYSSEUS_EXPLORER_V5_REVISION = 5;
 export const ODYSSEUS_EXPLORER_V5_EXPECTED_BODY_JOINT_COUNT = 61;
 export const ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME = 'OdysseusOuterTunic';
@@ -42,6 +42,13 @@ export const ODYSSEUS_EXPLORER_V5_ROBE_MORPH_NAMES = [
 export const ODYSSEUS_EXPLORER_V5_REVIEW_ACTIONS: readonly ReviewAction[] = [
   'JumpingJacks',
   'StaffMartialArts',
+] as const;
+export const ODYSSEUS_EXPLORER_V5_COURTYARD_ACTIONS: readonly CourtyardAction[] = [
+  'OpenDoorPush',
+  'OpenDoorPull',
+  'SitDown',
+  'SitIdle',
+  'StandUp',
 ] as const;
 
 export const ODYSSEUS_EXPLORER_V4_GESTURES: readonly Gesture[] = [
@@ -65,6 +72,19 @@ export const ODYSSEUS_EXPLORER_V4_ALL_CLIPS = [
   'StaffConjure',
   'TransfigureSpread',
 ] as const;
+export const ODYSSEUS_EXPLORER_V5_LEGACY_REV3_CLIPS = [
+  'Idle',
+  'Walk',
+  'Explore',
+  'IdleBeard',
+  'IdleHat',
+  'IdleStaff',
+  'IdleBack',
+  'StaffConjure',
+  'TransfigureSpread',
+  'JumpingJacks',
+  'StaffMartialArts',
+] as const;
 export const ODYSSEUS_EXPLORER_V5_ALL_CLIPS = [
   'Idle',
   'Walk',
@@ -77,6 +97,11 @@ export const ODYSSEUS_EXPLORER_V5_ALL_CLIPS = [
   'TransfigureSpread',
   'JumpingJacks',
   'StaffMartialArts',
+  'OpenDoorPush',
+  'OpenDoorPull',
+  'SitDown',
+  'SitIdle',
+  'StandUp',
 ] as const;
 export const ODYSSEUS_EXPLORER_V4_MORPH_NAMES = [
   'Curious',
@@ -90,6 +115,20 @@ export const ODYSSEUS_EXPLORER_V4_MORPH_NAMES = [
 
 export type Gesture = 'IdleBeard' | 'IdleStaff' | 'IdleHat' | 'IdleBack';
 export type ReviewAction = 'JumpingJacks' | 'StaffMartialArts';
+export type CourtyardAction =
+  | 'OpenDoorPush'
+  | 'OpenDoorPull'
+  | 'SitDown'
+  | 'SitIdle'
+  | 'StandUp';
+
+export interface CourtyardActionDrive {
+  clip: CourtyardAction;
+  timeSec: number;
+  /** Optional smooth blend weight in `[0..1]` (defaults to `1.0`). */
+  weight01?: number;
+}
+
 export type Focus = { id: string; right: number; up: number }; // radians from body forward
 export type Frame = {
   dt: number;
@@ -106,6 +145,8 @@ export type Frame = {
   testOnce?: Gesture; // optional developer event, one tick
   reviewActionOnce?: ReviewAction; // optional one-shot stationary review action trigger
   cancelReviewAction?: boolean; // immediate cancel signal from player input or game event
+  /** Full-body authored courtyard override (`OpenDoorPush`/`OpenDoorPull` or bench `SitDown`/`SitIdle`/`StandUp`). */
+  courtyardAction?: CourtyardActionDrive | null;
 };
 
 export type ExplorerV4Sample = {
@@ -149,6 +190,7 @@ export type ExplorerV4Player = {
   dispose: () => void;
   readonly gestureRevision: number;
   readonly availableReviewActions: readonly ReviewAction[];
+  readonly availableCourtyardActions: readonly CourtyardAction[];
   triggerReviewAction: (action: ReviewAction, onComplete?: () => void) => boolean;
   cancelReviewAction: () => void;
   isReviewActionActive: () => boolean;
@@ -899,6 +941,9 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
   const availableReviewActions: ReviewAction[] = ODYSSEUS_EXPLORER_V5_REVIEW_ACTIONS.filter(
     (name) => clips.some((item) => item.name === name)
   );
+  const availableCourtyardActions: CourtyardAction[] = ODYSSEUS_EXPLORER_V5_COURTYARD_ACTIONS.filter(
+    (name) => clips.some((item) => item.name === name)
+  );
   const reviewActionSeconds: Partial<Record<ReviewAction, number>> = {};
   for (const act of availableReviewActions) {
     reviewActionSeconds[act] = clip(act).duration;
@@ -944,6 +989,14 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     legs: action(clip(k), true),
   }));
 
+  // Courtyard full-body authored clips (door opening with left-hand staff transfer + bench sitting).
+  const courtyardClips = availableCourtyardActions.map((k) => ({
+    name: k,
+    len: clip(k).duration,
+    upper: action(clip(k), false),
+    legs: action(clip(k), true),
+  }));
+
   // Restore the last mixer pose before the next evaluation. Three may skip
   // writing a property if the underlying sample has stayed the same.
   const nativeHead = head.quaternion.clone();
@@ -952,7 +1005,8 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
 
   // Optional v5 multi-layer tailoring bones around the left wrist/sleeve drape:
   // subtle runtime clearance eliminates bare-knuckle poke-through in Idle/Walk/Explore
-  // while leaving authored review clips (`JumpingJacks`, `StaffMartialArts`) and tunic morphs untouched.
+  // while leaving authored review/courtyard clips (`JumpingJacks`, `StaffMartialArts`,
+  // `OpenDoorPush`, `OpenDoorPull`, `SitDown`, `SitIdle`, `StandUp`) and tunic morphs untouched.
   const mantleLeftCuff = root.getObjectByName('Mantle_LeftCuff') ?? null;
   const mantleLeftSleeve = root.getObjectByName('Mantle_LeftSleeve') ?? null;
   const mantleLeftDrapePeak = root.getObjectByName('Mantle_LeftDrapePeak') ?? null;
@@ -1006,14 +1060,31 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     parentFrame = new THREE.Quaternion();
 
   function update(f: Frame) {
-    const s = state.sample(f);
+    const requestedCourtyard =
+      f.courtyardAction &&
+      availableCourtyardActions.includes(f.courtyardAction.clip) &&
+      (f.courtyardAction.weight01 ?? 1) > 1e-4
+        ? f.courtyardAction
+        : null;
+    const courtyardWeight = requestedCourtyard ? sat(requestedCourtyard.weight01 ?? 1) : 0;
+    const nonCourtyardScale = 1 - courtyardWeight;
+
+    const sampleInput: Frame = requestedCourtyard
+      ? {
+          ...f,
+          busy: true,
+          focus: undefined,
+          cancelReviewAction: true,
+        }
+      : f;
+    const s = state.sample(sampleInput);
     if (!s) return;
     restorePose();
     const w = [1 - s.stride, s.stride * (1 - s.fast), s.stride * s.fast];
     base.forEach(({ name, legs, upper, len }, i) => {
       legs.time = upper.time = name === 'Idle' ? s.clock % len : s.phase * len;
-      legs.setEffectiveWeight(w[i]! * (i === 0 ? 1 - s.weight : 1));
-      upper.setEffectiveWeight(w[i]! * (1 - s.weight));
+      legs.setEffectiveWeight(w[i]! * (i === 0 ? 1 - s.weight : 1) * nonCourtyardScale);
+      upper.setEffectiveWeight(w[i]! * (1 - s.weight) * nonCourtyardScale);
     });
     for (const { name, upper, legs, len } of extra) {
       // Both interaction clips reach their peak at the midpoint. Game progress
@@ -1031,17 +1102,31 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
         weight = s.idleWeight;
       }
       legs.time = upper.time = time;
-      legs.setEffectiveWeight((1 - s.stride) * weight);
-      upper.setEffectiveWeight(weight);
+      legs.setEffectiveWeight((1 - s.stride) * weight * nonCourtyardScale);
+      upper.setEffectiveWeight(weight * nonCourtyardScale);
     }
     let authoredStaffWeight = 0;
     for (const { name, upper, legs, len } of reviewClips) {
       const isPlaying = s.reviewAction === name;
       const time = isPlaying ? Math.min(len, Math.max(0, s.reviewActionTime)) : 0;
-      const weight = isPlaying ? s.reviewActionWeight : 0;
-      if (isPlaying) authoredStaffWeight = weight;
+      const weight = isPlaying ? s.reviewActionWeight * nonCourtyardScale : 0;
+      if (isPlaying) authoredStaffWeight = Math.max(authoredStaffWeight, weight);
       legs.time = upper.time = time;
       legs.setEffectiveWeight((1 - s.stride) * weight);
+      upper.setEffectiveWeight(weight);
+    }
+    for (const { name, upper, legs, len } of courtyardClips) {
+      const isPlaying = requestedCourtyard !== null && requestedCourtyard.clip === name;
+      const rawTime = isPlaying ? requestedCourtyard!.timeSec : 0;
+      const time = isPlaying
+        ? name === 'SitIdle' && len > 1e-4
+          ? ((rawTime % len) + len) % len
+          : Math.min(len, Math.max(0, rawTime))
+        : 0;
+      const weight = isPlaying ? courtyardWeight : 0;
+      if (isPlaying) authoredStaffWeight = Math.max(authoredStaffWeight, weight);
+      legs.time = upper.time = time;
+      legs.setEffectiveWeight(weight);
       upper.setEffectiveWeight(weight);
     }
 
@@ -1084,7 +1169,18 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     nativeRot.copy(staff!.quaternion);
     for (let i = 0; i < weights.length; i++) animated[i] = weights[i]!;
     nativeHead.copy(head!.quaternion);
-    head!.quaternion.multiply(offset.setFromEuler(euler.set(s.pitch, s.yaw, s.roll, 'YXZ')));
+    if (nonCourtyardScale > 1e-4) {
+      head!.quaternion.multiply(
+        offset.setFromEuler(
+          euler.set(
+            s.pitch * nonCourtyardScale,
+            s.yaw * nonCourtyardScale,
+            s.roll * nonCourtyardScale,
+            'YXZ'
+          )
+        )
+      );
+    }
 
     if ((revision as number) >= ODYSSEUS_EXPLORER_V5_REVISION) {
       // v5 already bakes Idle/Walk/Explore/gesture/action expressions & blinks on OdysseusSkin.
@@ -1095,10 +1191,12 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
       for (let i = 0; i < weights.length; i++) {
         weights[i] = sat(animated[i]!);
       }
-      for (const [key, delta] of Object.entries(s.faceDelta)) {
-        const i = dict[key];
-        if (i !== undefined && delta > 0) {
-          weights[i] = sat(animated[i]! + (1 - s.weight) * openEye * delta);
+      if (nonCourtyardScale > 1e-4) {
+        for (const [key, delta] of Object.entries(s.faceDelta)) {
+          const i = dict[key];
+          if (i !== undefined && delta > 0) {
+            weights[i] = sat(animated[i]! + (1 - s.weight) * nonCourtyardScale * openEye * delta);
+          }
         }
       }
     } else {
@@ -1124,7 +1222,7 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
       if (tip.y < 0) hold.y -= tip.y;
       staff!.position.copy(hold);
     } else if (authoredStaffWeight > 0) {
-      // Retain the authored set-down, pickup, grip slide and two-hand landing.
+      // Retain the authored set-down, pickup, grip slide, left-hand door transfer, and bench rest.
       if (authoredStaffWeight < 0.999) {
         socket!.getWorldPosition(hold);
         staffParent.worldToLocal(hold);
@@ -1161,6 +1259,7 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     dispose,
     gestureRevision: revision as number,
     availableReviewActions,
+    availableCourtyardActions,
     triggerReviewAction: (act, onComplete) => state.requestReviewAction(act, onComplete),
     cancelReviewAction: () => state.cancelReviewAction(),
     isReviewActionActive: () => state.isReviewActionActive(),

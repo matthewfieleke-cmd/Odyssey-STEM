@@ -27,7 +27,7 @@ export default defineConfig(() => {
           let readyV5Promise = ensureOdysseusV5Model({rootDir: __dirname});
           let readyV4Promise = includeV4 ? ensureOdysseusV4Model({rootDir: __dirname}) : null;
           server.middlewares.use((req, _res, next) => {
-            if (req.url && req.url.includes('Odysseus-Explorer-v5-rev3.glb')) {
+            if (req.url && req.url.includes('Odysseus-Explorer-v5-rev4.glb')) {
               const modelPath = path.resolve(__dirname, ODYSSEUS_V5_REL_OUTPUT_PATH);
               const present =
                 fs.existsSync(modelPath) &&
@@ -78,7 +78,7 @@ export default defineConfig(() => {
           };
           copyVerifiedIfNeeded(
             ODYSSEUS_V5_REL_OUTPUT_PATH,
-            'dist/assets/models/Odysseus-Explorer-v5-rev3.glb',
+            'dist/assets/models/Odysseus-Explorer-v5-rev4.glb',
             EXPECTED_ODYSSEUS_V5_BYTES
           );
           if (process.env.ENSURE_ODYSSEUS_V4 === '1') {
@@ -121,6 +121,7 @@ export default defineConfig(() => {
       include: [
         'three',
         'three/addons/environments/RoomEnvironment.js',
+        'three/addons/loaders/DRACOLoader.js',
         'three/addons/loaders/GLTFLoader.js',
         'three/addons/utils/SkeletonUtils.js',
       ],

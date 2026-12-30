@@ -5192,16 +5192,17 @@ export function createGreatHallOakEntranceDoorGeometries(
   lowPoly = false
 ): GreatHallOakEntranceDoorsGeometries {
   const LEAF_W = 1.955; // Spans |x| = 1.960 .. 0.005 (clean 1cm center shadow seam covered by oak astragal!)
-  const BASE_Y = 0.24; // Seated cleanly atop `doorPlinth` (`y = 0.24m`)
+  const BASE_Y = 0.04; // Seated cleanly atop a walkable 4cm chamfered limestone threshold sill!
   const TOP_Y = 4.91; // Seated cleanly beneath `doorTransom` (`y = 4.91m`)
-  const LEAF_H = TOP_Y - BASE_Y; // 4.67m
-  const CORE_D = 0.16; // Solid oak core slab `z = 0.00 .. +0.16` (front face at `z = 0.00`)
+  const LEAF_H = TOP_Y - BASE_Y; // 4.87m
+  const CORE_D = 0.16; // Solid oak core slab `z = 0.00 .. +0.16` (interior face `z = 0.00`, exterior face `z = +0.16`)
   const OAK_UV = 0.44;
   const HINGE_YS: readonly [number, number, number] = [0.78, 2.27, 4.18];
   const HANDLE_Y = 1.24; // Ergonomic hand/forearm grasp height for ~1.82m Odysseus (ring bottom ~1.07m)
   const HANDLE_U = 1.68; // Centered on the inner meeting stile (`world |x| = 0.28m`)
 
   const buildCanonicalLeftParts = (includeAstragal: boolean, includeKeyhole: boolean) => {
+    const oakCoreParts: THREE.BufferGeometry[] = [];
     const oakParts: THREE.BufferGeometry[] = [];
     const oakTrimParts: THREE.BufferGeometry[] = [];
     const ironParts: THREE.BufferGeometry[] = [];
@@ -5224,8 +5225,8 @@ export function createGreatHallOakEntranceDoorGeometries(
       target.push(g);
     };
 
-    // 1. Solid Core English Oak Plank Leaf (`u = 0.00 .. 1.955`, `y = 0.24 .. 4.91`, `z = 0.00 .. +0.16`)
-    pushOakBox(0, LEAF_W, BASE_Y, TOP_Y, 0.0, CORE_D, oakParts);
+    // 1. Solid Core English Oak Plank Leaf (`u = 0.00 .. 1.955`, `y = 0.04 .. 4.91`, `z = 0.00 .. +0.16`)
+    pushOakBox(0, LEAF_W, BASE_Y, TOP_Y, 0.0, CORE_D, oakCoreParts);
 
     // 2. Sculpted Chamfered Stiles & Rails framing 2 soaring vertical Gothic cathedral bays (`z = -0.036 .. +0.004`)
     // Outer hinge stile (`0.00 .. 0.22`), center vertical mullion stile (`0.84 .. 0.98`), wide inner lock stile (`1.56 .. 1.955`)
@@ -5310,29 +5311,25 @@ export function createGreatHallOakEntranceDoorGeometries(
       buildCarvedOakGothicPanel(bx0, bx1, 4.285, 4.665, true);
     }
 
-    // 3. Carved Gothic Oak Meeting Astragal (replaces the old grey stone center pillar!)
-    // Mounted cleanly on the Left leaf's inner edge (`x = LEAF_W + 0.005`, world `x = 0.00`) so both doors can swing open wide!
-    if (includeAstragal) {
-      const ax = LEAF_W + 0.005;
-      // Bevelled dark-oak cover strip overlapping the 1cm seam between both doors
-      pushOakBox(ax - 0.064, ax + 0.064, BASE_Y, TOP_Y, -0.052, 0.002, oakTrimParts);
-      // Slender central half-round oak colonnette reed with moulded base plinth & bell capital
+    // 3. Flush Carved Gothic Oak Meeting Reed on the interior face (`x <= LEAF_W`, zero overhang across center
+    //    so the active Left leaf swings cleanly outward `+Z` without grazing the closed Right leaf!).
+    //    The overlapping weather-seal astragal is added strictly on the exterior `+Z` face below after mirroring!
+    {
+      const rx = LEAF_W - 0.046;
       const reedH = LEAF_H - 0.44;
       const reed = applyMetricCylinderUvs(
-        new THREE.CylinderGeometry(0.026, 0.028, reedH, lowPoly ? 6 : 10),
+        new THREE.CylinderGeometry(0.024, 0.026, reedH, lowPoly ? 6 : 10),
         OAK_UV
       );
-      reed.translate(ax, BASE_Y + 0.22 + reedH * 0.5, -0.054);
-      const reedPlinth = applyMetricBoxUvs(new THREE.BoxGeometry(0.145, 0.22, 0.072), OAK_UV);
-      reedPlinth.translate(ax, BASE_Y + 0.11, -0.036);
+      reed.translate(rx, BASE_Y + 0.22 + reedH * 0.5, -0.048);
+      const reedPlinth = applyMetricBoxUvs(new THREE.BoxGeometry(0.068, 0.22, 0.066), OAK_UV);
+      reedPlinth.translate(LEAF_W - 0.046, BASE_Y + 0.11, -0.034);
       const reedCap = applyMetricCylinderUvs(
-        new THREE.CylinderGeometry(0.058, 0.028, 0.18, lowPoly ? 6 : 10),
+        new THREE.CylinderGeometry(0.038, 0.026, 0.18, lowPoly ? 6 : 10),
         OAK_UV
       );
-      reedCap.translate(ax, TOP_Y - 0.15, -0.054);
-      const reedAbacus = applyMetricBoxUvs(new THREE.BoxGeometry(0.150, 0.065, 0.078), OAK_UV);
-      reedAbacus.translate(ax, TOP_Y - 0.035, -0.039);
-      oakTrimParts.push(reed, reedPlinth, reedCap, reedAbacus);
+      reedCap.translate(rx, TOP_Y - 0.15, -0.048);
+      oakTrimParts.push(reed, reedPlinth, reedCap);
     }
 
     // 4. Three Hand-Forged Ornate Gothic Wrought-Iron Strap Hinges (`y = 0.78, 2.27, 4.18m`)
@@ -5557,11 +5554,52 @@ export function createGreatHallOakEntranceDoorGeometries(
       }
     }
 
-    const oakGeo = mergeStaticGeometries(oakParts);
+    // 6. Mirror all interior `-Z` oak relief, ornate forged-iron strap hinges, and brass sanctuary ring pulls
+    //    cleanly onto the exterior `+Z` face (`z = CORE_D ..`) so both sides look museum-grade from inside AND courtyard!
+    const mirrorReliefToExterior = (parts: THREE.BufferGeometry[]) => {
+      const count = parts.length;
+      for (let i = 0; i < count; i++) {
+        const ext = parts[i].clone();
+        ext.scale(1, 1, -1);
+        ext.translate(0, 0, CORE_D);
+        flipTriangleWinding(ext);
+        parts.push(ext);
+      }
+    };
+    mirrorReliefToExterior(oakParts);
+    mirrorReliefToExterior(oakTrimParts);
+    mirrorReliefToExterior(ironParts);
+    mirrorReliefToExterior(brassParts);
+
+    // 7. Exterior Carved Gothic Oak Weather-Seal Astragal on Left leaf (`+Z` face, `z = CORE_D..CORE_D+0.054`):
+    //    Overlaps the 1cm seam (`x = LEAF_W + 0.005 ± 0.064`) while swinging OUTWARD (`+Z`) with ZERO collision!
+    if (includeAstragal) {
+      const ax = LEAF_W + 0.005;
+      pushOakBox(ax - 0.064, ax + 0.064, BASE_Y, TOP_Y, CORE_D - 0.002, CORE_D + 0.052, oakTrimParts);
+      const reedH = LEAF_H - 0.44;
+      const reed = applyMetricCylinderUvs(
+        new THREE.CylinderGeometry(0.026, 0.028, reedH, lowPoly ? 6 : 10),
+        OAK_UV
+      );
+      reed.translate(ax, BASE_Y + 0.22 + reedH * 0.5, CORE_D + 0.054);
+      const reedPlinth = applyMetricBoxUvs(new THREE.BoxGeometry(0.145, 0.22, 0.072), OAK_UV);
+      reedPlinth.translate(ax, BASE_Y + 0.11, CORE_D + 0.036);
+      const reedCap = applyMetricCylinderUvs(
+        new THREE.CylinderGeometry(0.058, 0.028, 0.18, lowPoly ? 6 : 10),
+        OAK_UV
+      );
+      reedCap.translate(ax, TOP_Y - 0.15, CORE_D + 0.054);
+      const reedAbacus = applyMetricBoxUvs(new THREE.BoxGeometry(0.150, 0.065, 0.078), OAK_UV);
+      reedAbacus.translate(ax, TOP_Y - 0.035, CORE_D + 0.039);
+      oakTrimParts.push(reed, reedPlinth, reedCap, reedAbacus);
+    }
+
+    const allOakParts = [...oakCoreParts, ...oakParts];
+    const oakGeo = mergeStaticGeometries(allOakParts);
     const oakTrimGeo = mergeStaticGeometries(oakTrimParts);
     const ironGeo = mergeStaticGeometries(ironParts);
     const brassGeo = mergeStaticGeometries(brassParts);
-    for (const p of oakParts) p.dispose();
+    for (const p of allOakParts) p.dispose();
     for (const p of oakTrimParts) p.dispose();
     for (const p of ironParts) p.dispose();
     for (const p of brassParts) p.dispose();
@@ -5584,5 +5622,84 @@ export function createGreatHallOakEntranceDoorGeometries(
     rightHingePivot: { x: 1.96, y: 0, z: -0.17 },
     hingeHeightsY: HINGE_YS,
   };
+}
+
+/**
+ * Builds the carved South Entrance Westwork wall (`backWallGroup` local `z = -0.075 .. +0.525m`, world `z = 3.525 .. 4.125m`)
+ * with BOTH a true open walk-through cathedral doorway (`|x| <= 1.96m, y = 0..4.94m`) AND a true circular
+ * two-sided Rose Window cutout (`center = (0, 14.45m), r = 2.70m`), topped with the exact pitched nave roof gable!
+ */
+export function createCarvedBackEntranceWallGeometry(lowPoly = false): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  // Outer contour traces cleanly UP-and-OVER the open 3.92m × 4.94m doorway (zero degenerate bottom hole bridges!)
+  shape.moveTo(-8.40, 0);
+  shape.lineTo(-1.96, 0);
+  shape.lineTo(-1.96, 4.94);
+  shape.lineTo(1.96, 4.94);
+  shape.lineTo(1.96, 0);
+  shape.lineTo(8.40, 0);
+  shape.lineTo(8.40, 13.65);
+  shape.lineTo(7.62, 16.35);
+  shape.lineTo(0, 24.35);
+  shape.lineTo(-7.62, 16.35);
+  shape.lineTo(-8.40, 13.65);
+  shape.closePath();
+
+  // Real circular opening for the two-sided 5.44m Cathedral Rose Window (`y = 14.45m, r = 2.70m`)
+  const roseHole = new THREE.Path();
+  roseHole.absarc(0, 14.45, 2.70, 0, Math.PI * 2, true);
+  shape.holes.push(roseHole);
+
+  const wallGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.60,
+    bevelEnabled: false,
+    steps: 1,
+    curveSegments: lowPoly ? 20 : 40,
+  });
+  wallGeo.translate(0, 0, -0.075);
+  return applyCardinalBoxStoneUvs(wallGeo, STONE_TILES_PER_METER);
+}
+
+/**
+ * Builds the gabled North Far Apse end wall (`endWallGroup` local `z = -0.60 .. +0.02m`, world `z = -35.40 .. -34.78m`)
+ * matching the pitched nave roof profile 1-to-1 AND carving out all 3 exact Far Apse Stained-Glass Lancet windows
+ * so walking around to the North Apse Orchard reveals the real exterior stained-glass apse!
+ */
+export function createCarvedNorthApseWallGeometry(lowPoly = false): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(-8.40, 0);
+  shape.lineTo(8.40, 0);
+  shape.lineTo(8.40, 13.65);
+  shape.lineTo(7.62, 16.35);
+  shape.lineTo(0, 24.35);
+  shape.lineTo(-7.62, 16.35);
+  shape.lineTo(-8.40, 13.65);
+  shape.closePath();
+
+  const apseOpenings: readonly TriforiumOpeningSpec[] = [
+    { cx: -2.42, halfW: 0.72, baseY: 7.78, springY: 12.65, apexY: 14.46 },
+    { cx: 0.0, halfW: 0.90, baseY: 7.78, springY: 13.72, apexY: 16.00 },
+    { cx: 2.42, halfW: 0.72, baseY: 7.78, springY: 12.65, apexY: 14.46 },
+  ];
+  for (const op of apseOpenings) {
+    const hole = new THREE.Path();
+    const rise = op.apexY - op.springY;
+    hole.moveTo(op.cx - op.halfW, op.baseY);
+    hole.lineTo(op.cx + op.halfW, op.baseY);
+    hole.lineTo(op.cx + op.halfW, op.springY);
+    hole.quadraticCurveTo(op.cx + op.halfW * 0.80, op.springY + rise * 0.66, op.cx, op.apexY);
+    hole.quadraticCurveTo(op.cx - op.halfW * 0.80, op.springY + rise * 0.66, op.cx - op.halfW, op.springY);
+    hole.closePath();
+    shape.holes.push(hole);
+  }
+
+  const wallGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.62,
+    bevelEnabled: false,
+    steps: 1,
+    curveSegments: lowPoly ? 12 : 24,
+  });
+  wallGeo.translate(0, 0, -0.60);
+  return applyCardinalBoxStoneUvs(wallGeo, STONE_TILES_PER_METER);
 }
 

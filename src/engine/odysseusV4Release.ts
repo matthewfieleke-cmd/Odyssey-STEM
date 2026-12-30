@@ -6,11 +6,11 @@
 
 import { inspectGlbArrayBuffer, type GlbPreflightResult } from './glbPreviewUtils';
 
-export const ODYSSEUS_V5_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v5-rev3.glb';
-export const APPROVED_ODYSSEUS_V5_FILE_NAME = 'Odysseus-Explorer-v5-rev3.glb';
-export const APPROVED_ODYSSEUS_V5_BYTE_LENGTH = 17913464;
+export const ODYSSEUS_V5_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v5-rev4.glb';
+export const APPROVED_ODYSSEUS_V5_FILE_NAME = 'Odysseus-Explorer-v5-rev4.glb';
+export const APPROVED_ODYSSEUS_V5_BYTE_LENGTH = 19_326_408;
 export const APPROVED_ODYSSEUS_V5_SHA256 =
-  '75ea77e830289bab43e489d5be97a5170a613d100f49900337f6de5716392b54';
+  '734e68dbb55b94ab113800a365383f75f8715a6c59f1b5e384199875362273ed';
 
 export const ODYSSEUS_FIRE_TV_LITE_REL_PATH = 'assets/models/Odysseus-FireTV-Lite.glb';
 export const APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME = 'Odysseus-FireTV-Lite.glb';
@@ -41,6 +41,7 @@ export interface BundledGlbFetchMeta {
   contentType?: string | null;
   url?: string;
   fileName?: string;
+  allowDraco?: boolean;
 }
 
 export type BundledGlbPayloadValidation =
@@ -258,7 +259,7 @@ export function validateBundledGlbFetchPayload(
     }
   }
 
-  const preflight = inspectGlbArrayBuffer(buffer);
+  const preflight = inspectGlbArrayBuffer(buffer, { allowDraco: Boolean(meta?.allowDraco) });
   if (!preflight.ok) {
     return {
       ok: false,
@@ -276,8 +277,8 @@ export function validateBundledGlbFetchPayload(
 
 /**
  * Strictly verifies the served HTTP response payload for an approved Odysseus release binary
- * (`Odysseus-Explorer-v5-rev3.glb` or `Odysseus-Explorer-v4.glb`), checking HTTP status,
- * binary glTF structure, exact byte size, and exact SHA-256 checksum.
+ * (`Odysseus-Explorer-v5-rev4.glb`, `Odysseus-FireTV-Lite.glb`, or `Odysseus-Explorer-v4.glb`),
+ * checking HTTP status, binary glTF structure, exact byte size, and exact SHA-256 checksum.
  */
 export async function verifyServedOdysseusReleasePayload(
   buffer: ArrayBuffer | null | undefined,
@@ -291,6 +292,7 @@ export async function verifyServedOdysseusReleasePayload(
   const baseCheck = validateBundledGlbFetchPayload(buffer, {
     ...meta,
     fileName: expected.fileName,
+    allowDraco: meta?.allowDraco ?? expected.fileName === APPROVED_ODYSSEUS_V5_FILE_NAME,
   });
   if (!baseCheck.ok) {
     return {

@@ -158,15 +158,23 @@ export function isAllowedLocalGltfResourceUrl(url: string): boolean {
   return /^blob:/i.test(trimmed) || /^data:/i.test(trimmed);
 }
 
+export interface InspectGlbOptions {
+  /** Allow `KHR_draco_mesh_compression` when the caller configures a local `DRACOLoader` (e.g., `./draco/`). */
+  allowDraco?: boolean;
+}
+
 /**
  * Inspects a local `.glb` `ArrayBuffer` BEFORE passing it to `GLTFLoader.parseAsync`.
  * Strictly enforces:
  *   1. Valid glTF 2.0 binary container (`glTF` magic + JSON chunk).
  *   2. Zero external dependencies (`buffers[].uri` and `images[].uri` must be omitted or `data:` URIs).
- *   3. Clear error reporting for unsupported compression (`Draco`, `Meshopt`, `BasisU/KTX2`)
+ *   3. Clear error reporting for unsupported compression (`Draco` unless `options.allowDraco`, `Meshopt`, `BasisU/KTX2`)
  *      and unsupported `extensionsRequired`.
  */
-export function inspectGlbArrayBuffer(buffer: ArrayBuffer): GlbPreflightResult {
+export function inspectGlbArrayBuffer(
+  buffer: ArrayBuffer,
+  options?: InspectGlbOptions
+): GlbPreflightResult {
   if (!buffer || buffer.byteLength === 0) {
     return {
       ok: false,
@@ -285,6 +293,7 @@ export function inspectGlbArrayBuffer(buffer: ArrayBuffer): GlbPreflightResult {
   }
 
   // 2. Reject unsupported compression and unsupported required extensions
+  const allowDraco = Boolean(options?.allowDraco);
   const extensionsUsed = Array.isArray(gltfJson.extensionsUsed)
     ? gltfJson.extensionsUsed.filter((x): x is string => typeof x === 'string')
     : [];
@@ -294,7 +303,9 @@ export function inspectGlbArrayBuffer(buffer: ArrayBuffer): GlbPreflightResult {
 
   const allDeclaredExtensions = Array.from(new Set([...extensionsRequired, ...extensionsUsed]));
   const unsupportedCompressionFound = allDeclaredExtensions.filter(
-    (ext) => ext in UNSUPPORTED_COMPRESSION_EXTENSIONS
+    (ext) =>
+      ext in UNSUPPORTED_COMPRESSION_EXTENSIONS &&
+      !(allowDraco && ext === 'KHR_draco_mesh_compression')
   );
   if (unsupportedCompressionFound.length > 0) {
     return {
@@ -308,7 +319,9 @@ export function inspectGlbArrayBuffer(buffer: ArrayBuffer): GlbPreflightResult {
   }
 
   const unsupportedRequired = extensionsRequired.filter(
-    (ext) => !SUPPORTED_BUILTIN_EXTENSIONS.has(ext)
+    (ext) =>
+      !SUPPORTED_BUILTIN_EXTENSIONS.has(ext) &&
+      !(allowDraco && ext === 'KHR_draco_mesh_compression')
   );
   if (unsupportedRequired.length > 0) {
     return {

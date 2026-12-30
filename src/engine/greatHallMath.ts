@@ -9,6 +9,13 @@
 
 import type { SubjectId } from '../types/curriculum';
 import type { Point2D, RectBox, TernPose } from './birdFlightMath';
+import {
+  ENTRANCE_DOOR_OPEN_PASS_MIN_01,
+  clampCourtyardCameraXZ,
+  clampToGreatHallCourtyard,
+  getEntranceDoorPassBoundsX,
+  type EntranceDoorLeafSide,
+} from './greatHallCourtyardMath';
 
 export const WIZARD_TO_TERN_DURATION_MS = 3050;
 export const TERN_TO_WIZARD_DURATION_MS = 1950;
@@ -41,7 +48,7 @@ export const HALL_GALLERY_MIN_Z = -33.0; // Far apse overlook end of 2nd-level s
 export const HALL_MEZZANINE_MIN_Z = 1.56; // >= 0.66m clear of front balustrade rail (`z = 0.90m`)
 export const HALL_MEZZANINE_MAX_Z = 2.62; // >= 0.88m clear of rear Rose Window wall (`3.50m`) & >= 0.72m clear of blind-arch capitals so right-hand SunStaff never clips!
 
-export type GreatHallFloorLevel = 'main' | 'stairs-lower' | 'stairs-upper' | 'gallery';
+export type GreatHallFloorLevel = 'main' | 'stairs-lower' | 'stairs-upper' | 'gallery' | 'courtyard';
 
 /**
  * Canonical 14 Compact Sculpted Clustered Gothic Nave Pier positions shared 1-to-1 with `greatHallWebglStage.ts`:
@@ -1003,11 +1010,62 @@ export function clampToGreatHallWalkable(
   rawX: number,
   rawZ: number,
   prevLevel: GreatHallFloorLevel = 'main',
-  prevStairSide: -1 | 0 | 1 = 0
+  prevStairSide: -1 | 0 | 1 = 0,
+  doorOpen01 = 0,
+  activeLeaf: EntranceDoorLeafSide = 'left'
 ): GreatHallWalkableClampResult {
   const flightRun = HALL_STAIR_FLIGHT_END_Z - HALL_STAIR_FLIGHT_START_Z; // 6.30m
 
+  if (prevLevel === 'courtyard') {
+    const out = clampToGreatHallCourtyard(rawX, rawZ, doorOpen01, activeLeaf);
+    if (out.enteredInteriorHall) {
+      return {
+        x: out.x,
+        y: 0,
+        z: out.z,
+        floorLevel: 'main',
+        stairSide: 0,
+        insidePortalArchway: null,
+      };
+    }
+    return {
+      x: out.x,
+      y: 0,
+      z: out.z,
+      floorLevel: 'courtyard',
+      stairSide: 0,
+      insidePortalArchway: null,
+    };
+  }
+
   if (prevLevel === 'main') {
+    // Allow seamless pass-through across the active open cathedral doorway leaf into the courtyard!
+    const passBounds = getEntranceDoorPassBoundsX(activeLeaf);
+    if (doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01 && rawZ > HALL_MAX_Z - 0.08) {
+      if (rawZ < 2.85 && Math.abs(rawX) <= 1.52) {
+        return {
+          x: rawX,
+          y: 0,
+          z: rawZ,
+          floorLevel: 'main',
+          stairSide: 0,
+          insidePortalArchway: null,
+        };
+      }
+      if (rawX >= passBounds.minX - 0.45 && rawX <= passBounds.maxX + 0.45) {
+        const passX = clampHall(rawX, passBounds.minX, passBounds.maxX);
+        const out = clampToGreatHallCourtyard(passX, rawZ, doorOpen01, activeLeaf);
+        return {
+          x: out.x,
+          y: 0,
+          z: out.z,
+          floorLevel: 'courtyard',
+          stairSide: 0,
+          insidePortalArchway: null,
+        };
+      }
+    }
+
     const main = clampToGreatHallFloor(rawX, rawZ, true);
     if (main.enteredStairSide !== 0) {
       return {
@@ -1216,6 +1274,10 @@ export interface GreatHallNavigationState {
   camFollowDistSmoothed?: number;
   /** Elapsed seconds since the player's last manual camera look input (gates gentle stairwell follow-yaw assist). */
   manualLookIdleSec?: number;
+  /** Live opening progress `[0..1]` of the active hinged Great Hall oak entrance door (`>= 0.72` allows courtyard pass-through). */
+  entranceDoorOpen01?: number;
+  /** Which cathedral oak door leaf is actively swung open (`'left'` for inside Push, `'right'` for outside Pull). */
+  entranceDoorLeaf?: EntranceDoorLeafSide;
 }
 
 export interface GreatHallCameraPose {
@@ -1526,7 +1588,9 @@ export function applyGreatHallScrollThrust(
     rawTargetX,
     rawTargetZ,
     state.floorLevel ?? 'main',
-    state.stairSide ?? 0
+    state.stairSide ?? 0,
+    state.entranceDoorOpen01 ?? 0,
+    state.entranceDoorLeaf ?? 'left'
   );
 
   const leadDx = clamped.x - state.wizardX;
@@ -1613,7 +1677,9 @@ export function applyGreatHallStickMove(
     rawX,
     rawZ,
     state.floorLevel ?? 'main',
-    state.stairSide ?? 0
+    state.stairSide ?? 0,
+    state.entranceDoorOpen01 ?? 0,
+    state.entranceDoorLeaf ?? 'left'
   );
   state.targetWizardX = clamped.x;
   state.targetWizardZ = clamped.z;
@@ -1984,7 +2050,9 @@ export function stepGreatHallState(
           state.wizardX - Math.sin(state.gazeYaw) * sign * liveDist,
           state.wizardZ - Math.cos(state.gazeYaw) * sign * liveDist,
           state.floorLevel ?? 'main',
-          state.stairSide ?? 0
+          state.stairSide ?? 0,
+          state.entranceDoorOpen01 ?? 0,
+          state.entranceDoorLeaf ?? 'left'
         );
         state.targetWizardX = projClamped.x;
         state.targetWizardZ = projClamped.z;
@@ -2024,7 +2092,9 @@ export function stepGreatHallState(
         stepRes.nextX,
         stepRes.nextZ,
         state.floorLevel ?? 'main',
-        state.stairSide ?? 0
+        state.stairSide ?? 0,
+        state.entranceDoorOpen01 ?? 0,
+        state.entranceDoorLeaf ?? 'left'
       );
       state.wizardX = clampedFloor.x;
       state.wizardY = clampedFloor.y;
@@ -2126,7 +2196,9 @@ export function stepGreatHallState(
         state.wizardX,
         state.wizardZ,
         state.floorLevel ?? 'main',
-        state.stairSide ?? 0
+        state.stairSide ?? 0,
+        state.entranceDoorOpen01 ?? 0,
+        state.entranceDoorLeaf ?? 'left'
       );
       state.wizardX = clampedFloor.x;
       state.wizardY = clampedFloor.y;
@@ -2201,7 +2273,9 @@ export function stepGreatHallState(
 
   // 5. Gentle AAA Stairwell Follow-Yaw Assist + Floor/Soffit-Safe Spring-Arm Spherical Camera
   const level = state.floorLevel ?? 'main';
-  const onUpperOrStairs = level !== 'main';
+  const onUpperOrStairs =
+    level === 'stairs-lower' || level === 'stairs-upper' || level === 'gallery';
+  const onCourtyard = level === 'courtyard';
   const onStairFlights = level === 'stairs-lower' || level === 'stairs-upper';
 
   // Track time since last manual look input so gentle stairwell follow-camera never fights the player
@@ -2239,9 +2313,13 @@ export function stepGreatHallState(
       : isPortrait
         ? 2.95
         : 3.45
-    : isPortrait
-      ? 4.85
-      : 6.25;
+    : onCourtyard
+      ? isPortrait
+        ? 5.25
+        : 6.85
+      : isPortrait
+        ? 4.85
+        : 6.25;
 
   // Exponentially damp camera follow distance so entering/leaving stairways NEVER snaps the zoom!
   if (state.camFollowDistSmoothed === undefined || dt <= 1e-5) {
@@ -2256,9 +2334,31 @@ export function stepGreatHallState(
     : Math.abs(Math.sin(state.stridePhaseRad)) * (0.022 + state.sprintBlend01 * 0.014) * strideAmplitude01;
 
   const maxCamAbsX = state.crossingSubjectId ? 6.45 : 5.72;
+  const doorOpen01 = state.entranceDoorOpen01 ?? 0;
+  const activeDoorLeaf = state.entranceDoorLeaf ?? 'left';
   let sphericalCam: Omit<GreatHallCameraPose, 'fovDeg'>;
 
-  if (!onUpperOrStairs) {
+  if (onCourtyard) {
+    sphericalCam = computeTotkSphericalCamera({
+      anchorX: state.wizardX,
+      anchorY: state.wizardY ?? 0,
+      anchorZ: state.wizardZ,
+      yawRad: state.gazeYaw,
+      pitchRad: state.gazePitch,
+      baseFollowDist,
+      baseCamHeight,
+      walkCamBob,
+      parallaxX: state.parallaxX,
+      parallaxY: state.parallaxY,
+      clampCamXZ: (cx, cz) => clampCourtyardCameraXZ(cx, cz, doorOpen01, activeDoorLeaf),
+    });
+  } else if (!onUpperOrStairs) {
+    const passBounds = getEntranceDoorPassBoundsX(activeDoorLeaf);
+    const passingOpenDoor =
+      doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01 &&
+      state.wizardZ > 1.85 &&
+      state.wizardX >= passBounds.minX - 0.5 &&
+      state.wizardX <= passBounds.maxX + 0.5;
     sphericalCam = computeTotkSphericalCamera({
       anchorX: state.wizardX,
       anchorY: state.wizardY ?? 0,
@@ -2272,8 +2372,8 @@ export function stepGreatHallState(
       parallaxY: state.parallaxY,
       clampCamXZ: (cx, cz) => ({
         x: clampHall(cx, -maxCamAbsX, maxCamAbsX),
-        // Keep camera strictly inside the rear English-oak entrance wall (`backWallGroup` at z=+3.60)
-        z: clampHall(cz, HALL_MIN_Z - 1.5, 2.35),
+        // Keep camera strictly inside the rear English-oak entrance wall (`backWallGroup` at z=+3.60) unless passing through open door!
+        z: clampHall(cz, HALL_MIN_Z - 1.5, passingOpenDoor ? 5.25 : 2.35),
       }),
     });
   } else {

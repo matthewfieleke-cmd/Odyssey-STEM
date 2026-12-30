@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronUp,
+  DoorOpen,
   Play,
   SkipForward,
 } from 'lucide-react';
@@ -19,7 +20,10 @@ import {
 } from '../engine/greatHallMath';
 import {
   GreatHallSoundscapeController,
+  playEntranceDoorSound,
   playTernToWizardAudioSequence,
+  setCourtyardAmbienceLevel,
+  stopCourtyardAmbience,
 } from '../engine/greatHallAudio';
 import { clearBackgroundPausedMarker } from '../engine/mediaLifecycle';
 import {
@@ -213,6 +217,17 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   );
   const returnVideoStageRef = useRef<ReturnCinemaStage>(returnVideoStage);
   returnVideoStageRef.current = returnVideoStage;
+
+  const [entranceDoorUi, setEntranceDoorUi] = useState<{
+    near: boolean;
+    side: 'inside' | 'outside';
+    open: boolean;
+    busy: boolean;
+  }>({ near: false, side: 'inside', open: false, busy: false });
+  const entranceDoorUiRef = useRef(entranceDoorUi);
+  entranceDoorUiRef.current = entranceDoorUi;
+  const [inCourtyard, setInCourtyard] = useState(false);
+  const inCourtyardRef = useRef(false);
   const returnWalkStartedRef = useRef(false);
   const returnDissolveStartedRef = useRef(false);
   const returnSkipHoverPinnedRef = useRef(false);
@@ -928,6 +943,45 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         rootRef.current.dataset.avatarV4 = tel.isV4Active ? 'true' : 'false';
         rootRef.current.dataset.live3dReturn = tel.live3DReturnActive ? 'true' : 'false';
         rootRef.current.dataset.returnAutowalk = tel.returnAutoWalkActive ? 'true' : 'false';
+        rootRef.current.dataset.floorLevel = tel.floorLevel ?? 'main';
+        rootRef.current.dataset.doorOpen = tel.entranceDoor?.open ? 'true' : 'false';
+        rootRef.current.dataset.doorOpen01 = (tel.entranceDoor?.open01 ?? 0).toFixed(2);
+        rootRef.current.dataset.doorNear = tel.entranceDoor?.near ? 'true' : 'false';
+        rootRef.current.dataset.doorBusy = tel.entranceDoor?.busy ? 'true' : 'false';
+        rootRef.current.dataset.seatedBench = tel.seatedBenchId ?? '';
+        rootRef.current.dataset.nearestBench = tel.nearestBenchId ?? '';
+        rootRef.current.dataset.wildlifeLoaded = tel.wildlifeLoaded ? 'true' : 'false';
+        rootRef.current.dataset.wildlifeCount = String(tel.wildlifeCount ?? 0);
+      }
+      setCourtyardAmbienceLevel(
+        tel.outdoorBlend01 ?? 0,
+        tel.distToFountainM ?? 99,
+        soundMutedRef.current
+      );
+      const nextCourtyard = tel.floorLevel === 'courtyard';
+      if (nextCourtyard !== inCourtyardRef.current) {
+        inCourtyardRef.current = nextCourtyard;
+        setInCourtyard(nextCourtyard);
+      }
+      if (tel.entranceDoor) {
+        const prev = entranceDoorUiRef.current;
+        if (
+          prev.near !== tel.entranceDoor.near ||
+          prev.side !== tel.entranceDoor.side ||
+          prev.open !== tel.entranceDoor.open ||
+          prev.busy !== tel.entranceDoor.busy
+        ) {
+          const next = {
+            near: tel.entranceDoor.near,
+            side: tel.entranceDoor.side,
+            open: tel.entranceDoor.open,
+            busy: tel.entranceDoor.busy,
+          };
+          entranceDoorUiRef.current = next;
+          setEntranceDoorUi(next);
+        }
+      }
+      if (rootRef.current) {
         if (import.meta.env.DEV && devHallGlbTestActiveRef.current) {
           rootRef.current.dataset.hallGlbVisual = tel.devGlb?.activeVisual ?? 'original';
           rootRef.current.dataset.hallGlbFallback = tel.devGlb?.fallbackReason ?? 'none';
@@ -1153,11 +1207,19 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       cancelled = true;
       if (mountRaf1) window.cancelAnimationFrame(mountRaf1);
       if (mountRaf2) window.cancelAnimationFrame(mountRaf2);
+      stopCourtyardAmbience();
       stageHandleRef.current = null;
       mountedHandle?.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stageRemountKey, deferWebglForIntro]);
+
+  const handleToggleEntranceDoor = useCallback(() => {
+    if (avatarCoverVisibleRef.current || !stageHandleRef.current) return;
+    unlockHallSoundscape();
+    const nextOpen = stageHandleRef.current.toggleEntranceDoor();
+    playEntranceDoorSound(nextOpen, soundMutedRef.current);
+  }, [unlockHallSoundscape]);
 
   const handleEnterSubject = useCallback(
     (subjectId: SubjectId) => {
@@ -1563,10 +1625,17 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       if (e.key === 'h' || e.key === 'H') {
         wakeHud();
         setDockCollapsed((prev) => !prev);
+      } else if ((e.key === 'e' || e.key === 'E') && entranceDoorUiRef.current.near) {
+        e.preventDefault();
+        wakeHud();
+        handleToggleEntranceDoor();
       } else if (isTvSelectKey(e.key)) {
         wakeHud();
         if (!(document.activeElement instanceof HTMLButtonElement)) {
-          if (aimedSubjectIdRef.current) {
+          if (entranceDoorUiRef.current.near && !aimedSubjectIdRef.current) {
+            e.preventDefault();
+            handleToggleEntranceDoor();
+          } else if (aimedSubjectIdRef.current) {
             e.preventDefault();
             handleEnterSubject(aimedSubjectIdRef.current);
           } else if (getFireTvProfile().isFireTv) {
@@ -1618,6 +1687,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     handleBeginOdyssey,
     handleEnterSubject,
     handleScrollThrust,
+    handleToggleEntranceDoor,
     revealReturnSkipTemporarily,
     revealSkipControlTemporarily,
     unlockHallSoundscape,
@@ -2122,7 +2192,11 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-xs text-[#FBF6EA]">
                     <span className="truncate font-display text-[12.5px] font-bold sm:text-[13.5px]">
-                      {focusedStats.name}
+                      {entranceDoorUi.near
+                        ? 'Cathedral Oak Entrance'
+                        : inCourtyard
+                          ? 'Abbey Courtyard & Gardens'
+                          : focusedStats.name}
                     </span>
                     {!isMobileLandscape && (
                       <>
@@ -2130,7 +2204,13 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                           ·
                         </span>
                         <span className="hidden truncate text-[#E2C792] sm:inline">
-                          {focusedStats.spec.chamberTitle}
+                          {entranceDoorUi.near
+                            ? entranceDoorUi.open
+                              ? 'Walk Through Into the Sunlit Courtyard or Great Hall'
+                              : 'Walled Late-Afternoon Gardens & Fountain Beyond'
+                            : inCourtyard
+                              ? 'Late-Afternoon Fountain, Gardens & 360° Cathedral Walk'
+                              : focusedStats.spec.chamberTitle}
                         </span>
                       </>
                     )}
@@ -2138,26 +2218,62 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                   {!isMobileLandscape ? (
                     <>
                       <p className="hidden truncate text-[11px] text-[#B8AFA0] sm:block">
-                        {readyForScrollEntry
-                          ? `Near ${focusedStats.name} — walk straight through the archway or press Enter / A to step inside`
-                          : 'Move cursor or Right Stick for 360° look · Scroll or Left Stick to walk right up to any archway'}
+                        {entranceDoorUi.near
+                          ? entranceDoorUi.open
+                            ? 'Door open — walk straight through the threshold or press E to close'
+                            : 'Click Open Doors or press E to swing open the cathedral oak door'
+                          : inCourtyard
+                            ? 'Explore the stone fountain, botanical parterres, garden benches, and walk 360° around the Great Hall'
+                            : readyForScrollEntry
+                              ? `Near ${focusedStats.name} — walk straight through the archway or press Enter / A to step inside`
+                              : 'Move cursor or Right Stick for 360° look · Scroll or Left Stick to walk right up to any archway'}
                       </p>
                       <p className="truncate text-[10.5px] text-[#B8AFA0] sm:hidden">
-                        {readyForScrollEntry
-                          ? 'Step through or tap Enter'
-                          : 'Scroll · Drag 360°'}
+                        {entranceDoorUi.near
+                          ? entranceDoorUi.open
+                            ? 'Step through doorway'
+                            : 'Tap Open Doors'
+                          : inCourtyard
+                            ? 'Courtyard · 360° Walk'
+                            : readyForScrollEntry
+                              ? 'Step through or tap Enter'
+                              : 'Scroll · Drag 360°'}
                       </p>
                     </>
                   ) : (
                     <p className="truncate text-[10.5px] text-[#B8AFA0]">
-                      {readyForScrollEntry
-                        ? 'Walk through or tap Enter'
-                        : 'Left stick walk · Drag right 360°'}
+                      {entranceDoorUi.near
+                        ? entranceDoorUi.open
+                          ? 'Walk through doorway'
+                          : 'Tap Open Doors'
+                        : inCourtyard
+                          ? 'Explore courtyard & 360° cathedral walk'
+                          : readyForScrollEntry
+                            ? 'Walk through or tap Enter'
+                            : 'Left stick walk · Drag right 360°'}
                     </p>
                   )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                  {entranceDoorUi.near && (
+                    <button
+                      type="button"
+                      data-testid="hall-toggle-entrance-door"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onClick={handleToggleEntranceDoor}
+                      aria-label={entranceDoorUi.open ? 'Close Cathedral Doors' : 'Open Cathedral Doors'}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#F3C979]/55 bg-[#7B521D] px-3 text-xs font-semibold whitespace-nowrap text-[#FFF8E8] shadow-[inset_0_1px_0_rgba(255,235,190,0.3)] transition-colors hover:bg-[#936324] active:scale-95 ${
+                        isMobileLandscape ? 'min-h-[36px]' : 'min-h-[38px] sm:min-h-[40px] sm:px-3.5'
+                      }`}
+                    >
+                      <DoorOpen className="h-3.5 w-3.5 shrink-0 text-[#F9DF9F]" aria-hidden="true" />
+                      <span>{entranceDoorUi.open ? 'Close Doors' : 'Open Doors'}</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     data-testid="hall-replay-intro"
@@ -2175,26 +2291,28 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                     <span className={isMobileLandscape ? 'inline' : 'sm:hidden'}>Film</span>
                   </button>
 
-                  <button
-                    type="button"
-                    data-testid="hall-enter-focused-chamber"
-                    onPointerDown={() => {
-                      pendingEnterSubjectRef.current = focusedStats.subjectId;
-                    }}
-                    onClick={() => {
-                      const targetId = pendingEnterSubjectRef.current ?? focusedStats.subjectId;
-                      pendingEnterSubjectRef.current = null;
-                      if (getArchwayBySubjectId(targetId)) {
-                        handleEnterSubject(targetId);
-                      }
-                    }}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#1A5653] px-3 text-xs font-semibold whitespace-nowrap text-[#FBF6EA] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors hover:bg-[#226B67] active:scale-95 ${
-                      isMobileLandscape ? 'min-h-[36px]' : 'min-h-[38px] sm:min-h-[40px] sm:px-3.5'
-                    }`}
-                  >
-                    <span>Enter {focusedStats.shortName}</span>
-                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#F3C979]" aria-hidden="true" />
-                  </button>
+                  {!inCourtyard && (
+                    <button
+                      type="button"
+                      data-testid="hall-enter-focused-chamber"
+                      onPointerDown={() => {
+                        pendingEnterSubjectRef.current = focusedStats.subjectId;
+                      }}
+                      onClick={() => {
+                        const targetId = pendingEnterSubjectRef.current ?? focusedStats.subjectId;
+                        pendingEnterSubjectRef.current = null;
+                        if (getArchwayBySubjectId(targetId)) {
+                          handleEnterSubject(targetId);
+                        }
+                      }}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#1A5653] px-3 text-xs font-semibold whitespace-nowrap text-[#FBF6EA] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-colors hover:bg-[#226B67] active:scale-95 ${
+                        isMobileLandscape ? 'min-h-[36px]' : 'min-h-[38px] sm:min-h-[40px] sm:px-3.5'
+                      }`}
+                    >
+                      <span>Enter {focusedStats.shortName}</span>
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#F3C979]" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               </div>
             )}

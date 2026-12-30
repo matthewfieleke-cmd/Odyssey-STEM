@@ -33,6 +33,7 @@
  */
 
 import * as THREE from 'three';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import {
@@ -91,6 +92,8 @@ import {
   bindExplorerView,
   createExplorer as createExplorerV4,
   hideLegacy,
+  type CourtyardAction,
+  type CourtyardActionDrive,
   type ExplorerV4Player,
   type ExplorerV4Sample,
   type ExplorerViewBinding,
@@ -242,6 +245,8 @@ export interface HallGlbSimulationTickInput {
   effectClockSec?: number;
   /** Whether avatar/bird should be on stage (`false` during lesson/hidden states). */
   onStage?: boolean;
+  /** Full-body authored courtyard override (`OpenDoorPush`/`OpenDoorPull` or bench `SitDown`/`SitIdle`/`StandUp`). */
+  courtyardAction?: CourtyardActionDrive | null;
 }
 
 export interface HallGlbSimulationTickResult {
@@ -1729,6 +1734,22 @@ export class GreatHallGlbCharacterRuntime {
     return this.activeInstance.player.isStaffGroundedLocked();
   }
 
+  /**
+   * True when the active avatar carries the authored v5-rev4 courtyard clip
+   * (`OpenDoorPush`, `OpenDoorPull`, `SitDown`, `SitIdle`, or `StandUp`).
+   */
+  public hasCourtyardAction(clip: CourtyardAction): boolean {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind !== 'explorer-v4' ||
+      !this.snapshot.userEnabled
+    ) {
+      return false;
+    }
+    return this.activeInstance.player.availableCourtyardActions.includes(clip);
+  }
+
   public setEnabled(enabled: boolean): void {
     if (this.disposed) return;
     const next = Boolean(enabled);
@@ -2300,8 +2321,8 @@ export class GreatHallGlbCharacterRuntime {
       this.onRequestRender();
     }
 
-    // Strict local-only preflight (rejects external buffers/textures, plain .gltf, Draco/Meshopt/BasisU)
-    const preflight = inspectGlbArrayBuffer(sourceBuffer);
+    // Strict local-only preflight (rejects external buffers/textures, plain .gltf, Meshopt/BasisU; allows local Draco)
+    const preflight = inspectGlbArrayBuffer(sourceBuffer, { allowDraco: true });
     if (!preflight.ok) {
       this.reportFailurePreservingLastGood(
         fileName,
@@ -2329,6 +2350,10 @@ export class GreatHallGlbCharacterRuntime {
     // Always parse from a fresh slice so the in-memory session buffer stays immutable
     const parseBuffer = sourceBuffer.slice(0);
     const loader = new GLTFLoader(manager);
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('./draco/');
+    dracoLoader.setWorkerLimit(1);
+    loader.setDRACOLoader(dracoLoader);
     let gltf: GLTF;
     try {
       gltf = await loader.parseAsync(parseBuffer, '');
@@ -2346,6 +2371,8 @@ export class GreatHallGlbCharacterRuntime {
         blockedUrls
       );
       return this.getSnapshot();
+    } finally {
+      dracoLoader.dispose();
     }
 
     // Late/superseded async load guard (React Strict Mode, rapid replacement, Restore, or unmount)
@@ -2580,6 +2607,7 @@ export class GreatHallGlbCharacterRuntime {
       transfigureSpread01,
       testOnce,
       cancelReviewAction: !onStage || odie01 > 0.01,
+      courtyardAction: input.courtyardAction ?? null,
     });
 
     if (sample) {
@@ -2948,7 +2976,7 @@ export class GreatHallGlbCharacterRuntime {
 }
 
 export interface BundledOdysseusReleaseReport {
-  activeRelease: 'v5-rev3' | 'fire-tv-lite' | 'v4-fallback' | null;
+  activeRelease: 'v5-rev4' | 'fire-tv-lite' | 'v4-fallback' | null;
   requestedV5Path: string | null;
   activeUrl: string | null;
   activeFileName: string | null;
@@ -2983,6 +3011,10 @@ export async function parseBundledExplorerTemplateFromBuffer(
   });
 
   const loader = new GLTFLoader(manager);
+  const dracoLoader = new DRACOLoader();
+  dracoLoader.setDecoderPath('./draco/');
+  dracoLoader.setWorkerLimit(1);
+  loader.setDRACOLoader(dracoLoader);
   let gltf: GLTF;
   try {
     gltf = await withTimeout(
@@ -2997,6 +3029,8 @@ export async function parseBundledExplorerTemplateFromBuffer(
     };
     wrapped.details = blockedUrls;
     throw wrapped;
+  } finally {
+    dracoLoader.dispose();
   }
 
   if (fileName === APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME) {
@@ -3295,7 +3329,7 @@ export async function loadBundledOdysseusWithFallback<TTemplate>(params: {
       return {
         template,
         report: {
-          activeRelease: 'v5-rev3',
+          activeRelease: 'v5-rev4',
           requestedV5Path: v5Url,
           activeUrl: v5Url,
           activeFileName: APPROVED_ODYSSEUS_V5_FILE_NAME,

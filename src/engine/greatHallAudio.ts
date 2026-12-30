@@ -853,3 +853,161 @@ export function playTernToWizardAudioSequence(muted: boolean): () => void {
     }, 110);
   };
 }
+
+/**
+ * Plays a realistic heavy antique-brass sanctuary ring latch click + seasoned cathedral oak
+ * hinge swing sound when Odysseus opens or closes the Great Hall entrance door.
+ */
+export function playEntranceDoorSound(opening: boolean, muted: boolean): void {
+  if (muted) return;
+  const ctx = getCtx(true);
+  if (!ctx || ctx.state !== 'running') return;
+  const now = ctx.currentTime;
+
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.34, now);
+  master.connect(ctx.destination);
+
+  const reverbSend = ctx.createGain();
+  reverbSend.gain.setValueAtTime(0.24, now);
+  const conv = getCathedralConvolver(ctx);
+  if (conv) {
+    master.connect(reverbSend);
+    reverbSend.connect(conv);
+  }
+
+  // 1. Forged brass latch clack (`t = 0.00s` on opening, or `t = 1.15s` latch catch on closing)
+  const latchT = opening ? now + 0.02 : now + 1.05;
+  const latchOsc = ctx.createOscillator();
+  latchOsc.type = 'triangle';
+  latchOsc.frequency.setValueAtTime(opening ? 760 : 520, latchT);
+  latchOsc.frequency.exponentialRampToValueAtTime(opening ? 210 : 120, latchT + 0.09);
+  const latchEnv = ctx.createGain();
+  latchEnv.gain.setValueAtTime(0.0001, latchT);
+  latchEnv.gain.linearRampToValueAtTime(0.18, latchT + 0.006);
+  latchEnv.gain.exponentialRampToValueAtTime(0.0001, latchT + 0.12);
+  latchOsc.connect(latchEnv);
+  latchEnv.connect(master);
+  latchOsc.start(latchT);
+  latchOsc.stop(latchT + 0.14);
+
+  // 2. Deep seasoned oak door groan & wrought-iron pintle creak
+  const noise = getPinkNoise(ctx);
+  if (noise) {
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    src.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 6.5;
+    bp.frequency.setValueAtTime(opening ? 195 : 275, now + 0.10);
+    bp.frequency.exponentialRampToValueAtTime(opening ? 320 : 155, now + 1.12);
+    const creakEnv = ctx.createGain();
+    creakEnv.gain.setValueAtTime(0.0001, now + 0.08);
+    creakEnv.gain.linearRampToValueAtTime(0.14, now + 0.34);
+    creakEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.24);
+    src.connect(bp);
+    bp.connect(creakEnv);
+    creakEnv.connect(master);
+    src.start(now + 0.08);
+    src.stop(now + 1.28);
+  }
+
+  // 3. Soft heavy oak resonance thump
+  const thudT = opening ? now + 0.08 : now + 1.08;
+  const thud = ctx.createOscillator();
+  thud.type = 'sine';
+  thud.frequency.setValueAtTime(opening ? 88 : 96, thudT);
+  thud.frequency.exponentialRampToValueAtTime(38, thudT + 0.24);
+  const thudEnv = ctx.createGain();
+  thudEnv.gain.setValueAtTime(0.0001, thudT);
+  thudEnv.gain.linearRampToValueAtTime(opening ? 0.16 : 0.28, thudT + 0.015);
+  thudEnv.gain.exponentialRampToValueAtTime(0.0001, thudT + 0.28);
+  thud.connect(thudEnv);
+  thudEnv.connect(master);
+  thud.start(thudT);
+  thud.stop(thudT + 0.30);
+}
+
+let courtyardAmbienceNodes: {
+  source: AudioBufferSourceNode;
+  fountainGain: GainNode;
+  breezeGain: GainNode;
+  masterGain: GainNode;
+} | null = null;
+
+/**
+ * Smoothly modulates subtle stereo outdoor courtyard ambience (stone fountain water trickle
+ * scaled by proximity to `(0, 20m)` + gentle late-afternoon garden breeze) as Odysseus walks outside.
+ */
+export function setCourtyardAmbienceLevel(
+  outdoorBlend01: number,
+  distToFountainM: number,
+  muted: boolean
+): void {
+  const clampedOut = muted ? 0 : Math.max(0, Math.min(1, outdoorBlend01));
+  if (clampedOut <= 0.01) {
+    if (courtyardAmbienceNodes && hallAudioCtx) {
+      const now = hallAudioCtx.currentTime;
+      courtyardAmbienceNodes.masterGain.gain.setTargetAtTime(0.0001, now, 0.22);
+    }
+    return;
+  }
+
+  const ctx = getCtx(false);
+  if (!ctx || ctx.state !== 'running') return;
+
+  if (!courtyardAmbienceNodes) {
+    const noise = getPinkNoise(ctx);
+    if (!noise) return;
+    const source = ctx.createBufferSource();
+    source.buffer = noise;
+    source.loop = true;
+
+    const fountainFilter = ctx.createBiquadFilter();
+    fountainFilter.type = 'bandpass';
+    fountainFilter.frequency.value = 1350;
+    fountainFilter.Q.value = 0.85;
+    const fountainGain = ctx.createGain();
+    fountainGain.gain.value = 0.0001;
+
+    const breezeFilter = ctx.createBiquadFilter();
+    breezeFilter.type = 'lowpass';
+    breezeFilter.frequency.value = 420;
+    const breezeGain = ctx.createGain();
+    breezeGain.gain.value = 0.0001;
+
+    const masterGain = ctx.createGain();
+    masterGain.gain.value = 0.0001;
+
+    source.connect(fountainFilter);
+    fountainFilter.connect(fountainGain);
+    fountainGain.connect(masterGain);
+
+    source.connect(breezeFilter);
+    breezeFilter.connect(breezeGain);
+    breezeGain.connect(masterGain);
+
+    masterGain.connect(ctx.destination);
+    source.start();
+    courtyardAmbienceNodes = { source, fountainGain, breezeGain, masterGain };
+  }
+
+  const now = ctx.currentTime;
+  const fountainProx = Math.max(0.08, Math.min(1, 1 - Math.max(0, distToFountainM - 4.5) / 26));
+  courtyardAmbienceNodes.fountainGain.gain.setTargetAtTime(0.042 * fountainProx, now, 0.18);
+  courtyardAmbienceNodes.breezeGain.gain.setTargetAtTime(0.022, now, 0.24);
+  courtyardAmbienceNodes.masterGain.gain.setTargetAtTime(clampedOut, now, 0.22);
+}
+
+export function stopCourtyardAmbience(): void {
+  if (!courtyardAmbienceNodes) return;
+  try {
+    courtyardAmbienceNodes.source.stop();
+    courtyardAmbienceNodes.masterGain.disconnect();
+  } catch {
+    // Ignore
+  }
+  courtyardAmbienceNodes = null;
+}
+

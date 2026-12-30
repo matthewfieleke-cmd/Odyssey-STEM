@@ -74,8 +74,14 @@ export const KNOWN_HALL_WALK_PROFILES: Readonly<Record<string, KnownWalkModelPro
     expectedWalkDurationSec: 1.4,
     defaultMeasuredPace: false,
   },
-  'odysseus-explorer-v5-rev3.glb': {
+  'odysseus-explorer-v5-rev4.glb': {
     fileName: HALL_EXPLORER_V5_FILENAME,
+    walkCycleMeters: 1.4,
+    expectedWalkDurationSec: 1.4,
+    defaultMeasuredPace: false,
+  },
+  'odysseus-explorer-v5-rev3.glb': {
+    fileName: 'Odysseus-Explorer-v5-rev3.glb',
     walkCycleMeters: 1.4,
     expectedWalkDurationSec: 1.4,
     defaultMeasuredPace: false,
@@ -673,27 +679,29 @@ export function evaluateHallWalkGlbContract(
   if (bounds.isEmpty || measuredHeightM <= 1e-4) {
     blockingError = 'Loaded GLB has no renderable mesh bounds.';
   } else if (isExplorerV5) {
-    const missingClips = ODYSSEUS_EXPLORER_V5_ALL_CLIPS.filter((name) => !clipNameSet.has(name));
+    const isExplicitLegacyRev3 = (options?.fileName ?? '').trim().toLowerCase().includes('v5-rev3');
+    const expectedV5Clips: readonly string[] = isExplicitLegacyRev3
+      ? ODYSSEUS_EXPLORER_V5_ALL_CLIPS.slice(0, 11)
+      : ODYSSEUS_EXPLORER_V5_ALL_CLIPS;
+    const v5Label = isExplicitLegacyRev3 ? 'v5-rev3' : 'v5-rev4';
+    const missingClips = expectedV5Clips.filter((name) => !clipNameSet.has(name));
     const unexpectedClips = animations
       .map((a) => a.name)
-      .filter((name) => !(ODYSSEUS_EXPLORER_V5_ALL_CLIPS as readonly string[]).includes(name));
+      .filter((name) => !expectedV5Clips.includes(name));
     const missingFacialTracks = [
       ...(rigInfo?.gestureClipsMissingFacialTracks ?? []),
       ...(rigInfo?.interactionClipsMissingFacialTracks ?? []),
     ];
     if (missingClips.length > 0) {
-      blockingError = `Explorer v5-rev3 missing required clip(s): ${missingClips.join(', ')}.`;
-    } else if (
-      animations.length !== ODYSSEUS_EXPLORER_V5_ALL_CLIPS.length ||
-      unexpectedClips.length > 0
-    ) {
-      blockingError = `Explorer v5-rev3 expected exact ${ODYSSEUS_EXPLORER_V5_ALL_CLIPS.length} clips (found ${animations.length}${
+      blockingError = `Explorer ${v5Label} missing required clip(s): ${missingClips.join(', ')}.`;
+    } else if (animations.length !== expectedV5Clips.length || unexpectedClips.length > 0) {
+      blockingError = `Explorer ${v5Label} expected exact ${expectedV5Clips.length} clips (found ${animations.length}${
         unexpectedClips.length > 0 ? `; unexpected: ${unexpectedClips.join(', ')}` : ''
       }).`;
     } else if (missingFacialTracks.length > 0) {
-      blockingError = `Explorer v5-rev3 missing facial morph tracks in: ${missingFacialTracks.join(', ')}.`;
+      blockingError = `Explorer ${v5Label} missing facial morph tracks in: ${missingFacialTracks.join(', ')}.`;
     } else if (!jointsMatchExpected) {
-      blockingError = `Explorer v5-rev3 expected ${ODYSSEUS_EXPLORER_V5_EXPECTED_BODY_JOINT_COUNT} original body joints on ${ODYSSEUS_EXPLORER_V4_SKIN_NAME} (found: ${bodySkinJointCount}).`;
+      blockingError = `Explorer ${v5Label} expected ${ODYSSEUS_EXPLORER_V5_EXPECTED_BODY_JOINT_COUNT} original body joints on ${ODYSSEUS_EXPLORER_V4_SKIN_NAME} (found: ${bodySkinJointCount}).`;
     } else if (
       !rigInfo?.odysseusNodePresent ||
       !odysseusSkinPresent ||
@@ -712,12 +720,12 @@ export function evaluateHallWalkGlbContract(
       if (!rigInfo?.sunStaffPresent || !rigInfo?.sunStaffParentName) missingParts.push('SunStaff');
       if (!rigInfo?.sunCorePresent) missingParts.push('SunCore');
       if (!rightHandSocket.present) missingParts.push('RightHandSocket');
-      blockingError = `Incomplete Explorer v5-rev3 rig (missing: ${missingParts.join(', ')}).`;
+      blockingError = `Incomplete Explorer ${v5Label} rig (missing: ${missingParts.join(', ')}).`;
     } else if (
       rigInfo.morphTargetNames.length !== ODYSSEUS_EXPLORER_V4_MORPH_NAMES.length ||
       rigInfo.missingMorphTargetNames.length > 0
     ) {
-      blockingError = `Explorer v5-rev3 facial morph mismatch on ${ODYSSEUS_EXPLORER_V4_SKIN_NAME} (found ${rigInfo.morphTargetNames.length}/${ODYSSEUS_EXPLORER_V4_MORPH_NAMES.length}${
+      blockingError = `Explorer ${v5Label} facial morph mismatch on ${ODYSSEUS_EXPLORER_V4_SKIN_NAME} (found ${rigInfo.morphTargetNames.length}/${ODYSSEUS_EXPLORER_V4_MORPH_NAMES.length}${
         rigInfo.missingMorphTargetNames.length > 0
           ? `; missing: ${rigInfo.missingMorphTargetNames.join(', ')}`
           : ''

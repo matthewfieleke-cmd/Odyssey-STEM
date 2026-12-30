@@ -284,19 +284,19 @@ test('public/sw.js refreshes cache key for v16 Microsoft Store release and bypas
   assert.doesNotMatch(swSource, /isValidBinaryGlbResponse/);
 });
 
-test('approved Odysseus v5-rev3 release constants and public/assets/models/Odysseus-Explorer-v5-rev3.glb match exact 17913464 bytes, SHA-256, multi-layer skins, and 11 clips', async () => {
-  assert.equal(ODYSSEUS_V5_ASSET_REL_PATH, 'assets/models/Odysseus-Explorer-v5-rev3.glb');
-  assert.equal(APPROVED_ODYSSEUS_V5_FILE_NAME, 'Odysseus-Explorer-v5-rev3.glb');
-  assert.equal(APPROVED_ODYSSEUS_V5_BYTE_LENGTH, 17913464);
+test('approved Odysseus v5-rev4 release constants and public/assets/models/Odysseus-Explorer-v5-rev4.glb match exact 19326408 bytes, SHA-256, Draco compression, multi-layer skins, and 16 clips', async () => {
+  assert.equal(ODYSSEUS_V5_ASSET_REL_PATH, 'assets/models/Odysseus-Explorer-v5-rev4.glb');
+  assert.equal(APPROVED_ODYSSEUS_V5_FILE_NAME, 'Odysseus-Explorer-v5-rev4.glb');
+  assert.equal(APPROVED_ODYSSEUS_V5_BYTE_LENGTH, 19_326_408);
   assert.equal(
     APPROVED_ODYSSEUS_V5_SHA256,
-    '75ea77e830289bab43e489d5be97a5170a613d100f49900337f6de5716392b54'
+    '734e68dbb55b94ab113800a365383f75f8715a6c59f1b5e384199875362273ed'
   );
 
   const fs = await import('node:fs');
   const path = await import('node:path');
   const modelPath = path.resolve(process.cwd(), 'public', ODYSSEUS_V5_ASSET_REL_PATH);
-  assert.equal(fs.existsSync(modelPath), true, 'Expected Odysseus-Explorer-v5-rev3.glb on disk');
+  assert.equal(fs.existsSync(modelPath), true, 'Expected Odysseus-Explorer-v5-rev4.glb on disk');
 
   const buf = fs.readFileSync(modelPath);
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
@@ -318,12 +318,12 @@ test('approved Odysseus v5-rev3 release constants and public/assets/models/Odyss
   );
   assert.equal(verified.ok, true);
   if (verified.ok) {
-    assert.equal(verified.byteLength, 17913464);
+    assert.equal(verified.byteLength, 19_326_408);
     assert.equal(
       verified.sha256,
-      '75ea77e830289bab43e489d5be97a5170a613d100f49900337f6de5716392b54'
+      '734e68dbb55b94ab113800a365383f75f8715a6c59f1b5e384199875362273ed'
     );
-    assert.equal(verified.preflight.declaredAnimationCount, 11);
+    assert.equal(verified.preflight.declaredAnimationCount, 16);
     assert.equal(verified.preflight.declaredSkinCount, 2);
   }
 
@@ -348,6 +348,11 @@ test('approved Odysseus v5-rev3 release constants and public/assets/models/Odyss
       'TransfigureSpread',
       'JumpingJacks',
       'StaffMartialArts',
+      'OpenDoorPush',
+      'OpenDoorPull',
+      'SitDown',
+      'SitIdle',
+      'StandUp',
     ]
   );
   const odysseusNode = (gltf.nodes ?? []).find((n) => n.name === 'Odysseus');
@@ -402,10 +407,10 @@ test('verifyServedOdysseusReleasePayload rejects byte-length and SHA-256 mismatc
     assert.equal(badHashCheck.reason, 'sha256-mismatch');
   }
 
-  // 2. Happy path: valid served v5-rev3 installs v5 directly without fetching v4
+  // 2. Happy path: valid served v5-rev4 installs v5 directly without fetching v4
   const fetchedUrlsGood: string[] = [];
   const okLoad = await loadBundledOdysseusWithFallback({
-    v5Url: './assets/models/Odysseus-Explorer-v5-rev3.glb',
+    v5Url: './assets/models/Odysseus-Explorer-v5-rev4.glb',
     v4FallbackUrl: './assets/models/Odysseus-Explorer-v4.glb',
     forceReload: false,
     fetcher: async (url) => {
@@ -419,8 +424,8 @@ test('verifyServedOdysseusReleasePayload rejects byte-length and SHA-256 mismatc
     },
     parser: async (fileName, _buf, rev) => ({ fileName, rev }),
   });
-  assert.deepEqual(fetchedUrlsGood, ['./assets/models/Odysseus-Explorer-v5-rev3.glb']);
-  assert.equal(okLoad.report.activeRelease, 'v5-rev3');
+  assert.deepEqual(fetchedUrlsGood, ['./assets/models/Odysseus-Explorer-v5-rev4.glb']);
+  assert.equal(okLoad.report.activeRelease, 'v5-rev4');
   assert.equal(okLoad.report.servedByteLength, APPROVED_ODYSSEUS_V5_BYTE_LENGTH);
   assert.equal(okLoad.report.servedSha256, APPROVED_ODYSSEUS_V5_SHA256);
   assert.equal(okLoad.report.v5StoppedPath, null);
@@ -434,11 +439,11 @@ test('verifyServedOdysseusReleasePayload rejects byte-length and SHA-256 mismatc
   await assert.rejects(
     () =>
       loadBundledOdysseusWithFallback({
-        v5Url: './assets/models/Odysseus-Explorer-v5-rev3.glb',
+        v5Url: './assets/models/Odysseus-Explorer-v5-rev4.glb',
         v4FallbackUrl: './assets/models/Odysseus-Explorer-v4.glb',
         forceReload: false,
         fetcher: async (url) => {
-          if (url.includes('v5-rev3')) {
+          if (url.includes('v5-rev4')) {
             return {
               buffer: corruptedV5,
               status: 200,
@@ -461,7 +466,7 @@ test('verifyServedOdysseusReleasePayload rejects byte-length and SHA-256 mismatc
     /Stopped v5 install/
   );
   assert.equal(stoppedReports.length, 1);
-  assert.equal(stoppedReports[0].path, './assets/models/Odysseus-Explorer-v5-rev3.glb');
+  assert.equal(stoppedReports[0].path, './assets/models/Odysseus-Explorer-v5-rev4.glb');
   assert.match(stoppedReports[0].reason, /SHA-256 mismatch/);
 });
 

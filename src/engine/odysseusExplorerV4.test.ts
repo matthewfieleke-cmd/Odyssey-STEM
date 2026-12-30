@@ -1853,6 +1853,11 @@ function buildSyntheticV5Rig() {
     TransfigureSpread: 2.0,
     JumpingJacks: 7.2,
     StaffMartialArts: 11.9,
+    OpenDoorPush: 3.4,
+    OpenDoorPull: 3.6,
+    SitDown: 1.6,
+    SitIdle: 6.0,
+    StandUp: 1.3,
   };
 
   const clips: THREE.AnimationClip[] = ODYSSEUS_EXPLORER_V5_ALL_CLIPS.map((name) => {

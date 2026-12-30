@@ -48,6 +48,7 @@ export interface GreatHallTextureUrls {
   dracoDecoderPath?: string;
   apseStatues?: GreatHallStatueUrls;
   portraitsBasePath?: string;
+  wildlifeBasePath?: string;
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -68,8 +69,8 @@ export function resolveBuiltInAssetUrl(relativeAssetPath: string): string {
   return `${normalizedBase}${cleanRel}`;
 }
 
-/** Primary Odysseus v5-rev3 player model bundled in `public/assets/models/Odysseus-Explorer-v5-rev3.glb`. */
-export const ODYSSEUS_V5_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v5-rev3.glb';
+/** Primary Odysseus v5-rev4 player model bundled in `public/assets/models/Odysseus-Explorer-v5-rev4.glb`. */
+export const ODYSSEUS_V5_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v5-rev4.glb';
 export const BUILT_IN_ODYSSEUS_V5_MODEL_URL = resolveBuiltInAssetUrl(ODYSSEUS_V5_ASSET_REL_PATH);
 
 /** Lightweight morph-free 3D Odysseus model built specifically for Amazon Fire TV Sticks (`public/assets/models/Odysseus-FireTV-Lite.glb`). */
@@ -94,6 +95,9 @@ export const GREAT_HALL_APSE_STATUE_URLS: GreatHallStatueUrls = {
 
 /** Self-hosted directory containing device-tiered Cathedral Scientist Portrait GLBs (`Portraits_*.glb`). */
 export const BUILT_IN_PORTRAITS_BASE_PATH = `${resolveBuiltInAssetUrl('assets/models/portraits').replace(/\/+$/, '')}/`;
+
+/** Self-hosted directory containing animated Courtyard Wildlife GLBs (`Peacock.glb`, `Squirrel.glb`, `Songbird.glb`). */
+export const BUILT_IN_WILDLIFE_BASE_PATH = `${resolveBuiltInAssetUrl('assets/models/wildlife').replace(/\/+$/, '')}/`;
 
 /**
  * Returns `BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL` strictly on Fire TV / Android TV devices
@@ -136,6 +140,7 @@ export const GREAT_HALL_TEXTURE_URLS: GreatHallTextureUrls = {
   dracoDecoderPath: BUILT_IN_DRACO_DECODER_PATH,
   apseStatues: GREAT_HALL_APSE_STATUE_URLS,
   portraitsBasePath: BUILT_IN_PORTRAITS_BASE_PATH,
+  wildlifeBasePath: BUILT_IN_WILDLIFE_BASE_PATH,
   gothicFiligreeStone: hallGothicFiligreeStoneImg,
   gothicFlutedColumnStone: hallGothicFlutedColumnStoneImg,
 };
