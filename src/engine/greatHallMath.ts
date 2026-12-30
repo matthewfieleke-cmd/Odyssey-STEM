@@ -39,7 +39,7 @@ export const HALL_GALLERY_MIN_X = 8.64; // >= 0.60m from inner passage jamb (`8.
 export const HALL_GALLERY_MAX_X = 10.74; // >= 0.62m from outer passage jamb (`11.36m`) & >= 0.81m from stone bench (`11.55m`)
 export const HALL_GALLERY_MIN_Z = -33.0; // Far apse overlook end of 2nd-level side galleries
 export const HALL_MEZZANINE_MIN_Z = 1.56; // >= 0.66m clear of front balustrade rail (`z = 0.90m`)
-export const HALL_MEZZANINE_MAX_Z = 2.88; // >= 0.62m clear of rear Rose Window wall blind arches (`z = 3.50m`)
+export const HALL_MEZZANINE_MAX_Z = 2.62; // >= 0.88m clear of rear Rose Window wall (`3.50m`) & >= 0.72m clear of blind-arch capitals so right-hand SunStaff never clips!
 
 export type GreatHallFloorLevel = 'main' | 'stairs-lower' | 'stairs-upper' | 'gallery';
 

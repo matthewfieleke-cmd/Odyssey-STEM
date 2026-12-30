@@ -38,6 +38,7 @@ import {
   createInnerPortalGoldRimGeometry,
   createOrnateGothicBayTraceryGeometries,
   createPointedArchPortalVistaGeometry,
+  createRearCornerRespondPierGeometries,
   createSculptedGothicFleuronFinialGeometry,
   createSculptedGothicGableFinialGeometry,
   createSculptedTeardropFlameGeometry,
@@ -2310,6 +2311,7 @@ export function mountGreatHallWebglStage(
       springY: number;
       apexY: number;
       zFront: number;
+      frameDepth?: number;
       twinLights?: boolean;
     }
   ) => {
@@ -2793,9 +2795,13 @@ export function mountGreatHallWebglStage(
   backDadoRight.position.set(4.78, 1.48, -0.12);
   const backMezzanineCornice = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(14.6, 0.20, 0.32))), trimStoneMat);
   backMezzanineCornice.position.set(0, CATHEDRAL_GALLERY_FLOOR_Y + 0.02, -0.14);
-  const backMezzanineDadoRail = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(14.6, 0.14, 0.26))), trimStoneMat);
-  backMezzanineDadoRail.position.set(0, CATHEDRAL_GALLERY_FLOOR_Y + 1.06, -0.12);
-  backWallGroup.add(backDadoLeft, backDadoRight, backMezzanineCornice, backMezzanineDadoRail);
+  // Flanking mezzanine dado rails (`|x| = 2.40..7.16m`) — split cleanly outside the 3 central Rose Window blind arches so zero horizontal bar slices across them!
+  const backMezzanineDadoFlankGeo = track(applyMetricBoxUvs(new THREE.BoxGeometry(4.76, 0.14, 0.22)));
+  const backMezzanineDadoLeft = new THREE.Mesh(backMezzanineDadoFlankGeo, trimStoneMat);
+  backMezzanineDadoLeft.position.set(-4.78, CATHEDRAL_GALLERY_FLOOR_Y + 1.06, -0.10);
+  const backMezzanineDadoRight = new THREE.Mesh(backMezzanineDadoFlankGeo, trimStoneMat);
+  backMezzanineDadoRight.position.set(4.78, CATHEDRAL_GALLERY_FLOOR_Y + 1.06, -0.10);
+  backWallGroup.add(backDadoLeft, backDadoRight, backMezzanineCornice, backMezzanineDadoLeft, backMezzanineDadoRight);
 
   const backFlankGroup = new THREE.Group();
   backFlankGroup.rotation.y = Math.PI;
@@ -2823,6 +2829,7 @@ export function mountGreatHallWebglStage(
     twinLights: true,
   });
   // 2nd-Level Mezzanine Balcony Rear Wall Sculpted Blind Arcade flanking & directly beneath the Rose Window!
+  // Uses sleek `frameDepth: 0.095` at `zFront: 0.04` so proud jamb shafts & foliate capitals stay >= 0.72m clear of Odysseus's SunStaff!
   for (const sgn of [-1, 1] as const) {
     for (const bx of [4.22, 5.62]) {
       addSculptedBlindArch(backFlankGroup, {
@@ -2831,7 +2838,8 @@ export function mountGreatHallWebglStage(
         baseY: CATHEDRAL_GALLERY_FLOOR_Y + 1.12,
         springY: 12.25,
         apexY: 13.55,
-        zFront: 0.08,
+        zFront: 0.04,
+        frameDepth: 0.095,
       });
     }
   }
@@ -2842,7 +2850,8 @@ export function mountGreatHallWebglStage(
       baseY: CATHEDRAL_GALLERY_FLOOR_Y + 0.14,
       springY: 10.22,
       apexY: 11.12,
-      zFront: 0.08,
+      zFront: 0.04,
+      frameDepth: 0.095,
     });
   }
   backWallGroup.add(backFlankGroup);
@@ -3141,6 +3150,10 @@ export function mountGreatHallWebglStage(
   track(clusteredPierGeos.flutedShaftsGeo);
   track(clusteredPierGeos.mouldedTrimGeo);
   track(clusteredPierGeos.foliateCapsGeo);
+  const rearCornerRespondGeos = createRearCornerRespondPierGeometries(fireTv.isFireTv);
+  track(rearCornerRespondGeos.flutedShaftsGeo);
+  track(rearCornerRespondGeos.mouldedTrimGeo);
+  track(rearCornerRespondGeos.foliateCapsGeo);
 
   const ribCurveLeft = new THREE.QuadraticBezierCurve3(
     new THREE.Vector3(-7.02, 13.15, 0),
@@ -3170,6 +3183,7 @@ export function mountGreatHallWebglStage(
 
   const PIER_ARCADE_X = 7.20;
   for (const pz of pierZPositions) {
+    const activePierGeos = pz > 2.5 ? rearCornerRespondGeos : clusteredPierGeos;
     for (const sideSign of [-1, 1] as const) {
       const pierGroup = new THREE.Group();
       pierGroup.position.set(sideSign * PIER_ARCADE_X, 0, pz);
@@ -3177,9 +3191,9 @@ export function mountGreatHallWebglStage(
       pierGroup.rotation.y = sideSign === -1 ? 0 : Math.PI;
       const inwardDir = -sideSign;
 
-      const bundledShaftsMesh = new THREE.Mesh(clusteredPierGeos.flutedShaftsGeo, flutedPierMat);
-      const mouldedBasesCapsMesh = new THREE.Mesh(clusteredPierGeos.mouldedTrimGeo, trimStoneMat);
-      const foliateCapsMesh = new THREE.Mesh(clusteredPierGeos.foliateCapsGeo, foliateCapitalMat);
+      const bundledShaftsMesh = new THREE.Mesh(activePierGeos.flutedShaftsGeo, flutedPierMat);
+      const mouldedBasesCapsMesh = new THREE.Mesh(activePierGeos.mouldedTrimGeo, trimStoneMat);
+      const foliateCapsMesh = new THREE.Mesh(activePierGeos.foliateCapsGeo, foliateCapitalMat);
       pierGroup.add(bundledShaftsMesh, mouldedBasesCapsMesh, foliateCapsMesh);
 
       // Ornate Gothic wall sconce seated cleanly proud of each clustered nave pier's central fluted shaft (`apex = 0.603m`)

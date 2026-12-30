@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type * as THREE from 'three';
 import {
   CAMERA_MAX_PITCH_RAD,
   CAMERA_MIN_PITCH_RAD,
@@ -81,6 +82,7 @@ import {
   createOrnateGothicBayTraceryGeometries,
   createOrnateGothicPierCapitalGeometry,
   createPointedArchPortalVistaGeometry,
+  createRearCornerRespondPierGeometries,
   createRoundedGothicArchCurve3,
   createSculptedGothicFleuronFinialGeometry,
   createSculptedGothicGableFinialGeometry,
@@ -873,11 +875,11 @@ test('Portal gable masonry never projects diagonal stone triangles across the op
 });
 
 test('Vaulted stairwell ribs anchor strictly on solid masonry piers and live candle sconces provide wax & teardrop flame geometry', () => {
-  // Open stairwell arch/window Z centers that transverse ribs must NEVER float over
+  // Open stairwell arch/window Z spans that transverse ribs must NEVER float over
   const forbiddenZones: Array<[number, number]> = [
-    [-7.1, -4.7], // entry arch & outer lancet window around -5.9
-    [-1.4, 1.3],  // outer lancet windows around -0.55 and +0.42
-    [2.1, 3.05],  // outer landing window around +2.58
+    [-7.14, -4.66], // entry arch, upGal1, & outer lancet window around -5.9
+    [-3.47, 0.47],  // outer lancet windows (swFlight2B/2A) & trimmed upGal2
+    [1.12, 3.32],   // Grand Mezzanine Crossing Portal & outer mid-landing window
   ];
 
   for (const lowPoly of [false, true]) {
@@ -1998,6 +2000,95 @@ test('Sculpted Gothic Newel & Slender V-Saddle Gable Finials build outward norma
   bay.darkGalleryBackGeo.dispose();
   bay.galleryFloorGeo.dispose();
 });
+
+test('Twin 2nd-level Mezzanine Crossing Portals are 100% open (zero wall or rear corner pier intrusion) and preserve SunStaff rear-wall clearance', () => {
+  // 1. Walkable mezzanine corridor sits comfortably clear of both crossing jambs (`z = +1.12..+3.32m`)
+  //    AND leaves >= 0.72m clear of the sleek rear blind-arch capitals (`z = 3.34m`) so right-hand SunStaff never clips!
+  assert.ok(HALL_MEZZANINE_MIN_Z - 1.12 >= 0.43, 'North crossing portal jamb clearance');
+  assert.ok(3.32 - HALL_MEZZANINE_MAX_Z >= 0.68, 'South crossing portal jamb clearance');
+  assert.ok(3.34 - HALL_MEZZANINE_MAX_Z >= 0.70, 'Rear blind-arch capital SunStaff clearance');
+
+  // 2. Scan every triangle of stairwell/mezzanine masonry AND mounted rear corner respond piers (`pz = +3.40`)
+  //    across both Left & Right crossing portal pass-through volumes:
+  //      • Full-width doorway below arch spring (`|x| in [6.60, 7.65]`, `z in [1.24, 3.20]`, `y in [8.48, 10.36]`)
+  //      • Central pointed-arch crown (`|x| in [6.60, 7.65]`, `z in [1.85, 2.59]`, `y in [10.36, 11.90]`)
+  const countBlockingPortalTris = (geo: THREE.BufferGeometry): number => {
+    const pos = geo.attributes.position;
+    const idx = geo.index;
+    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+    let hits = 0;
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3;
+      const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+      const cx = (Math.abs(pos.getX(i0)) + Math.abs(pos.getX(i1)) + Math.abs(pos.getX(i2))) / 3;
+      const cy = (pos.getY(i0) + pos.getY(i1) + pos.getY(i2)) / 3;
+      const cz = (pos.getZ(i0) + pos.getZ(i1) + pos.getZ(i2)) / 3;
+      if (cx >= 6.60 && cx <= 7.65) {
+        const inDoorway = cy >= 8.48 && cy <= 10.36 && cz >= 1.24 && cz <= 3.20;
+        const inArchCrown = cy > 10.36 && cy <= 11.90 && cz >= 1.85 && cz <= 2.59;
+        if (inDoorway || inArchCrown) {
+          hits++;
+        }
+      }
+    }
+    return hits;
+  };
+
+  for (const lowPoly of [false, true]) {
+    const stairMez = createVestibuleStairwayAndMezzanineGeometries(lowPoly);
+    for (const [label, geo] of [
+      ['pierStoneGeo', stairMez.pierStoneGeo],
+      ['trimStoneGeo', stairMez.trimStoneGeo],
+      ['foliateCapGeo', stairMez.foliateCapGeo],
+      ['galleryInteriorGeo', stairMez.galleryInteriorGeo],
+    ] as const) {
+      const blocking = countBlockingPortalTris(geo);
+      assert.equal(
+        blocking,
+        0,
+        `Mezzanine crossing portal (${label}, lowPoly=${lowPoly}) must have ZERO blocking triangles, found ${blocking}`
+      );
+    }
+    // Welcoming rear overlook sconces included (>= 12 live candle anchors)
+    assert.ok(stairMez.sconceFlameAnchors.length >= 12, 'Expected welcoming stairwell overlook crossing sconces');
+
+    // Mount Left & Right rear corner respond piers at `(±7.20, 0, +3.40)` exactly as in `greatHallWebglStage.ts`
+    const respond = createRearCornerRespondPierGeometries(lowPoly);
+    for (const sideSign of [-1, 1] as const) {
+      for (const [label, rawGeo] of [
+        ['flutedShaftsGeo', respond.flutedShaftsGeo],
+        ['mouldedTrimGeo', respond.mouldedTrimGeo],
+        ['foliateCapsGeo', respond.foliateCapsGeo],
+      ] as const) {
+        const mounted = rawGeo.clone();
+        if (sideSign === 1) mounted.rotateY(Math.PI);
+        mounted.translate(sideSign * 7.20, 0, 3.40);
+        const blocking = countBlockingPortalTris(mounted);
+        assert.equal(
+          blocking,
+          0,
+          `Rear corner respond pier (${label}, side=${sideSign}, lowPoly=${lowPoly}) must NEVER intrude into 2nd-level crossing portal (found ${blocking})`
+        );
+        mounted.dispose();
+      }
+    }
+    respond.flutedShaftsGeo.dispose();
+    respond.mouldedTrimGeo.dispose();
+    respond.foliateCapsGeo.dispose();
+    stairMez.pierStoneGeo.dispose();
+    stairMez.trimStoneGeo.dispose();
+    stairMez.foliateCapGeo.dispose();
+    stairMez.flagstoneFloorGeo.dispose();
+    stairMez.wornStairTreadGeo.dispose();
+    stairMez.galleryInteriorGeo.dispose();
+    stairMez.brassGeo.dispose();
+    stairMez.ironGeo.dispose();
+    stairMez.waxGeo.dispose();
+    stairMez.flameGeo.dispose();
+  }
+});
+
 
 
 

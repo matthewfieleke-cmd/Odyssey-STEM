@@ -949,10 +949,52 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
   const nativeHead = head.quaternion.clone();
   const nativePos = staff.position.clone(),
     nativeRot = staff.quaternion.clone();
+
+  // Optional v5 multi-layer tailoring bones around the left wrist/sleeve drape:
+  // subtle runtime clearance eliminates bare-knuckle poke-through in Idle/Walk/Explore
+  // while leaving authored review clips (`JumpingJacks`, `StaffMartialArts`) and tunic morphs untouched.
+  const mantleLeftCuff = root.getObjectByName('Mantle_LeftCuff') ?? null;
+  const mantleLeftSleeve = root.getObjectByName('Mantle_LeftSleeve') ?? null;
+  const mantleLeftDrapePeak = root.getObjectByName('Mantle_LeftDrapePeak') ?? null;
+  const mantleLeftDrapeTip = root.getObjectByName('Mantle_LeftDrapeTip') ?? null;
+  const nativeLeftCuffPos = mantleLeftCuff ? mantleLeftCuff.position.clone() : new THREE.Vector3();
+  const nativeLeftCuffScale = mantleLeftCuff ? mantleLeftCuff.scale.clone() : new THREE.Vector3(1, 1, 1);
+  const nativeLeftSleevePos = mantleLeftSleeve ? mantleLeftSleeve.position.clone() : new THREE.Vector3();
+  const nativeLeftDrapePeakPos = mantleLeftDrapePeak ? mantleLeftDrapePeak.position.clone() : new THREE.Vector3();
+  const nativeLeftDrapeTipPos = mantleLeftDrapeTip ? mantleLeftDrapeTip.position.clone() : new THREE.Vector3();
+  const avatarWorldQuat = new THREE.Quaternion();
+  const parentBoneWorldQuat = new THREE.Quaternion();
+  const localClearanceDelta = new THREE.Vector3();
+
+  function applyAvatarSpaceBoneOffset(
+    bone: THREE.Object3D | null,
+    ax: number,
+    ay: number,
+    az: number,
+    weight: number
+  ) {
+    if (!bone || !bone.parent || weight <= 1e-4) return;
+    root.getWorldQuaternion(avatarWorldQuat);
+    bone.parent.updateMatrixWorld(true);
+    bone.parent.getWorldQuaternion(parentBoneWorldQuat);
+    localClearanceDelta
+      .set(ax * weight, ay * weight, az * weight)
+      .applyQuaternion(avatarWorldQuat)
+      .applyQuaternion(parentBoneWorldQuat.invert());
+    bone.position.add(localClearanceDelta);
+  }
+
   function restorePose() {
     head!.quaternion.copy(nativeHead);
     staff!.position.copy(nativePos);
     staff!.quaternion.copy(nativeRot);
+    if (mantleLeftCuff) {
+      mantleLeftCuff.position.copy(nativeLeftCuffPos);
+      mantleLeftCuff.scale.copy(nativeLeftCuffScale);
+    }
+    if (mantleLeftSleeve) mantleLeftSleeve.position.copy(nativeLeftSleevePos);
+    if (mantleLeftDrapePeak) mantleLeftDrapePeak.position.copy(nativeLeftDrapePeakPos);
+    if (mantleLeftDrapeTip) mantleLeftDrapeTip.position.copy(nativeLeftDrapeTipPos);
     restoreExpression();
   }
   const offset = new THREE.Quaternion(),
@@ -1005,6 +1047,33 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
 
     // The actions are paused. Their times come from the phase and one-shot clocks.
     mixer.update(0);
+    if (mantleLeftCuff) {
+      nativeLeftCuffPos.copy(mantleLeftCuff.position);
+      nativeLeftCuffScale.copy(mantleLeftCuff.scale);
+    }
+    if (mantleLeftSleeve) nativeLeftSleevePos.copy(mantleLeftSleeve.position);
+    if (mantleLeftDrapePeak) nativeLeftDrapePeakPos.copy(mantleLeftDrapePeak.position);
+    if (mantleLeftDrapeTip) nativeLeftDrapeTipPos.copy(mantleLeftDrapeTip.position);
+
+    const sleeveClearance = sat(1 - authoredStaffWeight);
+    if (sleeveClearance > 1e-4 && (mantleLeftCuff || mantleLeftSleeve || mantleLeftDrapeTip)) {
+      root.updateMatrixWorld(true);
+      if (mantleLeftCuff) {
+        // Gently retract & flare the embroidered cuff band ~2.2cm up the wrist so knuckles never poke through
+        mantleLeftCuff.position.multiplyScalar(1 - 0.16 * sleeveClearance);
+        const cuffFlare = 1 + 0.10 * sleeveClearance;
+        mantleLeftCuff.scale.set(
+          nativeLeftCuffScale.x * cuffFlare,
+          nativeLeftCuffScale.y,
+          nativeLeftCuffScale.z * cuffFlare
+        );
+      }
+      // Tuck the hanging left velvet sleeve drape subtly behind the back of the left hand in avatar space
+      applyAvatarSpaceBoneOffset(mantleLeftSleeve, 0.012, 0.012, 0.042, sleeveClearance);
+      applyAvatarSpaceBoneOffset(mantleLeftDrapePeak, 0.010, 0.0, 0.028, sleeveClearance);
+      applyAvatarSpaceBoneOffset(mantleLeftDrapeTip, 0.015, 0.0, 0.045, sleeveClearance);
+    }
+
     const recoveringStaff = s.reviewAction === 'JumpingJacks' && s.staffDissolve01 > 0;
     if (recoveringStaff && s.staffOnFloor) {
       // Preserve the last exact authored floor transform during an interrupted fade.
