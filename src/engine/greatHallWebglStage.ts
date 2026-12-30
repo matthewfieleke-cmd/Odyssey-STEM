@@ -72,6 +72,7 @@ import {
   createGreatHallCourtyardStageAssembly,
   createWeatheredSlateRoofTexture,
 } from './greatHallCourtyardGeometry';
+import { createGreatHallCourtyardTreesRuntime } from './greatHallCourtyardTreesRuntime';
 import { createCourtyardWildlifeRuntime } from './greatHallWildlifeRuntime';
 import {
   GREAT_HALL_ARCHWAYS,
@@ -247,6 +248,7 @@ export interface GreatHallMaterialUrls {
   };
   portraitsBasePath?: string;
   wildlifeBasePath?: string;
+  treesBasePath?: string;
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -263,6 +265,7 @@ export interface GreatHallWebglStageOptions {
   reducedMotion?: boolean;
   onFrame: (telemetry: GreatHallFrameTelemetry) => void;
   onContextLossChange?: (lost: boolean) => void;
+  onDoorSound?: (opening: boolean) => void;
 }
 
 export interface GreatHallWebglStageHandle {
@@ -4141,6 +4144,19 @@ export function mountGreatHallWebglStage(
     }
   );
   exteriorWorldGroup.add(courtyardAssembly.rootGroup);
+  const courtyardTreesRuntime = createGreatHallCourtyardTreesRuntime({
+    treesBasePath: hallTextureUrls.treesBasePath ?? './assets/models/trees/',
+    dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
+    lowPoly: fireTv.isFireTv,
+    isMobile: mobileGpu.isMobileGpu,
+    maxAnisotropy: maxAniso,
+    onReady: () => {
+      if (disposed) return;
+      courtyardAssembly.setProceduralTreesVisible(false);
+      requestRender();
+    },
+  });
+  exteriorWorldGroup.add(courtyardTreesRuntime.group);
   const wildlifeRuntime = createCourtyardWildlifeRuntime({
     basePath: hallTextureUrls.wildlifeBasePath ?? './assets/models/wildlife/',
     dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
@@ -4151,35 +4167,40 @@ export function mountGreatHallWebglStage(
       if (!disposed) requestRender();
     },
   });
-  exteriorWorldGroup.add(wildlifeRuntime.group);
-  // Start hidden inside closed Great Hall so interior rendering pays ZERO extra outdoor draw calls!
+  wildlifeRuntime.setOutdoorVisible(false);
+  // Start exterior hidden inside closed Great Hall so interior rendering pays ZERO extra outdoor draw calls!
+  // Wildlife group mounts directly on `scene` so the curious Peacock stays visible when wandering inside the Great Hall!
   exteriorWorldGroup.visible = false;
   courtyardAssembly.skyDomeMesh.visible = false;
-  scene.add(exteriorWorldGroup, courtyardAssembly.skyDomeMesh);
+  scene.add(exteriorWorldGroup, courtyardAssembly.skyDomeMesh, wildlifeRuntime.group);
 
-  // Entrance oak door swing & two-stage v5-rev4 choreography state (`0 = closed`, `1 = active leaf swung 98° outward`)
+  // Entrance oak door swing & natural 3-phase v5-rev4 choreography state (`walk-to` -> `turn-to` -> `play`)
   let entranceDoorTarget01 = 0;
   let entranceDoorOpen01 = 0;
   let activeEntranceDoorLeaf: EntranceDoorLeafSide = 'left';
   interface DoorChoreographyState {
-    phase: 'approach' | 'play';
+    phase: 'walk-to' | 'turn-to' | 'play';
     clip: 'OpenDoorPush' | 'OpenDoorPull';
     leaf: EntranceDoorLeafSide;
     timeSec: number;
     startX: number;
     startZ: number;
     startYaw: number;
+    walkYaw: number;
     targetX: number;
     targetZ: number;
     targetYaw: number;
-    approachDurationSec: number;
-    approachElapsedSec: number;
+    walkDurationSec: number;
+    turnDurationSec: number;
+    phaseElapsedSec: number;
+    soundPlayed: boolean;
   }
   let doorChoreography: DoorChoreographyState | null = null;
 
-  // Automatic courtyard bench-sitting idle state (`SitDown` 1.60s -> `SitIdle` loop -> `StandUp` 1.30s on any move input)
+  // Dignified 4-phase courtyard bench-sitting idle state:
+  // `walk-to` (facing path) -> `turn-to` (calm full-stop pivot) -> unhurried `sit-down` (2.35s) -> `sit-idle` -> `stand-up`
   interface BenchSitState {
-    phase: 'approaching' | 'sit-down' | 'sit-idle' | 'stand-up';
+    phase: 'walk-to' | 'turn-to' | 'sit-down' | 'sit-idle' | 'stand-up';
     bench: CourtyardBenchSpec;
     sitX: number;
     sitZ: number;
@@ -4187,7 +4208,9 @@ export function mountGreatHallWebglStage(
     startX: number;
     startZ: number;
     startYaw: number;
-    approachDurationSec: number;
+    walkYaw: number;
+    walkDurationSec: number;
+    turnDurationSec: number;
     elapsedSec: number;
     standUpRate: number;
   }
@@ -5020,6 +5043,7 @@ export function mountGreatHallWebglStage(
     benchSitState !== null ||
     Math.abs(entranceDoorTarget01 - entranceDoorOpen01) > 0.002 ||
     navState.floorLevel === 'courtyard' ||
+    wildlifeRuntime.isPeacockInsideHall() ||
     v4TouchRoute.active ||
     (v4Mode === 'goal' && v4GoalTarget !== null) ||
     v4Mode === 'drive' ||
@@ -5060,12 +5084,24 @@ export function mountGreatHallWebglStage(
     v4Mode = 'stop';
     v4GoalTarget = null;
     const pose = computeBenchSitPose(bench);
-    const dist = Math.hypot(pose.sitX - navState.wizardX, pose.sitZ - navState.wizardZ);
-    const approachDurationSec = dist > 0.08 ? Math.max(0.28, Math.min(1.6, dist / 1.45)) : 0;
+    const dx = pose.sitX - navState.wizardX;
+    const dz = pose.sitZ - navState.wizardZ;
+    const dist = Math.hypot(dx, dz);
+    // Walk calmly (~1.05 m/s) facing travel direction -> come to a full stop & turn smoothly -> unhurried SitDown!
+    const needsWalk = dist > 0.10;
+    const walkYaw = needsWalk ? Math.atan2(-dx, -dz) : navState.wizardBodyYaw;
+    const walkDurationSec = needsWalk ? Math.max(0.32, Math.min(2.1, dist / 1.05)) : 0;
+    const turnAngleRad = Math.abs(normalizeAngleDelta(walkYaw, pose.facingYawRad));
+    const turnDurationSec =
+      turnAngleRad > 0.08
+        ? Math.max(0.34, Math.min(0.68, (turnAngleRad / Math.PI) * 0.64))
+        : needsWalk
+          ? 0.24 // Brief calm settle pause after walking before bending knees into SitDown
+          : 0;
     benchIdleTimerSec = 0;
     activeSeatedBenchId = null;
     benchSitState = {
-      phase: approachDurationSec > 0 ? 'approaching' : 'sit-down',
+      phase: needsWalk ? 'walk-to' : turnDurationSec > 0 ? 'turn-to' : 'sit-down',
       bench,
       sitX: pose.sitX,
       sitZ: pose.sitZ,
@@ -5073,7 +5109,9 @@ export function mountGreatHallWebglStage(
       startX: navState.wizardX,
       startZ: navState.wizardZ,
       startYaw: navState.wizardBodyYaw,
-      approachDurationSec,
+      walkYaw,
+      walkDurationSec,
+      turnDurationSec,
       elapsedSec: 0,
       standUpRate: 1.0,
     };
@@ -5089,7 +5127,7 @@ export function mountGreatHallWebglStage(
   const requestStandUpFromBench = (immediate = false): void => {
     benchIdleTimerSec = 0;
     if (!benchSitState) return;
-    if (immediate || benchSitState.phase === 'approaching') {
+    if (immediate || benchSitState.phase === 'walk-to' || benchSitState.phase === 'turn-to') {
       benchSitState = null;
       activeSeatedBenchId = null;
       benchIdleCooldownSec = 8.0;
@@ -5098,7 +5136,7 @@ export function mountGreatHallWebglStage(
     if (benchSitState.phase === 'sit-down' || benchSitState.phase === 'sit-idle') {
       benchSitState.phase = 'stand-up';
       benchSitState.elapsedSec = 0;
-      benchSitState.standUpRate = 1.28;
+      benchSitState.standUpRate = 1.08;
       activeSeatedBenchId = null;
       benchIdleCooldownSec = 10.0;
       ensureMotionLoop();
@@ -5323,23 +5361,47 @@ export function mountGreatHallWebglStage(
     if (doorChoreography) {
       const dc = doorChoreography;
       activeEntranceDoorLeaf = dc.leaf;
-      if (dc.phase === 'approach') {
-        dc.approachElapsedSec += simDtSec;
+      const floorForLeaf = dc.leaf === 'right' ? 'courtyard' : 'main';
+      if (dc.phase === 'walk-to') {
+        dc.phaseElapsedSec += simDtSec;
         const u =
-          dc.approachDurationSec > 1e-4
-            ? Math.min(1, dc.approachElapsedSec / dc.approachDurationSec)
-            : 1;
+          dc.walkDurationSec > 1e-4 ? Math.min(1, dc.phaseElapsedSec / dc.walkDurationSec) : 1;
         const easeU = u * u * (3 - 2 * u);
         const nextX = dc.startX + (dc.targetX - dc.startX) * easeU;
         const nextZ = dc.startZ + (dc.targetZ - dc.startZ) * easeU;
-        const nextYaw = lerpAngleShortest(dc.startYaw, dc.targetYaw, easeU);
+        // Face forward along travel path cleanly (never sideways sliding!)
+        const turnToPath01 = Math.min(1, u * 3.5);
+        const nextYaw = lerpAngleShortest(dc.startYaw, dc.walkYaw, turnToPath01);
         const movedDist = Math.hypot(nextX - navState.wizardX, nextZ - navState.wizardZ);
         courtyardScriptedPose = {
           x: nextX,
           z: nextZ,
           yaw: nextYaw,
-          floorLevel: dc.leaf === 'right' ? 'courtyard' : 'main',
+          floorLevel: floorForLeaf,
           movedDist,
+        };
+        if (u >= 1 - 1e-4) {
+          dc.phaseElapsedSec = 0;
+          dc.startYaw = nextYaw;
+          if (dc.turnDurationSec > 1e-3) {
+            dc.phase = 'turn-to';
+          } else {
+            dc.phase = 'play';
+            dc.timeSec = 0;
+          }
+        }
+      } else if (dc.phase === 'turn-to') {
+        dc.phaseElapsedSec += simDtSec;
+        const u =
+          dc.turnDurationSec > 1e-4 ? Math.min(1, dc.phaseElapsedSec / dc.turnDurationSec) : 1;
+        const easeU = u * u * (3 - 2 * u);
+        const nextYaw = lerpAngleShortest(dc.startYaw, dc.targetYaw, easeU);
+        courtyardScriptedPose = {
+          x: dc.targetX,
+          z: dc.targetZ,
+          yaw: nextYaw,
+          floorLevel: floorForLeaf,
+          movedDist: 0,
         };
         if (u >= 1 - 1e-4) {
           dc.phase = 'play';
@@ -5348,18 +5410,22 @@ export function mountGreatHallWebglStage(
       } else {
         dc.timeSec += simDtSec;
         const sample = evaluateGiantDoorChoreography(dc.clip, dc.timeSec);
+        if (sample.pastRingGrasp && !dc.soundPlayed) {
+          dc.soundPlayed = true;
+          options.onDoorSound?.(true);
+        }
         entranceDoorOpen01 = sample.doorOpen01;
         entranceDoorTarget01 = 1;
         courtyardScriptedPose = {
           x: sample.rootX,
           z: sample.rootZ,
           yaw: sample.yawRad,
-          floorLevel: dc.leaf === 'right' ? 'courtyard' : 'main',
+          floorLevel: floorForLeaf,
           movedDist: 0,
         };
         activeCourtyardAction = {
           clip: dc.clip,
-          timeSec: dc.timeSec,
+          timeSec: sample.clipTimeSec,
           weight01: sample.blendWeight01,
         };
         if (sample.done) {
@@ -5370,16 +5436,16 @@ export function mountGreatHallWebglStage(
       }
     } else if (benchSitState) {
       const bs = benchSitState;
-      if (bs.phase === 'approaching') {
+      if (bs.phase === 'walk-to') {
         bs.elapsedSec += simDtSec;
         const u =
-          bs.approachDurationSec > 1e-4
-            ? Math.min(1, bs.elapsedSec / bs.approachDurationSec)
-            : 1;
+          bs.walkDurationSec > 1e-4 ? Math.min(1, bs.elapsedSec / bs.walkDurationSec) : 1;
         const easeU = u * u * (3 - 2 * u);
         const nextX = bs.startX + (bs.sitX - bs.startX) * easeU;
         const nextZ = bs.startZ + (bs.sitZ - bs.startZ) * easeU;
-        const nextYaw = lerpAngleShortest(bs.startYaw, bs.facingYawRad, easeU);
+        // Face naturally along travel direction while walking calmly up to the bench
+        const turnToPath01 = Math.min(1, u * 3.0);
+        const nextYaw = lerpAngleShortest(bs.startYaw, bs.walkYaw, turnToPath01);
         const movedDist = Math.hypot(nextX - navState.wizardX, nextZ - navState.wizardZ);
         courtyardScriptedPose = {
           x: nextX,
@@ -5389,13 +5455,35 @@ export function mountGreatHallWebglStage(
           movedDist,
         };
         if (u >= 1 - 1e-4) {
+          bs.elapsedSec = 0;
+          bs.startYaw = nextYaw;
+          bs.phase = bs.turnDurationSec > 1e-3 ? 'turn-to' : 'sit-down';
+        }
+      } else if (bs.phase === 'turn-to') {
+        // Come to a calm full stop (`movedDist = 0`, feet planted in Idle!) and smoothly pivot back to the seat
+        bs.elapsedSec += simDtSec;
+        const u =
+          bs.turnDurationSec > 1e-4 ? Math.min(1, bs.elapsedSec / bs.turnDurationSec) : 1;
+        const easeU = u * u * (3 - 2 * u);
+        const nextYaw = lerpAngleShortest(bs.startYaw, bs.facingYawRad, easeU);
+        courtyardScriptedPose = {
+          x: bs.sitX,
+          z: bs.sitZ,
+          yaw: nextYaw,
+          floorLevel: 'courtyard',
+          movedDist: 0,
+        };
+        if (u >= 1 - 1e-4) {
           bs.phase = 'sit-down';
           bs.elapsedSec = 0;
         }
       } else if (bs.phase === 'sit-down') {
+        // Unhurried dignified 2.35s SitDown (`0.68x` clip pace + silky `0.30s` smoothstep ease-in from Idle!)
         bs.elapsedSec += simDtSec;
-        const sitDownDur = 1.60;
-        const w = Math.min(1, bs.elapsedSec / 0.15);
+        const sitDownClipDur = 1.60;
+        const sitDownWallDur = 2.35;
+        const clipTime = Math.min(sitDownClipDur, (bs.elapsedSec / sitDownWallDur) * sitDownClipDur);
+        const w = Math.min(1, bs.elapsedSec / 0.30);
         courtyardScriptedPose = {
           x: bs.sitX,
           z: bs.sitZ,
@@ -5405,10 +5493,10 @@ export function mountGreatHallWebglStage(
         };
         activeCourtyardAction = {
           clip: 'SitDown',
-          timeSec: Math.min(sitDownDur, bs.elapsedSec),
+          timeSec: clipTime,
           weight01: w * w * (3 - 2 * w),
         };
-        if (bs.elapsedSec >= sitDownDur - 1e-4) {
+        if (bs.elapsedSec >= sitDownWallDur - 1e-4) {
           bs.phase = 'sit-idle';
           bs.elapsedSec = 0;
           activeSeatedBenchId = bs.bench.id;
@@ -5429,10 +5517,10 @@ export function mountGreatHallWebglStage(
           weight01: 1.0,
         };
       } else {
-        // stand-up (1.30s)
+        // Unhurried stand-up (1.30s clip)
         bs.elapsedSec += simDtSec * bs.standUpRate;
         const standUpDur = 1.30;
-        const fadeOut = Math.max(0, Math.min(1, (standUpDur - bs.elapsedSec) / 0.15));
+        const fadeOut = Math.max(0, Math.min(1, (standUpDur - bs.elapsedSec) / 0.20));
         activeSeatedBenchId = null;
         courtyardScriptedPose = {
           x: bs.sitX,
@@ -6154,7 +6242,8 @@ export function mountGreatHallWebglStage(
         navState.walkSpeedMps < 0.04 &&
         devGlbRuntime.hasCourtyardAction('SitDown')
       ) {
-        const nearBench = findNearestCourtyardBench(navState.wizardX, navState.wizardZ, 2.8);
+        // Trigger ONLY when Odysseus stands calmly in FRONT of a bench (`requireFrontApproach = true`, <= 2.25m!)
+        const nearBench = findNearestCourtyardBench(navState.wizardX, navState.wizardZ, 2.25, true);
         if (nearBench) {
           benchIdleTimerSec += simDtSec;
           if (benchIdleTimerSec >= 5.5) {
@@ -6198,11 +6287,18 @@ export function mountGreatHallWebglStage(
       navState.floorLevel === 'courtyard';
     exteriorWorldGroup.visible = showExteriorWorld;
     courtyardAssembly.skyDomeMesh.visible = showExteriorWorld;
+    wildlifeRuntime.setOutdoorVisible(showExteriorWorld);
 
     if (showExteriorWorld) {
       _camPosScratch.set(activeCameraPose.camX, activeCameraPose.camY, activeCameraPose.camZ);
       courtyardAssembly.update(navState.timeSec, _camPosScratch, reduced);
+      courtyardTreesRuntime.startLoading();
+      courtyardTreesRuntime.update(navState.timeSec, reduced);
       wildlifeRuntime.ensureLoaded();
+    }
+
+    // Keep wildlife stepping whenever the courtyard is visible OR the curious Peacock is visiting inside the Great Hall!
+    if (showExteriorWorld || wildlifeRuntime.isPeacockInsideHall()) {
       wildlifeRuntime.update(
         simDtSec,
         {
@@ -6211,6 +6307,8 @@ export function mountGreatHallWebglStage(
           z: navState.wizardZ,
           speedMps: navState.walkSpeedMps,
           seatedBenchId: activeSeatedBenchId,
+          doorOpen01: entranceDoorOpen01,
+          doorLeaf: activeEntranceDoorLeaf,
         },
         reduced
       );
@@ -6623,26 +6721,37 @@ export function mountGreatHallWebglStage(
         v4Travel.reset();
         v4Mode = 'stop';
         v4GoalTarget = null;
-        const dist = Math.hypot(anchor.rootX - navState.wizardX, anchor.rootZ - navState.wizardZ);
-        const approachDurationSec = dist > 0.12 ? Math.max(0.24, Math.min(1.15, dist / 2.2)) : 0;
+        const dx = anchor.rootX - navState.wizardX;
+        const dz = anchor.rootZ - navState.wizardZ;
+        const dist = Math.hypot(dx, dz);
+        const needsWalk = dist > 0.14;
+        const walkYaw = needsWalk ? Math.atan2(-dx, -dz) : navState.wizardBodyYaw;
+        const walkDurationSec = needsWalk ? Math.max(0.22, Math.min(1.15, dist / 1.85)) : 0;
+        const turnAngleRad = Math.abs(normalizeAngleDelta(walkYaw, anchor.yawRad));
+        const turnDurationSec =
+          turnAngleRad > 0.08 ? Math.max(0.14, Math.min(0.32, (turnAngleRad / Math.PI) * 0.30)) : 0;
         doorChoreography = {
-          phase: approachDurationSec > 0 ? 'approach' : 'play',
+          phase: needsWalk ? 'walk-to' : turnDurationSec > 0 ? 'turn-to' : 'play',
           clip: clipName,
           leaf: anchor.leaf,
           timeSec: 0,
           startX: navState.wizardX,
           startZ: navState.wizardZ,
           startYaw: navState.wizardBodyYaw,
+          walkYaw,
           targetX: anchor.rootX,
           targetZ: anchor.rootZ,
           targetYaw: anchor.yawRad,
-          approachDurationSec,
-          approachElapsedSec: 0,
+          walkDurationSec,
+          turnDurationSec,
+          phaseElapsedSec: 0,
+          soundPlayed: false,
         };
       } else {
         doorChoreography = null;
         activeEntranceDoorLeaf = usePush ? 'left' : 'right';
         navState.entranceDoorLeaf = activeEntranceDoorLeaf;
+        options.onDoorSound?.(true);
         const passBounds = getEntranceDoorPassBoundsX(activeEntranceDoorLeaf);
         const dx = passBounds.centerX - navState.wizardX;
         const dz = ENTRANCE_DOOR_THRESHOLD_Z - navState.wizardZ;
@@ -6653,6 +6762,7 @@ export function mountGreatHallWebglStage(
     } else {
       doorChoreography = null;
       entranceDoorTarget01 = 0;
+      options.onDoorSound?.(false);
       const passBounds = getEntranceDoorPassBoundsX(activeEntranceDoorLeaf);
       if (
         navState.wizardZ > 2.20 &&
@@ -6761,7 +6871,7 @@ export function mountGreatHallWebglStage(
       if (Math.abs(thrustUnits) > 1e-4) {
         cancelReturnAutoWalk();
         devGlbRuntime?.cancelReviewAction();
-        if (doorChoreography?.phase === 'approach') {
+        if (doorChoreography?.phase === 'walk-to' || doorChoreography?.phase === 'turn-to') {
           doorChoreography = null;
         }
         if (benchSitState) {
@@ -6813,7 +6923,7 @@ export function mountGreatHallWebglStage(
       if (Math.hypot(moveRight, moveForward) > 0.02) {
         cancelReturnAutoWalk();
         devGlbRuntime?.cancelReviewAction();
-        if (doorChoreography?.phase === 'approach') {
+        if (doorChoreography?.phase === 'walk-to' || doorChoreography?.phase === 'turn-to') {
           doorChoreography = null;
         }
         if (benchSitState) {
@@ -6986,7 +7096,7 @@ export function mountGreatHallWebglStage(
       if (Math.abs(signedModelMeters) > 1e-4) {
         cancelReturnAutoWalk();
         devGlbRuntime.cancelReviewAction();
-        if (doorChoreography?.phase === 'approach') {
+        if (doorChoreography?.phase === 'walk-to' || doorChoreography?.phase === 'turn-to') {
           doorChoreography = null;
         }
         if (benchSitState) {
@@ -7037,7 +7147,7 @@ export function mountGreatHallWebglStage(
       }
       cancelReturnAutoWalk();
       devGlbRuntime.cancelReviewAction();
-      if (doorChoreography?.phase === 'approach') {
+      if (doorChoreography?.phase === 'walk-to' || doorChoreography?.phase === 'turn-to') {
         doorChoreography = null;
       }
       if (benchSitState) {
@@ -7145,6 +7255,7 @@ export function mountGreatHallWebglStage(
       stairwellFloatingCandles.dispose();
       exteriorGeos.dispose();
       courtyardAssembly.dispose();
+      courtyardTreesRuntime.dispose();
       wildlifeRuntime.dispose();
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);

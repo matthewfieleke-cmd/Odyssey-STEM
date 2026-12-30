@@ -19,6 +19,9 @@ import {
   COURTYARD_WALK_MAX_Z,
   COURTYARD_WALK_MIN_Z,
   ENTRANCE_DOOR_PASS_CENTER_X,
+  OPEN_DOOR_PULL_DURATION_SEC,
+  OPEN_DOOR_PUSH_DURATION_SEC,
+  clampCourtyardCamera3D,
   clampCourtyardCameraXZ,
   clampToGreatHallCourtyard,
   computeBenchSitPose,
@@ -214,37 +217,102 @@ test('Full 360-degree abbey perimeter walk, fountain, parterres, 6 exact-spec 0.
   // Outdoor camera clamp keeps camera inside outer abbey walls and outside building masonry
   const camClamped = clampCourtyardCameraXZ(30, 50, 0);
   assert.ok(camClamped.x <= 20.5 && camClamped.z <= 38.5);
+
+  // Close-up 3D fountain camera allows admiring the rippling water up close (r = 2.05m, y = 1.25m)
+  // while strictly guarding the camera lens outside solid stone pedestal, scalloped bowls, and basin rim!
+  const closeWaterCam = clampCourtyardCamera3D(0, 1.25, COURTYARD_FOUNTAIN.z + 2.05, 1);
+  assert.ok(
+    Math.hypot(closeWaterCam.x, closeWaterCam.z - (COURTYARD_FOUNTAIN.z + 2.05)) < 0.05 &&
+      Math.abs(closeWaterCam.y - 1.25) < 0.05,
+    'Close-up fountain water camera over basin should stay unobstructed'
+  );
+  const insidePedestal = clampCourtyardCamera3D(0.15, 1.10, COURTYARD_FOUNTAIN.z + 0.10, 1);
+  assert.ok(
+    Math.hypot(insidePedestal.x - COURTYARD_FOUNTAIN.x, insidePedestal.z - COURTYARD_FOUNTAIN.z) >= 0.88,
+    'Camera must not clip inside central stone fountain pedestal'
+  );
+  const insideLowerBowl = clampCourtyardCamera3D(0.55, 1.62, COURTYARD_FOUNTAIN.z + 0.25, 1);
+  assert.ok(
+    Math.hypot(insideLowerBowl.x - COURTYARD_FOUNTAIN.x, insideLowerBowl.z - COURTYARD_FOUNTAIN.z) >= 1.85,
+    'Camera must not clip inside lower scalloped limestone fountain bowl or falling water streams'
+  );
+  const underLowerBowl = clampCourtyardCamera3D(0.0, 1.25, COURTYARD_FOUNTAIN.z + 1.45, 1);
+  assert.ok(
+    Math.hypot(underLowerBowl.x - COURTYARD_FOUNTAIN.x, underLowerBowl.z - COURTYARD_FOUNTAIN.z) >= 1.85,
+    'Camera must NEVER duck underneath the lower stone bowl or inside the r=1.62m falling water-arc curtain'
+  );
+
+  // South Tower corner buttresses, all 14 East/West flank buttress pier cheeks & outer abbey wall piers keep full SunStaff/cloak clearance
+  const southTowerButtress = clampToGreatHallCourtyard(7.74, 4.95, 1);
+  assert.ok(
+    southTowerButtress.z >= 5.63 || Math.abs(southTowerButtress.x - 7.74) >= 1.15,
+    'South Tower corner buttress AABB must prevent cloak/staff clipping'
+  );
+  const flankButtressCheek = clampToGreatHallCourtyard(-13.5, -3.6 + 1.0, 1);
+  assert.ok(
+    flankButtressCheek.x <= -14.95 || Math.abs(flankButtressCheek.z - -3.6) >= 1.43,
+    `East/West flying-buttress pier AABB must prevent cheek clipping (got ${flankButtressCheek.x.toFixed(2)}, ${flankButtressCheek.z.toFixed(2)})`
+  );
+  const nearEastWall = clampToGreatHallCourtyard(20.6, 12.0, 1);
+  assert.ok(
+    nearEastWall.x <= COURTYARD_WALK_MAX_ABS_X + 1e-4 && nearEastWall.x <= 19.50,
+    `Outer abbey wall walk margin must keep Odysseus clear of piers & wall wildflowers (got x=${nearEastWall.x})`
+  );
+
+  // Front-approach-only bench check rejects standing behind the bench backrest!
+  const vistaBench = COURTYARD_BENCHES.find((b) => b.id === 'south-vista')!;
+  const behindBench = findNearestCourtyardBench(vistaBench.x, vistaBench.z + 1.0, 2.25, true);
+  assert.equal(behindBench, null, 'Standing behind a bench backrest must NOT trigger automatic sitting');
+  const inFrontBench = findNearestCourtyardBench(vistaBench.x, vistaBench.z - 1.1, 2.25, true);
+  assert.equal(inFrontBench?.bench.id, 'south-vista', 'Standing in front of a bench must match cleanly');
 });
 
-test('Two-stage giant cathedral door choreography (OpenDoorPush & OpenDoorPull) matches palm grasp, momentum glide, and dual-leaf pass-through', () => {
+test('Brisk C1-continuous giant cathedral door choreography (OpenDoorPush & OpenDoorPull) matches palm grasp, smooth deceleration, planted boots, and dual-leaf pass-through', () => {
   // 1. OpenDoorPush (inside -> courtyard, Left leaf)
-  const pushPre = evaluateGiantDoorChoreography('OpenDoorPush', 1.2);
+  const pushPre = evaluateGiantDoorChoreography('OpenDoorPush', 0.85);
   assert.equal(pushPre.leaf, 'left');
   assert.equal(pushPre.doorOpen01, 0, 'Door must stay closed while SunStaff transfers to left hand');
   assert.equal(pushPre.pastRingGrasp, false);
 
-  const pushRelease = evaluateGiantDoorChoreography('OpenDoorPush', 2.5);
+  const pushRelease = evaluateGiantDoorChoreography('OpenDoorPush', 1.83);
   assert.equal(pushRelease.pastRingGrasp, true);
   assert.ok(
-    Math.abs(pushRelease.doorOpen01 - 16 / 98) < 1e-4,
-    `Stage 1 Push must reach ~16° inertia break at release, got ${(pushRelease.doorOpen01 * 98).toFixed(1)}°`
+    Math.abs(pushRelease.doorOpen01 - 0.48) < 1e-4,
+    `Stage 1 Push must reach ~47° smoothly at hand release, got ${(pushRelease.doorOpen01 * 98).toFixed(1)}°`
   );
+  // Verify exact C1 velocity continuity across the release boundary (zero sudden speedup!)
+  const eps = 1e-3;
+  const vBefore =
+    (evaluateGiantDoorChoreography('OpenDoorPush', 1.83).doorOpen01 -
+      evaluateGiantDoorChoreography('OpenDoorPush', 1.83 - eps).doorOpen01) /
+    eps;
+  const vAfter =
+    (evaluateGiantDoorChoreography('OpenDoorPush', 1.83 + eps).doorOpen01 -
+      evaluateGiantDoorChoreography('OpenDoorPush', 1.83).doorOpen01) /
+    eps;
+  assert.ok(
+    Math.abs(vBefore - vAfter) < 0.03,
+    `Door angular speed must be C1 continuous across release (before=${vBefore.toFixed(3)}, after=${vAfter.toFixed(3)})`
+  );
+  // Verify planted boots (no world-root foot sliding!)
+  assert.equal(pushPre.rootZ, pushRelease.rootZ, 'Odysseus world root stays planted while clip drives lean');
 
-  const pushDone = evaluateGiantDoorChoreography('OpenDoorPush', 3.4);
+  const pushDone = evaluateGiantDoorChoreography('OpenDoorPush', OPEN_DOOR_PUSH_DURATION_SEC);
   assert.equal(pushDone.done, true);
-  assert.ok(pushDone.doorOpen01 >= 0.999, 'Stage 2 oak momentum glide must settle at full 98° open');
+  assert.ok(pushDone.doorOpen01 >= 0.999, 'Stage 2 oak momentum glide must settle smoothly at full 98° open');
+  assert.ok(pushDone.clipTimeSec >= 3.39, 'clipTimeSec must advance cleanly through authored clip');
 
   // 2. OpenDoorPull (outside -> inside, Right leaf) — Odysseus stays clear of the 1.955m swinging leaf arc!
-  const pullRelease = evaluateGiantDoorChoreography('OpenDoorPull', 2.6);
+  const pullRelease = evaluateGiantDoorChoreography('OpenDoorPull', 1.90);
   assert.equal(pullRelease.leaf, 'right');
-  assert.ok(Math.abs(pullRelease.doorOpen01 - 20 / 98) < 1e-4);
+  assert.ok(Math.abs(pullRelease.doorOpen01 - 0.48) < 1e-4);
   const distFromRightHinge = Math.hypot(1.96 - pullRelease.rootX, pullRelease.rootZ - 3.43);
   assert.ok(
     distFromRightHinge > 2.05,
     `Odysseus must stand strictly outside the 1.955m Right leaf swing radius (got ${distFromRightHinge.toFixed(3)}m)`
   );
 
-  const pullDone = evaluateGiantDoorChoreography('OpenDoorPull', 3.6);
+  const pullDone = evaluateGiantDoorChoreography('OpenDoorPull', OPEN_DOOR_PULL_DURATION_SEC);
   assert.equal(pullDone.done, true);
   assert.ok(pullDone.doorOpen01 >= 0.999);
 
@@ -255,7 +323,7 @@ test('Two-stage giant cathedral door choreography (OpenDoorPush & OpenDoorPull) 
   assert.equal(rightExit.floorLevel, 'courtyard');
 });
 
-test('Active Courtyard Wildlife AI: Peacock displays fan when Odysseus sits, Squirrel climbs tree when spooked, Robins fly and perch', () => {
+test('Active Courtyard Wildlife AI: Peacock respects personal space & enters open Great Hall, Squirrels stay out of parterre beds & climb oaks, Robins glide gracefully', () => {
   // 1. Peacock fans out its iridescent train when Odysseus sits peacefully on a fountain bench
   const peacock = createInitialPeacockState();
   peacock.fanCooldownSec = 0;
@@ -270,9 +338,101 @@ test('Active Courtyard Wildlife AI: Peacock displays fan when Odysseus sits, Squ
   assert.equal(sawFanOpen, true, 'Peacock must trigger FanOpen when Odysseus sits quietly nearby');
   assert.equal(sawFanIdle, true, 'Peacock must transition from FanOpen into iridescent FanIdle display');
 
-  // 2. Squirrel flees toward its assigned oak tree and climbs vertically up the trunk when spooked
+  // 1b. Peacock maintains strict personal-space separation around standing Odysseus (never walks into his robe!)
+  const closePeacock = createInitialPeacockState();
+  closePeacock.x = 0.0;
+  closePeacock.z = 12.2;
+  closePeacock.targetX = 0.0;
+  closePeacock.targetZ = 10.0;
+  closePeacock.state = 'walk';
+  const standingOd = { x: 0.0, y: 0, z: 11.4, speedMps: 0, seatedBenchId: null };
+  for (let i = 0; i < 40; i++) {
+    stepPeacockState(closePeacock, 0.05, standingOd);
+  }
+  const sep = Math.hypot(closePeacock.x - standingOd.x, closePeacock.z - standingOd.z);
+  assert.ok(sep >= 1.90, `Peacock must keep >= 1.95m personal space around Odysseus (got ${sep.toFixed(2)}m)`);
+
+  // 1b-ii. Even when idling or pecking, Peacock steps smoothly away if Odysseus walks slowly into personal space!
+  const peckingPeacock = createInitialPeacockState();
+  peckingPeacock.x = 0.0;
+  peckingPeacock.z = 12.8;
+  peckingPeacock.state = 'peck';
+  peckingPeacock.clip = 'Peck';
+  const slowApproachingOd = { x: 0.0, y: 0, z: 11.4, speedMps: 0.6, seatedBenchId: null };
+  for (let i = 0; i < 40; i++) {
+    stepPeacockState(peckingPeacock, 0.05, slowApproachingOd);
+  }
+  const idleSep = Math.hypot(peckingPeacock.x - slowApproachingOd.x, peckingPeacock.z - slowApproachingOd.z);
+  assert.ok(
+    idleSep >= 1.90,
+    `Pecking/idling Peacock must politely step away from slowly approaching Odysseus (got ${idleSep.toFixed(2)}m)`
+  );
+
+  // 1c. Curious Peacock can strut smoothly INSIDE the candlelit Great Hall through the open oak door!
+  const hallPeacock = createInitialPeacockState();
+  hallPeacock.x = -0.95;
+  hallPeacock.z = 6.2;
+  hallPeacock.state = 'walk';
+  hallPeacock.doorTransitStage = 'to-porch';
+  hallPeacock.targetX = -0.95;
+  hallPeacock.targetZ = 4.9;
+  const indoorOd = {
+    x: 2.8,
+    y: 0,
+    z: -10.0,
+    speedMps: 0,
+    seatedBenchId: null,
+    doorOpen01: 1,
+    doorLeaf: 'left' as const,
+  };
+  let enteredHall = false;
+  for (let i = 0; i < 240; i++) {
+    stepPeacockState(hallPeacock, 0.05, indoorOd);
+    if (hallPeacock.z < 2.2) {
+      enteredHall = true;
+      break;
+    }
+  }
+  assert.equal(enteredHall, true, 'Peacock must be able to walk smoothly into the Great Hall through the open oak door');
+
+  // 1d. Peacock can also stroll cleanly BACK OUT of the Great Hall into the sunlit courtyard when doors are open!
+  const outdoorOd = {
+    x: 3.2,
+    y: 0,
+    z: 14.0,
+    speedMps: 0,
+    seatedBenchId: null,
+    doorOpen01: 1,
+    doorLeaf: 'left' as const,
+  };
+  let exitedHall = false;
+  for (let i = 0; i < 600; i++) {
+    stepPeacockState(hallPeacock, 0.05, outdoorOd);
+    if (hallPeacock.z > 5.4 && hallPeacock.doorTransitStage === null) {
+      exitedHall = true;
+      break;
+    }
+  }
+  assert.equal(exitedHall, true, 'Peacock must be able to walk smoothly back out of the Great Hall into the courtyard');
+
+  // 2. Squirrels NEVER walk through any parterre garden bed during foraging and climb oaks when spooked
   const squirrels = createCourtyardSquirrels(3);
   assert.equal(squirrels.length, 3);
+  const farOd = { x: 0, y: 0, z: 12, speedMps: 0, seatedBenchId: null };
+  for (let step = 0; step < 400; step++) {
+    for (const s of squirrels) {
+      stepSquirrelState(s, 0.05, farOd);
+      for (const bed of COURTYARD_PARTERRE_BEDS) {
+        const insideBed = s.x > bed.minX && s.x < bed.maxX && s.z > bed.minZ && s.z < bed.maxZ;
+        assert.equal(
+          insideBed,
+          false,
+          `Squirrel ${s.id} must NEVER cut through parterre bed ${bed.id} (at ${s.x.toFixed(2)}, ${s.z.toFixed(2)})`
+        );
+      }
+    }
+  }
+
   const sq = squirrels[0];
   let climbedTrunk = false;
   for (let i = 0; i < 200; i++) {
@@ -284,11 +444,11 @@ test('Active Courtyard Wildlife AI: Peacock displays fan when Odysseus sits, Squ
   }
   assert.equal(climbedTrunk, true, 'Spooked squirrel must scamper to its oak trunk and climb vertically');
 
-  // 3. European Robins hop, fly parabolic Bezier arcs, and stay bounded within the courtyard
+  // 3. European Robins hop, fly graceful parabolic Bezier arcs, and stay bounded within the courtyard
   const birds = createCourtyardSongbirds(6);
   assert.equal(birds.length, 6);
   let sawFlight = false;
-  for (let step = 0; step < 240; step++) {
+  for (let step = 0; step < 260; step++) {
     for (let i = 0; i < birds.length; i++) {
       stepSongbirdState(birds[i], 0.05, seatedCtx, i);
       if (birds[i].clip === 'Fly' && birds[i].y > 0.8) sawFlight = true;
@@ -321,7 +481,7 @@ test('Outdoor atmosphere blend, courtyard navigation step, and headless courtyar
   assert.equal(nav.floorLevel, 'courtyard');
   assert.ok(Number.isFinite(step.camera.camX) && Number.isFinite(step.camera.camZ));
 
-  // Verify courtyard 3D stage assembly builds, updates, and disposes cleanly in headless Node (both desktop & Fire TV)
+  // Verify courtyard 3D stage assembly builds, updates, toggles fallback trees, and disposes cleanly in headless Node
   const stubMat = new THREE.MeshStandardMaterial();
   const shared = {
     pierStoneMat: stubMat,
@@ -339,6 +499,8 @@ test('Outdoor atmosphere blend, courtyard navigation step, and headless courtyar
       maxAnisotropy: 4,
     });
     assert.ok(assembly.rootGroup.children.length >= 10, 'Expected full courtyard architecture, fountain & flora meshes');
+    assembly.setProceduralTreesVisible(false);
+    assembly.setProceduralTreesVisible(true);
     assembly.update(1.5, new THREE.Vector3(0, 2, 15), false);
     assert.equal(assembly.skyDomeMesh.position.z, 15, 'Late-afternoon sky dome must track camera world position');
     assembly.dispose();
@@ -346,7 +508,7 @@ test('Outdoor atmosphere blend, courtyard navigation step, and headless courtyar
   stubMat.dispose();
 });
 
-test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird) exist in public/assets/models/wildlife and match exact animation clip contracts', () => {
+test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird) and hero tree GLBs (OakTree, CypressTree) match exact contracts', () => {
   const wildlifeDir = path.resolve(process.cwd(), 'public/assets/models/wildlife');
   const expected: Array<{ file: string; clips: readonly string[]; minMeshes: number }> = [
     {
@@ -386,5 +548,26 @@ test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird) exist in public/
     );
     const actualClips = (gltf.animations ?? []).map((a) => a.name ?? '');
     assert.deepEqual(actualClips, [...spec.clips], `${spec.file} clip list must match wildlife AI contract`);
+  }
+
+  // Verify sculpted hero courtyard trees (`OakTree.glb` & `CypressTree.glb`) in `public/assets/models/trees`
+  const treesDir = path.resolve(process.cwd(), 'public/assets/models/trees');
+  for (const file of ['OakTree.glb', 'CypressTree.glb']) {
+    const filePath = path.join(treesDir, file);
+    assert.equal(fs.existsSync(filePath), true, `Expected ${file} in public/assets/models/trees`);
+    const buf = fs.readFileSync(filePath);
+    assert.equal(buf.toString('ascii', 0, 4), 'glTF', `${file} must have valid glTF binary header`);
+    const jsonLen = buf.readUInt32LE(12);
+    const gltf = JSON.parse(buf.toString('utf8', 20, 20 + jsonLen)) as {
+      meshes?: Array<{ name?: string; primitives?: Array<{ attributes?: Record<string, number> }> }>;
+      extensionsUsed?: string[];
+    };
+    assert.equal(gltf.meshes?.length, 2, `${file} must contain 2 meshes (Bark + Foliage)`);
+    assert.ok(
+      gltf.extensionsUsed?.includes('KHR_draco_mesh_compression'),
+      `${file} must declare KHR_draco_mesh_compression`
+    );
+    const foliagePrim = gltf.meshes?.find((m) => m.name?.toLowerCase().includes('foliage'))?.primitives?.[0];
+    assert.ok(foliagePrim?.attributes?.TEXCOORD_1 !== undefined, `${file} foliage must include TEXCOORD_1 (uv1) for wind`);
   }
 });

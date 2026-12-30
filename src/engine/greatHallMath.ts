@@ -11,6 +11,7 @@ import type { SubjectId } from '../types/curriculum';
 import type { Point2D, RectBox, TernPose } from './birdFlightMath';
 import {
   ENTRANCE_DOOR_OPEN_PASS_MIN_01,
+  clampCourtyardCamera3D,
   clampCourtyardCameraXZ,
   clampToGreatHallCourtyard,
   getEntranceDoorPassBoundsX,
@@ -2352,6 +2353,19 @@ export function stepGreatHallState(
       parallaxY: state.parallaxY,
       clampCamXZ: (cx, cz) => clampCourtyardCameraXZ(cx, cz, doorOpen01, activeDoorLeaf),
     });
+    const safe3d = clampCourtyardCamera3D(
+      sphericalCam.camX,
+      sphericalCam.camY,
+      sphericalCam.camZ,
+      doorOpen01,
+      activeDoorLeaf
+    );
+    sphericalCam = {
+      ...sphericalCam,
+      camX: safe3d.x,
+      camY: safe3d.y,
+      camZ: safe3d.z,
+    };
   } else if (!onUpperOrStairs) {
     const passBounds = getEntranceDoorPassBoundsX(activeDoorLeaf);
     const passingOpenDoor =

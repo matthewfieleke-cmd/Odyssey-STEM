@@ -45,6 +45,8 @@ export interface CourtyardWildlifeRuntime {
   readonly group: THREE.Group;
   ensureLoaded: () => void;
   update: (dtSec: number, odysseus: WildlifeOdysseusContext, reducedMotion: boolean) => void;
+  setOutdoorVisible: (outdoorVisible: boolean) => void;
+  isPeacockInsideHall: () => boolean;
   isLoaded: () => boolean;
   getLoadedCount: () => number;
   dispose: () => void;
@@ -253,6 +255,7 @@ export function createCourtyardWildlifeRuntime(
 
       loaded = getLoadedCount() > 0;
       if (loaded) {
+        setOutdoorVisible(lastOutdoorVisible);
         opts.onLoaded?.();
       } else {
         // Allow retry if a transient network/sandbox error blocked all three files
@@ -263,6 +266,23 @@ export function createCourtyardWildlifeRuntime(
         }, 2500);
       }
     })();
+  };
+
+  let lastOutdoorVisible = false;
+  const isPeacockInsideHall = () => peacockState.z < 3.55;
+  const setOutdoorVisible = (outdoorVisible: boolean) => {
+    lastOutdoorVisible = outdoorVisible;
+    const peacockVisible = outdoorVisible || isPeacockInsideHall();
+    if (peacockActor) {
+      peacockActor.root.visible = peacockVisible;
+    }
+    for (let i = 0; i < squirrelActors.length; i++) {
+      squirrelActors[i].root.visible = outdoorVisible;
+    }
+    for (let i = 0; i < songbirdActors.length; i++) {
+      songbirdActors[i].root.visible = outdoorVisible;
+    }
+    group.visible = peacockVisible || outdoorVisible;
   };
 
   const update = (
@@ -279,27 +299,31 @@ export function createCourtyardWildlifeRuntime(
       peacockActor.root.rotation.y = peacockState.yawRad;
       switchActorClip(peacockActor, peacockState.clip, 0.24);
       peacockActor.mixer.update(simDt);
+      peacockActor.root.visible = lastOutdoorVisible || isPeacockInsideHall();
     }
 
-    for (let i = 0; i < squirrelActors.length; i++) {
-      const sq = squirrelStates[i];
-      const actor = squirrelActors[i];
-      stepSquirrelState(sq, simDt, odysseus);
-      actor.root.position.set(sq.x, sq.y, sq.z);
-      actor.root.rotation.set(sq.pitchRad, sq.yawRad, 0);
-      switchActorClip(actor, sq.clip, 0.14);
-      actor.mixer.update(simDt);
-    }
+    if (lastOutdoorVisible) {
+      for (let i = 0; i < squirrelActors.length; i++) {
+        const sq = squirrelStates[i];
+        const actor = squirrelActors[i];
+        stepSquirrelState(sq, simDt, odysseus);
+        actor.root.position.set(sq.x, sq.y, sq.z);
+        actor.root.rotation.set(sq.pitchRad, sq.yawRad, 0);
+        switchActorClip(actor, sq.clip, 0.14);
+        actor.mixer.update(simDt);
+      }
 
-    for (let i = 0; i < songbirdActors.length; i++) {
-      const b = songbirdStates[i];
-      const actor = songbirdActors[i];
-      stepSongbirdState(b, simDt, odysseus, i);
-      actor.root.position.set(b.x, b.y, b.z);
-      actor.root.rotation.set(b.pitchRad, b.yawRad, b.bankRad);
-      switchActorClip(actor, b.clip, 0.12);
-      actor.mixer.update(simDt);
+      for (let i = 0; i < songbirdActors.length; i++) {
+        const b = songbirdStates[i];
+        const actor = songbirdActors[i];
+        stepSongbirdState(b, simDt, odysseus, i);
+        actor.root.position.set(b.x, b.y, b.z);
+        actor.root.rotation.set(b.pitchRad, b.yawRad, b.bankRad);
+        switchActorClip(actor, b.clip, 0.12);
+        actor.mixer.update(simDt);
+      }
     }
+    group.visible = lastOutdoorVisible || isPeacockInsideHall();
   };
 
   const dispose = () => {
@@ -333,6 +357,8 @@ export function createCourtyardWildlifeRuntime(
     group,
     ensureLoaded,
     update,
+    setOutdoorVisible,
+    isPeacockInsideHall,
     isLoaded: () => loaded,
     getLoadedCount,
     dispose,

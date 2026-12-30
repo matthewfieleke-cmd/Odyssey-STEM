@@ -17,10 +17,14 @@
 import {
   COURTYARD_BENCHES,
   COURTYARD_FOUNTAIN,
+  COURTYARD_PARTERRE_BEDS,
   COURTYARD_TREES,
   COURTYARD_WALL_HALF_X,
   COURTYARD_SOUTH_WALL_Z,
   COURTYARD_NORTH_WALL_Z,
+  ENTRANCE_DOOR_OPEN_PASS_MIN_01,
+  getEntranceDoorPassBoundsX,
+  type EntranceDoorLeafSide,
 } from './greatHallCourtyardMath';
 
 export interface WildlifeOdysseusContext {
@@ -29,6 +33,10 @@ export interface WildlifeOdysseusContext {
   readonly z: number;
   readonly speedMps: number;
   readonly seatedBenchId: string | null;
+  /** Current cathedral entrance door opening `[0..1]` (`>= 0.72` lets the Peacock strut inside the Great Hall!). */
+  readonly doorOpen01?: number;
+  /** Active swung entrance oak door leaf (`'left'` or `'right'`). */
+  readonly doorLeaf?: EntranceDoorLeafSide;
 }
 
 // ── 1. Hero Indian Peacock AI (`Peacock.glb`) ────────────────────────────────────────────────
@@ -48,6 +56,8 @@ export interface PeacockAgentState {
   targetZ: number;
   waypointIdx: number;
   fanCooldownSec: number;
+  /** Optional intermediate transit goal when crossing the open cathedral doorway threshold (`inside <-> courtyard`). */
+  doorTransitStage?: 'to-porch' | 'to-vestibule' | 'inside-hall' | 'out-vestibule' | 'out-porch' | null;
 }
 
 /** Curated sunlit courtyard waypoints keeping >= 1.8m clearance around fountain, hedges, benches & walls. */
@@ -60,6 +70,14 @@ export const PEACOCK_WAYPOINTS: readonly { readonly x: number; readonly z: numbe
   { x: 0.0, z: 28.8 }, // Grand axial vista south of the Stone Fountain
   { x: -11.2, z: 20.0 }, // West cross-walk sunny patch
   { x: 11.2, z: 20.0 }, // East cross-walk sunny patch
+] as const;
+
+/** Curated candlelit interior Great Hall promenade spots the curious Peacock explores when doors are open! */
+export const PEACOCK_HALL_WAYPOINTS: readonly { readonly x: number; readonly z: number }[] = [
+  { x: -0.6, z: 0.4 },  // Inside cathedral entrance vestibule
+  { x: 0.4, z: -3.8 },  // Grand nave entry admiring chandeliers
+  { x: -2.2, z: -7.6 }, // Left nave bay admiring Big History portal
+  { x: 2.2, z: -7.6 },  // Right nave bay admiring Biology portal
 ] as const;
 
 export const PEACOCK_WALK_SPEED_MPS = 0.65;
@@ -100,6 +118,7 @@ export function createInitialPeacockState(): PeacockAgentState {
     targetZ: PEACOCK_WAYPOINTS[1].z,
     waypointIdx: 0,
     fanCooldownSec: 3.0,
+    doorTransitStage: null,
   };
 }
 
@@ -113,8 +132,19 @@ export function stepPeacockState(
   p.clipTimeSec += dt;
   p.fanCooldownSec = Math.max(0, p.fanCooldownSec - dt);
 
+  const doorOpen = (odysseus.doorOpen01 ?? 0) >= ENTRANCE_DOOR_OPEN_PASS_MIN_01;
+  const passBounds = getEntranceDoorPassBoundsX(odysseus.doorLeaf ?? 'left');
+  const insideHall = p.z < 3.45;
+
+  // If the doors close while the Peacock is straddling the doorway threshold, nudge it cleanly out of the oak leaf arc
+  if (!doorOpen && p.z > 2.25 && p.z < 5.05) {
+    p.z = p.z < 3.60 ? 2.15 : 5.15;
+    p.doorTransitStage = null;
+  }
+
   const distToOd = Math.hypot(odysseus.x - p.x, odysseus.z - p.z);
   const odRushingClose = !odysseus.seatedBenchId && distToOd < 2.35 && odysseus.speedMps > 1.2;
+  const odTooClose = !odysseus.seatedBenchId && distToOd < 1.85;
   const odSeatedNearby = Boolean(odysseus.seatedBenchId) && distToOd <= 11.0;
   const odAdmiringQuietly = !odysseus.seatedBenchId && odysseus.speedMps < 0.25 && distToOd >= 2.8 && distToOd <= 8.5;
 
@@ -130,6 +160,65 @@ export function stepPeacockState(
     p.stateDurationSec = durationSec;
   };
 
+  const pickPeacockStepAwayDestination = () => {
+    const waypoints = insideHall ? PEACOCK_HALL_WAYPOINTS : PEACOCK_WAYPOINTS;
+    let bestIdx = (p.waypointIdx + 1) % waypoints.length;
+    let bestD = -1;
+    for (let i = 0; i < waypoints.length; i++) {
+      const wp = waypoints[i];
+      const d = Math.hypot(wp.x - odysseus.x, wp.z - odysseus.z);
+      if (d > bestD && d < 18) {
+        bestD = d;
+        bestIdx = i;
+      }
+    }
+    p.waypointIdx = bestIdx;
+    p.targetX = waypoints[bestIdx].x;
+    p.targetZ = waypoints[bestIdx].z;
+    p.doorTransitStage = insideHall ? 'inside-hall' : null;
+    setMode('walk', 'Walk', 14.0);
+  };
+
+  const pickNextPeacockDestination = () => {
+    if (insideHall) {
+      // While exploring inside the Great Hall: wander among candlelit hall spots or head back out if doors are open!
+      const wantsOutside = doorOpen && (p.waypointIdx % 3 === 2 || odysseus.z > 5.5);
+      if (wantsOutside) {
+        p.doorTransitStage = 'out-vestibule';
+        p.targetX = passBounds.centerX;
+        p.targetZ = 1.95;
+        setMode('walk', 'Walk', 16.0);
+        return;
+      }
+      p.doorTransitStage = 'inside-hall';
+      p.waypointIdx = (p.waypointIdx + 1) % PEACOCK_HALL_WAYPOINTS.length;
+      const wp = PEACOCK_HALL_WAYPOINTS[p.waypointIdx];
+      p.targetX = wp.x;
+      p.targetZ = wp.z;
+      setMode('walk', 'Walk', 16.0);
+      return;
+    }
+
+    // Outside in courtyard: if cathedral doors are wide open and Peacock is near the North terrace
+    // (or Odysseus stepped back inside calling the Peacock's curiosity!), strut right inside the Great Hall!
+    const nearNorthTerrace = p.z <= 16.0;
+    const odInsideHall = odysseus.z < 3.2;
+    const curiousToEnter = doorOpen && (odInsideHall || (nearNorthTerrace && p.waypointIdx % 2 === 0));
+    if (curiousToEnter) {
+      p.doorTransitStage = 'to-porch';
+      p.targetX = passBounds.centerX;
+      p.targetZ = 5.35;
+      setMode('walk', 'Walk', 42.0);
+      return;
+    }
+
+    p.doorTransitStage = null;
+    p.waypointIdx = (p.waypointIdx + 1) % PEACOCK_WAYPOINTS.length;
+    p.targetX = PEACOCK_WAYPOINTS[p.waypointIdx].x;
+    p.targetZ = PEACOCK_WAYPOINTS[p.waypointIdx].z;
+    setMode('walk', 'Walk', 22.0);
+  };
+
   if (p.state === 'fan-open') {
     const faceYaw = yawFacing(p.x, p.z, odysseus.x, odysseus.z);
     p.yawRad = dampAngle(p.yawRad, faceYaw, 2.2, dt);
@@ -142,7 +231,7 @@ export function stepPeacockState(
   if (p.state === 'fan-idle') {
     const faceYaw = yawFacing(p.x, p.z, odysseus.x, odysseus.z);
     p.yawRad = dampAngle(p.yawRad, faceYaw, 1.5, dt);
-    if (odRushingClose || p.stateTimerSec >= p.stateDurationSec) {
+    if (odRushingClose || (!odysseus.seatedBenchId && distToOd < 1.65) || p.stateTimerSec >= p.stateDurationSec) {
       setMode('fan-close', 'FanClose', 1.8);
     }
     return;
@@ -151,22 +240,8 @@ export function stepPeacockState(
   if (p.state === 'fan-close') {
     if (p.stateTimerSec >= 1.8) {
       p.fanCooldownSec = odSeatedNearby ? 6.5 : 14.0;
-      if (odRushingClose) {
-        // Pick the furthest nearby waypoint to strut away politely
-        let bestIdx = (p.waypointIdx + 1) % PEACOCK_WAYPOINTS.length;
-        let bestD = -1;
-        for (let i = 0; i < PEACOCK_WAYPOINTS.length; i++) {
-          const wp = PEACOCK_WAYPOINTS[i];
-          const d = Math.hypot(wp.x - odysseus.x, wp.z - odysseus.z);
-          if (d > bestD && d < 18) {
-            bestD = d;
-            bestIdx = i;
-          }
-        }
-        p.waypointIdx = bestIdx;
-        p.targetX = PEACOCK_WAYPOINTS[bestIdx].x;
-        p.targetZ = PEACOCK_WAYPOINTS[bestIdx].z;
-        setMode('walk', 'Walk', 14.0);
+      if (odRushingClose || odTooClose) {
+        pickPeacockStepAwayDestination();
       } else {
         setMode('idle', 'Idle', 2.6);
       }
@@ -175,6 +250,10 @@ export function stepPeacockState(
   }
 
   if (p.state === 'peck') {
+    if (odRushingClose || odTooClose) {
+      pickPeacockStepAwayDestination();
+      return;
+    }
     if (p.stateTimerSec >= 2.2) {
       setMode('idle', 'Idle', 2.2);
     }
@@ -182,11 +261,8 @@ export function stepPeacockState(
   }
 
   if (p.state === 'idle') {
-    if (odRushingClose) {
-      p.waypointIdx = (p.waypointIdx + 2) % PEACOCK_WAYPOINTS.length;
-      p.targetX = PEACOCK_WAYPOINTS[p.waypointIdx].x;
-      p.targetZ = PEACOCK_WAYPOINTS[p.waypointIdx].z;
-      setMode('walk', 'Walk', 14.0);
+    if (odRushingClose || odTooClose) {
+      pickPeacockStepAwayDestination();
       return;
     }
     if ((odSeatedNearby || odAdmiringQuietly) && p.fanCooldownSec <= 0 && p.stateTimerSec >= 1.0) {
@@ -198,40 +274,125 @@ export function stepPeacockState(
       if (doPeck) {
         setMode('peck', 'Peck', 2.2);
       } else {
-        p.waypointIdx = (p.waypointIdx + 1) % PEACOCK_WAYPOINTS.length;
-        p.targetX = PEACOCK_WAYPOINTS[p.waypointIdx].x;
-        p.targetZ = PEACOCK_WAYPOINTS[p.waypointIdx].z;
-        setMode('walk', 'Walk', 18.0);
+        pickNextPeacockDestination();
       }
     }
     return;
   }
 
-  // 'walk' state — smooth 0.65 m/s regal strut avoiding the central fountain basin!
+  // 'walk' state — smooth 0.65 m/s regal strut avoiding the central fountain basin AND Odysseus!
   const dx = p.targetX - p.x;
   const dz = p.targetZ - p.z;
   const dist = Math.hypot(dx, dz);
-  if (dist < 0.28 || p.stateTimerSec >= p.stateDurationSec) {
+  const arrived = dist < 0.30;
+  if (arrived || p.stateTimerSec >= p.stateDurationSec) {
+    // Advance doorway transit pipeline seamlessly across the open oak threshold on arrival!
+    if (arrived && p.doorTransitStage === 'to-porch' && doorOpen) {
+      p.doorTransitStage = 'to-vestibule';
+      p.targetX = passBounds.centerX;
+      p.targetZ = 1.65;
+      p.stateTimerSec = 0;
+      p.stateDurationSec = 18.0;
+      return;
+    }
+    if (arrived && p.doorTransitStage === 'to-vestibule') {
+      p.doorTransitStage = 'inside-hall';
+      p.waypointIdx = 1;
+      p.targetX = PEACOCK_HALL_WAYPOINTS[1].x;
+      p.targetZ = PEACOCK_HALL_WAYPOINTS[1].z;
+      p.stateTimerSec = 0;
+      p.stateDurationSec = 18.0;
+      return;
+    }
+    if (arrived && p.doorTransitStage === 'out-vestibule' && doorOpen) {
+      p.doorTransitStage = 'out-porch';
+      p.targetX = passBounds.centerX;
+      p.targetZ = 5.65;
+      p.stateTimerSec = 0;
+      p.stateDurationSec = 18.0;
+      return;
+    }
+    if (arrived && p.doorTransitStage === 'out-porch') {
+      p.doorTransitStage = null;
+      p.waypointIdx = 0;
+      p.targetX = PEACOCK_WAYPOINTS[0].x;
+      p.targetZ = PEACOCK_WAYPOINTS[0].z;
+      p.stateTimerSec = 0;
+      p.stateDurationSec = 22.0;
+      return;
+    }
+    if (!arrived && (p.doorTransitStage === 'to-porch' || p.doorTransitStage === 'out-vestibule')) {
+      p.doorTransitStage = insideHall ? 'inside-hall' : null;
+    }
     setMode('idle', 'Idle', odSeatedNearby ? 1.4 : 3.2);
     return;
   }
 
-  const desiredYaw = yawFacing(p.x, p.z, p.targetX, p.targetZ);
-  p.yawRad = dampAngle(p.yawRad, desiredYaw, 4.2, dt);
+  let steerX = dx / Math.max(1e-4, dist);
+  let steerZ = dz / Math.max(1e-4, dist);
+
+  const crossingDoorway =
+    doorOpen &&
+    (p.doorTransitStage === 'to-vestibule' || p.doorTransitStage === 'out-porch') &&
+    p.z >= 1.5 &&
+    p.z <= 5.6;
+
+  // Polite personal-space steering around Odysseus so the Peacock NEVER walks into his cloak or boots!
+  const odClearance = crossingDoorway ? 1.15 : odysseus.seatedBenchId ? 1.55 : 1.95;
+  const awayOdX = p.x - odysseus.x;
+  const awayOdZ = p.z - odysseus.z;
+  const awayOdD = Math.hypot(awayOdX, awayOdZ);
+  if (awayOdD < odClearance + 1.1 && awayOdD > 1e-4) {
+    const pushWeight = clampNum((odClearance + 1.1 - awayOdD) / 1.1, 0, 1);
+    const rx = awayOdX / awayOdD;
+    const rz = awayOdZ / awayOdD;
+    const cross = rx * steerZ - rz * steerX;
+    const sideSign = cross >= 0 ? 1 : -1;
+    steerX += (rx * 1.45 - rz * sideSign * 0.95) * pushWeight;
+    steerZ += (rz * 1.45 + rx * sideSign * 0.95) * pushWeight;
+  }
+
+  const desiredYaw = Math.atan2(-steerX, -steerZ);
+  p.yawRad = dampAngle(p.yawRad, desiredYaw, 4.8, dt);
   const step = Math.min(dist, PEACOCK_WALK_SPEED_MPS * dt);
   let nx = p.x - Math.sin(p.yawRad) * step;
   let nz = p.z - Math.cos(p.yawRad) * step;
 
-  // Gently curve around the Central Stone Fountain (`r = 4.35m` clearance)
-  const fx = nx - COURTYARD_FOUNTAIN.x;
-  const fz = nz - COURTYARD_FOUNTAIN.z;
-  const fd = Math.hypot(fx, fz);
-  if (fd < 4.35 && fd > 1e-4) {
-    nx = COURTYARD_FOUNTAIN.x + (fx / fd) * 4.35;
-    nz = COURTYARD_FOUNTAIN.z + (fz / fd) * 4.35;
+  // Hard personal-space separation around Odysseus (guarantees zero robe/boot overlap even when Odysseus stands still!)
+  const postOdX = nx - odysseus.x;
+  const postOdZ = nz - odysseus.z;
+  const postOdD = Math.hypot(postOdX, postOdZ);
+  if (postOdD < odClearance && postOdD > 1e-4) {
+    nx = odysseus.x + (postOdX / postOdD) * odClearance;
+    nz = odysseus.z + (postOdZ / postOdD) * odClearance;
+    if (dist < 2.2) {
+      pickNextPeacockDestination();
+    }
   }
-  p.x = clampNum(nx, -(COURTYARD_WALL_HALF_X - 2.0), COURTYARD_WALL_HALF_X - 2.0);
-  p.z = clampNum(nz, 6.2, COURTYARD_SOUTH_WALL_Z - 2.2);
+
+  // Clamp Peacock safely inside either the Great Hall nave, the open cathedral doorway tunnel, or the Courtyard!
+  if (doorOpen && nz >= 1.55 && nz <= 5.45 && Math.abs(nx - passBounds.centerX) <= 1.25) {
+    // Open cathedral doorway pass-through tunnel
+    nx = clampNum(nx, passBounds.minX + 0.12, passBounds.maxX - 0.12);
+  } else if (nz < 3.45) {
+    // Inside the candlelit Great Hall (keep well inside the nave aisles and south entrance wall!)
+    nx = clampNum(nx, -4.4, 4.4);
+    nz = clampNum(nz, -9.8, doorOpen ? 3.45 : 2.15);
+  } else {
+    // Outside in the sunlit Courtyard: gently curve around the Central Stone Fountain (`r = 4.35m` clearance)
+    const fx = nx - COURTYARD_FOUNTAIN.x;
+    const fz = nz - COURTYARD_FOUNTAIN.z;
+    const fd = Math.hypot(fx, fz);
+    if (fd < 4.35 && fd > 1e-4) {
+      nx = COURTYARD_FOUNTAIN.x + (fx / fd) * 4.35;
+      nz = COURTYARD_FOUNTAIN.z + (fz / fd) * 4.35;
+    }
+    nx = clampNum(nx, -(COURTYARD_WALL_HALF_X - 2.0), COURTYARD_WALL_HALF_X - 2.0);
+    nz = clampNum(nz, doorOpen ? 3.45 : 5.65, COURTYARD_SOUTH_WALL_Z - 2.2);
+  }
+
+  p.x = nx;
+  p.z = nz;
 }
 
 // ── 2. Active Eurasian Red Squirrel AI (`Squirrel.glb`) ──────────────────────────────────────
@@ -260,11 +421,61 @@ export interface SquirrelAgentState {
   climbSideAngleRad: number;
 }
 
-export const SQUIRREL_RUN_SPEED_MPS = 1.80;
+export const SQUIRREL_RUN_SPEED_MPS = 1.72;
 export const SQUIRREL_CLIMB_SPEED_MPS = 1.55;
+
+function deflectSquirrelFromCourtyardObstacles(
+  x: number,
+  z: number,
+  odysseus: WildlifeOdysseusContext
+): { x: number; z: number } {
+  let cx = clampNum(x, -(COURTYARD_WALL_HALF_X - 1.3), COURTYARD_WALL_HALF_X - 1.3);
+  let cz = clampNum(z, 6.0, COURTYARD_SOUTH_WALL_Z - 1.4);
+
+  // 1. Hard deflection outside all 4 Parterre Garden Beds (+0.36m boxwood/curb margin so squirrels NEVER cut through flowerbeds!)
+  for (let i = 0; i < COURTYARD_PARTERRE_BEDS.length; i++) {
+    const bed = COURTYARD_PARTERRE_BEDS[i];
+    const minX = bed.minX - 0.36;
+    const maxX = bed.maxX + 0.36;
+    const minZ = bed.minZ - 0.36;
+    const maxZ = bed.maxZ + 0.36;
+    if (cx > minX && cx < maxX && cz > minZ && cz < maxZ) {
+      const dL = cx - minX;
+      const dR = maxX - cx;
+      const dN = cz - minZ;
+      const dS = maxZ - cz;
+      const m = Math.min(dL, dR, dN, dS);
+      if (m === dL) cx = minX;
+      else if (m === dR) cx = maxX;
+      else if (m === dN) cz = minZ;
+      else cz = maxZ;
+    }
+  }
+
+  // 2. Deflect around the Central Stone Fountain
+  const fx = cx - COURTYARD_FOUNTAIN.x;
+  const fz = cz - COURTYARD_FOUNTAIN.z;
+  const fd = Math.hypot(fx, fz);
+  if (fd < 4.05 && fd > 1e-4) {
+    cx = COURTYARD_FOUNTAIN.x + (fx / fd) * 4.05;
+    cz = COURTYARD_FOUNTAIN.z + (fz / fd) * 4.05;
+  }
+
+  // 3. Deflect gently outside Odysseus's boots
+  const ox = cx - odysseus.x;
+  const oz = cz - odysseus.z;
+  const od = Math.hypot(ox, oz);
+  if (od < 0.95 && od > 1e-4) {
+    cx = odysseus.x + (ox / od) * 0.95;
+    cz = odysseus.z + (oz / od) * 0.95;
+  }
+
+  return { x: cx, z: cz };
+}
 
 export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
   const oaks = COURTYARD_TREES.filter((t) => t.kind === 'oak');
+  // Waypoints ordered strictly along open perimeter corridors (ZERO diagonal paths crossing parterre beds!)
   const configs: Array<{
     id: string;
     oakIdx: number;
@@ -274,30 +485,33 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
       id: 'squirrel-sw-oak',
       oakIdx: 0, // oak-sw (-17.6, 34.8)
       forageSpots: [
-        { x: -16.2, z: 33.2 },
-        { x: -11.4, z: 34.5 },
-        { x: -16.8, z: 26.8 },
-        { x: -6.2, z: 33.6 },
+        { x: -16.6, z: 33.4 }, // SW oak corner
+        { x: -11.4, z: 34.2 }, // South walk below SW parterre
+        { x: -6.4, z: 33.8 },  // Near South Vista lawn
+        { x: -16.8, z: 33.0 }, // Back to SW corner
+        { x: -16.8, z: 26.8 }, // West cloister walk beside SW parterre
       ],
     },
     {
       id: 'squirrel-se-oak',
       oakIdx: 1, // oak-se (17.6, 34.8)
       forageSpots: [
-        { x: 16.0, z: 33.0 },
-        { x: 11.2, z: 34.4 },
-        { x: 16.8, z: 26.6 },
-        { x: 6.4, z: 33.4 },
+        { x: 16.4, z: 33.2 }, // SE oak corner
+        { x: 11.2, z: 34.2 }, // South walk below SE parterre
+        { x: 6.6, z: 33.6 },  // Near South Vista lawn
+        { x: 16.8, z: 33.0 }, // Back to SE corner
+        { x: 16.8, z: 26.6 }, // East cloister walk beside SE parterre
       ],
     },
     {
       id: 'squirrel-nw-oak',
       oakIdx: 2, // oak-nw (-18.2, 8.0)
       forageSpots: [
-        { x: -16.4, z: 9.2 },
-        { x: -12.6, z: 7.4 },
-        { x: -17.0, z: 16.6 },
-        { x: -8.6, z: 7.8 },
+        { x: -16.6, z: 8.6 },  // NW oak corner
+        { x: -12.4, z: 7.4 },  // North gravel walk above NW parterre
+        { x: -7.8, z: 7.8 },   // Near Great Hall entrance porch terrace
+        { x: -16.8, z: 8.4 },  // Back around NW corner
+        { x: -16.9, z: 15.8 }, // West cloister walk beside NW parterre
       ],
     },
   ];
@@ -358,14 +572,14 @@ export function stepSquirrelState(
     sq.stateDurationSec = durationSec;
   };
 
-  const trunkR = 0.44;
-  const trunkEntryX = sq.treeX + Math.cos(sq.climbSideAngleRad) * trunkR;
-  const trunkEntryZ = sq.treeZ + Math.sin(sq.climbSideAngleRad) * trunkR;
+  // Follow OakTree.glb's authentic flared bark contour (`0.592m` at ground -> `0.408m` above `1.35m`!)
+  const trunkRAtY = (y: number) => 0.43 + 0.19 * Math.pow(clampNum(1 - y / 1.45, 0, 1), 2.1);
 
   if (sq.state === 'climb-up') {
     sq.y = Math.min(sq.climbTargetY, sq.y + SQUIRREL_CLIMB_SPEED_MPS * dt);
-    sq.x = trunkEntryX;
-    sq.z = trunkEntryZ;
+    const climbR = trunkRAtY(sq.y);
+    sq.x = sq.treeX + Math.cos(sq.climbSideAngleRad) * climbR;
+    sq.z = sq.treeZ + Math.sin(sq.climbSideAngleRad) * climbR;
     sq.yawRad = yawFacing(sq.x, sq.z, sq.treeX, sq.treeZ);
     sq.pitchRad = Math.PI * 0.48;
     if (sq.y >= sq.climbTargetY - 0.02) {
@@ -386,16 +600,17 @@ export function stepSquirrelState(
 
   if (sq.state === 'climb-down') {
     sq.y = Math.max(0, sq.y - SQUIRREL_CLIMB_SPEED_MPS * dt);
-    sq.x = trunkEntryX;
-    sq.z = trunkEntryZ;
+    const climbR = trunkRAtY(sq.y);
+    sq.x = sq.treeX + Math.cos(sq.climbSideAngleRad) * climbR;
+    sq.z = sq.treeZ + Math.sin(sq.climbSideAngleRad) * climbR;
     sq.yawRad = yawFacing(sq.x, sq.z, sq.treeX, sq.treeZ);
     sq.pitchRad = -Math.PI * 0.46;
     if (sq.y <= 0.02) {
       sq.y = 0;
       sq.pitchRad = 0;
-      sq.spotIdx = (sq.spotIdx + 1) % sq.forageSpots.length;
-      sq.targetX = sq.forageSpots[sq.spotIdx].x;
-      sq.targetZ = sq.forageSpots[sq.spotIdx].z;
+      sq.spotIdx = 0;
+      sq.targetX = sq.forageSpots[0].x;
+      sq.targetZ = sq.forageSpots[0].z;
       setMode('hop-run', 'HopRun', 6.0);
     }
     return;
@@ -407,8 +622,9 @@ export function stepSquirrelState(
   // Spooked on the ground -> dash straight for home oak tree trunk!
   if (spooked && sq.state !== 'hop-run') {
     sq.climbSideAngleRad = Math.atan2(sq.z - sq.treeZ, sq.x - sq.treeX);
-    sq.targetX = sq.treeX + Math.cos(sq.climbSideAngleRad) * (trunkR + 0.05);
-    sq.targetZ = sq.treeZ + Math.sin(sq.climbSideAngleRad) * (trunkR + 0.05);
+    const baseR = trunkRAtY(0) + 0.05;
+    sq.targetX = sq.treeX + Math.cos(sq.climbSideAngleRad) * baseR;
+    sq.targetZ = sq.treeZ + Math.sin(sq.climbSideAngleRad) * baseR;
     setMode('hop-run', 'HopRun', 6.0);
     return;
   }
@@ -435,12 +651,12 @@ export function stepSquirrelState(
     return;
   }
 
-  // 'hop-run' bounding gallop across courtyard turf
+  // 'hop-run' bounding gallop across courtyard turf & gravel while cleanly skirting around all garden beds!
   const dx = sq.targetX - sq.x;
   const dz = sq.targetZ - sq.z;
   const dist = Math.hypot(dx, dz);
   const headingToTree = Math.hypot(sq.targetX - sq.treeX, sq.targetZ - sq.treeZ) < 1.1;
-  if (dist < 0.22 || sq.stateTimerSec >= sq.stateDurationSec) {
+  if (dist < 0.24 || sq.stateTimerSec >= sq.stateDurationSec) {
     if (headingToTree && distToOd < 5.5) {
       setMode('climb-up', 'Climb', 5.0);
     } else {
@@ -449,11 +665,17 @@ export function stepSquirrelState(
     return;
   }
 
-  const desiredYaw = yawFacing(sq.x, sq.z, sq.targetX, sq.targetZ);
-  sq.yawRad = dampAngle(sq.yawRad, desiredYaw, 10.0, dt);
   const step = Math.min(dist, SQUIRREL_RUN_SPEED_MPS * dt);
-  sq.x += (dx / dist) * step;
-  sq.z += (dz / dist) * step;
+  const rawNextX = sq.x + (dx / dist) * step;
+  const rawNextZ = sq.z + (dz / dist) * step;
+  const safe = deflectSquirrelFromCourtyardObstacles(rawNextX, rawNextZ, odysseus);
+  const moveX = safe.x - sq.x;
+  const moveZ = safe.z - sq.z;
+  if (Math.hypot(moveX, moveZ) > 1e-4) {
+    sq.yawRad = dampAngle(sq.yawRad, Math.atan2(-moveX, -moveZ), 10.0, dt);
+  }
+  sq.x = safe.x;
+  sq.z = safe.z;
 }
 
 // ── 3. Active European Robin Songbird AI (`Songbird.glb`) ────────────────────────────────────
@@ -485,7 +707,6 @@ export const SONGBIRD_PERCHES: readonly SongbirdPerchPoint[] = (() => {
   }
   // Far-left backrest rail perch on every Courtyard Bench (`y = 0.96m`) — so a robin can join seated Odysseus!
   for (const b of COURTYARD_BENCHES) {
-    // Local (+0.78, 0.96, +0.32) rotated by bench facingYawRad -> sits right on the far end of the top oak backrest!
     const cosY = Math.cos(b.facingYawRad);
     const sinY = Math.sin(b.facingYawRad);
     const lx = -0.82;
@@ -563,18 +784,18 @@ export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
       clipTimeSec: i * 0.65,
       state: 'perched-idle',
       stateTimerSec: 0,
-      stateDurationSec: 3.5 + (i % 4) * 1.4,
+      stateDurationSec: 5.0 + (i % 4) * 1.8,
       perchIdx: pIdx,
       flightStartX: perch.x,
       flightStartY: perch.y,
       flightStartZ: perch.z,
       flightCtrlX: perch.x,
-      flightCtrlY: perch.y + 2.5,
+      flightCtrlY: perch.y + 2.8,
       flightCtrlZ: perch.z,
       flightEndX: perch.x,
       flightEndY: perch.y,
       flightEndZ: perch.z,
-      flightDurationSec: 2.0,
+      flightDurationSec: 2.8,
       flightElapsedSec: 0,
     });
   }
@@ -613,20 +834,22 @@ export function stepSongbirdState(
     b.flightEndY = dest.y;
     b.flightEndZ = dest.z;
     const horizDist = Math.hypot(dest.x - b.x, dest.z - b.z);
-    const arcLift = clampNum(1.8 + horizDist * 0.16, 2.2, 6.2);
-    b.flightCtrlX = (b.x + dest.x) * 0.5 + (birdIndex % 2 === 0 ? 1.4 : -1.4);
+    // Graceful high arc clearing comfortably above Odysseus's hat so birds never zoom right past the camera!
+    const arcLift = clampNum(2.6 + horizDist * 0.18, 2.8, 6.4);
+    b.flightCtrlX = (b.x + dest.x) * 0.5 + (birdIndex % 2 === 0 ? 1.8 : -1.8);
     b.flightCtrlY = Math.max(b.y, dest.y) + arcLift;
     b.flightCtrlZ = (b.z + dest.z) * 0.5;
-    b.flightDurationSec = clampNum(horizDist / 5.4, 1.15, 3.8);
+    // Gentle, unhurried ~2.55 m/s garden songbird flutter (never darting past up close!)
+    b.flightDurationSec = clampNum(horizDist / 2.55, 1.95, 5.8);
     b.flightElapsedSec = 0;
     b.yawRad = yawFacing(b.x, b.z, dest.x, dest.z);
-    setMode('takeoff', 'TakeOff', 0.45);
+    setMode('takeoff', 'TakeOff', 0.52);
   };
 
   if (b.state === 'takeoff') {
-    b.y += 0.85 * dt;
-    b.pitchRad = 0.28;
-    if (b.stateTimerSec >= 0.45) {
+    b.y += 0.62 * dt;
+    b.pitchRad = 0.24;
+    if (b.stateTimerSec >= 0.52) {
       b.flightStartX = b.x;
       b.flightStartY = b.y;
       b.flightStartZ = b.z;
@@ -637,7 +860,10 @@ export function stepSongbirdState(
 
   if (b.state === 'fly') {
     b.flightElapsedSec += dt;
-    const t = clampNum(b.flightElapsedSec / Math.max(0.25, b.flightDurationSec), 0, 1);
+    const rawT = clampNum(b.flightElapsedSec / Math.max(0.4, b.flightDurationSec), 0, 1);
+    // Soft ease-in/ease-out deceleration so birds lift gently, cruise smoothly, and flare softly into Land
+    const smoothT = rawT * rawT * (3 - 2 * rawT);
+    const t = rawT * 0.28 + smoothT * 0.72;
     const u = 1 - t;
     const nx = u * u * b.flightStartX + 2 * u * t * b.flightCtrlX + t * t * b.flightEndX;
     const ny = u * u * b.flightStartY + 2 * u * t * b.flightCtrlY + t * t * b.flightEndY;
@@ -649,17 +875,17 @@ export function stepSongbirdState(
     if (hSpeed > 1e-4) {
       const targetYaw = Math.atan2(-vx, -vz);
       const yawDelta = wrapAngleRad(targetYaw - b.yawRad);
-      b.yawRad = dampAngle(b.yawRad, targetYaw, 10, dt);
-      b.bankRad = clampNum(-yawDelta * 1.4, -0.45, 0.45);
-      b.pitchRad = clampNum(Math.atan2(vy, hSpeed), -0.42, 0.42);
+      b.yawRad = dampAngle(b.yawRad, targetYaw, 8.5, dt);
+      b.bankRad = clampNum(-yawDelta * 1.15, -0.36, 0.36);
+      b.pitchRad = clampNum(Math.atan2(vy, hSpeed), -0.36, 0.36);
     }
     b.x = nx;
     b.y = ny;
     b.z = nz;
-    if (t >= 1) {
+    if (rawT >= 1) {
       b.bankRad = 0;
       b.pitchRad = 0;
-      setMode('land', 'Land', 0.50);
+      setMode('land', 'Land', 0.56);
     }
     return;
   }
@@ -669,11 +895,11 @@ export function stepSongbirdState(
     b.x = dest.x;
     b.y = dest.y;
     b.z = dest.z;
-    b.yawRad = dampAngle(b.yawRad, dest.yawRad, 8, dt);
+    b.yawRad = dampAngle(b.yawRad, dest.yawRad, 7, dt);
     b.bankRad = 0;
     b.pitchRad = 0;
-    if (b.stateTimerSec >= 0.50) {
-      setMode('perched-idle', 'PerchedIdle', 4.0 + (birdIndex % 3) * 1.5);
+    if (b.stateTimerSec >= 0.56) {
+      setMode('perched-idle', 'PerchedIdle', 5.2 + (birdIndex % 3) * 1.8);
     }
     return;
   }
@@ -683,7 +909,7 @@ export function stepSongbirdState(
   const distToOd = Math.hypot(odysseus.x - b.x, odysseus.z - b.z);
   const onSeatedBench =
     Boolean(odysseus.seatedBenchId) && curPerch.benchId === odysseus.seatedBenchId;
-  const spooked = !onSeatedBench && !odysseus.seatedBenchId && distToOd < 2.65 && odysseus.speedMps > 0.35;
+  const spooked = !onSeatedBench && !odysseus.seatedBenchId && distToOd < 2.25 && odysseus.speedMps > 0.65;
 
   if (spooked) {
     const nextIdx = (b.perchIdx + 3 + birdIndex) % SONGBIRD_PERCHES.length;
@@ -692,8 +918,8 @@ export function stepSongbirdState(
   }
 
   if (b.state === 'peck') {
-    if (b.stateTimerSec >= 1.4) {
-      setMode('perched-idle', 'PerchedIdle', 3.4);
+    if (b.stateTimerSec >= 1.7) {
+      setMode('perched-idle', 'PerchedIdle', 4.6);
     }
     return;
   }
@@ -716,7 +942,7 @@ export function stepSongbirdState(
 
   if (b.stateTimerSec >= b.stateDurationSec) {
     if ((curPerch.kind === 'fountain' || curPerch.kind === 'kerb') && Math.floor(b.clipTimeSec + birdIndex) % 2 === 0) {
-      setMode('peck', 'Peck', 1.4);
+      setMode('peck', 'Peck', 1.7);
     } else {
       const nextIdx = (b.perchIdx + 2 + (birdIndex % 3)) % SONGBIRD_PERCHES.length;
       launchToPerch(nextIdx);

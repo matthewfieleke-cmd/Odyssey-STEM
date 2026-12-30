@@ -92,40 +92,94 @@ function pushOctagonalPinnacle(
   lowPoly: boolean
 ): void {
   const segs = lowPoly ? 6 : 8;
-  // Base plinth
+  // Stepped bevelled octagonal base plinth
   const plinth = applyMetricCylinderUvs(
-    new THREE.CylinderGeometry(radius * 1.18, radius * 1.28, 0.28, segs),
+    new THREE.CylinderGeometry(radius * 1.16, radius * 1.34, 0.30, segs),
     STONE_TILES_PER_METER
   );
-  plinth.translate(cx, baseY + 0.14, cz);
+  plinth.translate(cx, baseY + 0.15, cz);
   target.push(plinth);
-  // Moulded shaft
+  // Fluted/recessed tabernacle shaft
   const shaft = applyMetricCylinderUvs(
-    new THREE.CylinderGeometry(radius * 0.94, radius, shaftH, segs),
+    new THREE.CylinderGeometry(radius * 0.88, radius * 0.96, shaftH, segs),
     STONE_TILES_PER_METER
   );
-  shaft.translate(cx, baseY + 0.28 + shaftH * 0.5, cz);
+  shaft.translate(cx, baseY + 0.30 + shaftH * 0.5, cz);
   target.push(shaft);
-  // Cornice collar
+
+  // Four cardinal Gothic gablet canopies crowning the tabernacle lantern (Westminster/Salisbury detail!)
+  const collarY = baseY + 0.30 + shaftH;
+  if (!lowPoly) {
+    for (let gi = 0; gi < 4; gi++) {
+      const ang = (gi / 4) * Math.PI * 2;
+      const gShape = new THREE.Shape();
+      const gw = radius * 0.62;
+      const gh = Math.min(0.68, spireH * 0.42);
+      gShape.moveTo(-gw, 0);
+      gShape.lineTo(gw, 0);
+      gShape.lineTo(0, gh);
+      gShape.closePath();
+      const gGeo = new THREE.ExtrudeGeometry(gShape, {
+        depth: radius * 0.24,
+        bevelEnabled: false,
+        steps: 1,
+      });
+      gGeo.translate(0, 0, -radius * 0.12);
+      gGeo.rotateY(ang);
+      gGeo.translate(cx + Math.sin(ang) * radius * 0.86, collarY - 0.04, cz + Math.cos(ang) * radius * 0.86);
+      target.push(applyCardinalBoxStoneUvs(gGeo, STONE_TILES_PER_METER));
+    }
+  }
+
+  // Overhanging bevelled cornice collar
   const cap = applyMetricCylinderUvs(
-    new THREE.CylinderGeometry(radius * 1.16, radius * 0.98, 0.18, segs),
+    new THREE.CylinderGeometry(radius * 1.18, radius * 0.96, 0.20, segs),
     STONE_TILES_PER_METER
   );
-  cap.translate(cx, baseY + 0.28 + shaftH + 0.09, cz);
+  cap.translate(cx, collarY + 0.10, cz);
   target.push(cap);
-  // Tapering Gothic octagonal spirelet
-  const spireBaseY = baseY + 0.28 + shaftH + 0.18;
+
+  // Slender tapering Gothic octagonal spirelet
+  const spireBaseY = collarY + 0.20;
   const spire = applyMetricCylinderUvs(
-    new THREE.CylinderGeometry(0.035, radius * 0.92, spireH, segs),
+    new THREE.CylinderGeometry(0.032, radius * 0.88, spireH, segs),
     STONE_TILES_PER_METER
   );
   spire.translate(cx, spireBaseY + spireH * 0.5, cz);
   target.push(spire);
-  // Carved finial bud crowning the spire tip
-  const bud = new THREE.OctahedronGeometry(Math.max(0.09, radius * 0.34), lowPoly ? 0 : 1);
-  bud.scale(0.85, 1.45, 0.85);
-  bud.translate(cx, spireBaseY + spireH + 0.10, cz);
+
+  // Sculpted Gothic stone crocket buds climbing the spire ribs (3 tiers on desktop/mobile!)
+  if (!lowPoly) {
+    for (const frac of [0.24, 0.50, 0.74]) {
+      const cy = spireBaseY + spireH * frac;
+      const rAtFrac = radius * 0.88 * (1 - frac) + 0.032 * frac;
+      const cSize = Math.max(0.045, radius * 0.22 * (1 - frac * 0.45));
+      for (let ci = 0; ci < 4; ci++) {
+        const a = (ci / 4) * Math.PI * 2 + Math.PI * 0.25;
+        const crocket = new THREE.OctahedronGeometry(cSize, 0);
+        crocket.scale(0.85, 1.35, 0.85);
+        crocket.translate(
+          cx + Math.cos(a) * (rAtFrac + cSize * 0.55),
+          cy,
+          cz + Math.sin(a) * (rAtFrac + cSize * 0.55)
+        );
+        target.push(crocket);
+      }
+    }
+  }
+
+  // Carved fleur-de-lis finial bud crowning the spire tip
+  const budR = Math.max(0.085, radius * 0.32);
+  const bud = new THREE.OctahedronGeometry(budR, lowPoly ? 0 : 1);
+  bud.scale(0.82, 1.55, 0.82);
+  bud.translate(cx, spireBaseY + spireH + budR * 0.9, cz);
   target.push(bud);
+  const collarRing = applyMetricCylinderUvs(
+    new THREE.CylinderGeometry(budR * 1.15, budR * 0.65, 0.09, segs),
+    STONE_TILES_PER_METER
+  );
+  collarRing.translate(cx, spireBaseY + spireH + 0.02, cz);
+  target.push(collarRing);
 }
 
 /**
@@ -208,100 +262,213 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
   const RIDGE_Y = CATHEDRAL_EXTERIOR_RIDGE_Y; // 24.40m
 
   // ═══════════════════════════════════════════════════════════════════════════════════════════
-  // 1. SOUTH WESTWORK ENTRANCE FACADE (`z = +4.12m`): Splayed Porch, Exterior Rose Window,
-  //    Steep Nave Gable Pediment & Twin Flanking Gothic Stairwell Towers (`|x| = 7.62..12.16m`)
+  // 1. SOUTH WESTWORK ENTRANCE FACADE (`z = +4.12m`): Unified Solid 3-Order Gothic Porch,
+  //    Exterior Rose Window, Steep Nave Gable & Twin Flanking Gothic Stairwell Towers
   // ═══════════════════════════════════════════════════════════════════════════════════════════
   {
     const fZ = 4.12;
 
-    // A. Walkable Chamfered Limestone Entrance Threshold & Broad Porch Terrace (`z = 3.52..5.95m`)
-    //    Low 4cm sill right under the open doorway so Odysseus glides smoothly outside with zero step snag!
+    // A. Walkable Chamfered Limestone Entrance Threshold & Broad Porch Plinths (`z = 3.40..5.45m`)
     pushBox(trimParts, -2.28, 2.28, 0.0, 0.04, 3.40, 4.30);
-    // Flanking entrance portal plinth pedestals outside the doorway (`|x| = 1.98..3.35m`)
     for (const sgn of [-1, 1] as const) {
-      const xA = sgn === 1 ? 1.98 : -3.35;
-      const xB = sgn === 1 ? 3.35 : -1.98;
-      pushBox(trimParts, xA, xB, 0.0, 0.42, 4.02, 5.45);
+      const xA = sgn === 1 ? 1.98 : -3.40;
+      const xB = sgn === 1 ? 3.40 : -1.98;
+      pushBox(trimParts, xA, xB, 0.0, 0.44, 4.02, 5.42);
     }
 
-    // B. Deep Splayed 3-Order High-Gothic Exterior Entrance Porch (`z = 4.08 .. 5.45m`, open width `3.92m -> 4.90m`)
+    // B. Unified Solid 3-Order Splayed High-Gothic Exterior Cathedral Porch (`z = 4.08 .. 5.36m`)
+    //    Three concentric solid stepped limestone arch orders backed by a recessed carved tympanum
+    //    and integrated porch wing buttresses — ZERO floating gaps or jutting tubes!
     for (const sgn of [-1, 1] as const) {
-      // Three stepped exterior jamb colonnettes framing the recessed oak cathedral doors
+      // Three stepped jamb colonnettes tucked neatly into each stepped stone order
       const jambOrders: Array<[number, number, number]> = [
-        [2.16, 4.24, 0.16],
-        [2.48, 4.62, 0.19],
-        [2.82, 5.04, 0.24],
+        [2.10, 4.32, 0.14],
+        [2.40, 4.70, 0.16],
+        [2.70, 5.08, 0.19],
       ];
       for (const [jx, jz, jr] of jambOrders) {
         const col = applyMetricCylinderUvs(
-          new THREE.CylinderGeometry(jr * 0.92, jr, 4.68, lowPoly ? 7 : 12),
+          new THREE.CylinderGeometry(jr * 0.92, jr, 4.62, lowPoly ? 7 : 12),
           STONE_TILES_PER_METER
         );
-        col.translate(sgn * jx, 0.42 + 2.34, jz);
+        col.translate(sgn * jx, 0.44 + 2.31, jz);
         trimParts.push(col);
         const cap = applyMetricCylinderUvs(
-          new THREE.CylinderGeometry(jr * 1.48, jr * 0.95, 0.36, lowPoly ? 7 : 12),
+          new THREE.CylinderGeometry(jr * 1.44, jr * 0.96, 0.34, lowPoly ? 7 : 12),
           STONE_TILES_PER_METER
         );
-        cap.translate(sgn * jx, 5.26, jz);
+        cap.translate(sgn * jx, 5.18, jz);
         trimParts.push(cap);
       }
 
-      // Solid splayed porch wing buttress cheeks (`z = 4.05..5.30m`) rising to twin flanking porch pinnacles!
-      const cheekMinX = sgn === 1 ? 2.52 : -3.28;
-      const cheekMaxX = sgn === 1 ? 3.28 : -2.52;
-      pushBox(ashlarParts, cheekMinX, cheekMaxX, 0.42, 7.35, 4.05, 5.26);
-      pushBox(trimParts, cheekMinX - 0.08, cheekMaxX + 0.08, 7.32, 7.56, 3.98, 5.36);
-      pushOctagonalPinnacle(trimParts, sgn * 2.90, 7.56, 4.96, 0.26, 1.35, 1.25, lowPoly);
+      // Solid splayed porch wing buttresses cleanly receiving all 3 archivolt orders + sloped stone weathering cap!
+      const cheekMinX = sgn === 1 ? 2.58 : -3.34;
+      const cheekMaxX = sgn === 1 ? 3.34 : -2.58;
+      pushBox(ashlarParts, cheekMinX, cheekMaxX, 0.44, 7.28, 4.06, 5.34);
+      // Recessed blind Gothic lancet niche carved onto the South face of each porch wing buttress
+      if (!lowPoly) {
+        const nCx = sgn * 2.96;
+        pushPointedHoodArchXY(trimParts, nCx, 0.22, 4.10, 4.72, 5.36, 0.055, false);
+        pushBox(trimParts, nCx - 0.26, nCx + 0.26, 1.38, 1.50, 5.30, 5.42);
+      }
+      // Moulded cornice & sloped coping cap crowning each porch buttress + ornate crocketed spirelet pinnacle!
+      pushBox(trimParts, cheekMinX - 0.09, cheekMaxX + 0.09, 7.24, 7.50, 4.00, 5.44);
+      pushOctagonalPinnacle(trimParts, sgn * 2.96, 7.50, 4.98, 0.26, 1.25, 1.35, lowPoly);
     }
 
-    // Carved exterior lintel transom (`y = 4.92..5.28m`) + recessed stone tympanum backing (`y = 5.28..7.65m`)
-    pushBox(trimParts, -2.55, 2.55, 4.92, 5.26, 4.06, 4.68);
-    // Pointed stone porch roof vault & 3-order cascading exterior archivolts (`z = 4.30, 4.72, 5.14m`)
-    pushPointedHoodArchXY(trimParts, 0, 2.18, 5.14, 7.45, 4.30, 0.14, lowPoly);
-    pushPointedHoodArchXY(trimParts, 0, 2.50, 5.16, 7.82, 4.72, 0.17, lowPoly);
-    pushPointedHoodArchXY(trimParts, 0, 2.86, 5.20, 8.24, 5.14, 0.20, lowPoly);
-
-    // Sculpted Gothic Porch Gablet Pediment (`y = 5.24..9.45m` at `z = 4.96..5.26m`) with blind quatrefoil & finial!
+    // Recessed Carved Limestone Tympanum & Chamfered Lintel (`y = 4.92..7.55m`, flush behind inner order)
+    pushBox(trimParts, -2.30, 2.30, 4.92, 5.26, 4.06, 4.52);
+    pushBox(trimParts, -2.36, 2.36, 5.22, 5.34, 4.06, 4.62); // Chamfered lintel cornice overhang
     {
-      const porchRoofShape = new THREE.Shape();
-      porchRoofShape.moveTo(-3.16, 5.22);
-      porchRoofShape.lineTo(-2.78, 5.22);
-      porchRoofShape.quadraticCurveTo(-1.90, 7.36, 0, 8.18);
-      porchRoofShape.quadraticCurveTo(1.90, 7.36, 2.78, 5.22);
-      porchRoofShape.lineTo(3.16, 5.22);
-      porchRoofShape.lineTo(3.16, 5.56);
-      porchRoofShape.lineTo(0, 9.42);
-      porchRoofShape.lineTo(-3.16, 5.56);
-      porchRoofShape.closePath();
-
-      const gabletGeo = applyCardinalBoxStoneUvs(
-        new THREE.ExtrudeGeometry(porchRoofShape, {
-          depth: 1.08,
+      // Solid pointed stone tympanum slab closing the arch head cleanly above the oak door lintel
+      const tympShape = new THREE.Shape();
+      tympShape.moveTo(-2.12, 5.24);
+      tympShape.lineTo(2.12, 5.24);
+      tympShape.quadraticCurveTo(1.42, 6.72, 0, 7.42);
+      tympShape.quadraticCurveTo(-1.42, 6.72, -2.12, 5.24);
+      tympShape.closePath();
+      const tympGeo = applyCardinalBoxStoneUvs(
+        new THREE.ExtrudeGeometry(tympShape, {
+          depth: 0.34,
           bevelEnabled: false,
           steps: 1,
           curveSegments: lowPoly ? 8 : 16,
         }),
         STONE_TILES_PER_METER
       );
-      gabletGeo.translate(0, 0, 4.10);
+      tympGeo.translate(0, 0, 4.08);
+      ashlarParts.push(tympGeo);
+
+      // Three carved Gothic relief trefoil medallions adorning the recessed stone tympanum!
+      for (const [mx, my, mr] of [
+        [0, 6.32, 0.44],
+        [-0.96, 5.80, 0.28],
+        [0.96, 5.80, 0.28],
+      ] as const) {
+        const med = applyMetricTubeUvs(
+          new THREE.TorusGeometry(mr, 0.055, lowPoly ? 5 : 8, lowPoly ? 14 : 24),
+          2 * Math.PI * mr,
+          0.055
+        );
+        med.translate(mx, my, 4.44);
+        trimParts.push(med);
+      }
+    }
+
+    // Three Stepped Solid Concentric Pointed-Arch Stone Vault Orders (`z = 4.10..4.56`, `4.54..4.96`, `4.94..5.34m`)
+    // Every order is solid extruded stone (ZERO gaps between archivolts!) + crisp outer torus roll-moulding!
+    const archOrders: Array<{
+      innerW: number;
+      outerW: number;
+      innerApex: number;
+      outerApex: number;
+      zStart: number;
+      depth: number;
+      rollR: number;
+    }> = [
+      { innerW: 2.04, outerW: 2.42, innerApex: 7.36, outerApex: 7.72, zStart: 4.10, depth: 0.46, rollR: 0.09 },
+      { innerW: 2.34, outerW: 2.74, innerApex: 7.66, outerApex: 8.06, zStart: 4.52, depth: 0.44, rollR: 0.10 },
+      { innerW: 2.66, outerW: 3.12, innerApex: 8.00, outerApex: 8.46, zStart: 4.92, depth: 0.42, rollR: 0.11 },
+    ];
+    for (const ord of archOrders) {
+      const springY = 5.20;
+      const ringShape = new THREE.Shape();
+      ringShape.moveTo(-ord.outerW, springY);
+      ringShape.quadraticCurveTo(-ord.outerW * 0.68, springY + (ord.outerApex - springY) * 0.72, 0, ord.outerApex);
+      ringShape.quadraticCurveTo(ord.outerW * 0.68, springY + (ord.outerApex - springY) * 0.72, ord.outerW, springY);
+      ringShape.lineTo(ord.innerW, springY);
+      ringShape.quadraticCurveTo(ord.innerW * 0.66, springY + (ord.innerApex - springY) * 0.72, 0, ord.innerApex);
+      ringShape.quadraticCurveTo(-ord.innerW * 0.66, springY + (ord.innerApex - springY) * 0.72, -ord.innerW, springY);
+      ringShape.closePath();
+
+      const ringGeo = applyCardinalBoxStoneUvs(
+        new THREE.ExtrudeGeometry(ringShape, {
+          depth: ord.depth,
+          bevelEnabled: false,
+          steps: 1,
+          curveSegments: lowPoly ? 8 : 16,
+        }),
+        STONE_TILES_PER_METER
+      );
+      ringGeo.translate(0, 0, ord.zStart);
+      trimParts.push(ringGeo);
+
+      // Crisp stone roll-moulding accentuating the outer front arris of each stepped order
+      pushPointedHoodArchXY(
+        trimParts,
+        0,
+        ord.outerW - 0.04,
+        springY,
+        ord.outerApex - 0.02,
+        ord.zStart + ord.depth,
+        ord.rollR,
+        lowPoly,
+        0.68,
+        0.72
+      );
+    }
+
+    // Solid Sculpted Gothic Porch Gablet Pediment (`y = 5.20..9.55m`, flush on top of all 3 vault orders!)
+    {
+      const gableShape = new THREE.Shape();
+      gableShape.moveTo(-3.14, 5.20);
+      gableShape.lineTo(-2.66, 5.20);
+      gableShape.quadraticCurveTo(-2.66 * 0.66, 5.20 + (8.00 - 5.20) * 0.72, 0, 8.00);
+      gableShape.quadraticCurveTo(2.66 * 0.66, 5.20 + (8.00 - 5.20) * 0.72, 2.66, 5.20);
+      gableShape.lineTo(3.14, 5.20);
+      gableShape.lineTo(3.14, 5.72);
+      gableShape.lineTo(0, 9.52);
+      gableShape.lineTo(-3.14, 5.72);
+      gableShape.closePath();
+
+      const gabletGeo = applyCardinalBoxStoneUvs(
+        new THREE.ExtrudeGeometry(gableShape, {
+          depth: 1.24,
+          bevelEnabled: false,
+          steps: 1,
+          curveSegments: lowPoly ? 8 : 16,
+        }),
+        STONE_TILES_PER_METER
+      );
+      gabletGeo.translate(0, 0, 4.08);
       ashlarParts.push(gabletGeo);
 
-      // Raking moulded stone coping along the porch gablet + crowning finial
+      // Recessed ornamental quatrefoil stone medallion centered in the triangular porch gablet apex
+      const gableOculus = applyMetricTubeUvs(
+        new THREE.TorusGeometry(0.36, 0.065, lowPoly ? 6 : 8, lowPoly ? 14 : 24),
+        2 * Math.PI * 0.36,
+        0.065
+      );
+      gableOculus.translate(0, 8.58, 5.34);
+      trimParts.push(gableOculus);
+
+      // Bevelled raking gable stone coping slabs + climbing Gothic crocket buds along both slopes!
       for (const sgn of [-1, 1] as const) {
-        const rakeCurve = new THREE.LineCurve3(
-          new THREE.Vector3(sgn * 3.22, 5.56, 5.18),
-          new THREE.Vector3(0, 9.52, 5.18)
+        const dx = 3.24;
+        const dy = 9.58 - 5.66;
+        const rakeLen = Math.hypot(dx, dy) + 0.14;
+        const rakeAng = Math.atan2(dy, dx);
+        const copingSlab = applyMetricBoxUvs(
+          new THREE.BoxGeometry(rakeLen, 0.24, 1.38),
+          STONE_TILES_PER_METER
         );
-        trimParts.push(
-          applyMetricTubeUvs(
-            new THREE.TubeGeometry(rakeCurve, 2, 0.14, 6, false),
-            rakeCurve.getLength(),
-            0.14
-          )
-        );
+        copingSlab.rotateZ(sgn === 1 ? -rakeAng : rakeAng);
+        copingSlab.translate(sgn * (dx * 0.5), 5.66 + dy * 0.5 + 0.08, 4.72);
+        trimParts.push(copingSlab);
+
+        if (!lowPoly) {
+          for (const frac of [0.22, 0.44, 0.66, 0.84]) {
+            const cx = sgn * dx * (1 - frac);
+            const cy = 5.66 + dy * frac + 0.28;
+            const crocket = new THREE.OctahedronGeometry(0.10, 0);
+            crocket.scale(0.85, 1.35, 0.85);
+            crocket.translate(cx, cy, 5.30);
+            trimParts.push(crocket);
+          }
+        }
       }
-      pushOctagonalPinnacle(trimParts, 0, 9.42, 5.14, 0.18, 0.62, 0.85, lowPoly);
+      // Crowning carved stone gablet finial rising cleanly below the Rose Window sill
+      pushOctagonalPinnacle(trimParts, 0, 9.48, 5.14, 0.19, 0.55, 0.90, lowPoly);
     }
 
     // Horizontal Westwork stringcourses tying the central facade seamlessly into the Twin Towers
@@ -608,28 +775,187 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       aisleRoof.rotateZ(sgn === 1 ? -tilt : tilt);
       aisleRoof.translate(sgn * 10.02, 13.84, -18.25);
       slateParts.push(aisleRoof);
+
+      // Continuous Carved Gothic Aisle Eaves Parapet, Moulded Cornice & Corbel Table (`|x| = 12.16..12.50m`)
+      const pInX = sgn === 1 ? AISLE_X - 0.06 : -(AISLE_X + 0.34);
+      const pOutX = sgn === 1 ? AISLE_X + 0.34 : -(AISLE_X - 0.06);
+      const cInX = sgn === 1 ? AISLE_X - 0.02 : -(AISLE_X + 0.44);
+      const cOutX = sgn === 1 ? AISLE_X + 0.44 : -(AISLE_X - 0.02);
+      // Lower moulded eaves stringcourse & solid ashlar parapet breastwork
+      pushBox(trimParts, cInX, cOutX, 13.12, 13.34, -35.30, -1.10);
+      pushBox(ashlarParts, pInX, pOutX, 13.34, 13.94, -35.30, -1.10);
+      pushBox(trimParts, cInX, cOutX, 13.92, 14.08, -35.30, -1.10);
+      // Rhythmic Gothic stone corbel brackets beneath the aisle cornice & crenellated parapet coping merlons
+      const corbelStep = lowPoly ? 2.8 : 1.55;
+      for (let cz = -34.2; cz <= -2.0; cz += corbelStep) {
+        const corbX0 = sgn === 1 ? AISLE_X + 0.02 : -(AISLE_X + 0.40);
+        const corbX1 = sgn === 1 ? AISLE_X + 0.40 : -(AISLE_X + 0.02);
+        pushBox(trimParts, corbX0, corbX1, 12.88, 13.14, cz - 0.12, cz + 0.12);
+        // Crenellated Gothic parapet coping block (merlon) crowning alternating bays
+        pushBox(trimParts, pInX, pOutX, 14.08, 14.34, cz - 0.42, cz + 0.42);
+      }
     }
 
+    // Helper: Sloped bevelled limestone water-table weathering cap (42° authentic Gothic setback drip-slope)
+    const pushSlopedWeatheringX = (
+      xInnerAbs: number,
+      xOuterAbs: number,
+      yBot: number,
+      yFrontTop: number,
+      yBackTop: number,
+      z0: number,
+      z1: number
+    ): void => {
+      const wShape = new THREE.Shape();
+      if (sgn === 1) {
+        wShape.moveTo(xInnerAbs, yBot);
+        wShape.lineTo(xOuterAbs, yBot);
+        wShape.lineTo(xOuterAbs, yFrontTop);
+        wShape.lineTo(xInnerAbs, yBackTop);
+      } else {
+        wShape.moveTo(-xOuterAbs, yBot);
+        wShape.lineTo(-xInnerAbs, yBot);
+        wShape.lineTo(-xInnerAbs, yBackTop);
+        wShape.lineTo(-xOuterAbs, yFrontTop);
+      }
+      wShape.closePath();
+      const wGeo = new THREE.ExtrudeGeometry(wShape, {
+        depth: z1 - z0,
+        bevelEnabled: false,
+        steps: 1,
+      });
+      wGeo.translate(0, 0, z0);
+      trimParts.push(applyCardinalBoxStoneUvs(wGeo, STONE_TILES_PER_METER));
+    };
+
     // C. Seven Monumental High-Gothic Flying Buttresses along this flank (exact `CATHEDRAL_PIER_Z_LINES`!)
-    //    Skip only the upper flyer at `z = +3.4m` where the solid Twin Belfry Tower already braces the facade!
+    //    Articulated with chamfered plinths, sloped water-table weatherings, corner colonnettes,
+    //    recessed pointed blind-lancet pier niches, projecting waterspout corbels, and crocketed spirelets!
     for (const pz of CATHEDRAL_PIER_Z_LINES) {
       const isSouthTowerLine = pz > 0;
       const pierMinX = sgn === 1 ? AISLE_X : -14.12;
       const pierMaxX = sgn === 1 ? 14.12 : -AISLE_X;
       const pierMidX = sgn * 13.28;
+      const baseOuterAbs = 14.32;
+      const lowOuterAbs = 14.12;
+      const midOuterAbs = 13.78;
 
-      // Stepped Heavy Outer Limestone Buttress Pier (`y = 0 -> 8.5 -> 15.8m`)
-      pushBox(ashlarParts, pierMinX, pierMaxX, 0.0, 8.50, pz - 0.62, pz + 0.62);
-      pushBox(trimParts, pierMinX - 0.06, pierMaxX + 0.06, 8.46, 8.70, pz - 0.70, pz + 0.70);
-      const midMinX = sgn === 1 ? AISLE_X : -13.78;
-      const midMaxX = sgn === 1 ? 13.78 : -AISLE_X;
-      pushBox(ashlarParts, midMinX, midMaxX, 8.70, 15.85, pz - 0.52, pz + 0.52);
-      pushBox(trimParts, midMinX - 0.06, midMaxX + 0.06, 15.80, 16.05, pz - 0.60, pz + 0.60);
+      // 1. Stepped Chamfered Base Plinth (`y = 0 -> 1.24m`) with sloped limestone weathering
+      const plinthMinX = sgn === 1 ? AISLE_X : -baseOuterAbs;
+      const plinthMaxX = sgn === 1 ? baseOuterAbs : -AISLE_X;
+      pushBox(trimParts, plinthMinX, plinthMaxX, 0.0, 0.92, pz - 0.72, pz + 0.72);
+      pushSlopedWeatheringX(lowOuterAbs - 0.14, baseOuterAbs + 0.04, 0.90, 1.00, 1.26, pz - 0.74, pz + 0.74);
 
-      // Soaring Octagonal Crocketed Stone Pinnacle weighting every outer buttress pier (`y = 16.05..19.3m`)!
-      pushOctagonalPinnacle(trimParts, pierMidX, 16.05, pz, 0.36, 1.55, 1.72, lowPoly);
+      // 2. Lower Stepped Outer Limestone Buttress Pier (`y = 0.92 -> 8.46m`)
+      pushBox(ashlarParts, pierMinX, pierMaxX, 0.92, 8.46, pz - 0.62, pz + 0.62);
 
-      // Double-Tier Sculpted Carved-Stone Arched Gothic Flyers (sloped rainwater coping top + curved arch soffit!)
+      // Sloped 42° Limestone Water-Table Setback Weathering (`y = 8.42 -> 8.94m`, `|x| = 14.22 -> 13.70m`)
+      pushBox(trimParts, pierMinX - 0.05, pierMaxX + 0.05, 8.38, 8.54, pz - 0.70, pz + 0.70);
+      pushSlopedWeatheringX(midOuterAbs - 0.16, lowOuterAbs + 0.10, 8.52, 8.64, 9.04, pz - 0.68, pz + 0.68);
+
+      // 3. Upper Stepped Buttress Pier (`y = 8.54 -> 15.68m`)
+      const midMinX = sgn === 1 ? AISLE_X : -midOuterAbs;
+      const midMaxX = sgn === 1 ? midOuterAbs : -AISLE_X;
+      pushBox(ashlarParts, midMinX, midMaxX, 8.54, 15.68, pz - 0.52, pz + 0.52);
+
+      // Crown Cornice Table, Sloped Weathering Cap & Projecting Carved Waterspout Corbel (`y = 15.64 -> 16.08m`)
+      pushBox(trimParts, midMinX - 0.07, midMaxX + 0.07, 15.64, 15.86, pz - 0.62, pz + 0.62);
+      pushSlopedWeatheringX(12.88, midOuterAbs + 0.08, 15.84, 15.94, 16.12, pz - 0.60, pz + 0.60);
+      // Sculpted projecting stone waterspout / gargoyle corbel jutting outward beneath the pinnacle plinth
+      const spoutX0 = sgn === 1 ? midOuterAbs - 0.04 : -(midOuterAbs + 0.66);
+      const spoutX1 = sgn === 1 ? midOuterAbs + 0.66 : -(midOuterAbs - 0.04);
+      pushBox(trimParts, spoutX0, spoutX1, 15.68, 15.88, pz - 0.13, pz + 0.13);
+      pushBox(
+        trimParts,
+        sgn === 1 ? midOuterAbs - 0.04 : -(midOuterAbs + 0.34),
+        sgn === 1 ? midOuterAbs + 0.34 : -(midOuterAbs - 0.04),
+        15.44,
+        15.68,
+        pz - 0.16,
+        pz + 0.16
+      );
+
+      // 4. Chamfered Vertical Corner Colonnettes & Recessed Gothic Blind-Lancet Pier Niches (Outer Pier Face!)
+      const colSegs = lowPoly ? 5 : 8;
+      for (const ds of [-1, 1] as const) {
+        // Lower pier outer corner colonnette shafts (`y = 1.24..8.40m`)
+        const lowCol = applyMetricCylinderUvs(
+          new THREE.CylinderGeometry(0.085, 0.095, 7.16, colSegs),
+          STONE_TILES_PER_METER
+        );
+        lowCol.translate(sgn * (lowOuterAbs - 0.02), 4.82, pz + ds * 0.56);
+        trimParts.push(lowCol);
+
+        // Upper pier outer corner colonnette shafts (`y = 9.02..15.66m`)
+        const upCol = applyMetricCylinderUvs(
+          new THREE.CylinderGeometry(0.072, 0.082, 6.64, colSegs),
+          STONE_TILES_PER_METER
+        );
+        upCol.translate(sgn * (midOuterAbs - 0.02), 12.34, pz + ds * 0.46);
+        trimParts.push(upCol);
+      }
+
+      // Lower Pier Outer Face: Pointed Gothic Blind-Lancet Niche Frame, Projecting Sill & Hood Mould (`y = 1.75..7.55m`)
+      {
+        const nFaceX = sgn * (lowOuterAbs + 0.05);
+        const sillX0 = sgn === 1 ? lowOuterAbs - 0.02 : -(lowOuterAbs + 0.16);
+        const sillX1 = sgn === 1 ? lowOuterAbs + 0.16 : -(lowOuterAbs - 0.02);
+        pushBox(trimParts, sillX0, sillX1, 1.66, 1.84, pz - 0.48, pz + 0.48);
+        for (const ds of [-1, 1] as const) {
+          pushBox(
+            trimParts,
+            sgn === 1 ? lowOuterAbs - 0.02 : -(lowOuterAbs + 0.11),
+            sgn === 1 ? lowOuterAbs + 0.11 : -(lowOuterAbs - 0.02),
+            1.84,
+            6.15,
+            pz + ds * 0.34 - 0.06,
+            pz + ds * 0.34 + 0.06
+          );
+        }
+        // Central slender stone mullion splitting the blind lancet into twin Gothic tracery panels
+        if (!lowPoly) {
+          pushBox(
+            trimParts,
+            sgn === 1 ? lowOuterAbs - 0.02 : -(lowOuterAbs + 0.075),
+            sgn === 1 ? lowOuterAbs + 0.075 : -(lowOuterAbs - 0.02),
+            1.84,
+            6.52,
+            pz - 0.032,
+            pz + 0.032
+          );
+        }
+        pushPointedHoodArchYZ(trimParts, nFaceX, pz, 0.36, 6.12, 7.56, 0.075, lowPoly);
+        // Sculpted stone finial boss crowning the blind lancet apex
+        const boss = new THREE.OctahedronGeometry(0.10, 0);
+        boss.scale(0.75, 1.4, 0.75);
+        boss.translate(sgn * (lowOuterAbs + 0.08), 7.68, pz);
+        trimParts.push(boss);
+      }
+
+      // Upper Pier Outer Face: Slender Gothic Blind-Lancet Tabernacle Niche (`y = 9.50..14.85m`)
+      {
+        const uFaceX = sgn * (midOuterAbs + 0.045);
+        const uSillX0 = sgn === 1 ? midOuterAbs - 0.02 : -(midOuterAbs + 0.14);
+        const uSillX1 = sgn === 1 ? midOuterAbs + 0.14 : -(midOuterAbs - 0.02);
+        pushBox(trimParts, uSillX0, uSillX1, 9.42, 9.58, pz - 0.38, pz + 0.38);
+        for (const ds of [-1, 1] as const) {
+          pushBox(
+            trimParts,
+            sgn === 1 ? midOuterAbs - 0.02 : -(midOuterAbs + 0.095),
+            sgn === 1 ? midOuterAbs + 0.095 : -(midOuterAbs - 0.02),
+            9.58,
+            13.68,
+            pz + ds * 0.27 - 0.05,
+            pz + ds * 0.27 + 0.05
+          );
+        }
+        pushPointedHoodArchYZ(trimParts, uFaceX, pz, 0.28, 13.66, 14.86, 0.068, lowPoly);
+      }
+
+      // 5. Soaring Octagonal Crocketed Gothic Tabernacle Spirelet weighting every outer pier (`y = 16.06..19.7m`)!
+      pushOctagonalPinnacle(trimParts, pierMidX, 16.06, pz, 0.38, 1.62, 1.88, lowPoly);
+
+      // 6. Double-Tier Sculpted Carved-Stone Arched Gothic Flyers (sloped rainwater coping top + curved soffit ribs!)
       if (!isSouthTowerLine) {
         const xInAbs = NAVE_X - 0.10; // 7.52m — embedded cleanly into clerestory pilaster
         const xOutAbs = 12.68; // embedded cleanly into outer stepped buttress pier
@@ -669,22 +995,38 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
           // Overhanging bevelled weathered limestone coping slab crowning each sloped flyer spine
           const dx = xOutAbs - xInAbs;
           const dy = yTopOut - yTopIn;
-          const copingLen = Math.hypot(dx, dy) + 0.14;
+          const copingLen = Math.hypot(dx, dy) + 0.16;
           const copingAngle = Math.atan2(dy, dx);
           const copingGeo = applyMetricBoxUvs(
-            new THREE.BoxGeometry(copingLen, isUpper ? 0.16 : 0.12, flyerDepthZ + 0.12),
+            new THREE.BoxGeometry(copingLen, isUpper ? 0.17 : 0.13, flyerDepthZ + 0.16),
             STONE_TILES_PER_METER
           );
           copingGeo.rotateZ(sgn === 1 ? copingAngle : -copingAngle);
           copingGeo.translate(
             sgn * xMidAbs,
-            (yTopIn + yTopOut) * 0.5 + (isUpper ? 0.06 : 0.04),
+            (yTopIn + yTopOut) * 0.5 + (isUpper ? 0.065 : 0.045),
             pz
           );
           trimParts.push(copingGeo);
+
+          // Sculpted stone soffit arch-rib moulding tracing the curved underside of the flyer
+          if (!lowPoly) {
+            const ribCurve = new THREE.QuadraticBezierCurve3(
+              new THREE.Vector3(sgn * xInAbs, yBotIn, pz),
+              new THREE.Vector3(sgn * xMidAbs, yCtrl, pz),
+              new THREE.Vector3(sgn * xOutAbs, yBotOut, pz)
+            );
+            trimParts.push(
+              applyMetricTubeUvs(
+                new THREE.TubeGeometry(ribCurve, 12, 0.08, 6, false),
+                ribCurve.getLength(),
+                0.08
+              )
+            );
+          }
         }
 
-        // Slender vertical Gothic arcade colonnette struts uniting lower flyer coping to upper flyer soffit
+        // Slender vertical Gothic arcade colonnette struts with moulded stone bases & capitals uniting the two flyers
         const strutXs = lowPoly ? [10.1] : [8.95, 10.1, 11.25];
         for (const sx of strutXs) {
           const tSpan = (sx - xInAbs) / (xOutAbs - xInAbs);
@@ -695,25 +1037,46 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
             tSpan * tSpan * 14.88;
           const strutH = Math.max(0.65, yUpBot - yLowTop + 0.16);
           const strut = applyMetricCylinderUvs(
-            new THREE.CylinderGeometry(0.085, 0.095, strutH, lowPoly ? 5 : 8),
+            new THREE.CylinderGeometry(0.082, 0.092, strutH, lowPoly ? 5 : 8),
             STONE_TILES_PER_METER
           );
           strut.translate(sgn * sx, (yLowTop + yUpBot) * 0.5, pz);
           trimParts.push(strut);
+
+          if (!lowPoly) {
+            const baseRing = applyMetricCylinderUvs(
+              new THREE.CylinderGeometry(0.115, 0.145, 0.12, 8),
+              STONE_TILES_PER_METER
+            );
+            baseRing.translate(sgn * sx, yLowTop + 0.06, pz);
+            trimParts.push(baseRing);
+
+            const capRing = applyMetricCylinderUvs(
+              new THREE.CylinderGeometry(0.145, 0.105, 0.12, 8),
+              STONE_TILES_PER_METER
+            );
+            capRing.translate(sgn * sx, yUpBot - 0.06, pz);
+            trimParts.push(capRing);
+          }
         }
       }
     }
 
-    // D. Upper Nave Clerestory Exterior Cornice, Parapet Wall & Pier Pilasters (`|x| = 7.62m`, `y = 13.4..16.7m`)
+    // D. Upper Nave Clerestory Exterior Cornice, Crenellated Parapet Wall & Pier Pilasters (`|x| = 7.62m`, `y = 13.4..16.9m`)
     {
-      const cMinX = sgn === 1 ? NAVE_X - 0.08 : -(NAVE_X + 0.34);
-      const cMaxX = sgn === 1 ? NAVE_X + 0.34 : -(NAVE_X - 0.08);
+      const cMinX = sgn === 1 ? NAVE_X - 0.08 : -(NAVE_X + 0.36);
+      const cMaxX = sgn === 1 ? NAVE_X + 0.36 : -(NAVE_X - 0.08);
       // Moulded eaves parapet crowning the upper clerestory lunettes right below the slate nave roof
       pushBox(trimParts, cMinX, cMaxX, 16.22, 16.68, -35.30, 3.92);
+      // Crenellated upper clerestory coping merlons along the nave roofline
+      const naveStep = lowPoly ? 3.2 : 1.75;
+      for (let nz = -34.0; nz <= 2.4; nz += naveStep) {
+        pushBox(trimParts, cMinX, cMaxX, 16.68, 16.92, nz - 0.44, nz + 0.44);
+      }
       // Vertical stone clerestory pilasters receiving each flying buttress at exact bay piers
       for (const pz of CATHEDRAL_PIER_Z_LINES) {
         if (pz > 0) continue;
-        pushBox(ashlarParts, cMinX, cMaxX, 13.20, 16.28, pz - 0.38, pz + 0.38);
+        pushBox(ashlarParts, cMinX, cMaxX, 13.20, 16.28, pz - 0.40, pz + 0.40);
       }
     }
 

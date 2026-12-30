@@ -1183,6 +1183,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         reducedMotion,
         onFrame: handleFrame,
         onContextLossChange: handleContextLossChange,
+        onDoorSound: (opening) => {
+          playEntranceDoorSound(opening, soundMutedRef.current);
+        },
       });
       mountedHandle = handle;
       stageHandleRef.current = handle;
@@ -1217,8 +1220,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const handleToggleEntranceDoor = useCallback(() => {
     if (avatarCoverVisibleRef.current || !stageHandleRef.current) return;
     unlockHallSoundscape();
-    const nextOpen = stageHandleRef.current.toggleEntranceDoor();
-    playEntranceDoorSound(nextOpen, soundMutedRef.current);
+    stageHandleRef.current.toggleEntranceDoor();
   }, [unlockHallSoundscape]);
 
   const handleEnterSubject = useCallback(

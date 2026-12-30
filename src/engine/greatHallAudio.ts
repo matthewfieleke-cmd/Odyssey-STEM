@@ -855,8 +855,9 @@ export function playTernToWizardAudioSequence(muted: boolean): () => void {
 }
 
 /**
- * Plays a realistic heavy antique-brass sanctuary ring latch click + seasoned cathedral oak
- * hinge swing sound when Odysseus opens or closes the Great Hall entrance door.
+ * Plays a warm, weighty cathedral oak entrance door sound:
+ *   • Subtle muted antique-brass sanctuary ring latch click (zero harsh metallic chirp)
+ *   • Velvety low-pass filtered seasoned timber & stone hall resonance swell (zero grating noise!)
  */
 export function playEntranceDoorSound(opening: boolean, muted: boolean): void {
   if (muted) return;
@@ -865,68 +866,73 @@ export function playEntranceDoorSound(opening: boolean, muted: boolean): void {
   const now = ctx.currentTime;
 
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.34, now);
+  master.gain.setValueAtTime(0.32, now);
   master.connect(ctx.destination);
 
   const reverbSend = ctx.createGain();
-  reverbSend.gain.setValueAtTime(0.24, now);
+  reverbSend.gain.setValueAtTime(0.28, now);
   const conv = getCathedralConvolver(ctx);
   if (conv) {
     master.connect(reverbSend);
     reverbSend.connect(conv);
   }
 
-  // 1. Forged brass latch clack (`t = 0.00s` on opening, or `t = 1.15s` latch catch on closing)
-  const latchT = opening ? now + 0.02 : now + 1.05;
+  // 1. Soft antique-brass sanctuary latch click (`t = 0.00s` on palm grasp, or `t = 0.85s` latch catch on closing)
+  const latchT = opening ? now + 0.01 : now + 0.88;
   const latchOsc = ctx.createOscillator();
-  latchOsc.type = 'triangle';
-  latchOsc.frequency.setValueAtTime(opening ? 760 : 520, latchT);
-  latchOsc.frequency.exponentialRampToValueAtTime(opening ? 210 : 120, latchT + 0.09);
+  latchOsc.type = 'sine';
+  latchOsc.frequency.setValueAtTime(opening ? 320 : 240, latchT);
+  latchOsc.frequency.exponentialRampToValueAtTime(opening ? 145 : 105, latchT + 0.075);
   const latchEnv = ctx.createGain();
   latchEnv.gain.setValueAtTime(0.0001, latchT);
-  latchEnv.gain.linearRampToValueAtTime(0.18, latchT + 0.006);
-  latchEnv.gain.exponentialRampToValueAtTime(0.0001, latchT + 0.12);
+  latchEnv.gain.linearRampToValueAtTime(0.12, latchT + 0.008);
+  latchEnv.gain.exponentialRampToValueAtTime(0.0001, latchT + 0.095);
   latchOsc.connect(latchEnv);
   latchEnv.connect(master);
   latchOsc.start(latchT);
-  latchOsc.stop(latchT + 0.14);
+  latchOsc.stop(latchT + 0.11);
 
-  // 2. Deep seasoned oak door groan & wrought-iron pintle creak
+  // 2. Silky low-pass filtered air & massive timber glide (LPF 145 Hz, Q = 0.7 -> warm whoosh, ZERO grating!)
   const noise = getPinkNoise(ctx);
   if (noise) {
     const src = ctx.createBufferSource();
     src.buffer = noise;
     src.loop = true;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = 6.5;
-    bp.frequency.setValueAtTime(opening ? 195 : 275, now + 0.10);
-    bp.frequency.exponentialRampToValueAtTime(opening ? 320 : 155, now + 1.12);
-    const creakEnv = ctx.createGain();
-    creakEnv.gain.setValueAtTime(0.0001, now + 0.08);
-    creakEnv.gain.linearRampToValueAtTime(0.14, now + 0.34);
-    creakEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.24);
-    src.connect(bp);
-    bp.connect(creakEnv);
-    creakEnv.connect(master);
-    src.start(now + 0.08);
-    src.stop(now + 1.28);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 0.7;
+    lp.frequency.setValueAtTime(opening ? 145 : 125, now + 0.04);
+    lp.frequency.exponentialRampToValueAtTime(opening ? 95 : 80, now + 1.05);
+    const airEnv = ctx.createGain();
+    airEnv.gain.setValueAtTime(0.0001, now + 0.04);
+    airEnv.gain.linearRampToValueAtTime(0.075, now + 0.30);
+    airEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.10);
+    src.connect(lp);
+    lp.connect(airEnv);
+    airEnv.connect(master);
+    src.start(now + 0.04);
+    src.stop(now + 1.15);
   }
 
-  // 3. Soft heavy oak resonance thump
-  const thudT = opening ? now + 0.08 : now + 1.08;
-  const thud = ctx.createOscillator();
-  thud.type = 'sine';
-  thud.frequency.setValueAtTime(opening ? 88 : 96, thudT);
-  thud.frequency.exponentialRampToValueAtTime(38, thudT + 0.24);
-  const thudEnv = ctx.createGain();
-  thudEnv.gain.setValueAtTime(0.0001, thudT);
-  thudEnv.gain.linearRampToValueAtTime(opening ? 0.16 : 0.28, thudT + 0.015);
-  thudEnv.gain.exponentialRampToValueAtTime(0.0001, thudT + 0.28);
-  thud.connect(thudEnv);
-  thudEnv.connect(master);
-  thud.start(thudT);
-  thud.stop(thudT + 0.30);
+  // 3. Deep warm seasoned-oak cathedral chest resonance (`62 Hz` + soft fifth `93 Hz`, stately & mellow)
+  const swellT = opening ? now + 0.03 : now + 0.86;
+  for (const [freqStart, freqEnd, peakGain, dur] of [
+    [opening ? 76 : 84, opening ? 46 : 42, opening ? 0.15 : 0.22, opening ? 0.65 : 0.34],
+    [opening ? 114 : 126, opening ? 72 : 64, opening ? 0.06 : 0.08, opening ? 0.48 : 0.24],
+  ] as const) {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freqStart, swellT);
+    osc.frequency.exponentialRampToValueAtTime(freqEnd, swellT + dur);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, swellT);
+    env.gain.linearRampToValueAtTime(peakGain, swellT + (opening ? 0.09 : 0.018));
+    env.gain.exponentialRampToValueAtTime(0.0001, swellT + dur);
+    osc.connect(env);
+    env.connect(master);
+    osc.start(swellT);
+    osc.stop(swellT + dur + 0.03);
+  }
 }
 
 let courtyardAmbienceNodes: {

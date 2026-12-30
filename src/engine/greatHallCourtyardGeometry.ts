@@ -16,10 +16,10 @@ import {
   STONE_TILES_PER_METER,
   applyMetricBoxUvs,
   applyMetricCylinderUvs,
-  applyMetricTubeUvs,
   mergeStaticGeometries,
 } from './greatHallCathedralGeometry';
 import {
+  CATHEDRAL_PIER_Z_LINES,
   COURTYARD_BENCHES,
   COURTYARD_BENCH_SEAT_DEPTH_M,
   COURTYARD_BENCH_SEAT_Y,
@@ -50,6 +50,7 @@ export interface CourtyardSharedMaterials {
 export interface GreatHallCourtyardStageAssembly {
   rootGroup: THREE.Group;
   skyDomeMesh: THREE.Mesh;
+  setProceduralTreesVisible: (visible: boolean) => void;
   update: (timeSec: number, cameraWorldPos: THREE.Vector3, reducedMotion: boolean) => void;
   dispose: () => void;
 }
@@ -153,37 +154,71 @@ function createEnglishMeadowLawnTexture(size = 512, maxAnisotropy = 8): THREE.Ca
   const { canvas, ctx } = c;
   const rand = seededRand(7109);
 
-  // Rich natural deep olive-emerald turf base (warmed for late-afternoon sun, never neon!)
-  ctx.fillStyle = '#3a4f2d';
+  // Rich sunlit English abbey turf undertone (deep earthy olive-emerald, never flat or neon)
+  ctx.fillStyle = '#364b29';
   ctx.fillRect(0, 0, size, size);
 
-  // Soft organic sun-dappled soil & moss patches
-  for (let i = 0; i < 240; i++) {
+  // Organic dappled turf & warm afternoon sun patches (wrapped cleanly across edges)
+  for (let i = 0; i < 280; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const rad = 14 + rand() * 38;
-    const warm = rand() > 0.5;
-    ctx.fillStyle = warm ? 'rgba(84, 102, 48, 0.18)' : 'rgba(40, 58, 30, 0.22)';
-    ctx.beginPath();
-    ctx.arc(x, y, rad, 0, Math.PI * 2);
-    ctx.fill();
+    const rad = 12 + rand() * 40;
+    const tone = rand();
+    const fill =
+      tone < 0.38
+        ? 'rgba(92, 112, 48, 0.22)'
+        : tone < 0.72
+          ? 'rgba(34, 52, 26, 0.26)'
+          : 'rgba(66, 78, 38, 0.20)';
+    ctx.fillStyle = fill;
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        if (x + ox + rad < 0 || x + ox - rad > size || y + oy + rad < 0 || y + oy - rad > size) continue;
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
-  // Crisp layered grass blades, golden sunlit tips & micro-clover detail
-  for (let i = 0; i < 4600; i++) {
+  // Dense multi-layered crisp grass blades, sunlit golden-olive tips & shaded soil crevices
+  const bladeCount = size >= 512 ? 6400 : 2800;
+  for (let i = 0; i < bladeCount; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const len = 6 + rand() * 13;
-    const ang = (rand() - 0.5) * 1.4 - Math.PI * 0.5;
-    const g = 78 + Math.floor(rand() * 52);
-    const r = Math.floor(g * (0.64 + rand() * 0.22));
-    const b = Math.floor(g * (0.36 + rand() * 0.12));
-    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.72)`;
-    ctx.lineWidth = 1.25;
+    const len = 5 + rand() * 14;
+    const ang = (rand() - 0.5) * 1.7 - Math.PI * 0.5;
+    const g = 72 + Math.floor(rand() * 62);
+    const warm = rand() > 0.74 ? 18 : 0;
+    const r = Math.min(200, Math.floor(g * (0.62 + rand() * 0.24)) + warm);
+    const b = Math.floor(g * (0.33 + rand() * 0.12));
+    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.76)`;
+    ctx.lineWidth = 1.0 + rand() * 0.7;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
     ctx.stroke();
+  }
+
+  // Delicate tiny clover clusters & subtle tiny cream-white meadow daisies scattered naturally
+  const cloverCount = size >= 512 ? 120 : 48;
+  for (let i = 0; i < cloverCount; i++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    if (rand() > 0.22) {
+      ctx.fillStyle = 'rgba(62, 92, 42, 0.52)';
+      for (let l = 0; l < 3; l++) {
+        const a = (l / 3) * Math.PI * 2 + rand();
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * 2.5, cy + Math.sin(a) * 2.5, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = 'rgba(242, 236, 208, 0.48)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   return wrapRepeatTexture(canvas, 1, 1, maxAnisotropy);
 }
@@ -194,15 +229,16 @@ function createCotswoldGravelTexture(size = 512, maxAnisotropy = 8): THREE.Canva
   const { canvas, ctx } = c;
   const rand = seededRand(8831);
 
-  ctx.fillStyle = '#9c8c72';
+  ctx.fillStyle = '#97866b';
   ctx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 5500; i++) {
+  for (let i = 0; i < 6200; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const rad = 1.2 + rand() * 3.4;
-    const l = 115 + Math.floor(rand() * 78);
-    ctx.fillStyle = `rgb(${l + 10}, ${l}, ${Math.max(55, l - 22)})`;
+    const rad = 1.1 + rand() * 3.3;
+    const l = 108 + Math.floor(rand() * 84);
+    const warm = Math.floor(rand() * 14);
+    ctx.fillStyle = `rgb(${Math.min(235, l + 10 + warm)}, ${Math.min(225, l + Math.floor(warm * 0.6))}, ${Math.max(52, l - 24)})`;
     ctx.beginPath();
     ctx.ellipse(x, y, rad, rad * (0.65 + rand() * 0.35), rand() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
@@ -210,72 +246,388 @@ function createCotswoldGravelTexture(size = 512, maxAnisotropy = 8): THREE.Canva
   return wrapRepeatTexture(canvas, 1, 1, maxAnisotropy);
 }
 
-/**
- * Dedicated sunlit warm Cotswold Limestone Courtyard Flagstone texture (`repeat = (1, 1)`!)
- * so outdoor walkways & the octagonal Fountain Plaza render crisp carved paving slabs,
- * recessed mossy mortar joints, and natural stone-block shade variation without double-tiling.
- */
-function createCourtyardFlagstoneTexture(size = 512, maxAnisotropy = 8): THREE.CanvasTexture | null {
+/** Rich dark composted English garden loam & cedar-bark mulch texture for parterre flowerbeds! */
+function createGardenSoilTexture(size = 512, maxAnisotropy = 8): THREE.CanvasTexture | null {
   const c = makeCanvas(size, size);
   if (!c) return null;
   const { canvas, ctx } = c;
-  const rand = seededRand(6421);
+  const rand = seededRand(4729);
 
-  // Recessed warm earth/moss mortar bed between weathered abbey flagstones
-  ctx.fillStyle = '#5c5344';
+  // Deep rich damp woodland compost earth
+  ctx.fillStyle = '#332418';
   ctx.fillRect(0, 0, size, size);
 
-  const rows = 6;
-  const cols = 4;
-  const rowH = size / rows;
-  const colW = size / cols;
-  const joint = Math.max(2.5, size * 0.008);
+  // Organic damp earth mottling
+  for (let i = 0; i < 240; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 10 + rand() * 28;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(68, 46, 28, 0.28)' : 'rgba(28, 18, 12, 0.32)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  for (let r = 0; r < rows; r++) {
-    const offset = (r % 2) * (colW * 0.5);
-    for (let col = -1; col <= cols; col++) {
-      const x = col * colW + offset;
-      const y = r * rowH;
-      const w = colW - joint;
-      const h = rowH - joint;
-
-      // Natural warm honey-limestone slab variation (muted sandstone & pale cream blocks)
-      const base = 158 + Math.floor(rand() * 32);
-      const warm = Math.floor(rand() * 14);
-      const sr = Math.min(228, base + 12 + warm);
-      const sg = Math.min(218, base + 4 + Math.floor(warm * 0.7));
-      const sb = Math.max(108, base - 16);
-
-      ctx.fillStyle = `rgb(${sr}, ${sg}, ${sb})`;
-      ctx.fillRect(x + joint * 0.5, y + joint * 0.5, w, h);
-
-      // Soft bevel highlight on upper/left stone edge + warm shadow along lower/right seam
-      ctx.fillStyle = 'rgba(255, 248, 232, 0.24)';
-      ctx.fillRect(x + joint * 0.5, y + joint * 0.5, w, 2.2);
-      ctx.fillRect(x + joint * 0.5, y + joint * 0.5, 2.2, h);
-      ctx.fillStyle = 'rgba(58, 48, 36, 0.28)';
-      ctx.fillRect(x + joint * 0.5, y + joint * 0.5 + h - 2.5, w, 2.5);
-      ctx.fillRect(x + joint * 0.5 + w - 2.5, y + joint * 0.5, 2.5, h);
-
-      // Subtle weathered stone pitting & warm lichen patina speckles inside each slab
-      for (let p = 0; p < 46; p++) {
-        const px = x + joint + rand() * (w - joint);
-        const py = y + joint + rand() * (h - joint);
-        const pr = 1.0 + rand() * 3.2;
-        ctx.fillStyle =
-          rand() > 0.55 ? 'rgba(95, 82, 64, 0.14)' : 'rgba(246, 238, 218, 0.14)';
-        ctx.beginPath();
-        ctx.arc(px, py, pr, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // Faint mossy wisps tucked right into random horizontal mortar joints
-      if (rand() > 0.52) {
-        ctx.fillStyle = 'rgba(84, 102, 56, 0.34)';
-        ctx.fillRect(x + rand() * w * 0.5, y - 1, w * (0.18 + rand() * 0.3), joint + 2);
-      }
+  // Fine cedar-bark mulch shreds, dark humus crumbs & occasional pale tiny limestone pebbles
+  const chips = size >= 512 ? 3200 : 1400;
+  for (let i = 0; i < chips; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const w = 1.8 + rand() * 6.5;
+    const h = 1.0 + rand() * 2.4;
+    const tone = rand();
+    if (tone < 0.58) {
+      const b = 34 + Math.floor(rand() * 36);
+      ctx.fillStyle = `rgb(${b + 20}, ${b + 7}, ${Math.max(12, b - 4)})`;
+    } else if (tone < 0.90) {
+      const b = 20 + Math.floor(rand() * 20);
+      ctx.fillStyle = `rgb(${b + 10}, ${b + 3}, ${b})`;
+    } else {
+      const p = 115 + Math.floor(rand() * 45);
+      ctx.fillStyle = `rgba(${p}, ${p - 8}, ${p - 22}, 0.55)`;
     }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rand() * Math.PI);
+    ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+    ctx.restore();
   }
   return wrapRepeatTexture(canvas, 1, 1, maxAnisotropy);
+}
+
+/** Dappled clipped English boxwood foliage texture so hedge cores read as dense leaves, never flat plastic! */
+function createBoxwoodHedgeTexture(size = 512, maxAnisotropy = 8): THREE.CanvasTexture | null {
+  const c = makeCanvas(size, size);
+  if (!c) return null;
+  const { canvas, ctx } = c;
+  const rand = seededRand(8123);
+
+  // Deep shaded interior foliage bed
+  ctx.fillStyle = '#182b15';
+  ctx.fillRect(0, 0, size, size);
+
+  // Three depth passes of overlapping oval clipped boxwood leaves (deep shade -> mid emerald -> sunlit golden tips)
+  const totalLeaves = size >= 512 ? 3200 : 1400;
+  for (let i = 0; i < totalLeaves; i++) {
+    const pass = i / totalLeaves;
+    const x = rand() * size;
+    const y = rand() * size;
+    const rx = (3.4 + rand() * 5.2) * (size / 512);
+    const ry = rx * (0.58 + rand() * 0.24);
+    const ang = rand() * Math.PI;
+    let r: number;
+    let g: number;
+    let b: number;
+    if (pass < 0.38) {
+      r = 24 + Math.floor(rand() * 20);
+      g = 48 + Math.floor(rand() * 26);
+      b = 20 + Math.floor(rand() * 14);
+    } else if (pass < 0.78) {
+      r = 38 + Math.floor(rand() * 28);
+      g = 72 + Math.floor(rand() * 34);
+      b = 26 + Math.floor(rand() * 16);
+    } else {
+      r = 68 + Math.floor(rand() * 38);
+      g = 104 + Math.floor(rand() * 36);
+      b = 34 + Math.floor(rand() * 20);
+    }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (pass > 0.72) {
+      ctx.strokeStyle = 'rgba(186, 212, 118, 0.26)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(-rx * 0.65, 0);
+      ctx.lineTo(rx * 0.65, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  return wrapRepeatTexture(canvas, 1, 1, maxAnisotropy);
+}
+
+/**
+ * Centuries-Old Hand-Dressed Cotswold Abbey Cloister Flagstones — generates synced
+ * `map` (SRGB), `bumpMap` (Linear), and `roughnessMap` (Linear) from irregular historic
+ * abbey ashlar stone courses with chipped bevels, rich multi-tone limestone patina,
+ * weathered hairline stone fissures, and moss creeping into dark mortar joints!
+ */
+function createCourtyardFlagstoneTextures(
+  size = 512,
+  maxAnisotropy = 8
+): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} | null {
+  const cMap = makeCanvas(size, size);
+  const cBump = makeCanvas(size, size);
+  const cRough = makeCanvas(size, size);
+  if (!cMap || !cBump || !cRough) return null;
+
+  const { canvas: mapCanvas, ctx: mCtx } = cMap;
+  const { canvas: bumpCanvas, ctx: bCtx } = cBump;
+  const { canvas: roughCanvas, ctx: rCtx } = cRough;
+  const rand = seededRand(6427);
+
+  // 1. Dark weathered earth/moss mortar bed underneath all flagstones
+  mCtx.fillStyle = '#3d362b';
+  mCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#222222'; // deeply recessed mortar grooves
+  bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#f2f2f2'; // matte earthy mortar joints
+  rCtx.fillRect(0, 0, size, size);
+
+  // Subtle organic mortar grain & moss smudges inside joints
+  for (let i = 0; i < 420; i++) {
+    const mx = rand() * size;
+    const my = rand() * size;
+    const mr = 2 + rand() * 7;
+    mCtx.fillStyle = rand() > 0.45 ? 'rgba(64, 78, 42, 0.36)' : 'rgba(34, 28, 22, 0.42)';
+    mCtx.beginPath();
+    mCtx.arc(mx, my, mr, 0, Math.PI * 2);
+    mCtx.fill();
+  }
+
+  // 2. Irregular historic abbey limestone courses (varied row heights & varied slab widths wrapping cleanly!)
+  const rowWeights = [0.165, 0.195, 0.145, 0.185, 0.150, 0.160];
+  const slabPatterns: number[][] = [
+    [0.24, 0.31, 0.21, 0.24],
+    [0.18, 0.28, 0.32, 0.22],
+    [0.30, 0.22, 0.26, 0.22],
+    [0.21, 0.25, 0.19, 0.35],
+    [0.27, 0.33, 0.20, 0.20],
+    [0.19, 0.24, 0.31, 0.26],
+  ];
+  const rowOffsets = [0.0, 0.41, 0.17, 0.62, 0.29, 0.74];
+
+  // Six authentic aged Cotswold / Yorkstone abbey flagstone stone tones (never uniform!)
+  const stonePalette: Array<[number, number, number]> = [
+    [186, 166, 132], // Warm Cotswold honey limestone
+    [172, 148, 114], // Sun-baked amber-ochre ashlar
+    [152, 144, 128], // Weathered abbey cool taupe-grey
+    [198, 184, 154], // Pale Bath limestone cream
+    [164, 138, 108], // Warm weathered russet sandstone
+    [154, 150, 126], // Lichen-washed sage limestone
+  ];
+
+  const joint = Math.max(3.0, size * 0.0115);
+
+  const traceChippedSlabPath = (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    corners: number[],
+    edgeJitter: number[]
+  ) => {
+    const c0 = corners[0];
+    const c1 = corners[1];
+    const c2 = corners[2];
+    const c3 = corners[3];
+    ctx.beginPath();
+    ctx.moveTo(x + c0, y + edgeJitter[0]);
+    ctx.lineTo(x + w * 0.5, y + edgeJitter[1]);
+    ctx.lineTo(x + w - c1, y + edgeJitter[2]);
+    ctx.lineTo(x + w + edgeJitter[3], y + c1);
+    ctx.lineTo(x + w + edgeJitter[4], y + h * 0.5);
+    ctx.lineTo(x + w + edgeJitter[5], y + h - c2);
+    ctx.lineTo(x + w - c2, y + h + edgeJitter[6]);
+    ctx.lineTo(x + w * 0.5, y + h + edgeJitter[7]);
+    ctx.lineTo(x + c3, y + h + edgeJitter[8]);
+    ctx.lineTo(x + edgeJitter[9], y + h - c3);
+    ctx.lineTo(x + edgeJitter[10], y + h * 0.5);
+    ctx.lineTo(x + edgeJitter[11], y + c0);
+    ctx.closePath();
+  };
+
+  let curY = 0;
+  for (let r = 0; r < rowWeights.length; r++) {
+    const rowH = rowWeights[r] * size;
+    const widths = slabPatterns[r];
+    const startX = -rowOffsets[r] * size;
+
+    let cursorX = startX;
+    let guard = 0;
+    while (cursorX < size + 2 && guard < 24) {
+      const colIdx = guard % widths.length;
+      const colW = widths[colIdx] * size;
+      const sx = cursorX + joint * 0.5;
+      const sy = curY + joint * 0.5;
+      const sw = colW - joint;
+      const sh = rowH - joint;
+
+      // Deterministic per-tile seed so wrapped slab halves on left/right edges match identically!
+      const wrappedX = ((Math.round(cursorX) % size) + size) % size;
+      const sRand = seededRand((r + 1) * 919 + Math.round(wrappedX * 0.5) * 37 + colIdx * 131);
+
+      const baseCol = stonePalette[Math.floor(sRand() * stonePalette.length)];
+      const lumShift = Math.floor((sRand() - 0.5) * 24);
+      const sr = Math.min(226, Math.max(108, baseCol[0] + lumShift));
+      const sg = Math.min(216, Math.max(100, baseCol[1] + lumShift));
+      const sb = Math.min(192, Math.max(82, baseCol[2] + lumShift));
+
+      const corners = [
+        2.5 + sRand() * 4.5,
+        2.5 + sRand() * 4.5,
+        2.5 + sRand() * 4.5,
+        2.5 + sRand() * 4.5,
+      ];
+      const edgeJitter = Array.from({ length: 12 }, () => (sRand() - 0.5) * 2.2);
+
+      // A. Albedo stone face + hand-dressed bevels + mineral clouding + hairline cracks + moss
+      mCtx.save();
+      traceChippedSlabPath(mCtx, sx, sy, sw, sh, corners, edgeJitter);
+      mCtx.fillStyle = `rgb(${sr}, ${sg}, ${sb})`;
+      mCtx.fill();
+      mCtx.clip();
+
+      // Organic weathered mineral clouds inside each stone (warm ochre & pale chalky limestone)
+      for (let w = 0; w < 6; w++) {
+        const wx = sx + sRand() * sw;
+        const wy = sy + sRand() * sh;
+        const wr = Math.max(sw, sh) * (0.22 + sRand() * 0.34);
+        const warmWash = sRand() > 0.5;
+        mCtx.fillStyle = warmWash ? 'rgba(126, 98, 62, 0.14)' : 'rgba(242, 232, 206, 0.14)';
+        mCtx.beginPath();
+        mCtx.ellipse(wx, wy, wr, wr * (0.55 + sRand() * 0.4), sRand() * Math.PI, 0, Math.PI * 2);
+        mCtx.fill();
+      }
+
+      // Fine hand-tooled stone pitting & mineral speckles
+      const pits = size >= 512 ? 48 : 20;
+      for (let p = 0; p < pits; p++) {
+        const px = sx + sRand() * sw;
+        const py = sy + sRand() * sh;
+        const pr = 0.8 + sRand() * 2.6;
+        mCtx.fillStyle = sRand() > 0.52 ? 'rgba(68, 56, 42, 0.17)' : 'rgba(248, 240, 218, 0.16)';
+        mCtx.beginPath();
+        mCtx.arc(px, py, pr, 0, Math.PI * 2);
+        mCtx.fill();
+      }
+
+      // Occasional subtle centuries-old hairline fissure across ~38% of abbey slabs
+      let crackPts: Array<[number, number]> | null = null;
+      if (sRand() > 0.62) {
+        const xStart = sx + sw * (0.15 + sRand() * 0.7);
+        const yStart = sy + (sRand() > 0.5 ? 0 : sh);
+        const xMid = sx + sw * (0.25 + sRand() * 0.5);
+        const yMid = sy + sh * (0.3 + sRand() * 0.4);
+        const xEnd = xMid + (sRand() - 0.5) * sw * 0.45;
+        const yEnd = yMid + (yStart === sy ? sh * 0.35 : -sh * 0.35);
+        crackPts = [
+          [xStart, yStart],
+          [xMid, yMid],
+          [xEnd, yEnd],
+        ];
+        mCtx.strokeStyle = 'rgba(54, 45, 34, 0.42)';
+        mCtx.lineWidth = 1.1;
+        mCtx.beginPath();
+        mCtx.moveTo(xStart, yStart);
+        mCtx.lineTo(xMid, yMid);
+        mCtx.lineTo(xEnd, yEnd);
+        mCtx.stroke();
+      }
+
+      // Soft warm edge wear bevel & dark crevice AO hugging the chipped stone rim
+      mCtx.strokeStyle = 'rgba(42, 34, 24, 0.34)';
+      mCtx.lineWidth = 4.2;
+      traceChippedSlabPath(mCtx, sx, sy, sw, sh, corners, edgeJitter);
+      mCtx.stroke();
+
+      mCtx.strokeStyle = 'rgba(252, 244, 224, 0.22)';
+      mCtx.lineWidth = 2.0;
+      mCtx.beginPath();
+      mCtx.moveTo(sx + corners[3], sy + sh - corners[3]);
+      mCtx.lineTo(sx + 2, sy + corners[0]);
+      mCtx.lineTo(sx + sw - corners[1], sy + 2);
+      mCtx.stroke();
+
+      // Soft creeping moss & weathered lichen tucked into shaded slab corners
+      if (sRand() > 0.48) {
+        const mx = sRand() > 0.5 ? sx + 4 : sx + sw - 4;
+        const my = sRand() > 0.5 ? sy + 4 : sy + sh - 4;
+        mCtx.fillStyle = 'rgba(74, 92, 46, 0.36)';
+        for (let m = 0; m < 4; m++) {
+          mCtx.beginPath();
+          mCtx.arc(mx + (sRand() - 0.5) * 14, my + (sRand() - 0.5) * 12, 3 + sRand() * 6, 0, Math.PI * 2);
+          mCtx.fill();
+        }
+      }
+      mCtx.restore();
+
+      // B. Synced Bump Map (raised slab face + per-stone height variance + bevel + etched hairline cracks!)
+      const slabHeight = 172 + Math.floor(sRand() * 48);
+      bCtx.save();
+      traceChippedSlabPath(bCtx, sx, sy, sw, sh, corners, edgeJitter);
+      bCtx.fillStyle = `rgb(${slabHeight}, ${slabHeight}, ${slabHeight})`;
+      bCtx.fill();
+      bCtx.clip();
+      // Soft bevel ramp down into recessed mortar
+      bCtx.strokeStyle = 'rgba(58, 58, 58, 0.72)';
+      bCtx.lineWidth = 5.5;
+      traceChippedSlabPath(bCtx, sx, sy, sw, sh, corners, edgeJitter);
+      bCtx.stroke();
+      // Micro surface stone texture
+      for (let p = 0; p < 28; p++) {
+        const px = sx + sRand() * sw;
+        const py = sy + sRand() * sh;
+        const pr = 1.2 + sRand() * 4.2;
+        bCtx.fillStyle = sRand() > 0.5 ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.11)';
+        bCtx.beginPath();
+        bCtx.arc(px, py, pr, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+      if (crackPts) {
+        bCtx.strokeStyle = 'rgba(42, 42, 42, 0.85)';
+        bCtx.lineWidth = 1.6;
+        bCtx.beginPath();
+        bCtx.moveTo(crackPts[0][0], crackPts[0][1]);
+        bCtx.lineTo(crackPts[1][0], crackPts[1][1]);
+        bCtx.lineTo(crackPts[2][0], crackPts[2][1]);
+        bCtx.stroke();
+      }
+      bCtx.restore();
+
+      // C. Synced Roughness Map (foot-worn stone centers slightly smoother for warm golden afternoon grazing sheen!)
+      const slabRough = 174 + Math.floor(sRand() * 36);
+      rCtx.save();
+      traceChippedSlabPath(rCtx, sx, sy, sw, sh, corners, edgeJitter);
+      rCtx.fillStyle = `rgb(${slabRough}, ${slabRough}, ${slabRough})`;
+      rCtx.fill();
+      rCtx.strokeStyle = 'rgba(245, 245, 245, 0.85)';
+      rCtx.lineWidth = 4.5;
+      rCtx.stroke();
+      rCtx.restore();
+
+      cursorX += colW;
+      guard++;
+    }
+    curY += rowH;
+  }
+
+  const map = wrapRepeatTexture(mapCanvas, 1, 1, maxAnisotropy);
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.colorSpace = THREE.NoColorSpace;
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.anisotropy = Math.min(8, maxAnisotropy);
+  bumpMap.needsUpdate = true;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = Math.min(8, maxAnisotropy);
+  roughnessMap.needsUpdate = true;
+
+  return { map, bumpMap, roughnessMap };
 }
 
 function createAgedOakBarkTexture(size = 256, maxAnisotropy = 8): THREE.CanvasTexture | null {
@@ -286,40 +638,111 @@ function createAgedOakBarkTexture(size = 256, maxAnisotropy = 8): THREE.CanvasTe
 
   ctx.fillStyle = '#473a2e';
   ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 360; i++) {
+  for (let i = 0; i < 420; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const w = 2 + rand() * 5;
-    const h = 24 + rand() * 70;
-    const dark = rand() > 0.45;
-    ctx.fillStyle = dark ? 'rgba(34, 25, 18, 0.48)' : 'rgba(116, 102, 86, 0.24)';
+    const w = 1.8 + rand() * 5.2;
+    const h = 28 + rand() * 82;
+    const tone = rand();
+    ctx.fillStyle =
+      tone < 0.48
+        ? 'rgba(30, 22, 16, 0.54)'
+        : tone < 0.84
+          ? 'rgba(116, 102, 86, 0.26)'
+          : 'rgba(88, 98, 62, 0.20)'; // subtle moss-lichen bark streaks
     ctx.fillRect(x, y, w, h);
   }
   return wrapRepeatTexture(canvas, 1, 1, maxAnisotropy);
 }
 
-type BotanicalCardKind = 'oak' | 'cypress' | 'boxwood' | 'lavender' | 'rose' | 'foxglove' | 'grass' | 'ivy';
+type BotanicalCardKind =
+  | 'oak'
+  | 'cypress'
+  | 'boxwood'
+  | 'lavender'
+  | 'rose'
+  | 'foxglove'
+  | 'fern'
+  | 'grass'
+  | 'lawnGrass'
+  | 'ivyClimb'
+  | 'ivyDrape';
+
+/** Draws a crisp authentic 3- or 5-lobed pointed English ivy leaf with pale cream veins! */
+function drawEnglishIvyLeaf(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number,
+  rot: number,
+  shade: number
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.scale(scale, scale);
+
+  const r = Math.round(24 + shade * 46);
+  const g = Math.round(52 + shade * 68);
+  const b = Math.round(22 + shade * 24);
+  ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+
+  // Authentic pointed 5-lobed Hedera helix (English Ivy) silhouette
+  ctx.beginPath();
+  ctx.moveTo(0, -14); // central pointed apex
+  ctx.quadraticCurveTo(5, -7, 13, -6); // upper right pointed lobe
+  ctx.quadraticCurveTo(8, -1, 11, 6); // lower right lobe
+  ctx.quadraticCurveTo(4, 9, 0, 5); // heart notch at petiole
+  ctx.quadraticCurveTo(-4, 9, -11, 6); // lower left lobe
+  ctx.quadraticCurveTo(-8, -1, -13, -6); // upper left pointed lobe
+  ctx.quadraticCurveTo(-5, -7, 0, -14);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle dark leaf rim for crisp botanical separation
+  ctx.strokeStyle = `rgba(14, 28, 12, 0.55)`;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  // Pale cream-green radiating palmate veins characteristic of English ivy
+  ctx.strokeStyle = `rgba(${Math.min(240, r + 90)}, ${Math.min(248, g + 86)}, ${Math.min(205, b + 70)}, 0.62)`;
+  ctx.lineWidth = 1.05;
+  ctx.beginPath();
+  ctx.moveTo(0, 4);
+  ctx.lineTo(0, -11.5);
+  ctx.moveTo(0, 2);
+  ctx.lineTo(9.5, -4.5);
+  ctx.moveTo(0, 2);
+  ctx.lineTo(-9.5, -4.5);
+  ctx.moveTo(0, 3.5);
+  ctx.lineTo(7.5, 4.5);
+  ctx.moveTo(0, 3.5);
+  ctx.lineTo(-7.5, 4.5);
+  ctx.stroke();
+  ctx.restore();
+}
 
 function createBotanicalCardTexture(kind: BotanicalCardKind, size = 256): THREE.CanvasTexture | null {
   const c = makeCanvas(size, size);
   if (!c) return null;
   const { canvas, ctx } = c;
-  const rand = seededRand(kind.charCodeAt(0) * 97 + kind.charCodeAt(kind.length - 1) * 31);
+  const rand = seededRand(kind.charCodeAt(0) * 107 + kind.charCodeAt(kind.length - 1) * 43 + kind.length * 19);
+  const sc = size / 256;
   ctx.clearRect(0, 0, size, size);
 
-  if (kind === 'oak' || kind === 'boxwood' || kind === 'ivy') {
-    const leafCount = kind === 'oak' ? 54 : kind === 'boxwood' ? 76 : 44;
+  if (kind === 'oak' || kind === 'boxwood') {
+    const leafCount = kind === 'oak' ? 68 : 96;
     for (let i = 0; i < leafCount; i++) {
       const ang = rand() * Math.PI * 2;
-      const dist = Math.sqrt(rand()) * (size * 0.36);
+      const dist = Math.sqrt(rand()) * (size * 0.37);
       const cx = size * 0.5 + Math.cos(ang) * dist;
       const cy = size * 0.5 + Math.sin(ang) * dist;
-      const rx = (kind === 'oak' ? 14 : kind === 'ivy' ? 15 : 9) * (0.7 + rand() * 0.65);
-      const ry = rx * (kind === 'oak' ? 0.58 : 0.72);
+      const rx = (kind === 'oak' ? 14 : 8.5) * sc * (0.7 + rand() * 0.65);
+      const ry = rx * (kind === 'oak' ? 0.56 : 0.72);
       const sunTip = 1 - Math.min(1, dist / (size * 0.42));
-      const r = kind === 'oak' ? 52 + Math.floor(rand() * 44 + sunTip * 22) : 34 + Math.floor(rand() * 28);
-      const g = kind === 'oak' ? 84 + Math.floor(rand() * 46 + sunTip * 24) : 68 + Math.floor(rand() * 34);
-      const b = kind === 'oak' ? 34 + Math.floor(rand() * 20) : 32 + Math.floor(rand() * 18);
+      const r = kind === 'oak' ? 50 + Math.floor(rand() * 48 + sunTip * 26) : 34 + Math.floor(rand() * 34 + sunTip * 20);
+      const g = kind === 'oak' ? 86 + Math.floor(rand() * 48 + sunTip * 28) : 68 + Math.floor(rand() * 38 + sunTip * 22);
+      const b = kind === 'oak' ? 32 + Math.floor(rand() * 20) : 28 + Math.floor(rand() * 18);
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(rand() * Math.PI * 2);
@@ -327,9 +750,8 @@ function createBotanicalCardTexture(kind: BotanicalCardKind, size = 256): THREE.
       ctx.beginPath();
       ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
-      // Subtle center leaf vein
-      ctx.strokeStyle = `rgba(${Math.min(255, r + 28)}, ${Math.min(255, g + 28)}, ${Math.min(255, b + 14)}, 0.45)`;
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = `rgba(${Math.min(255, r + 32)}, ${Math.min(255, g + 34)}, ${Math.min(255, b + 16)}, 0.48)`;
+      ctx.lineWidth = 1.1 * sc;
       ctx.beginPath();
       ctx.moveTo(-rx * 0.7, 0);
       ctx.lineTo(rx * 0.7, 0);
@@ -337,31 +759,190 @@ function createBotanicalCardTexture(kind: BotanicalCardKind, size = 256): THREE.
       ctx.restore();
     }
   } else if (kind === 'cypress') {
-    for (let i = 0; i < 65; i++) {
-      const cx = size * (0.26 + rand() * 0.48);
-      const cy = size * (0.12 + rand() * 0.76);
-      const len = 18 + rand() * 26;
-      const g = 58 + Math.floor(rand() * 34);
-      ctx.strokeStyle = `rgb(${Math.floor(g * 0.56)}, ${g}, ${Math.floor(g * 0.52)})`;
-      ctx.lineWidth = 4.5 + rand() * 3;
+    for (let i = 0; i < 76; i++) {
+      const cx = size * (0.24 + rand() * 0.52);
+      const cy = size * (0.10 + rand() * 0.80);
+      const len = (18 + rand() * 28) * sc;
+      const g = 56 + Math.floor(rand() * 38);
+      ctx.strokeStyle = `rgb(${Math.floor(g * 0.56)}, ${g}, ${Math.floor(g * 0.50)})`;
+      ctx.lineWidth = (4.2 + rand() * 2.8) * sc;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(cx, cy + len * 0.45);
-      ctx.lineTo(cx + (rand() - 0.5) * 14, cy - len * 0.55);
+      ctx.lineTo(cx + (rand() - 0.5) * 14 * sc, cy - len * 0.55);
       ctx.stroke();
     }
+  } else if (kind === 'ivyClimb' || kind === 'ivyDrape') {
+    // Grounded climbing English ivy (`y = size -> top`) OR coping-draped trailing curtain (`y = 0 -> bottom`)
+    const climbing = kind === 'ivyClimb';
+    const stemCount = 5;
+    interface LeafPlacement {
+      x: number;
+      y: number;
+      scale: number;
+      rot: number;
+      shade: number;
+    }
+    const leaves: LeafPlacement[] = [];
+
+    for (let s = 0; s < stemCount; s++) {
+      const rootX = size * (0.18 + (s / (stemCount - 1)) * 0.64 + (rand() - 0.5) * 0.08);
+      const rootY = climbing ? size + 4 * sc : -4 * sc;
+      const reach = size * (0.52 + rand() * 0.40);
+      const segs = 14;
+      let px = rootX;
+      let py = rootY;
+      let drift = (rand() - 0.5) * 20 * sc;
+
+      // Draw gnarled dark woody English ivy stem first
+      ctx.strokeStyle = '#362b1f';
+      ctx.lineCap = 'round';
+      for (let k = 1; k <= segs; k++) {
+        const frac = k / segs;
+        drift += (rand() - 0.5) * 16 * sc;
+        const nx = Math.max(size * 0.08, Math.min(size * 0.92, rootX + drift * frac));
+        const ny = climbing ? rootY - reach * frac : rootY + reach * frac;
+        ctx.lineWidth = Math.max(1.2 * sc, (4.2 * (1 - frac * 0.72)) * sc);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+
+        // Cluster authentic 5-lobed pointed ivy leaves generously along every node (fuller near base/top anchor!)
+        const leavesHere = frac < 0.65 ? 4 : 2;
+        for (let l = 0; l < leavesHere; l++) {
+          const side = (l % 2 === 0 ? -1 : 1) * (0.5 + rand() * 1.0);
+          const lx = (px + nx) * 0.5 + side * (11 + rand() * 18) * sc * (1.15 - frac * 0.45);
+          const ly = (py + ny) * 0.5 + (rand() - 0.5) * 16 * sc;
+          const leafSc = (0.72 + rand() * 0.78) * (1.12 - frac * 0.42) * sc;
+          const rot = climbing
+            ? side * (0.35 + rand() * 0.75) + (rand() - 0.5) * 0.3
+            : Math.PI + side * (0.35 + rand() * 0.75) + (rand() - 0.5) * 0.3;
+          const shade = Math.min(1, Math.max(0.08, 0.22 + frac * 0.52 + rand() * 0.32));
+          leaves.push({ x: lx, y: ly, scale: leafSc, rot, shade });
+        }
+        px = nx;
+        py = ny;
+      }
+    }
+    // Paint darker deeper leaves first, then bright sunlit golden-olive tip leaves on top for lush depth!
+    leaves.sort((a, b) => a.shade - b.shade);
+    for (const lf of leaves) {
+      drawEnglishIvyLeaf(ctx, lf.x, lf.y, lf.scale, lf.rot, lf.shade);
+    }
+  } else if (kind === 'lawnGrass') {
+    // Ultra-crisp, lush low-cut English courtyard meadow grass carpet tuft (bottom-anchored cleanly at `y = size`)
+    const blades = 54;
+    for (let i = 0; i < blades; i++) {
+      const bx = size * (0.08 + rand() * 0.84);
+      const lean = (rand() - 0.5) * 62 * sc;
+      const tipY = size * (0.14 + rand() * 0.56);
+      const ctrlX = bx + lean * 0.42;
+      const ctrlY = size * 0.68 + (tipY - size * 0.68) * 0.35;
+      const tipX = bx + lean;
+      const g = 74 + Math.floor(rand() * 68);
+      const warmTip = rand() > 0.65 ? 24 : 0;
+      const r = Math.min(206, Math.floor(g * (0.58 + rand() * 0.22)) + warmTip);
+      const b = Math.floor(g * (0.30 + rand() * 0.14));
+
+      // Tapered graceful grass blade polygon (wider at soil root, razor-fine pointed tip!)
+      const halfBase = (2.6 + rand() * 2.2) * sc;
+      const grad = ctx.createLinearGradient(bx, size, tipX, tipY);
+      grad.addColorStop(0, `rgb(${Math.floor(r * 0.48)}, ${Math.floor(g * 0.56)}, ${Math.floor(b * 0.52)})`);
+      grad.addColorStop(0.55, `rgb(${r}, ${g}, ${b})`);
+      grad.addColorStop(1, `rgb(${Math.min(232, r + 36)}, ${Math.min(228, g + 34)}, ${Math.min(148, b + 16)})`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(bx - halfBase, size);
+      ctx.quadraticCurveTo(ctrlX - halfBase * 0.4, ctrlY, tipX, tipY);
+      ctx.quadraticCurveTo(ctrlX + halfBase * 0.4, ctrlY, bx + halfBase, size);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (kind === 'fern') {
+    // Lush English woodland fern & lady's mantle understory fronds carpeting the dark garden loam!
+    const fronds = 13;
+    for (let f = 0; f < fronds; f++) {
+      const bx = size * (0.34 + rand() * 0.32);
+      const archX = size * (0.06 + (f / (fronds - 1)) * 0.88);
+      const archY = size * (0.24 + rand() * 0.36);
+      const cx = (bx + archX) * 0.5 + (archX - bx) * 0.18;
+      const cy = size * (0.48 + rand() * 0.18);
+      const g = 74 + Math.floor(rand() * 48);
+      const r = Math.floor(g * 0.62);
+      const b = Math.floor(g * 0.36);
+      ctx.strokeStyle = `rgb(${r}, ${g}, ${b})`;
+      ctx.lineWidth = 2.6 * sc;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx, size);
+      ctx.quadraticCurveTo(cx, cy, archX, archY);
+      ctx.stroke();
+
+      // Paired fern pinnae leaflets radiating along each arching frond
+      const pairs = 10;
+      for (let p = 1; p <= pairs; p++) {
+        const t = p / (pairs + 1);
+        const omt = 1 - t;
+        const px = omt * omt * bx + 2 * omt * t * cx + t * t * archX;
+        const py = omt * omt * size + 2 * omt * t * cy + t * t * archY;
+        const dx = 2 * omt * (cx - bx) + 2 * t * (archX - cx);
+        const dy = 2 * omt * (cy - size) + 2 * t * (archY - cy);
+        const ang = Math.atan2(dy, dx);
+        const leafLen = (15 * Math.sin(t * Math.PI) + 4) * sc;
+        for (const sgn of [-1, 1] as const) {
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(ang + sgn * 1.08);
+          ctx.fillStyle = `rgb(${Math.min(185, r + Math.floor(t * 28))}, ${Math.min(205, g + Math.floor(t * 32))}, ${b})`;
+          ctx.beginPath();
+          ctx.ellipse(leafLen * 0.5, 0, leafLen * 0.55, 3.2 * sc, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
   } else {
-    // Ground-rooted botanical flower & ornamental grass tufts (bottom anchored cleanly at `y = size`)
-    const stalks = kind === 'grass' ? 28 : kind === 'lavender' ? 22 : 16;
+    // High-Craft English Botanical Flowers & Ornamental Grasses (grounded cleanly at `y = size`)
+    const stalks = kind === 'grass' ? 32 : kind === 'lavender' ? 24 : kind === 'rose' ? 14 : 13;
+
+    // 1. Lush leafy basal rosette & stems first so blooms nestle organically inside real foliage
+    if (kind === 'rose' || kind === 'foxglove') {
+      for (let l = 0; l < 24; l++) {
+        const lx = size * (0.14 + rand() * 0.72);
+        const ly = size * (0.48 + rand() * 0.46);
+        const rx = (12 + rand() * 14) * sc;
+        const ry = rx * 0.52;
+        const shade = rand();
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate((rand() - 0.5) * 1.6);
+        ctx.fillStyle = `rgb(${Math.floor(30 + shade * 30)}, ${Math.floor(64 + shade * 46)}, ${Math.floor(24 + shade * 18)})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(138, 178, 92, 0.35)';
+        ctx.lineWidth = 1.0 * sc;
+        ctx.beginPath();
+        ctx.moveTo(-rx * 0.7, 0);
+        ctx.lineTo(rx * 0.7, 0);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     for (let i = 0; i < stalks; i++) {
-      const bx = size * (0.26 + rand() * 0.48);
+      const bx = size * (0.24 + rand() * 0.52);
       const tx = size * (0.10 + rand() * 0.80);
-      const ty = size * (0.08 + rand() * 0.34);
-      const ctrlX = (bx + tx) * 0.5 + (rand() - 0.5) * 26;
-      const ctrlY = size * (0.55 + rand() * 0.16);
-      const g = 74 + Math.floor(rand() * 42);
-      ctx.strokeStyle = kind === 'lavender' ? `rgb(${Math.floor(g * 0.62)}, ${g}, ${Math.floor(g * 0.66)})` : `rgb(${Math.floor(g * 0.66)}, ${g}, ${Math.floor(g * 0.40)})`;
-      ctx.lineWidth = kind === 'grass' ? 3.2 : 3.6;
+      const ty = kind === 'rose' ? size * (0.14 + rand() * 0.38) : size * (0.06 + rand() * 0.32);
+      const ctrlX = (bx + tx) * 0.5 + (rand() - 0.5) * 28 * sc;
+      const ctrlY = size * (0.54 + rand() * 0.16);
+      const g = 74 + Math.floor(rand() * 44);
+      ctx.strokeStyle =
+        kind === 'lavender'
+          ? `rgb(${Math.floor(g * 0.68)}, ${Math.min(180, Math.floor(g * 1.04))}, ${Math.floor(g * 0.78)})` // silvery-sage lavender stems
+          : `rgb(${Math.floor(g * 0.58)}, ${g}, ${Math.floor(g * 0.36)})`;
+      ctx.lineWidth = (kind === 'grass' ? 2.8 : 3.2) * sc;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(bx, size);
@@ -370,37 +951,120 @@ function createBotanicalCardTexture(kind: BotanicalCardKind, size = 256): THREE.
 
       // Blossoms crowning each stalk
       if (kind === 'lavender') {
-        for (let f = 0; f < 6; f++) {
-          const frac = f / 6;
-          const fx = tx + (ctrlX - tx) * frac * 0.45;
-          const fy = ty + frac * 48;
-          ctx.fillStyle = f % 2 === 0 ? '#7d62b8' : '#a084dc';
-          ctx.beginPath();
-          ctx.ellipse(fx + (rand() - 0.5) * 8, fy, 6.5, 4.5, rand() * Math.PI, 0, Math.PI * 2);
-          ctx.fill();
+        // Delicate painterly English Munstead lavender spires (slender botanical florets in deep royal heather & soft lilac)
+        const spikeCount = 11;
+        for (let f = 0; f < spikeCount; f++) {
+          const frac = f / spikeCount;
+          const fx = tx + (ctrlX - tx) * frac * 0.40;
+          const fy = ty + frac * 54 * sc;
+          const taper = Math.sin(Math.pow(frac, 0.8) * Math.PI);
+          const budW = (3.4 + taper * 2.1) * sc;
+          const budH = (2.6 + rand() * 1.1) * sc;
+          const palette = ['#483578', '#624b99', '#7d65b8', '#a18bd4'];
+          ctx.fillStyle = palette[(f + i) % palette.length];
+          for (const side of [-1, 1] as const) {
+            ctx.beginPath();
+            ctx.ellipse(fx + side * 2.6 * sc, fy + (rand() - 0.5) * 2.2 * sc, budW, budH, side * 0.42, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       } else if (kind === 'rose') {
-        const roseColors = ['#f6e3c9', '#f2b88b', '#e68c74', '#fff2df'];
-        const col = roseColors[i % roseColors.length];
-        for (let p = 0; p < 5; p++) {
-          const a = (p / 5) * Math.PI * 2 + rand();
-          ctx.fillStyle = col;
+        // Cupped David Austin English Garden Roses (layered spiral petals, rich blush/ivory/apricot shading + sepal leaves!)
+        const rosePalettes: Array<[string, string, string]> = [
+          ['#cf6a64', '#f2a498', '#fde4d8'], // Classic English blush rose
+          ['#d68359', '#f4bb8d', '#fff0d8'], // Golden apricot David Austin rose
+          ['#d9bf9d', '#f5e4cb', '#fffaf0'], // Antique ivory cream rose
+          ['#b84d5e', '#df8092', '#f7c2cc'], // Heritage damask pink rose
+        ];
+        const [deep, mid, light] = rosePalettes[i % rosePalettes.length];
+        const bloomR = (14.5 + rand() * 6.5) * sc;
+
+        // Flanking glossy green rose leaflets right under the bloom
+        for (const sgn of [-1, 1] as const) {
+          ctx.save();
+          ctx.translate(tx + sgn * bloomR * 0.85, ty + bloomR * 0.55);
+          ctx.rotate(sgn * 0.55);
+          ctx.fillStyle = '#2f5c28';
           ctx.beginPath();
-          ctx.arc(tx + Math.cos(a) * 6, ty + Math.sin(a) * 6, 8.5, 0, Math.PI * 2);
+          ctx.ellipse(0, 0, bloomR * 0.65, bloomR * 0.36, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Outer soft sunlit petals
+        for (let p = 0; p < 7; p++) {
+          const a = (p / 7) * Math.PI * 2 + rand() * 0.3;
+          ctx.fillStyle = light;
+          ctx.beginPath();
+          ctx.ellipse(
+            tx + Math.cos(a) * bloomR * 0.52,
+            ty + Math.sin(a) * bloomR * 0.48,
+            bloomR * 0.54,
+            bloomR * 0.44,
+            a,
+            0,
+            Math.PI * 2
+          );
           ctx.fill();
         }
-        ctx.fillStyle = '#e6b15c';
+        // Mid cupped petals
+        for (let p = 0; p < 6; p++) {
+          const a = (p / 6) * Math.PI * 2 + 0.45;
+          ctx.fillStyle = mid;
+          ctx.beginPath();
+          ctx.ellipse(
+            tx + Math.cos(a) * bloomR * 0.30,
+            ty + Math.sin(a) * bloomR * 0.28,
+            bloomR * 0.40,
+            bloomR * 0.33,
+            a,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+        // Deep rosy heart + warm golden stamen glow
+        ctx.fillStyle = deep;
         ctx.beginPath();
-        ctx.arc(tx, ty, 4.5, 0, Math.PI * 2);
+        ctx.arc(tx, ty, bloomR * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f2c16b';
+        ctx.beginPath();
+        ctx.arc(tx, ty, bloomR * 0.12, 0, Math.PI * 2);
         ctx.fill();
       } else if (kind === 'foxglove') {
-        for (let f = 0; f < 5; f++) {
-          const fy = ty + f * 20;
-          const fx = tx + (f % 2 === 0 ? -7 : 7);
-          ctx.fillStyle = f % 2 === 0 ? '#f5ead6' : '#e6bfcf';
-          ctx.beginPath();
-          ctx.ellipse(fx, fy, 6.5, 9.5, f % 2 === 0 ? -0.4 : 0.4, 0, Math.PI * 2);
-          ctx.fill();
+        // Alternate majestic English Digitalis (speckled rose/cream bells) & royal sapphire Delphinium spires!
+        const isDelphinium = i % 3 === 0;
+        const bells = isDelphinium ? 9 : 7;
+        for (let f = 0; f < bells; f++) {
+          const frac = f / bells;
+          const fy = ty + frac * 116 * sc;
+          const fx = tx + (ctrlX - tx) * frac * 0.35 + (f % 2 === 0 ? -7.5 : 7.5) * sc;
+          const bScale = (0.72 + frac * 0.42) * sc;
+          if (isDelphinium) {
+            // Five-petalled royal English sapphire-blue delphinium floret with white bee center
+            for (let p = 0; p < 5; p++) {
+              const a = (p / 5) * Math.PI * 2;
+              ctx.fillStyle = p % 2 === 0 ? '#4d6fd6' : '#6c90f0';
+              ctx.beginPath();
+              ctx.ellipse(fx + Math.cos(a) * 5 * bScale, fy + Math.sin(a) * 5 * bScale, 5.2 * bScale, 4.0 * bScale, a, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.fillStyle = '#f4f0e4';
+            ctx.beginPath();
+            ctx.arc(fx, fy, 2.2 * bScale, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // Drooping tubular English foxglove bell with dark burgundy throat freckles
+            ctx.fillStyle = f % 2 === 0 ? '#f6e7d4' : '#e4a6be';
+            ctx.beginPath();
+            ctx.ellipse(fx, fy, 6.8 * bScale, 10.5 * bScale, f % 2 === 0 ? -0.38 : 0.38, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(130, 48, 76, 0.55)';
+            ctx.beginPath();
+            ctx.arc(fx, fy + 2.5 * bScale, 1.8 * bScale, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
     }
@@ -509,145 +1173,586 @@ function createLateAfternoonSkyDome(): {
   return { mesh, uniforms };
 }
 
-// ── 3. Animated GLSL Rippling Fountain Water & Shimmering Parabolic Water Arcs ───────────────
-function createFountainWaterRig(lowPoly: boolean): {
+/** Builds a smoothly tapering tubular mesh along any 3D curve with flow-aligned UVs (`u = along`, `v = around`). */
+function createTaperedTubeGeometry(
+  curve: THREE.Curve<THREE.Vector3>,
+  tubularSegments: number,
+  radiusStart: number,
+  radiusEnd: number,
+  radialSegments: number,
+  swapUvForVerticalBark = false,
+  uvScale = 1.0
+): THREE.BufferGeometry {
+  const frames = curve.computeFrenetFrames(tubularSegments, false);
+  const pts = curve.getSpacedPoints(tubularSegments);
+  const curveLen = Math.max(0.01, curve.getLength());
+  const avgR = (radiusStart + radiusEnd) * 0.5;
+  const circ = Math.PI * 2 * avgR;
+
+  const vertCount = (tubularSegments + 1) * (radialSegments + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+
+  let vi = 0;
+  for (let i = 0; i <= tubularSegments; i++) {
+    const t = i / tubularSegments;
+    const r = radiusStart + (radiusEnd - radiusStart) * t;
+    const p = pts[i];
+    const N = frames.normals[i];
+    const B = frames.binormals[i];
+
+    for (let j = 0; j <= radialSegments; j++) {
+      const vFrac = j / radialSegments;
+      const theta = vFrac * Math.PI * 2;
+      const ct = Math.cos(theta);
+      const st = Math.sin(theta);
+
+      const nx = ct * N.x + st * B.x;
+      const ny = ct * N.y + st * B.y;
+      const nz = ct * N.z + st * B.z;
+
+      positions[vi * 3] = p.x + nx * r;
+      positions[vi * 3 + 1] = p.y + ny * r;
+      positions[vi * 3 + 2] = p.z + nz * r;
+
+      normals[vi * 3] = nx;
+      normals[vi * 3 + 1] = ny;
+      normals[vi * 3 + 2] = nz;
+
+      if (swapUvForVerticalBark) {
+        uvs[vi * 2] = vFrac * circ * uvScale;
+        uvs[vi * 2 + 1] = t * curveLen * uvScale;
+      } else {
+        uvs[vi * 2] = t;
+        uvs[vi * 2 + 1] = vFrac;
+      }
+      vi++;
+    }
+  }
+
+  const stride = radialSegments + 1;
+  for (let i = 0; i < tubularSegments; i++) {
+    for (let j = 0; j < radialSegments; j++) {
+      const a = i * stride + j;
+      const b = (i + 1) * stride + j;
+      const c = (i + 1) * stride + (j + 1);
+      const d = i * stride + (j + 1);
+      indices.push(a, d, b, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+/** Builds a cleanly subdivided octagonal or circular flat water mesh in XZ for smooth up-close GLSL vertex ripples! */
+function createSubdividedWaterSurfaceGeometry(
+  maxRadius: number,
+  radialSegs: number,
+  ringSegs: number,
+  octagonal: boolean
+): THREE.BufferGeometry {
+  const positions: number[] = [0, 0, 0];
+  const normals: number[] = [0, 1, 0];
+  const uvs: number[] = [0.5, 0.5];
+  const indices: number[] = [];
+
+  for (let r = 1; r <= ringSegs; r++) {
+    const frac = r / ringSegs;
+    for (let s = 0; s <= radialSegs; s++) {
+      const theta = (s / radialSegs) * Math.PI * 2;
+      let edgeR = maxRadius;
+      if (octagonal) {
+        const sector =
+          ((((theta + Math.PI / 8) % (Math.PI / 4)) + Math.PI / 4) % (Math.PI / 4)) - Math.PI / 8;
+        edgeR = (maxRadius * Math.cos(Math.PI / 8)) / Math.cos(sector);
+      }
+      const rad = edgeR * frac;
+      const x = Math.cos(theta) * rad;
+      const z = Math.sin(theta) * rad;
+      positions.push(x, 0, z);
+      normals.push(0, 1, 0);
+      uvs.push(0.5 + (x / (maxRadius * 2)), 0.5 + (z / (maxRadius * 2)));
+    }
+  }
+
+  const ringStride = radialSegs + 1;
+  // Center fan (ring 1)
+  for (let s = 0; s < radialSegs; s++) {
+    indices.push(0, 1 + s + 1, 1 + s);
+  }
+  // Outer concentric rings
+  for (let r = 1; r < ringSegs; r++) {
+    const row0 = 1 + (r - 1) * ringStride;
+    const row1 = 1 + r * ringStride;
+    for (let s = 0; s < radialSegs; s++) {
+      const a = row0 + s;
+      const b = row1 + s;
+      const c = row1 + s + 1;
+      const d = row0 + s + 1;
+      indices.push(a, d, b, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+// ── 3. Photorealistic GLSL Living Fountain Water, Underwater Caustics, Crown Plume & Droplet Mist ──
+function createFountainWaterRig(
+  lowPoly: boolean,
+  isMobile: boolean
+): {
   group: THREE.Group;
   uniforms: { uTime: { value: number } };
   dispose: () => void;
 } {
   const group = new THREE.Group();
   group.name = 'CourtyardFountainWaterRig';
-  const uniforms = { uTime: { value: 0 } };
+  const sharedTimeUniform = { value: 0 };
+  const uniforms = { uTime: sharedTimeUniform };
   const disposables: Array<{ dispose: () => void }> = [];
 
-  const waterMat = new THREE.ShaderMaterial({
+  const createTierWaterMat = (
+    poolRadius: number,
+    splashRingR: number,
+    pedestalR: number
+  ): THREE.ShaderMaterial => {
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: sharedTimeUniform,
+        uSunDir: { value: LATE_AFTERNOON_SUN_DIR.clone() },
+        uPoolRadius: { value: poolRadius },
+        uSplashRingR: { value: splashRingR },
+        uPedestalR: { value: pedestalR },
+      },
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uPoolRadius;
+        varying vec2 vLocalXZ;
+        varying vec3 vWorldPos;
+        void main() {
+          vLocalXZ = position.xz;
+          vec3 p = position;
+          float r = length(p.xz);
+          float edgeDamp = smoothstep(uPoolRadius, uPoolRadius * 0.45, r);
+          float w1 = sin(dot(p.xz, vec2(4.6, 2.9)) - uTime * 3.1) * 0.0055;
+          float w2 = sin(dot(p.xz, vec2(-3.8, 5.1)) + uTime * 2.7) * 0.0042;
+          float w3 = sin(r * 13.5 - uTime * 4.4) * 0.0045;
+          p.y += (w1 + w2 + w3) * edgeDamp;
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform float uPoolRadius;
+        uniform float uSplashRingR;
+        uniform float uPedestalR;
+        varying vec2 vLocalXZ;
+        varying vec3 vWorldPos;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.5);
+          return fract(p.x * p.y);
+        }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+            mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 3; i++) {
+            v += a * vnoise(p);
+            p = mat2(0.8, 0.6, -0.6, 0.8) * p * 2.05 + vec2(7.3, 11.1);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        // Isotropic dual-scrolling organic ripple height (zero parallel banding at high-angle close-ups!)
+        float waterHeight(vec2 p, float t) {
+          // Subtle domain warp so surface wavelets feel truly liquid & natural from every viewing angle
+          vec2 warp = vec2(
+            fbm(p * 1.45 + vec2(t * 0.24, -t * 0.19)),
+            fbm(p * 1.45 + vec2(-t * 0.21, t * 0.27) + vec2(5.2, 1.3))
+          ) - 0.5;
+          vec2 pw = p + warp * 0.26;
+          // Two counter-drifting multi-octave capillary wavelet layers
+          float wA = fbm(pw * 3.1 + vec2(t * 0.58, -t * 0.44)) - 0.5;
+          float wB = fbm(mat2(0.73, -0.68, 0.68, 0.73) * pw * 4.7 + vec2(-t * 0.52, t * 0.64)) - 0.5;
+          // Fine sparkling micro-chop
+          float wMicro = vnoise(p * 9.5 + vec2(t * 1.15, t * 0.85)) - 0.5;
+          float h = wA * 0.044 + wB * 0.032 + wMicro * 0.011;
+          // Soft concentric capillary waves radiating from the 8 live water-jet splash sites
+          for (int i = 0; i < 8; i++) {
+            float ja = float(i) * 0.78539816;
+            vec2 jp = vec2(cos(ja), sin(ja)) * uSplashRingR;
+            float d = length(p - jp);
+            float warpPhase = (wA + wB) * 3.4;
+            h += exp(-d * 3.8) * sin(d * 21.0 - t * 8.4 + float(i) * 1.3 + warpPhase) * 0.022;
+          }
+          return h;
+        }
+
+        // Shimmering underwater caustic light filaments dancing across the wet carved limestone basin!
+        float causticPattern(vec2 uv, float t) {
+          vec2 p1 = uv * 2.9 + vec2(t * 0.30, -t * 0.24);
+          vec2 p2 = mat2(0.76, -0.65, 0.65, 0.76) * uv * 3.7 + vec2(-t * 0.26, t * 0.33);
+          float n1 = abs(vnoise(p1 + vec2(vnoise(p2 * 0.8) * 0.35)) * 2.0 - 1.0);
+          float n2 = abs(vnoise(p2 + vec2(vnoise(p1 * 0.8) * 0.35)) * 2.0 - 1.0);
+          float web1 = pow(clamp(1.0 - n1, 0.0, 1.0), 4.8);
+          float web2 = pow(clamp(1.0 - n2, 0.0, 1.0), 4.8);
+          return clamp(web1 * 0.70 + web2 * 0.70 + web1 * web2 * 1.65, 0.0, 1.35);
+        }
+
+        void main() {
+          float r = length(vLocalXZ);
+          float eps = 0.032;
+          float hC = waterHeight(vLocalXZ, uTime);
+          float hX = waterHeight(vLocalXZ + vec2(eps, 0.0), uTime);
+          float hZ = waterHeight(vLocalXZ + vec2(0.0, eps), uTime);
+          vec3 N = normalize(vec3((hC - hX) / eps * 0.62, 1.0, (hC - hZ) / eps * 0.62));
+
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          vec3 L = normalize(uSunDir);
+          vec3 H = normalize(L + V);
+          vec3 R = reflect(-V, N);
+
+          // 1. Submerged warm limestone basin floor seen through refracted turquoise-emerald water + live caustics!
+          float depth01 = clamp(smoothstep(uPoolRadius * 0.98, uPedestalR * 1.15, r), 0.12, 1.0);
+          vec2 refrUv = vLocalXZ + N.xz * 0.24;
+          float stoneMottle = 0.82 + 0.28 * fbm(refrUv * 2.6);
+          vec3 wetLimestone = vec3(0.45, 0.43, 0.35) * stoneMottle;
+          float caustics = causticPattern(refrUv, uTime);
+          vec3 refractedFloor = wetLimestone + vec3(0.98, 0.86, 0.56) * caustics * (0.56 - 0.18 * depth01);
+
+          // Natural Beer-Lambert absorption: crystal aqua-jade at shallow edges -> deep rich cathedral teal
+          vec3 shallowTint = vec3(0.20, 0.56, 0.54);
+          vec3 deepTint = vec3(0.06, 0.22, 0.28);
+          vec3 waterBody = mix(shallowTint, deepTint, depth01);
+          vec3 underWater = mix(refractedFloor, waterBody, 0.38 + depth01 * 0.40);
+
+          // 2. Late-afternoon sky & warm golden cathedral reflection via physical Schlick Fresnel!
+          float NdotV = max(dot(N, V), 0.0);
+          float fresnel = clamp(0.04 + 0.96 * pow(1.0 - NdotV, 4.2), 0.04, 0.95);
+          float reflElev = clamp(R.y, 0.0, 1.0);
+          vec3 skyHorizon = vec3(0.96, 0.78, 0.55);
+          vec3 skyZenith = vec3(0.26, 0.48, 0.72);
+          vec3 reflCol = mix(skyHorizon, skyZenith, smoothstep(0.0, 0.65, reflElev));
+          // Subtle warm sandstone cathedral bounce reflection along the North hemisphere
+          float cathedralHint = smoothstep(0.15, 0.75, -R.z) * smoothstep(0.55, 0.08, reflElev);
+          reflCol = mix(reflCol, vec3(0.68, 0.56, 0.42), cathedralHint * 0.45);
+
+          vec3 col = mix(underWater, reflCol, fresnel * 0.78);
+
+          // 3. Razor-sharp golden-hour sunlight glints sparkling on live capillary wavelets!
+          float specTight = pow(max(dot(N, H), 0.0), 190.0);
+          float specBroad = pow(max(dot(N, H), 0.0), 28.0);
+          col += vec3(1.0, 0.94, 0.76) * (specTight * 2.4 + specBroad * 0.32);
+
+          // 4. Organic churning bubbly white foam strictly at jet impacts + subtle rim/pedestal meniscus!
+          float foamNoise = fbm(vLocalXZ * 7.5 + vec2(uTime * 1.1, -uTime * 0.9));
+          float splashFoam = 0.0;
+          for (int i = 0; i < 8; i++) {
+            float ja = float(i) * 0.78539816;
+            vec2 jp = vec2(cos(ja), sin(ja)) * uSplashRingR;
+            float d = length(vLocalXZ - jp);
+            float core = exp(-d * 11.0);
+            float ring = exp(-abs(d - 0.14 - 0.05 * sin(uTime * 5.0 + float(i))) * 14.0);
+            splashFoam += (core * 1.05 + ring * 0.65) * smoothstep(0.28, 0.74, foamNoise + core * 0.45);
+          }
+          // Delicate meniscus foam lapping gently against stone wall & central stone pedestal
+          float wallEdge = smoothstep(uPoolRadius * 0.89, uPoolRadius * 0.99, r) * smoothstep(0.45, 0.78, foamNoise);
+          float pedEdge = smoothstep(uPedestalR * 1.28, uPedestalR * 0.95, r) * smoothstep(0.42, 0.78, foamNoise);
+          float totalFoam = clamp(splashFoam * 0.72 + wallEdge * 0.24 + pedEdge * 0.32, 0.0, 0.92);
+
+          vec3 foamCol = vec3(0.97, 0.96, 0.91);
+          col = mix(col, foamCol, totalFoam);
+
+          float alpha = clamp(0.74 + fresnel * 0.20 + totalFoam * 0.22 + specTight * 0.25, 0.70, 0.97);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+    disposables.push(mat);
+    return mat;
+  };
+
+  // 1. Main octagonal basin water surface (`y = 0.56m`, cleanly subdivided!) + upper scalloped bowl water disks!
+  const mainWaterMat = createTierWaterMat(COURTYARD_FOUNTAIN.basinInnerRadiusM + 0.05, 1.62, 0.72);
+  const mainPoolGeo = createSubdividedWaterSurfaceGeometry(
+    COURTYARD_FOUNTAIN.basinInnerRadiusM + 0.05,
+    lowPoly ? 16 : 48,
+    lowPoly ? 4 : 14,
+    true
+  );
+  const mainPool = new THREE.Mesh(mainPoolGeo, mainWaterMat);
+  mainPool.position.set(COURTYARD_FOUNTAIN.x, COURTYARD_FOUNTAIN.waterSurfaceY, COURTYARD_FOUNTAIN.z);
+  group.add(mainPool);
+  disposables.push(mainPoolGeo);
+
+  for (const [ry, rr, splashR, pedR] of [
+    [1.69, 1.14, 0.96, 0.34],
+    [2.56, 0.62, 0.42, 0.20],
+  ] as const) {
+    const bowlMat = createTierWaterMat(rr, splashR, pedR);
+    const bowlWaterGeo = createSubdividedWaterSurfaceGeometry(rr, lowPoly ? 16 : 32, lowPoly ? 3 : 8, false);
+    const bowlWater = new THREE.Mesh(bowlWaterGeo, bowlMat);
+    bowlWater.position.set(COURTYARD_FOUNTAIN.x, ry, COURTYARD_FOUNTAIN.z);
+    group.add(bowlWater);
+    disposables.push(bowlWaterGeo);
+  }
+
+  // 2. Gravity-Tapered Crystal Translucent Water Ribbons + Central Vertical Crown Plume!
+  const streamMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: sharedTimeUniform,
+      uSunDir: { value: LATE_AFTERNOON_SUN_DIR.clone() },
+    },
     vertexShader: /* glsl */ `
-      uniform float uTime;
-      varying vec2 vLocalXZ;
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
       void main() {
-        vLocalXZ = position.xz;
-        vec3 p = position;
-        float r = length(p.xz);
-        float ripple = sin(r * 11.0 - uTime * 3.8) * 0.011 + sin((p.x * 4.2 + p.z * 3.8) + uTime * 2.4) * 0.005;
-        p.y += ripple * smoothstep(2.9, 0.4, r);
-        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vUv = uv;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
-      varying vec2 vLocalXZ;
+      uniform vec3 uSunDir;
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
-      void main() {
-        float r = length(vLocalXZ);
-        float ang = atan(vLocalXZ.y, vLocalXZ.x);
-        // Concentric wave shimmer + 8 water-jet splash rings around r = 1.65m
-        float wave = sin(r * 18.0 - uTime * 4.6) * 0.5 + 0.5;
-        float jetSplash = 0.0;
-        for (int i = 0; i < 8; i++) {
-          float ja = float(i) * 0.78539816;
-          vec2 jp = vec2(cos(ja), sin(ja)) * 1.62;
-          float d = length(vLocalXZ - jp);
-          jetSplash += exp(-d * 7.5) * (0.55 + 0.45 * sin(d * 28.0 - uTime * 7.5));
-        }
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        vec3 n = normalize(vec3(
-          cos(r * 18.0 - uTime * 4.6) * 0.14 * cos(ang),
-          1.0,
-          cos(r * 18.0 - uTime * 4.6) * 0.14 * sin(ang)
-        ));
-        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.0);
-        vec3 deepPool = vec3(0.11, 0.30, 0.36);
-        vec3 sunlitGoldSky = vec3(0.95, 0.80, 0.58);
-        vec3 col = mix(deepPool, sunlitGoldSky, clamp(fresnel * 0.78 + wave * 0.12, 0.0, 0.88));
-        col += vec3(0.96, 0.96, 0.94) * clamp(jetSplash * 0.48, 0.0, 0.72);
-        float alpha = clamp(0.76 + fresnel * 0.18 + jetSplash * 0.15, 0.72, 0.95);
-        gl_FragColor = vec4(col, alpha);
+
+      float hash12(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
       }
-    `,
-  });
-  disposables.push(waterMat);
-
-  // Main octagonal basin water surface (`y = 0.56m, r = 2.86m`) + two upper scalloped bowl water disks!
-  const mainPoolGeo = new THREE.CylinderGeometry(
-    COURTYARD_FOUNTAIN.basinInnerRadiusM + 0.04,
-    COURTYARD_FOUNTAIN.basinInnerRadiusM + 0.04,
-    0.02,
-    lowPoly ? 8 : 24
-  );
-  mainPoolGeo.rotateY(Math.PI / 8);
-  const mainPool = new THREE.Mesh(mainPoolGeo, waterMat);
-  mainPool.position.set(COURTYARD_FOUNTAIN.x, COURTYARD_FOUNTAIN.waterSurfaceY, COURTYARD_FOUNTAIN.z);
-  group.add(mainPool);
-  disposables.push(mainPoolGeo);
-
-  for (const [ry, rr] of [
-    [1.69, 1.14],
-    [2.56, 0.62],
-  ] as const) {
-    const bowlWaterGeo = new THREE.CylinderGeometry(rr, rr, 0.015, lowPoly ? 12 : 20);
-    const bowlWater = new THREE.Mesh(bowlWaterGeo, waterMat);
-    bowlWater.position.set(COURTYARD_FOUNTAIN.x, ry, COURTYARD_FOUNTAIN.z);
-    group.add(bowlWater);
-    disposables.push(bowlWaterGeo);
-  }
-
-  // Shimmering translucent parabolic water streams cascading from upper bowl -> lower bowl -> main pool!
-  const streamMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms,
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
+          mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
       }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      varying vec2 vUv;
+
       void main() {
-        float flow = fract(vUv.x * 3.5 - uTime * 2.4);
-        float sparkle = 0.55 + 0.45 * sin(flow * 6.28318);
-        vec3 col = mix(vec3(0.76, 0.88, 0.94), vec3(1.0, 0.94, 0.80), sparkle * 0.65);
-        float edgeFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
-        gl_FragColor = vec4(col, (0.38 + 0.34 * sparkle) * edgeFade);
+        vec3 N = normalize(vWorldNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 L = normalize(uSunDir);
+        vec3 H = normalize(L + V);
+
+        // Rapidly rushing crystal water streaks + aerated mist filaments breaking along gravity arc
+        float s1 = vnoise(vec2(vUv.x * 16.0 - uTime * 7.8, vUv.y * 5.0));
+        float s2 = vnoise(vec2(vUv.x * 30.0 - uTime * 11.5, vUv.y * 10.0 + 3.1));
+        float streak = smoothstep(0.24, 0.86, s1 * 0.62 + s2 * 0.38);
+
+        float fresnel = pow(1.0 - abs(dot(N, V)), 1.75);
+        float sunGlint = pow(max(dot(N, H), 0.0), 42.0);
+
+        vec3 aquaGlass = vec3(0.76, 0.90, 0.94);
+        vec3 goldenFoam = vec3(1.0, 0.96, 0.86);
+        vec3 col = mix(aquaGlass, goldenFoam, clamp(streak * 0.55 + fresnel * 0.45 + sunGlint * 0.65, 0.0, 1.0));
+
+        float endsFade = smoothstep(0.0, 0.09, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+        float alpha = (0.24 + 0.38 * streak + 0.32 * fresnel + 0.25 * sunGlint) * endsFade;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.86));
       }
     `,
   });
   disposables.push(streamMat);
 
   const arcParts: THREE.BufferGeometry[] = [];
+  const fx = COURTYARD_FOUNTAIN.x;
+  const fz = COURTYARD_FOUNTAIN.z;
+
+  // A. Central Vertical Brass-Nozzle Crown Plume rising from `y = 3.44 -> 4.02m` + 6 graceful arching crown jets!
+  const corePlumeCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(fx, 3.44, fz),
+    new THREE.Vector3(fx, 3.74, fz),
+    new THREE.Vector3(fx, 4.00, fz),
+  ]);
+  arcParts.push(createTaperedTubeGeometry(corePlumeCurve, lowPoly ? 5 : 8, 0.030, 0.014, lowPoly ? 5 : 7));
+
+  const crownJets = lowPoly ? 4 : 6;
+  for (let i = 0; i < crownJets; i++) {
+    const a = (i / crownJets) * Math.PI * 2 + 0.25;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const crownCurve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(fx + ca * 0.02, 3.46, fz + sa * 0.02),
+      new THREE.Vector3(fx + ca * 0.16, 4.10, fz + sa * 0.16),
+      new THREE.Vector3(fx + ca * 0.42, 2.55, fz + sa * 0.42)
+    );
+    arcParts.push(createTaperedTubeGeometry(crownCurve, lowPoly ? 7 : 12, 0.018, 0.009, lowPoly ? 4 : 6));
+  }
+
+  // B. Eight Slender Gravity-Tapered Upper & Lower Tier Cascades
   const jets = lowPoly ? 4 : 8;
   for (let i = 0; i < jets; i++) {
     const a = (i / jets) * Math.PI * 2;
     const ca = Math.cos(a);
     const sa = Math.sin(a);
-    // Upper tier cascade (`r = 0.62 -> 1.02`, `y = 2.55 -> 1.69`)
+    // Upper tier cascade (`r = 0.60 -> 0.96`, `y = 2.56 -> 1.68`)
     const upperCurve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(COURTYARD_FOUNTAIN.x + ca * 0.60, 2.56, COURTYARD_FOUNTAIN.z + sa * 0.60),
-      new THREE.Vector3(COURTYARD_FOUNTAIN.x + ca * 0.92, 2.42, COURTYARD_FOUNTAIN.z + sa * 0.92),
-      new THREE.Vector3(COURTYARD_FOUNTAIN.x + ca * 0.98, 1.68, COURTYARD_FOUNTAIN.z + sa * 0.98)
+      new THREE.Vector3(fx + ca * 0.60, 2.56, fz + sa * 0.60),
+      new THREE.Vector3(fx + ca * 0.90, 2.42, fz + sa * 0.90),
+      new THREE.Vector3(fx + ca * 0.96, 1.68, fz + sa * 0.96)
     );
-    arcParts.push(new THREE.TubeGeometry(upperCurve, lowPoly ? 7 : 12, 0.022, 5, false));
-    // Lower tier parabolic cascade (`r = 1.15 -> 1.62`, `y = 1.68 -> 0.56`)
+    arcParts.push(createTaperedTubeGeometry(upperCurve, lowPoly ? 7 : 14, 0.024, 0.012, lowPoly ? 5 : 7));
+
+    // Lower tier parabolic cascade (`r = 1.14 -> 1.62`, `y = 1.69 -> 0.55`)
     const lowerCurve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(COURTYARD_FOUNTAIN.x + ca * 1.14, 1.69, COURTYARD_FOUNTAIN.z + sa * 1.14),
-      new THREE.Vector3(COURTYARD_FOUNTAIN.x + ca * 1.54, 1.52, COURTYARD_FOUNTAIN.z + sa * 1.54),
-      new THREE.Vector3(COURTYARD_FOUNTAIN.x + ca * 1.62, 0.55, COURTYARD_FOUNTAIN.z + sa * 1.62)
+      new THREE.Vector3(fx + ca * 1.14, 1.69, fz + sa * 1.14),
+      new THREE.Vector3(fx + ca * 1.54, 1.52, fz + sa * 1.54),
+      new THREE.Vector3(fx + ca * 1.62, 0.55, fz + sa * 1.62)
     );
-    arcParts.push(new THREE.TubeGeometry(lowerCurve, lowPoly ? 8 : 14, 0.028, 5, false));
+    arcParts.push(createTaperedTubeGeometry(lowerCurve, lowPoly ? 8 : 16, 0.030, 0.015, lowPoly ? 5 : 7));
   }
+
   const mergedArcs = mergeStaticGeometries(arcParts);
   for (const p of arcParts) p.dispose();
   disposables.push(mergedArcs);
-  group.add(new THREE.Mesh(mergedArcs, streamMat));
+  const streamMesh = new THREE.Mesh(mergedArcs, streamMat);
+  streamMesh.renderOrder = 2;
+  group.add(streamMesh);
+
+  // 3. GPU-Animated Sparkling Falling Water Droplets & Rising Golden-Lit Splash Mist (`THREE.Points`)!
+  const dropCount = lowPoly ? 90 : isMobile ? 210 : 340;
+  const dropOrigin = new Float32Array(dropCount * 3);
+  const dropVel = new Float32Array(dropCount * 3);
+  const dropMeta = new Float32Array(dropCount * 3); // (phase01, lifetimeSec, pointSize)
+  const randDrop = seededRand(5821);
+
+  for (let i = 0; i < dropCount; i++) {
+    const role = i / dropCount;
+    if (role < 0.34) {
+      // Top brass nozzle crown plume droplets sparkling upward and fanning into the upper bowl
+      const a = randDrop() * Math.PI * 2;
+      const spd = 0.24 + randDrop() * 0.48;
+      dropOrigin[i * 3] = fx + Math.cos(a) * 0.03;
+      dropOrigin[i * 3 + 1] = 3.46;
+      dropOrigin[i * 3 + 2] = fz + Math.sin(a) * 0.03;
+      dropVel[i * 3] = Math.cos(a) * spd;
+      dropVel[i * 3 + 1] = 1.65 + randDrop() * 0.95;
+      dropVel[i * 3 + 2] = Math.sin(a) * spd;
+      dropMeta[i * 3] = randDrop();
+      dropMeta[i * 3 + 1] = 0.72 + randDrop() * 0.36;
+      dropMeta[i * 3 + 2] = 2.6 + randDrop() * 3.0;
+    } else if (role < 0.68) {
+      // Sparkling droplets leaping & falling off the 8 upper & lower cascading arcs
+      const jetIdx = i % jets;
+      const a = (jetIdx / jets) * Math.PI * 2 + (randDrop() - 0.5) * 0.12;
+      const isLower = randDrop() > 0.42;
+      const startR = isLower ? 1.16 : 0.62;
+      const startY = isLower ? 1.69 : 2.56;
+      const outSpd = isLower ? 0.68 + randDrop() * 0.26 : 0.52 + randDrop() * 0.20;
+      dropOrigin[i * 3] = fx + Math.cos(a) * startR;
+      dropOrigin[i * 3 + 1] = startY;
+      dropOrigin[i * 3 + 2] = fz + Math.sin(a) * startR;
+      dropVel[i * 3] = Math.cos(a) * outSpd + (randDrop() - 0.5) * 0.18;
+      dropVel[i * 3 + 1] = 0.25 + randDrop() * 0.35;
+      dropVel[i * 3 + 2] = Math.sin(a) * outSpd + (randDrop() - 0.5) * 0.18;
+      dropMeta[i * 3] = randDrop();
+      dropMeta[i * 3 + 1] = isLower ? 0.62 + randDrop() * 0.24 : 0.50 + randDrop() * 0.22;
+      dropMeta[i * 3 + 2] = 2.4 + randDrop() * 2.8;
+    } else {
+      // Frothy backlit splash spray & rising fine mist around all 8 main-basin impact rings!
+      const jetIdx = i % jets;
+      const a = (jetIdx / jets) * Math.PI * 2;
+      const burstAng = randDrop() * Math.PI * 2;
+      const burstSpd = 0.14 + randDrop() * 0.42;
+      dropOrigin[i * 3] = fx + Math.cos(a) * 1.62 + (randDrop() - 0.5) * 0.14;
+      dropOrigin[i * 3 + 1] = COURTYARD_FOUNTAIN.waterSurfaceY + 0.02;
+      dropOrigin[i * 3 + 2] = fz + Math.sin(a) * 1.62 + (randDrop() - 0.5) * 0.14;
+      dropVel[i * 3] = Math.cos(burstAng) * burstSpd;
+      dropVel[i * 3 + 1] = 0.85 + randDrop() * 0.90;
+      dropVel[i * 3 + 2] = Math.sin(burstAng) * burstSpd;
+      dropMeta[i * 3] = randDrop();
+      dropMeta[i * 3 + 1] = 0.48 + randDrop() * 0.32;
+      dropMeta[i * 3 + 2] = 3.2 + randDrop() * 4.4;
+    }
+  }
+
+  const dropGeo = new THREE.BufferGeometry();
+  dropGeo.setAttribute('position', new THREE.BufferAttribute(dropOrigin, 3));
+  dropGeo.setAttribute('aVel', new THREE.BufferAttribute(dropVel, 3));
+  dropGeo.setAttribute('aMeta', new THREE.BufferAttribute(dropMeta, 3));
+  disposables.push(dropGeo);
+
+  const dropMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+    uniforms: { uTime: sharedTimeUniform },
+    vertexShader: /* glsl */ `
+      attribute vec3 aVel;
+      attribute vec3 aMeta;
+      uniform float uTime;
+      varying float vLife;
+      void main() {
+        float phase = aMeta.x;
+        float lifeDur = aMeta.y;
+        float age01 = fract(uTime / lifeDur + phase);
+        float t = age01 * lifeDur;
+        vec3 p = position + aVel * t + vec3(0.0, -3.6 * t * t, 0.0);
+        p.y = max(0.55, p.y);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp((aMeta.z * 11.5) / max(0.85, -mv.z), 1.6, 11.0);
+        vLife = age01;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying float vLife;
+      void main() {
+        float d = length(gl_PointCoord - vec2(0.5));
+        float soft = smoothstep(0.5, 0.06, d);
+        float fade = smoothstep(0.0, 0.12, vLife) * smoothstep(1.0, 0.72, vLife);
+        vec3 col = mix(vec3(0.92, 0.96, 0.98), vec3(1.0, 0.95, 0.82), 0.45);
+        gl_FragColor = vec4(col, soft * fade * 0.74);
+      }
+    `,
+  });
+  disposables.push(dropMat);
+  const dropPoints = new THREE.Points(dropGeo, dropMat);
+  dropPoints.renderOrder = 3;
+  dropPoints.frustumCulled = false;
+  group.add(dropPoints);
 
   return {
     group,
@@ -736,7 +1841,89 @@ function pushCarvedGardenBenchParts(
   }
 }
 
-// ── 5. Sculpted Courtyard Trees (Multi-Branch Curved Trunks + Backlit Leaf Cluster Cards!) ───
+/** Applies clean seamless cylindrical arc-length stone UVs onto a LatheGeometry bowl (zero radial stretching!). */
+function applyLatheStoneUvs(geo: THREE.BufferGeometry, uvScale: number): THREE.BufferGeometry {
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  if (!pos || !uv) return geo;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const r = Math.hypot(x, z);
+    const theta = Math.atan2(z, x);
+    // Circumferential distance scaled cleanly in meters; V follows height + radial flare
+    uv.setXY(i, (theta / (Math.PI * 2)) * Math.max(0.8, Math.PI * 2 * r) * uvScale, (y + r * 0.75) * uvScale);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+/** Builds a single continuous smoothly-flared gnarled oak trunk with vertical bark UVs (zero collar seam!). */
+function createFlaredOakTrunkGeometry(
+  baseX: number,
+  baseZ: number,
+  trunkTopY: number,
+  rBase: number,
+  leanX: number,
+  leanZ: number,
+  lowPoly: boolean
+): THREE.BufferGeometry {
+  const rings = lowPoly ? 6 : 11;
+  const radialSegs = lowPoly ? 7 : 11;
+  const vertCount = (rings + 1) * (radialSegs + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+
+  let vi = 0;
+  for (let i = 0; i <= rings; i++) {
+    const t = i / rings;
+    const y = t * trunkTopY;
+    // Gentle organic S-curve lean + smooth exponential root buttress flare at ground level (`t = 0`)
+    const cx = baseX + Math.sin(t * Math.PI * 0.85) * leanX;
+    const cz = baseZ + Math.sin(t * Math.PI * 0.75) * leanZ;
+    const rootFlare = Math.pow(1 - t, 3.6) * rBase * 0.58;
+    const baseR = rBase * (0.94 - t * 0.24) + rootFlare;
+    const circ = Math.PI * 2 * baseR;
+
+    for (let j = 0; j <= radialSegs; j++) {
+      const vFrac = j / radialSegs;
+      const theta = vFrac * Math.PI * 2;
+      // Organic fluted oak root ribs fading cleanly upward into the round trunk
+      const rootFlute = 1.0 + Math.pow(1 - t, 2.8) * 0.16 * Math.cos(theta * 5.0 + baseX);
+      const r = baseR * rootFlute;
+      positions[vi * 3] = cx + Math.cos(theta) * r;
+      positions[vi * 3 + 1] = y;
+      positions[vi * 3 + 2] = cz + Math.sin(theta) * r;
+      // Strictly vertical bark furrows (`u = around`, `v = upward height`)
+      uvs[vi * 2] = vFrac * circ * 0.45;
+      uvs[vi * 2 + 1] = y * 0.45;
+      vi++;
+    }
+  }
+
+  const stride = radialSegs + 1;
+  for (let i = 0; i < rings; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * stride + j;
+      const b = (i + 1) * stride + j;
+      const c = (i + 1) * stride + (j + 1);
+      const d = i * stride + (j + 1);
+      // Outward CCW winding for Y-up ring sweep (`theta` increases CW looking from +Y -> (d-a) x (b-a) points OUT!)
+      indices.push(a, d, b, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ── 5. Sculpted Courtyard Trees (Flared Vertical-Bark Trunks + Backlit Leaf Cluster Cards!) ───
 function pushSculptedTree(
   tree: CourtyardTreeSpec,
   barkParts: THREE.BufferGeometry[],
@@ -750,64 +1937,52 @@ function pushSculptedTree(
   if (tree.kind === 'oak') {
     const h = tree.heightM;
     const rBase = 0.42;
-    const trunkTopY = h * 0.42;
-    // Gently gnarled primary oak trunk
-    const trunkCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(tree.x, 0, tree.z),
-      new THREE.Vector3(tree.x + (rand() - 0.5) * 0.24, trunkTopY * 0.5, tree.z + (rand() - 0.5) * 0.24),
-      new THREE.Vector3(tree.x + (rand() - 0.5) * 0.28, trunkTopY, tree.z + (rand() - 0.5) * 0.28),
-    ]);
-    barkParts.push(
-      applyMetricTubeUvs(
-        new THREE.TubeGeometry(trunkCurve, lowPoly ? 5 : 9, rBase * 0.78, lowPoly ? 6 : 9, false),
-        trunkCurve.getLength(),
-        rBase
-      )
-    );
-    // Flared root buttress collar grounding trunk organically into the turf
-    const rootFlare = applyMetricCylinderUvs(
-      new THREE.CylinderGeometry(rBase * 0.78, rBase * 1.28, 0.85, lowPoly ? 6 : 9),
-      0.5
-    );
-    rootFlare.translate(tree.x, 0.42, tree.z);
-    barkParts.push(rootFlare);
+    const trunkTopY = h * 0.44;
+    const leanX = (rand() - 0.5) * 0.34;
+    const leanZ = (rand() - 0.5) * 0.34;
 
+    // Single seamless flared oak trunk with vertical bark furrows (zero sharp root collar!)
+    barkParts.push(createFlaredOakTrunkGeometry(tree.x, tree.z, trunkTopY, rBase, leanX, leanZ, lowPoly));
+
+    const forkX = tree.x + Math.sin(0.85 * Math.PI) * leanX;
+    const forkZ = tree.z + Math.sin(0.75 * Math.PI) * leanZ;
     const branchCount = lowPoly ? 4 : 6;
-    const crownTips: THREE.Vector3[] = [new THREE.Vector3(tree.x, h * 0.86, tree.z)];
+    const crownTips: THREE.Vector3[] = [new THREE.Vector3(forkX, h * 0.86, forkZ)];
     for (let bi = 0; bi < branchCount; bi++) {
-      const a = (bi / branchCount) * Math.PI * 2 + (rand() - 0.5) * 0.45;
+      const a = (bi / branchCount) * Math.PI * 2 + (rand() - 0.5) * 0.42;
       const spread = tree.crownRadiusM * (0.62 + rand() * 0.30);
       const tipY = h * (0.64 + rand() * 0.24);
-      const startPt = trunkCurve.getPoint(0.75 + rand() * 0.25);
+      const startFrac = 0.72 + rand() * 0.26;
+      const startPt = new THREE.Vector3(
+        tree.x + Math.sin(startFrac * Math.PI * 0.85) * leanX,
+        trunkTopY * startFrac,
+        tree.z + Math.sin(startFrac * Math.PI * 0.75) * leanZ
+      );
       const midPt = new THREE.Vector3(
-        tree.x + Math.cos(a) * spread * 0.55,
+        forkX + Math.cos(a) * spread * 0.55,
         (startPt.y + tipY) * 0.54,
-        tree.z + Math.sin(a) * spread * 0.55
+        forkZ + Math.sin(a) * spread * 0.55
       );
       const tipPt = new THREE.Vector3(
-        tree.x + Math.cos(a) * spread,
+        forkX + Math.cos(a) * spread,
         tipY,
-        tree.z + Math.sin(a) * spread
+        forkZ + Math.sin(a) * spread
       );
       const bCurve = new THREE.CatmullRomCurve3([startPt, midPt, tipPt]);
       barkParts.push(
-        applyMetricTubeUvs(
-          new THREE.TubeGeometry(bCurve, lowPoly ? 4 : 7, 0.145, 6, false),
-          bCurve.getLength(),
-          0.15
-        )
+        createTaperedTubeGeometry(bCurve, lowPoly ? 4 : 8, 0.19, 0.08, lowPoly ? 5 : 7, true, 0.52)
       );
       crownTips.push(midPt.clone().add(new THREE.Vector3(0, 0.65, 0)), tipPt);
     }
 
     // Populate overlapping crossed botanical leaf cluster cards around every bough tip!
-    const cardsPerCluster = lowPoly ? 4 : 8;
+    const cardsPerCluster = lowPoly ? 5 : 9;
     for (const tip of crownTips) {
       for (let ci = 0; ci < cardsPerCluster; ci++) {
-        const ox = (rand() - 0.5) * 2.15;
+        const ox = (rand() - 0.5) * 2.25;
         const oy = (rand() - 0.35) * 1.65;
-        const oz = (rand() - 0.5) * 2.15;
-        const sc = 1.65 + rand() * 1.15;
+        const oz = (rand() - 0.5) * 2.25;
+        const sc = 1.68 + rand() * 1.15;
         dummy.position.set(tip.x + ox, tip.y + oy, tip.z + oz);
         dummy.rotation.set(
           (rand() - 0.5) * 0.85,
@@ -871,6 +2046,24 @@ function createCrossedCardGeometry(width = 1, height = 1, anchorBottom = true): 
 }
 
 /**
+ * 3-plane star grass tuft (`0° / 60° / 120°`) with gentle `±16°` outward blade splay so sunlit
+ * English meadow grass reads dense and velvety from both eye-level AND steep downward camera angles!
+ */
+function createThreePlaneGrassTuftGeometry(width = 0.92, height = 0.26): THREE.BufferGeometry {
+  const planes: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 3; i++) {
+    const p = new THREE.PlaneGeometry(width, height);
+    p.translate(0, height * 0.5, 0); // Anchor bottom at y = 0 before tilting
+    p.rotateX((i % 2 === 0 ? 1 : -1) * 0.28); // ~16° natural outward blade splay for top-down fullness
+    p.rotateY((i * Math.PI) / 3);
+    planes.push(p);
+  }
+  const merged = mergeStaticGeometries(planes);
+  for (const p of planes) p.dispose();
+  return merged;
+}
+
+/**
  * Builds the complete Walled Botanical Courtyard, Stone Fountain, 6 Exact-Spec Benches,
  * Instanced Swaying Gardens, Sculpted Trees, Rolling Hills, and Late-Afternoon Sky Dome.
  */
@@ -896,38 +2089,200 @@ export function createGreatHallCourtyardStageAssembly(
     return t;
   };
 
-  // ── A. Late-Afternoon Golden-Hour Sky Dome + Distant Rolling Countryside Hills ──────────────
+  // ── A. Late-Afternoon Golden-Hour Sky Dome + 3-Layer Cotswold Countryside Vista ─────────────
   const skyDome = createLateAfternoonSkyDome();
   disposables.push(skyDome.mesh.geometry, skyDome.mesh.material as THREE.Material);
 
-  // Two soft golden-hazed distant countryside hill rings visible over the 3.6m abbey walls & through the South gate!
-  for (const [ringRadius, baseH, amp, colHex, seed] of [
-    [118, 6.2, 6.8, 0x5c6d4d, 19],
-    [168, 12.5, 11.2, 0x7e8386, 47],
-  ] as const) {
-    const segs = lowPoly ? 48 : 84;
-    const hillGeo = trackGeo(new THREE.CylinderGeometry(ringRadius, ringRadius, 28, segs, 1, true));
+  // Three concentric custom-GLSL English Cotswold rolling hill ridges with late-afternoon sunlight,
+  // lush emerald-olive hillside pastures, shadowed woodland valleys, scalloped oak treeline crests,
+  // and progressive cool blue-sage to warm horizon atmospheric perspective!
+  const hillRidges = [
+    {
+      radius: 108,
+      baseH: 6.4,
+      amp: 4.2,
+      seed: 17,
+      litCol: new THREE.Color(0x56743c), // lush sunlit English Cotswold meadow green
+      shadeCol: new THREE.Color(0x28402e), // cool deep woodland valley shadow
+      treeCol: new THREE.Color(0x243824), // dark English oak hedgerow & treeline crest
+      hazeCol: new THREE.Color(0x9fb29e), // soft misty sage valley air
+      hazeAmt: 0.16,
+      freq: 20.0,
+    },
+    {
+      radius: 152,
+      baseH: 11.4,
+      amp: 6.6,
+      seed: 43,
+      litCol: new THREE.Color(0x5a7360), // atmospheric mid-distance Cotswold Downs
+      shadeCol: new THREE.Color(0x3a5258),
+      treeCol: new THREE.Color(0x344a46),
+      hazeCol: new THREE.Color(0xa6b8bc), // cool misty blue-sage aerial perspective
+      hazeAmt: 0.42,
+      freq: 26.0,
+    },
+    {
+      radius: 204,
+      baseH: 17.2,
+      amp: 9.2,
+      seed: 79,
+      litCol: new THREE.Color(0x7c8e99), // dreamy pale blue-lavender far English horizon Downs
+      shadeCol: new THREE.Color(0x5c7084),
+      treeCol: new THREE.Color(0x5e7182),
+      hazeCol: new THREE.Color(0xcbd0cc), // soft luminous horizon haze
+      hazeAmt: 0.64,
+      freq: 16.0,
+    },
+  ] as const;
+
+  for (const ridge of hillRidges) {
+    const segs = lowPoly ? 64 : 128;
+    const hillGeo = trackGeo(new THREE.CylinderGeometry(ridge.radius, ridge.radius, 40, segs, 6, true));
     const pos = hillGeo.attributes.position;
+    const elevAttr = new Float32Array(pos.count);
+    const slopeAttr = new Float32Array(pos.count);
+
+    const ridgeCrestAt = (a: number): number => {
+      // Gentle, broad rolling English Cotswold Downland waves (never jagged crags!)
+      const wave =
+        Math.sin(a * 2.0 + ridge.seed) * 0.46 +
+        Math.sin(a * 5.0 - ridge.seed * 0.7) * 0.30 +
+        Math.cos(a * 9.0 + ridge.seed * 1.4) * 0.16 +
+        Math.sin(a * 14.0 + ridge.seed * 2.1) * 0.08;
+      return ridge.baseH + wave * ridge.amp;
+    };
+
     for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      if (y > 0) {
-        const a = Math.atan2(pos.getZ(i), pos.getX(i));
-        const wave =
-          Math.sin(a * 3 + seed) * 0.45 +
-          Math.sin(a * 7 - seed * 0.6) * 0.32 +
-          Math.cos(a * 11 + seed * 1.4) * 0.23;
-        pos.setY(i, baseH + wave * amp);
-      } else {
-        pos.setY(i, -16);
-      }
+      const a = Math.atan2(pos.getZ(i), pos.getX(i));
+      const v01 = (pos.getY(i) + 20) / 40; // 0 at bottom -> 1 at top crest
+      const crestH = ridgeCrestAt(a);
+      const crestNext = ridgeCrestAt(a + 0.03);
+      const slope = (crestNext - crestH) / 0.03;
+      const yBottom = -16;
+      // Add organic crest height + gentle headroom (`+1.8m`) so GLSL woodland treeline silhouettes carve organically!
+      pos.setY(i, yBottom + v01 * (crestH + 1.8 - yBottom));
+      elevAttr[i] = v01;
+      slopeAttr[i] = slope;
     }
     pos.needsUpdate = true;
+    hillGeo.setAttribute('aElev01', new THREE.BufferAttribute(elevAttr, 1));
+    hillGeo.setAttribute('aSlope', new THREE.BufferAttribute(slopeAttr, 1));
     hillGeo.computeVertexNormals();
+
     const hillMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: colHex,
+      new THREE.ShaderMaterial({
         side: THREE.BackSide,
-        fog: true,
+        depthWrite: true,
+        transparent: false,
+        uniforms: {
+          uSunDir: { value: LATE_AFTERNOON_SUN_DIR.clone() },
+          uLitCol: { value: ridge.litCol },
+          uShadeCol: { value: ridge.shadeCol },
+          uTreeCol: { value: ridge.treeCol },
+          uHazeCol: { value: ridge.hazeCol },
+          uHazeAmt: { value: ridge.hazeAmt },
+          uTreeFreq: { value: ridge.freq },
+          uSeed: { value: ridge.seed },
+        },
+        vertexShader: /* glsl */ `
+          attribute float aElev01;
+          attribute float aSlope;
+          varying vec3 vWorldPos;
+          varying float vElev01;
+          varying float vSlope;
+          varying float vAzimuth;
+          void main() {
+            vElev01 = aElev01;
+            vSlope = aSlope;
+            vAzimuth = atan(position.z, position.x);
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uSunDir;
+          uniform vec3 uLitCol;
+          uniform vec3 uShadeCol;
+          uniform vec3 uTreeCol;
+          uniform vec3 uHazeCol;
+          uniform float uHazeAmt;
+          uniform float uTreeFreq;
+          uniform float uSeed;
+          varying vec3 vWorldPos;
+          varying float vElev01;
+          varying float vSlope;
+          varying float vAzimuth;
+
+          float hash11(float p) {
+            p = fract(p * 0.1031);
+            p *= p + 33.33;
+            p *= p + p;
+            return fract(p);
+          }
+          float noise1(float x) {
+            float i = floor(x);
+            float f = fract(x);
+            float u = f * f * (3.0 - 2.0 * f);
+            return mix(hash11(i), hash11(i + 1.0), u);
+          }
+          float hash21(vec2 p) {
+            p = fract(p * vec2(127.1, 311.7));
+            p += dot(p, p + 34.5);
+            return fract(p.x * p.y);
+          }
+          float vnoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            vec2 u = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+              mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+              u.y
+            );
+          }
+
+          void main() {
+            // Soft scalloped English oak woodland treeline silhouettes crowning the gentle rolling ridge!
+            float t1 = noise1(vAzimuth * uTreeFreq + uSeed * 1.7);
+            float t2 = noise1(vAzimuth * uTreeFreq * 2.4 + uSeed * 3.1);
+            float t3 = noise1(vAzimuth * uTreeFreq * 5.0 - uSeed);
+            float treeCrown = 0.89 + (t1 * 0.55 + t2 * 0.30 + t3 * 0.15) * 0.095;
+            if (vElev01 > treeCrown) discard;
+
+            // Approximate outward-facing hillside normal (radial inward toward courtyard + tangential slope)
+            vec3 radDir = normalize(vec3(-cos(vAzimuth), 0.42, -sin(vAzimuth)));
+            vec3 tangDir = normalize(vec3(-sin(vAzimuth), 0.0, cos(vAzimuth)));
+            vec3 N = normalize(radDir + tangDir * clamp(vSlope * 0.04, -0.45, 0.45) + vec3(0.0, 0.55, 0.0));
+            vec3 L = normalize(uSunDir);
+            float sunLit = smoothstep(-0.20, 0.72, dot(N, L));
+
+            // Painterly English countryside pasture patchwork & dark hedgerow stone-wall bands
+            vec2 fieldUv = vec2(vAzimuth * 10.0 + uSeed, vElev01 * 5.8);
+            float pasture = vnoise(fieldUv);
+            float hedgerow = smoothstep(0.45, 0.52, abs(vnoise(fieldUv * 2.1 + 4.3) - 0.5) * 2.0);
+            vec3 slopeCol = mix(uShadeCol, uLitCol, clamp(sunLit * 0.72 + pasture * 0.34, 0.0, 1.0));
+            // Subtle sunlit golden-green meadow warmth strictly on sunlit upper pastures
+            slopeCol += vec3(0.045, 0.048, 0.012) * sunLit * smoothstep(0.45, 0.85, vElev01) * pasture;
+            slopeCol = mix(slopeCol, uTreeCol, (1.0 - hedgerow) * 0.32);
+
+            // Wooded English oak treeline crown band hugging the top silhouette
+            float isTreeline = smoothstep(treeCrown - 0.085, treeCrown - 0.015, vElev01);
+            vec3 crownLit = mix(uTreeCol, uTreeCol + vec3(0.04, 0.055, 0.015), sunLit * 0.60);
+            vec3 col = mix(slopeCol, crownLit, isTreeline * 0.74);
+
+            // Serene misty blue-sage valley air + gentle warm golden sun haze ONLY toward the low West sun!
+            vec3 viewDir = normalize(vWorldPos - cameraPosition);
+            float sunGlow = pow(max(dot(viewDir, L), 0.0), 5.0);
+            float valleyMist = smoothstep(0.68, 0.32, vElev01) * 0.28;
+            vec3 hazeTint = mix(uHazeCol, vec3(0.76, 0.58, 0.36), sunGlow * 0.42);
+            col = mix(col, hazeTint, clamp(uHazeAmt + valleyMist + sunGlow * 0.14, 0.0, 0.82));
+
+            gl_FragColor = vec4(col, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }
+        `,
       })
     );
     const hillMesh = new THREE.Mesh(hillGeo, hillMat);
@@ -936,28 +2291,38 @@ export function createGreatHallCourtyardStageAssembly(
   }
 
   // ── B. Ground Surfaces: Meadow Turf, Sunlit Cotswold Flagstones & Gravel Garden Paths ─────
-  // NOTE: Vertex UVs are scaled directly in world meters (`pushGroundSlab` / `pushBox`), so all three
+  // NOTE: Vertex UVs are scaled directly in world meters (`pushGroundSlab` / `pushBox`), so all
   // procedural ground maps keep `repeat = (1, 1)` to preserve razor-sharp grass blades, pebbles & mortar joints!
   const lawnTex = trackTex(createEnglishMeadowLawnTexture(lowPoly ? 256 : 512, maxAnisotropy));
   const gravelTex = trackTex(createCotswoldGravelTexture(lowPoly ? 256 : 512, maxAnisotropy));
-  const courtyardFlagstoneTex = trackTex(
-    createCourtyardFlagstoneTexture(lowPoly ? 256 : 512, maxAnisotropy)
-  );
+  const soilTex = trackTex(createGardenSoilTexture(lowPoly ? 256 : 512, maxAnisotropy));
+  const boxwoodHedgeTex = trackTex(createBoxwoodHedgeTexture(lowPoly ? 256 : 512, maxAnisotropy));
+  const flagstoneTextures = createCourtyardFlagstoneTextures(lowPoly ? 256 : 512, maxAnisotropy);
+  if (flagstoneTextures) {
+    trackTex(flagstoneTextures.map);
+    trackTex(flagstoneTextures.bumpMap);
+    trackTex(flagstoneTextures.roughnessMap);
+  }
   const barkTex = trackTex(createAgedOakBarkTexture(lowPoly ? 128 : 256, maxAnisotropy));
 
   const meadowMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: lawnTex ? 0xffffff : 0x455c35,
       map: lawnTex,
-      roughness: 0.92,
+      bumpMap: lawnTex,
+      bumpScale: 0.024,
+      roughness: 0.90,
       metalness: 0.0,
     })
   );
   const courtyardFlagstoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: courtyardFlagstoneTex ? 0xffffff : 0xb5a68e,
-      map: courtyardFlagstoneTex,
-      roughness: 0.86,
+      color: flagstoneTextures ? 0xffffff : 0xb5a68e,
+      map: flagstoneTextures?.map ?? null,
+      bumpMap: flagstoneTextures?.bumpMap ?? null,
+      bumpScale: 0.036,
+      roughnessMap: flagstoneTextures?.roughnessMap ?? null,
+      roughness: 0.94,
       metalness: 0.02,
     })
   );
@@ -966,6 +2331,16 @@ export function createGreatHallCourtyardStageAssembly(
       color: gravelTex ? 0xffffff : 0xa39378,
       map: gravelTex,
       roughness: 0.94,
+      metalness: 0.0,
+    })
+  );
+  const soilMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: soilTex ? 0xffffff : 0x38281b,
+      map: soilTex,
+      bumpMap: soilTex,
+      bumpScale: 0.024,
+      roughness: 0.96,
       metalness: 0.0,
     })
   );
@@ -979,14 +2354,17 @@ export function createGreatHallCourtyardStageAssembly(
   );
   const hedgeCoreMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x2c4526,
+      color: boxwoodHedgeTex ? 0xffffff : 0x2c4526,
+      map: boxwoodHedgeTex,
+      bumpMap: boxwoodHedgeTex,
+      bumpScale: 0.022,
       roughness: 0.90,
       metalness: 0.0,
     })
   );
 
   // Continuous lush abbey meadow base spanning outside the entire cathedral footprint (`±42m × [-56..+54m]`)
-  // Placed cleanly outside the interior Great Hall (`y = -0.025m`, split around the nave floor so ZERO turf enters the Hall!)
+  // Placed cleanly outside the interior Great Hall (`y = -0.018m`, split around the nave floor so ZERO turf enters the Hall!)
   const lawnParts: THREE.BufferGeometry[] = [];
   const pushGroundSlab = (
     target: THREE.BufferGeometry[],
@@ -1010,39 +2388,79 @@ export function createGreatHallCourtyardStageAssembly(
     target.push(g);
   };
   // Four ground slabs cleanly surrounding the interior Great Hall (`|x| < 12.16, z in [-35.25..+3.95]`)
-  pushGroundSlab(lawnParts, -38, 38, 3.95, 52, -0.018, 0.36); // South courtyard & beyond gate
-  pushGroundSlab(lawnParts, -38, 38, -58, -35.25, -0.018, 0.36); // North Apse orchard & beyond wall
-  pushGroundSlab(lawnParts, -38, -12.16, -35.25, 3.95, -0.018, 0.36); // West cloister lawn
-  pushGroundSlab(lawnParts, 12.16, 38, -35.25, 3.95, -0.018, 0.36); // East cloister lawn
+  pushGroundSlab(lawnParts, -40, 40, 3.95, 42.0, -0.018, 0.38); // South courtyard & threshold beyond gate
+  pushGroundSlab(lawnParts, -40, 40, -64, -35.25, -0.018, 0.38); // North Apse orchard & beyond wall
+  pushGroundSlab(lawnParts, -40, -12.16, -35.25, 3.95, -0.018, 0.38); // West cloister lawn
+  pushGroundSlab(lawnParts, 12.16, 40, -35.25, 3.95, -0.018, 0.38); // East cloister lawn
   const lawnGeo = trackGeo(mergeStaticGeometries(lawnParts));
   for (const p of lawnParts) p.dispose();
   const lawnMesh = new THREE.Mesh(lawnGeo, meadowMat);
   lawnMesh.receiveShadow = !lowPoly;
   rootGroup.add(lawnMesh);
 
+  // Rolling Sunlit English Cotswold Pasture Apron visible directly beyond the South Wrought-Iron Vista Gate (`z = 41..114m`)!
+  {
+    const apronW = 148;
+    const apronD = 74;
+    const apronGeo = trackGeo(new THREE.PlaneGeometry(apronW, apronD, lowPoly ? 14 : 28, lowPoly ? 10 : 20));
+    apronGeo.rotateX(-Math.PI * 0.5);
+    const aPos = apronGeo.attributes.position;
+    const aUv = apronGeo.attributes.uv;
+    for (let i = 0; i < aPos.count; i++) {
+      const lx = aPos.getX(i);
+      const lz = aPos.getZ(i); // -37 .. +37
+      const wz = 78 + lz; // 41 .. 115
+      const blendFromWall = Math.min(1, Math.max(0, (wz - 42.5) / 16.0));
+      const gentleRoll =
+        (Math.sin(lx * 0.048 + 0.6) * 1.45 +
+          Math.cos(wz * 0.055 - 0.8) * 1.15 +
+          Math.sin((lx + wz) * 0.032) * 0.95 -
+          0.9) *
+        blendFromWall;
+      aPos.setY(i, -0.02 + gentleRoll);
+      aUv.setXY(i, (lx + apronW * 0.5) * 0.16, (wz - 41) * 0.16);
+    }
+    aPos.needsUpdate = true;
+    aUv.needsUpdate = true;
+    apronGeo.computeVertexNormals();
+    const apronMesh = new THREE.Mesh(apronGeo, meadowMat);
+    apronMesh.position.set(0, 0, 78);
+    apronMesh.receiveShadow = !lowPoly;
+    rootGroup.add(apronMesh);
+  }
+
   // Sunlit Cotswold Limestone Flagstone Processional Terrace, Fountain Plaza & 360° Abbey Cloister Walk!
+  // STRICTLY NON-OVERLAPPING (100% DISJOINT RECTANGLES AT y = 0.005) — ZERO MOBILE Z-FIGHTING FLICKER!
   const COURTYARD_FLAGSTONE_TILES_PER_METER = 0.28;
   const flagstoneParts: THREE.BufferGeometry[] = [];
-  // South Entrance Porch Terrace & Axial Processional Walkway (`z = 3.80 -> 39.0m`)
-  pushBox(flagstoneParts, -5.8, 5.8, -0.06, 0.005, 3.80, 9.2, COURTYARD_FLAGSTONE_TILES_PER_METER);
-  pushBox(flagstoneParts, -3.2, 3.2, -0.06, 0.005, 9.2, 39.0, COURTYARD_FLAGSTONE_TILES_PER_METER);
-  // East-West Cross-Walk through the Central Stone Fountain (`z = 17.8..22.2m`)
-  pushBox(flagstoneParts, -20.8, 20.8, -0.06, 0.005, 17.8, 22.2, COURTYARD_FLAGSTONE_TILES_PER_METER);
-  // Octagonal Limestone Fountain Plaza Paving (`x = 0, z = +20.0m, r = 6.95m`)
+  // 1. North Entrance Porch Terrace (`x = [-5.8..5.8], z = [3.80..9.20]`)
+  pushBox(flagstoneParts, -5.8, 5.8, -0.06, 0.005, 3.80, 9.20, COURTYARD_FLAGSTONE_TILES_PER_METER);
+  // 2. North Axial Walk (`x = [-3.2..3.2], z = [9.20..17.80]`)
+  pushBox(flagstoneParts, -3.2, 3.2, -0.06, 0.005, 9.20, 17.80, COURTYARD_FLAGSTONE_TILES_PER_METER);
+  // 3. Central East-West Cross-Walk strictly between West & East Cloisters (`x = [-14.8..14.8], z = [17.80..22.20]`)
+  pushBox(flagstoneParts, -14.8, 14.8, -0.06, 0.005, 17.80, 22.20, COURTYARD_FLAGSTONE_TILES_PER_METER);
+  // 4. Outer West & East Cross-Walk Stubs (`x = [-20.8..-18.2]` & `[18.2..20.8], z = [17.80..22.20]`)
+  pushBox(flagstoneParts, -20.8, -18.2, -0.06, 0.005, 17.80, 22.20, COURTYARD_FLAGSTONE_TILES_PER_METER);
+  pushBox(flagstoneParts, 18.2, 20.8, -0.06, 0.005, 17.80, 22.20, COURTYARD_FLAGSTONE_TILES_PER_METER);
+  // 5. South Axial Walk split cleanly BEFORE and AFTER South Cloister (`z = [22.20..32.80]` & `[36.20..39.20]`)
+  pushBox(flagstoneParts, -3.2, 3.2, -0.06, 0.005, 22.20, 32.80, COURTYARD_FLAGSTONE_TILES_PER_METER);
+  pushBox(flagstoneParts, -3.2, 3.2, -0.06, 0.005, 36.20, 39.20, COURTYARD_FLAGSTONE_TILES_PER_METER);
+  // 6. West & East Full-Length Cloister Walks (`z = [-43.20..36.20]`)
+  pushBox(flagstoneParts, -18.2, -14.8, -0.06, 0.005, -43.20, 36.20, COURTYARD_FLAGSTONE_TILES_PER_METER);
+  pushBox(flagstoneParts, 14.8, 18.2, -0.06, 0.005, -43.20, 36.20, COURTYARD_FLAGSTONE_TILES_PER_METER);
+  // 7. North & South Cloister Walks strictly between East/West Cloisters (`x = [-14.8..14.8]`)
+  pushBox(flagstoneParts, -14.8, 14.8, -0.06, 0.005, -43.20, -39.20, COURTYARD_FLAGSTONE_TILES_PER_METER);
+  pushBox(flagstoneParts, -14.8, 14.8, -0.06, 0.005, 32.80, 36.20, COURTYARD_FLAGSTONE_TILES_PER_METER);
+  // 8. Octagonal Limestone Fountain Plaza Dais — cleanly raised `+9mm` (`top = 0.014m`) above walks -> ZERO z-fighting!
   {
     const plaza = applyMetricCylinderUvs(
-      new THREE.CylinderGeometry(6.95, 7.05, 0.065, 8),
+      new THREE.CylinderGeometry(6.95, 7.06, 0.074, 8),
       COURTYARD_FLAGSTONE_TILES_PER_METER
     );
     plaza.rotateY(Math.PI / 8);
-    plaza.translate(COURTYARD_FOUNTAIN.x, -0.026, COURTYARD_FOUNTAIN.z);
+    plaza.translate(COURTYARD_FOUNTAIN.x, -0.023, COURTYARD_FOUNTAIN.z); // top = -0.023 + 0.037 = +0.014m!
     flagstoneParts.push(plaza);
   }
-  // 360° Abbey Cloister Perimeter Walk looping cleanly around East/West flying buttresses & North Apse!
-  pushBox(flagstoneParts, -18.2, -14.8, -0.06, 0.004, -43.2, 35.8, COURTYARD_FLAGSTONE_TILES_PER_METER);
-  pushBox(flagstoneParts, 14.8, 18.2, -0.06, 0.004, -43.2, 35.8, COURTYARD_FLAGSTONE_TILES_PER_METER);
-  pushBox(flagstoneParts, -18.2, 18.2, -0.06, 0.004, -43.2, -39.2, COURTYARD_FLAGSTONE_TILES_PER_METER);
-  pushBox(flagstoneParts, -18.2, 18.2, -0.06, 0.004, 32.8, 36.2, COURTYARD_FLAGSTONE_TILES_PER_METER);
 
   const flagstoneGeo = trackGeo(mergeStaticGeometries(flagstoneParts));
   for (const p of flagstoneParts) p.dispose();
@@ -1050,24 +2468,27 @@ export function createGreatHallCourtyardStageAssembly(
   flagstoneMesh.receiveShadow = !lowPoly;
   rootGroup.add(flagstoneMesh);
 
-  // Cotswold Warm Buff Gravel Garden Paths wrapping neatly between the Parterres & North Apse terrace
+  // Cotswold Warm Buff Gravel Garden Paths (`y = -0.008m`, strictly split around every flagstone strip!)
   const gravelParts: THREE.BufferGeometry[] = [];
-  pushGroundSlab(gravelParts, -16.8, -4.4, 7.8, 33.2, -0.004, 0.42);
-  pushGroundSlab(gravelParts, 4.4, 16.8, 7.8, 33.2, -0.004, 0.42);
-  pushGroundSlab(gravelParts, -12.0, 12.0, -44.2, -35.6, -0.004, 0.42);
+  pushGroundSlab(gravelParts, -14.8, -3.2, 9.20, 17.80, -0.008, 0.42); // NW Parterre surround
+  pushGroundSlab(gravelParts, 3.2, 14.8, 9.20, 17.80, -0.008, 0.42); // NE Parterre surround
+  pushGroundSlab(gravelParts, -14.8, -3.2, 22.20, 32.80, -0.008, 0.42); // SW Parterre surround
+  pushGroundSlab(gravelParts, 3.2, 14.8, 22.20, 32.80, -0.008, 0.42); // SE Parterre surround
+  pushGroundSlab(gravelParts, -14.8, 14.8, -39.20, -35.35, -0.008, 0.42); // North Apse gravel terrace
   const gravelGeo = trackGeo(mergeStaticGeometries(gravelParts));
   for (const p of gravelParts) p.dispose();
   const gravelMesh = new THREE.Mesh(gravelGeo, gravelMat);
   gravelMesh.receiveShadow = !lowPoly;
   rootGroup.add(gravelMesh);
 
-  // ── C. Merged Masonry, Trim, Wood, Wrought Iron & Brass Courtyard Architecture ──────────────
+  // ── C. Merged Masonry, Trim, Wood, Wrought Iron, Brass, Soil & Boxwood Architecture ─────────
   const ashlarParts: THREE.BufferGeometry[] = [];
   const trimParts: THREE.BufferGeometry[] = [];
   const oakParts: THREE.BufferGeometry[] = [];
   const ironParts: THREE.BufferGeometry[] = [];
   const brassParts: THREE.BufferGeometry[] = [];
   const hedgeCoreParts: THREE.BufferGeometry[] = [];
+  const soilParts: THREE.BufferGeometry[] = [];
 
   // 1. Walled Gothic Abbey Enclosure (`x = ±21.0m`, `z = -44.0m .. +39.0m`, height `3.60m`)
   {
@@ -1164,13 +2585,13 @@ export function createGreatHallCourtyardStageAssembly(
     const innerR = COURTYARD_FOUNTAIN.basinInnerRadiusM; // 2.82m
     const rimY = COURTYARD_FOUNTAIN.basinRimY; // 0.72m
 
-    // Broad octagonal stone step apron (`y = 0..0.14m`)
+    // Broad octagonal stone step apron (`y = 0.01..0.145m`)
     const stepBase = applyMetricCylinderUvs(new THREE.CylinderGeometry(stepR, stepR + 0.10, 0.14, 8), STONE_TILES_PER_METER);
     stepBase.rotateY(Math.PI / 8);
-    stepBase.translate(fx, 0.07, fz);
+    stepBase.translate(fx, 0.075, fz);
     trimParts.push(stepBase);
 
-    // Dark recessed stone basin floor (`y = 0.14..0.24m`)
+    // Submerged carved limestone basin floor (`y = 0.14..0.24m`) visible softly under crystal-clear water!
     const basinFloor = applyMetricCylinderUvs(new THREE.CylinderGeometry(innerR + 0.05, innerR + 0.05, 0.10, 8), STONE_TILES_PER_METER);
     basinFloor.rotateY(Math.PI / 8);
     basinFloor.translate(fx, 0.19, fz);
@@ -1192,7 +2613,7 @@ export function createGreatHallCourtyardStageAssembly(
       cope.translate(fx + Math.cos(a) * sideMidR, rimY + 0.02, fz + Math.sin(a) * sideMidR);
       trimParts.push(cope);
 
-      // Carved stone corner pier pilaster & ornamental relief medallion on every octagon face
+      // Carved stone ornamental relief medallion on every octagon face
       const medR = outerR * Math.cos(Math.PI / 8) + 0.03;
       const med = new THREE.TorusGeometry(0.17, 0.032, 6, lowPoly ? 8 : 14);
       med.rotateY(-a + Math.PI * 0.5);
@@ -1207,7 +2628,7 @@ export function createGreatHallCourtyardStageAssembly(
     pedShaft.translate(fx, 1.12, fz);
     trimParts.push(pedBase, pedShaft);
 
-    // Lower grand scalloped stone bowl (`y = 1.48..1.74m, r = 1.28m`) via smooth LatheGeometry!
+    // Lower grand scalloped stone bowl (`y = 1.44..1.75m, r = 1.28m`) with clean arc-length stone UVs + carved gadroon flutes!
     const lowerBowlPts = [
       new THREE.Vector2(0.0, 1.44),
       new THREE.Vector2(0.45, 1.44),
@@ -1218,11 +2639,23 @@ export function createGreatHallCourtyardStageAssembly(
       new THREE.Vector2(0.32, 1.58),
       new THREE.Vector2(0.0, 1.58),
     ];
-    const lowerBowl = new THREE.LatheGeometry(lowerBowlPts, lowPoly ? 16 : 28);
+    const lowerBowl = applyLatheStoneUvs(new THREE.LatheGeometry(lowerBowlPts, lowPoly ? 16 : 32), STONE_TILES_PER_METER);
     lowerBowl.translate(fx, 0, fz);
     trimParts.push(lowerBowl);
 
-    // Upper slender pedestal & upper scalloped stone bowl (`y = 1.70..2.62m, r = 0.72m`)
+    // Carved radial gadroon/scallop relief ribs cradling the underside of the lower bowl!
+    if (!lowPoly) {
+      for (let gi = 0; gi < 16; gi++) {
+        const ga = (gi / 16) * Math.PI * 2;
+        const rib = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.042, 0.056, 0.68, 6), STONE_TILES_PER_METER);
+        rib.rotateZ(-1.26);
+        rib.rotateY(-ga);
+        rib.translate(fx + Math.cos(ga) * 0.88, 1.55, fz + Math.sin(ga) * 0.88);
+        trimParts.push(rib);
+      }
+    }
+
+    // Upper slender pedestal & upper scalloped stone bowl (`y = 1.70..2.64m, r = 0.72m`)
     const upperShaft = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.24, 0.34, 0.76, lowPoly ? 8 : 12), STONE_TILES_PER_METER);
     upperShaft.translate(fx, 2.04, fz);
     trimParts.push(upperShaft);
@@ -1236,9 +2669,20 @@ export function createGreatHallCourtyardStageAssembly(
       new THREE.Vector2(0.18, 2.48),
       new THREE.Vector2(0.0, 2.48),
     ];
-    const upperBowl = new THREE.LatheGeometry(upperBowlPts, lowPoly ? 14 : 24);
+    const upperBowl = applyLatheStoneUvs(new THREE.LatheGeometry(upperBowlPts, lowPoly ? 14 : 28), STONE_TILES_PER_METER);
     upperBowl.translate(fx, 0, fz);
     trimParts.push(upperBowl);
+
+    if (!lowPoly) {
+      for (let gi = 0; gi < 12; gi++) {
+        const ga = (gi / 12) * Math.PI * 2;
+        const rib = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.030, 0.040, 0.42, 6), STONE_TILES_PER_METER);
+        rib.rotateZ(-1.22);
+        rib.rotateY(-ga);
+        rib.translate(fx + Math.cos(ga) * 0.49, 2.47, fz + Math.sin(ga) * 0.49);
+        trimParts.push(rib);
+      }
+    }
 
     // Crowning sculpted limestone urn & antique-brass spout finial (`y = 2.56..3.45m`)
     const topUrn = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.14, 0.22, 0.48, 10), STONE_TILES_PER_METER);
@@ -1257,7 +2701,23 @@ export function createGreatHallCourtyardStageAssembly(
     pushCarvedGardenBenchParts(bench, trimParts, oakParts, ironParts, brassParts);
   }
 
-  // 4. Four-Quadrant Parterre Beds: Raised Limestone Kerbs + Trimmed Boxwood Borders
+  // Helper: computes exact gently domed garden loam mound height inside any parterre bed (`0.14m -> 0.27m`)!
+  const getParterreMoundY = (
+    bed: (typeof COURTYARD_PARTERRE_BEDS)[number],
+    x: number,
+    z: number
+  ): number => {
+    const cx = (bed.minX + bed.maxX) * 0.5;
+    const cz = (bed.minZ + bed.maxZ) * 0.5;
+    const halfW = Math.max(0.5, (bed.maxX - bed.minX) * 0.5 - 0.24);
+    const halfD = Math.max(0.5, (bed.maxZ - bed.minZ) * 0.5 - 0.24);
+    const nx = Math.min(1, Math.abs(x - cx) / halfW);
+    const nz = Math.min(1, Math.abs(z - cz) / halfD);
+    const dome = Math.cos(nx * Math.PI * 0.5) * Math.cos(nz * Math.PI * 0.5);
+    return 0.14 + Math.max(0, dome) * 0.14;
+  };
+
+  // 4. Four-Quadrant English Botanical Parterre Beds: Limestone Kerbs + Mounded Dark Garden Loam + Dappled Boxwood Hedges!
   for (const bed of COURTYARD_PARTERRE_BEDS) {
     const kerbH = 0.24;
     const kerbT = 0.22;
@@ -1266,30 +2726,73 @@ export function createGreatHallCourtyardStageAssembly(
     pushBox(trimParts, bed.minX, bed.minX + kerbT, 0, kerbH, bed.minZ + kerbT, bed.maxZ - kerbT);
     pushBox(trimParts, bed.maxX - kerbT, bed.maxX, 0, kerbH, bed.minZ + kerbT, bed.maxZ - kerbT);
 
-    // Rich dark soil bed inside the limestone curbing (`y = 0.16m`)
-    pushBox(ashlarParts, bed.minX + kerbT, bed.maxX - kerbT, 0, 0.14, bed.minZ + kerbT, bed.maxZ - kerbT);
+    // Gently domed rich dark English garden loam & cedar-bark mulch bed inside the limestone curbing (ZERO grey stone!)
+    const soilW = bed.maxX - bed.minX - kerbT * 2 + 0.04;
+    const soilD = bed.maxZ - bed.minZ - kerbT * 2 + 0.04;
+    const soilCx = (bed.minX + bed.maxX) * 0.5;
+    const soilCz = (bed.minZ + bed.maxZ) * 0.5;
+    const soilGeo = new THREE.PlaneGeometry(soilW, soilD, lowPoly ? 4 : 8, lowPoly ? 4 : 8);
+    soilGeo.rotateX(-Math.PI * 0.5);
+    const sPos = soilGeo.attributes.position;
+    const sUv = soilGeo.attributes.uv;
+    for (let i = 0; i < sPos.count; i++) {
+      const wx = soilCx + sPos.getX(i);
+      const wz = soilCz + sPos.getZ(i);
+      sPos.setY(i, getParterreMoundY(bed, wx, wz));
+      sUv.setXY(i, (wx - bed.minX) * 0.58, (wz - bed.minZ) * 0.58);
+    }
+    sPos.needsUpdate = true;
+    sUv.needsUpdate = true;
+    soilGeo.computeVertexNormals();
+    soilGeo.translate(soilCx, 0, soilCz);
+    soilParts.push(soilGeo);
 
-    // Sculpted low trimmed Boxwood Parterre Hedge core (`y = 0.14..0.60m`) framing the inner flowerbed
+    // Sculpted low trimmed Boxwood Parterre Hedge core (`y = 0.14..0.60m`) wrapped in dappled boxwood leaf texture
     const hT = 0.46;
     const hInX0 = bed.minX + kerbT + 0.08;
     const hInX1 = bed.maxX - kerbT - 0.08;
     const hInZ0 = bed.minZ + kerbT + 0.08;
     const hInZ1 = bed.maxZ - kerbT - 0.08;
-    pushBox(hedgeCoreParts, hInX0, hInX1, 0.14, bed.hedgeHeightM, hInZ0, hInZ0 + hT, 0.8);
-    pushBox(hedgeCoreParts, hInX0, hInX1, 0.14, bed.hedgeHeightM, hInZ1 - hT, hInZ1, 0.8);
-    pushBox(hedgeCoreParts, hInX0, hInX0 + hT, 0.14, bed.hedgeHeightM, hInZ0 + hT, hInZ1 - hT, 0.8);
-    pushBox(hedgeCoreParts, hInX1 - hT, hInX1, 0.14, bed.hedgeHeightM, hInZ0 + hT, hInZ1 - hT, 0.8);
+    pushBox(hedgeCoreParts, hInX0, hInX1, 0.14, bed.hedgeHeightM, hInZ0, hInZ0 + hT, 0.92);
+    pushBox(hedgeCoreParts, hInX0, hInX1, 0.14, bed.hedgeHeightM, hInZ1 - hT, hInZ1, 0.92);
+    pushBox(hedgeCoreParts, hInX0, hInX0 + hT, 0.14, bed.hedgeHeightM, hInZ0 + hT, hInZ1 - hT, 0.92);
+    pushBox(hedgeCoreParts, hInX1 - hT, hInX1, 0.14, bed.hedgeHeightM, hInZ0 + hT, hInZ1 - hT, 0.92);
+  }
+
+  // 5. Carved Circular Limestone Tree-Pit Kerbs & Dark Mulch Beds grounding every Abbey Oak & Cypress!
+  for (const tree of COURTYARD_TREES) {
+    const isOak = tree.kind === 'oak';
+    const pitOuterR = isOak ? 1.06 : 0.66;
+    const pitInnerR = isOak ? 0.86 : 0.50;
+    const segs = lowPoly ? 8 : 16;
+    // Low bevelled limestone tree-pit ring (`y = 0..0.11m`)
+    const kerbRing = applyMetricCylinderUvs(
+      new THREE.CylinderGeometry(pitOuterR, pitOuterR + 0.05, 0.11, segs, 1, false),
+      STONE_TILES_PER_METER
+    );
+    kerbRing.translate(tree.x, 0.055, tree.z);
+    trimParts.push(kerbRing);
+
+    // Rich dark garden soil/mulch disk filling the tree pit cleanly (`y = 0.118m`, zero z-fighting with kerb!)
+    const mulchDisk = new THREE.CylinderGeometry(pitInnerR, pitInnerR, 0.02, segs);
+    mulchDisk.translate(tree.x, 0.112, tree.z);
+    soilParts.push(mulchDisk);
   }
 
   // Merge all batched static courtyard architecture & add to scene!
-  const addMerged = (parts: THREE.BufferGeometry[], mat: THREE.Material, castShadow = false) => {
+  const addMerged = (
+    parts: THREE.BufferGeometry[],
+    mat: THREE.Material,
+    castShadow = false,
+    parent: THREE.Object3D = rootGroup
+  ) => {
     if (parts.length === 0) return;
     const geo = trackGeo(mergeStaticGeometries(parts));
     for (const p of parts) p.dispose();
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = !lowPoly;
     mesh.castShadow = castShadow && !lowPoly;
-    rootGroup.add(mesh);
+    parent.add(mesh);
   };
   addMerged(ashlarParts, sharedMats.pierStoneMat, true);
   addMerged(trimParts, sharedMats.trimStoneMat, true);
@@ -1297,9 +2800,10 @@ export function createGreatHallCourtyardStageAssembly(
   addMerged(ironParts, sharedMats.forgedIronMat, false);
   addMerged(brassParts, sharedMats.antiqueBrassMat, false);
   addMerged(hedgeCoreParts, hedgeCoreMat, true);
+  addMerged(soilParts, soilMat, false);
 
-  // ── D. Live Animated Fountain Water Rig ───────────────────────────────────────────────────
-  const fountainWater = createFountainWaterRig(lowPoly);
+  // ── D. Photorealistic Live Animated Fountain Water Rig ────────────────────────────────────
+  const fountainWater = createFountainWaterRig(lowPoly, isMobile);
   rootGroup.add(fountainWater.group);
   disposables.push(fountainWater);
 
@@ -1308,13 +2812,14 @@ export function createGreatHallCourtyardStageAssembly(
   const makeSwayFoliageMat = (
     tex: THREE.CanvasTexture | null,
     fallbackColor: number,
-    windAmp: number
+    windAmp: number,
+    alphaCutoff = 0.34
   ): THREE.MeshStandardMaterial => {
     const mat = trackMat(
       new THREE.MeshStandardMaterial({
         color: tex ? 0xffffff : fallbackColor,
         map: tex,
-        alphaTest: tex ? 0.36 : 0,
+        alphaTest: tex ? alphaCutoff : 0,
         side: THREE.DoubleSide,
         roughness: 0.78,
         metalness: 0.0,
@@ -1338,30 +2843,39 @@ export function createGreatHallCourtyardStageAssembly(
     return mat;
   };
 
-  // 1. Sculpted Oak & Cypress Tree Trunks + Canopies
+  // 1. Procedural Fallback Oak & Cypress Trees (toggled off on Desktop/Mobile once hero GLBs load; kept on Fire TV!)
+  const proceduralTreesGroup = new THREE.Group();
+  proceduralTreesGroup.name = 'CourtyardProceduralTreesFallback';
+  rootGroup.add(proceduralTreesGroup);
+
   const barkParts: THREE.BufferGeometry[] = [];
   const oakCardMatrices: THREE.Matrix4[] = [];
   const cypressCardMatrices: THREE.Matrix4[] = [];
   for (const tree of COURTYARD_TREES) {
     pushSculptedTree(tree, barkParts, oakCardMatrices, cypressCardMatrices, lowPoly);
   }
-  addMerged(barkParts, barkMat, true);
+  addMerged(barkParts, barkMat, true, proceduralTreesGroup);
 
-  const foliageTexSize = lowPoly ? 128 : 256;
-  const oakLeafTex = trackTex(createBotanicalCardTexture('oak', foliageTexSize));
-  const cypressLeafTex = trackTex(createBotanicalCardTexture('cypress', foliageTexSize));
-  const boxwoodLeafTex = trackTex(createBotanicalCardTexture('boxwood', foliageTexSize));
-  const ivyTex = trackTex(createBotanicalCardTexture('ivy', foliageTexSize));
-  const lavenderTex = trackTex(createBotanicalCardTexture('lavender', foliageTexSize));
-  const roseTex = trackTex(createBotanicalCardTexture('rose', foliageTexSize));
-  const foxgloveTex = trackTex(createBotanicalCardTexture('foxglove', foliageTexSize));
-  const grassTex = trackTex(createBotanicalCardTexture('grass', foliageTexSize));
+  const treeTexSize = lowPoly ? 128 : 256;
+  const heroFlowerTexSize = lowPoly ? 256 : 512;
+  const oakLeafTex = trackTex(createBotanicalCardTexture('oak', treeTexSize));
+  const cypressLeafTex = trackTex(createBotanicalCardTexture('cypress', treeTexSize));
+  const boxwoodLeafTex = trackTex(createBotanicalCardTexture('boxwood', treeTexSize));
+  const ivyClimbTex = trackTex(createBotanicalCardTexture('ivyClimb', heroFlowerTexSize));
+  const ivyDrapeTex = trackTex(createBotanicalCardTexture('ivyDrape', heroFlowerTexSize));
+  const lavenderTex = trackTex(createBotanicalCardTexture('lavender', heroFlowerTexSize));
+  const roseTex = trackTex(createBotanicalCardTexture('rose', heroFlowerTexSize));
+  const foxgloveTex = trackTex(createBotanicalCardTexture('foxglove', heroFlowerTexSize));
+  const fernTex = trackTex(createBotanicalCardTexture('fern', heroFlowerTexSize));
+  const grassTex = trackTex(createBotanicalCardTexture('grass', treeTexSize));
+  const lawnGrassTex = trackTex(createBotanicalCardTexture('lawnGrass', treeTexSize));
 
   const addInstancedCards = (
     geo: THREE.BufferGeometry,
     mat: THREE.Material,
     matrices: THREE.Matrix4[],
-    castShadow = false
+    castShadow = false,
+    parent: THREE.Object3D = rootGroup
   ) => {
     if (matrices.length === 0) return;
     const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
@@ -1371,15 +2885,27 @@ export function createGreatHallCourtyardStageAssembly(
     inst.instanceMatrix.needsUpdate = true;
     inst.castShadow = castShadow && !lowPoly;
     inst.receiveShadow = !lowPoly;
-    rootGroup.add(inst);
+    parent.add(inst);
   };
 
   const treeCardGeo = trackGeo(createCrossedCardGeometry(1.0, 1.0, false));
-  addInstancedCards(treeCardGeo, makeSwayFoliageMat(oakLeafTex, 0x4b6e34, 0.055), oakCardMatrices, true);
-  addInstancedCards(treeCardGeo, makeSwayFoliageMat(cypressLeafTex, 0x2f4d2d, 0.035), cypressCardMatrices, true);
+  addInstancedCards(
+    treeCardGeo,
+    makeSwayFoliageMat(oakLeafTex, 0x4b6e34, 0.055),
+    oakCardMatrices,
+    true,
+    proceduralTreesGroup
+  );
+  addInstancedCards(
+    treeCardGeo,
+    makeSwayFoliageMat(cypressLeafTex, 0x2f4d2d, 0.035),
+    cypressCardMatrices,
+    true,
+    proceduralTreesGroup
+  );
 
-  // 2. Organic Boxwood Sprigs + Layered Botanical Parterre Flowers + Climbing Wall Ivy
-  const densityScale = lowPoly ? 0.36 : isMobile ? 0.65 : 1.0;
+  // 2. Lush Boxwood Sprigs + Museum-Grade Layered English Botanical Parterre Drifts
+  const densityScale = lowPoly ? 0.34 : isMobile ? 0.68 : 1.0;
   const randFlora = seededRand(9923);
   const dummy = new THREE.Object3D();
 
@@ -1387,134 +2913,321 @@ export function createGreatHallCourtyardStageAssembly(
   const lavenderMatrices: THREE.Matrix4[] = [];
   const roseMatrices: THREE.Matrix4[] = [];
   const foxgloveMatrices: THREE.Matrix4[] = [];
+  const fernMatrices: THREE.Matrix4[] = [];
   const grassMatrices: THREE.Matrix4[] = [];
-  const ivyMatrices: THREE.Matrix4[] = [];
+  const lawnGrassMatrices: THREE.Matrix4[] = [];
+  const ivyClimbMatrices: THREE.Matrix4[] = [];
+  const ivyDrapeMatrices: THREE.Matrix4[] = [];
 
   for (const bed of COURTYARD_PARTERRE_BEDS) {
-    // Leafy boxwood outer sprig clusters softening every hedge edge!
-    const sprigStep = lowPoly ? 0.95 : 0.56;
-    const hY = bed.hedgeHeightM * 0.68;
-    const hX0 = bed.minX + 0.50;
-    const hX1 = bed.maxX - 0.50;
-    const hZ0 = bed.minZ + 0.50;
-    const hZ1 = bed.maxZ - 0.50;
+    // Rich 3D leafy boxwood sprig clusters clothing the top & sides of every clipped hedge border!
+    const sprigStep = lowPoly ? 0.78 : isMobile ? 0.44 : 0.34;
+    const hTopY = bed.hedgeHeightM * 0.78;
+    const hSideY = bed.hedgeHeightM * 0.56;
+    const hX0 = bed.minX + 0.52;
+    const hX1 = bed.maxX - 0.52;
+    const hZ0 = bed.minZ + 0.52;
+    const hZ1 = bed.maxZ - 0.52;
+    const pushBoxwoodSprig = (px: number, py: number, pz: number, scBase: number) => {
+      dummy.position.set(px + (randFlora() - 0.5) * 0.14, py, pz + (randFlora() - 0.5) * 0.14);
+      dummy.rotation.set((randFlora() - 0.5) * 0.25, randFlora() * Math.PI, (randFlora() - 0.5) * 0.25);
+      const s = scBase + randFlora() * 0.20;
+      dummy.scale.set(s, s * 0.84, s);
+      dummy.updateMatrix();
+      boxwoodMatrices.push(dummy.matrix.clone());
+    };
     for (let x = hX0; x <= hX1; x += sprigStep) {
       for (const z of [hZ0, hZ1]) {
-        dummy.position.set(x + (randFlora() - 0.5) * 0.16, hY, z + (randFlora() - 0.5) * 0.16);
-        dummy.rotation.set(0, randFlora() * Math.PI, 0);
-        const s = 0.52 + randFlora() * 0.22;
-        dummy.scale.set(s, s * 0.85, s);
-        dummy.updateMatrix();
-        boxwoodMatrices.push(dummy.matrix.clone());
+        pushBoxwoodSprig(x, hTopY, z, 0.46);
+        if (!lowPoly) pushBoxwoodSprig(x + sprigStep * 0.45, hSideY, z + (z === hZ0 ? -0.18 : 0.18), 0.38);
       }
     }
     for (let z = hZ0 + sprigStep; z < hZ1; z += sprigStep) {
       for (const x of [hX0, hX1]) {
-        dummy.position.set(x + (randFlora() - 0.5) * 0.16, hY, z + (randFlora() - 0.5) * 0.16);
-        dummy.rotation.set(0, randFlora() * Math.PI, 0);
-        const s = 0.52 + randFlora() * 0.22;
-        dummy.scale.set(s, s * 0.85, s);
-        dummy.updateMatrix();
-        boxwoodMatrices.push(dummy.matrix.clone());
+        pushBoxwoodSprig(x, hTopY, z, 0.46);
+        if (!lowPoly) pushBoxwoodSprig(x + (x === hX0 ? -0.18 : 0.18), hSideY, z + sprigStep * 0.45, 0.38);
       }
     }
 
-    // Lush layered interior botanical flowerbeds!
-    const flowerCount = Math.round(96 * densityScale);
-    const inX0 = bed.minX + 0.95;
-    const inX1 = bed.maxX - 0.95;
-    const inZ0 = bed.minZ + 0.95;
-    const inZ1 = bed.maxZ - 0.95;
-    for (let fi = 0; fi < flowerCount; fi++) {
+    // Museum-grade 3-tier English cottage-garden botanical planting (~2.6x denser, organic clustered drifts!)
+    const inX0 = bed.minX + 0.86;
+    const inX1 = bed.maxX - 0.86;
+    const inZ0 = bed.minZ + 0.86;
+    const inZ1 = bed.maxZ - 0.86;
+    const bedCx = (inX0 + inX1) * 0.5;
+    const bedCz = (inZ0 + inZ1) * 0.5;
+    const halfW = (inX1 - inX0) * 0.5;
+    const halfD = (inZ1 - inZ0) * 0.5;
+
+    // Layer 1: Lush woodland fern & foliage understory blanketing the mounded dark garden loam
+    const fernCount = Math.round(74 * densityScale);
+    for (let fi = 0; fi < fernCount; fi++) {
       const fx = inX0 + randFlora() * (inX1 - inX0);
       const fz = inZ0 + randFlora() * (inZ1 - inZ0);
-      const roll = randFlora();
-      dummy.position.set(fx, 0.13, fz);
+      const fy = getParterreMoundY(bed, fx, fz) - 0.02;
+      dummy.position.set(fx, fy, fz);
       dummy.rotation.set(0, randFlora() * Math.PI * 2, 0);
-      const sc = 0.58 + randFlora() * 0.44;
-      dummy.scale.set(sc, sc * (0.85 + randFlora() * 0.42), sc);
+      const sc = 0.62 + randFlora() * 0.46;
+      dummy.scale.set(sc, sc * (0.62 + randFlora() * 0.28), sc);
+      dummy.updateMatrix();
+      fernMatrices.push(dummy.matrix.clone());
+    }
+
+    // Layer 2 & 3: Coherent organic English flower drifts (billowing lavender, cupped David Austin roses,
+    // and tall foxgloves & royal sapphire delphiniums rising organically toward the sunlit mounded center!)
+    const bloomCount = Math.round(168 * densityScale);
+    for (let fi = 0; fi < bloomCount; fi++) {
+      const fx = inX0 + randFlora() * (inX1 - inX0);
+      const fz = inZ0 + randFlora() * (inZ1 - inZ0);
+      const fy = getParterreMoundY(bed, fx, fz) - 0.02;
+      const distCenter01 = Math.min(1, Math.hypot((fx - bedCx) / halfW, (fz - bedCz) / halfD));
+      // Smooth spatial drift wave so blooms form naturalistic English garden sweeps rather than random confetti!
+      const driftWave = Math.sin(fx * 0.85 + fz * 0.62) * 0.5 + 0.5;
+      const roll = driftWave * 0.62 + randFlora() * 0.38;
+
+      dummy.position.set(fx, fy, fz);
+      dummy.rotation.set(0, randFlora() * Math.PI * 2, 0);
+      const isCenterSpire = distCenter01 < 0.58;
+      const sc = (isCenterSpire ? 0.72 : 0.58) + randFlora() * 0.42;
+      const hScale = isCenterSpire ? 1.05 + randFlora() * 0.48 : 0.82 + randFlora() * 0.36;
+      dummy.scale.set(sc, sc * hScale, sc);
       dummy.updateMatrix();
       const m = dummy.matrix.clone();
-      if (bed.palette === 'lavender-rose') {
+
+      if (isCenterSpire && roll > 0.54) {
+        foxgloveMatrices.push(m);
+      } else if (bed.palette === 'lavender-rose') {
         if (roll < 0.48) lavenderMatrices.push(m);
-        else if (roll < 0.84) roseMatrices.push(m);
-        else grassMatrices.push(m);
+        else if (roll < 0.86) roseMatrices.push(m);
+        else foxgloveMatrices.push(m);
       } else if (bed.palette === 'apricot-sage') {
-        if (roll < 0.45) roseMatrices.push(m);
-        else if (roll < 0.78) lavenderMatrices.push(m);
-        else grassMatrices.push(m);
+        if (roll < 0.50) roseMatrices.push(m);
+        else if (roll < 0.82) lavenderMatrices.push(m);
+        else foxgloveMatrices.push(m);
       } else if (bed.palette === 'ivory-foxglove') {
         if (roll < 0.44) foxgloveMatrices.push(m);
-        else if (roll < 0.78) roseMatrices.push(m);
-        else grassMatrices.push(m);
+        else if (roll < 0.80) roseMatrices.push(m);
+        else lavenderMatrices.push(m);
       } else {
-        if (roll < 0.42) lavenderMatrices.push(m);
-        else if (roll < 0.74) foxgloveMatrices.push(m);
-        else grassMatrices.push(m);
+        if (roll < 0.44) lavenderMatrices.push(m);
+        else if (roll < 0.76) foxgloveMatrices.push(m);
+        else roseMatrices.push(m);
       }
     }
   }
 
-  // Sunlit ornamental grass & wildflower borders tucked naturally along the abbey garden walls & North Apse orchard!
-  const borderGrassCount = Math.round(160 * densityScale);
-  const wallSpanZ = COURTYARD_SOUTH_WALL_Z - COURTYARD_NORTH_WALL_Z - 3.0;
-  for (let i = 0; i < borderGrassCount; i++) {
+  // 3. Protected Wall Wildflower Borders — strictly tucked inside the `0.32..0.95m` non-walkable wall strip!
+  //    (Because `COURTYARD_WALL_WALK_MARGIN_M = 1.52m`, Odysseus can admire them up close without EVER stepping through!)
+  const borderFlowerCount = Math.round(170 * densityScale);
+  const wallSpanZ = COURTYARD_SOUTH_WALL_Z - COURTYARD_NORTH_WALL_Z - 3.2;
+  for (let i = 0; i < borderFlowerCount; i++) {
     const side = i % 4;
     let gx = 0;
     let gz = 0;
     if (side === 0) {
-      gx = -COURTYARD_WALL_HALF_X + 0.55 + randFlora() * 1.4;
-      gz = COURTYARD_NORTH_WALL_Z + 1.5 + randFlora() * wallSpanZ;
+      gx = -COURTYARD_WALL_HALF_X + 0.34 + randFlora() * 0.62;
+      gz = COURTYARD_NORTH_WALL_Z + 1.6 + randFlora() * wallSpanZ;
+      if (gz > 17.3 && gz < 22.7) continue; // Keep West cross-walk stone stub clean
     } else if (side === 1) {
-      gx = COURTYARD_WALL_HALF_X - 0.55 - randFlora() * 1.4;
-      gz = COURTYARD_NORTH_WALL_Z + 1.5 + randFlora() * wallSpanZ;
+      gx = COURTYARD_WALL_HALF_X - 0.34 - randFlora() * 0.62;
+      gz = COURTYARD_NORTH_WALL_Z + 1.6 + randFlora() * wallSpanZ;
+      if (gz > 17.3 && gz < 22.7) continue; // Keep East cross-walk stone stub clean
     } else if (side === 2) {
-      gx = -18 + randFlora() * 36;
-      gz = COURTYARD_NORTH_WALL_Z + 0.65 + randFlora() * 1.4;
+      gx = -19.2 + randFlora() * 38.4;
+      gz = COURTYARD_NORTH_WALL_Z + 0.34 + randFlora() * 0.62;
     } else {
-      gx = (randFlora() > 0.5 ? 1 : -1) * (4.8 + randFlora() * 14.5);
-      gz = COURTYARD_SOUTH_WALL_Z - 0.65 - randFlora() * 1.4;
+      gx = (randFlora() > 0.5 ? 1 : -1) * (4.4 + randFlora() * 15.2);
+      gz = COURTYARD_SOUTH_WALL_Z - 0.34 - randFlora() * 0.62;
     }
-    dummy.position.set(gx, -0.01, gz);
+    dummy.position.set(gx, -0.015, gz);
     dummy.rotation.set(0, randFlora() * Math.PI, 0);
-    const sc = 0.52 + randFlora() * 0.48;
-    dummy.scale.set(sc, sc * 0.9, sc);
+    const sc = 0.54 + randFlora() * 0.44;
+    dummy.scale.set(sc, sc * 0.92, sc);
     dummy.updateMatrix();
-    if (randFlora() > 0.72) lavenderMatrices.push(dummy.matrix.clone());
+    const pick = randFlora();
+    if (pick > 0.68) lavenderMatrices.push(dummy.matrix.clone());
+    else if (pick > 0.52) roseMatrices.push(dummy.matrix.clone());
+    else if (pick > 0.34) fernMatrices.push(dummy.matrix.clone());
     else grassMatrices.push(dummy.matrix.clone());
   }
 
-  // Trailing Climbing Ivy curtains draping naturally down sections of the East, West & North abbey walls!
-  const ivyClusters = Math.round(64 * densityScale);
-  for (let i = 0; i < ivyClusters; i++) {
-    const onNorth = i % 5 === 0;
-    const sgn = i % 2 === 0 ? -1 : 1;
-    const iy = 0.85 + randFlora() * 2.45;
-    if (onNorth) {
-      dummy.position.set(-18 + randFlora() * 36, iy, COURTYARD_NORTH_WALL_Z + 0.04);
-      dummy.rotation.set(0, 0, (randFlora() - 0.5) * 0.35);
-    } else {
-      dummy.position.set(
-        sgn * (COURTYARD_WALL_HALF_X - 0.04),
-        iy,
-        COURTYARD_NORTH_WALL_Z + 2.5 + randFlora() * (wallSpanZ - 2.0)
+  // 4. Dense 3D Swaying English Courtyard Lawn Grass Carpet (splayed 3-plane tufts on jittered grid!)
+  {
+    const isOnOpenCourtyardLawn = (x: number, z: number): boolean => {
+      // Skip inside cathedral & flying buttresses (`|x| < 12.36`, and buttress plinths out to `|x| = 14.36`)
+      if (Math.abs(x) < 12.36 && z > -35.55 && z < 4.45) return false;
+      if (Math.abs(x) < 14.48 && z > -35.4 && z < 5.55) {
+        // Allow lush grass in the sunlit bays BETWEEN canonical flying-buttress piers (`|x| > 12.36`), skip right inside piers!
+        for (const pz of CATHEDRAL_PIER_Z_LINES) {
+          if (Math.abs(z - pz) < 0.88) return false;
+        }
+        if (Math.abs(x) < 12.36) return false;
+      }
+      // Skip South Entrance Porch & South Tower corner buttresses
+      if (Math.abs(x) < 6.0 && z > 3.6 && z < 9.35) return false;
+      if (Math.abs(x) > 7.1 && Math.abs(x) < 13.0 && z > 3.4 && z < 5.65) return false;
+      // Skip all Cotswold flagstone walkways & raised octagonal Fountain Plaza
+      if (Math.abs(x) <= 3.42 && z >= 9.0 && z <= 39.4) return false;
+      if (z >= 17.55 && z <= 22.45 && Math.abs(x) <= 21.0) return false;
+      if (Math.hypot(x - COURTYARD_FOUNTAIN.x, z - COURTYARD_FOUNTAIN.z) <= 7.25) return false;
+      if (Math.abs(x) >= 14.58 && Math.abs(x) <= 18.42 && z >= -43.45 && z <= 36.45) return false;
+      if (Math.abs(x) <= 18.42 && z >= -43.45 && z <= -38.98) return false;
+      if (Math.abs(x) <= 18.42 && z >= 32.58 && z <= 36.45) return false;
+      // Skip gravel parterre quadrants & North Apse gravel
+      if (Math.abs(x) >= 3.2 && Math.abs(x) <= 14.8 && z >= 9.2 && z <= 32.8) return false;
+      if (Math.abs(x) <= 14.8 && z >= -39.2 && z <= -35.3) return false;
+      return true;
+    };
+
+    const pushLawnTuft = (lx: number, lz: number, scaleBias = 1.0) => {
+      if (!isOnOpenCourtyardLawn(lx, lz)) return;
+      dummy.position.set(lx, -0.025, lz);
+      dummy.rotation.set(0, randFlora() * Math.PI, 0);
+      const scW = (0.78 + randFlora() * 0.54) * scaleBias;
+      const scH = (0.78 + randFlora() * 0.62) * scaleBias;
+      dummy.scale.set(scW, scH, scW);
+      dummy.updateMatrix();
+      lawnGrassMatrices.push(dummy.matrix.clone());
+    };
+
+    const scatterLawnGrid = (
+      minX: number,
+      maxX: number,
+      minZ: number,
+      maxZ: number,
+      stepM: number,
+      scaleBias = 1.0
+    ) => {
+      for (let gx = minX + stepM * 0.35; gx <= maxX; gx += stepM) {
+        for (let gz = minZ + stepM * 0.35; gz <= maxZ; gz += stepM) {
+          const jx = gx + (randFlora() - 0.5) * stepM * 0.78;
+          const jz = gz + (randFlora() - 0.5) * stepM * 0.78;
+          pushLawnTuft(jx, jz, scaleBias);
+        }
+      }
+    };
+
+    // High-visibility hero lawn panels (East/West cathedral flank bays & South Tower flanking lawns)
+    const heroStep = lowPoly ? 1.40 : isMobile ? 0.68 : 0.52;
+    // Outer abbey perimeter strips & South gate corner lawns
+    const outerStep = lowPoly ? 1.95 : isMobile ? 0.92 : 0.70;
+    for (const sgn of [-1, 1] as const) {
+      // 1. East & West Cathedral Flank Meadow Bays (`|x| = 12.38..14.56m`, `z = -34.8..+8.9m`)
+      scatterLawnGrid(
+        sgn === 1 ? 12.38 : -14.56,
+        sgn === 1 ? 14.56 : -12.38,
+        -34.8,
+        8.9,
+        heroStep,
+        1.02
       );
-      dummy.rotation.set(0, Math.PI * 0.5, (randFlora() - 0.5) * 0.35);
+      // 2. Sunlit South Belfry Tower Flanking Lawns (`|x| = 6.05..12.38m`, `z = 5.4..9.08m`)
+      scatterLawnGrid(
+        sgn === 1 ? 6.05 : -12.38,
+        sgn === 1 ? 12.38 : -6.05,
+        5.4,
+        9.08,
+        heroStep,
+        1.0
+      );
+      // 3. Outer East & West Abbey Wall Meadow Strips (`|x| = 18.46..20.68m`, `z = -43.0..+36.4m`)
+      scatterLawnGrid(
+        sgn === 1 ? 18.46 : -20.68,
+        sgn === 1 ? 20.68 : -18.46,
+        -43.0,
+        36.4,
+        outerStep,
+        1.05
+      );
+      // 4. South Corner Lawns flanking the wrought-iron countryside gate (`|x| = 3.55..20.5m`, `z = 36.5..38.65m`)
+      scatterLawnGrid(
+        sgn === 1 ? 3.55 : -20.5,
+        sgn === 1 ? 20.5 : -3.55,
+        36.5,
+        38.65,
+        outerStep,
+        1.02
+      );
     }
-    const sc = 0.95 + randFlora() * 0.82;
-    dummy.scale.set(sc, sc * 1.15, sc);
-    dummy.updateMatrix();
-    ivyMatrices.push(dummy.matrix.clone());
+    // 5. Near sunlit meadow apron just outside the wrought-iron vista gate (`x = -13..+13m`, `z = 39.6..44.5m`)
+    scatterLawnGrid(-13.0, 13.0, 39.6, 44.5, outerStep * 1.35, 1.15);
   }
 
-  const tuftCardGeo = trackGeo(createCrossedCardGeometry(0.95, 0.88, true));
-  const ivyPlaneGeo = trackGeo(new THREE.PlaneGeometry(1.15, 1.15));
-  addInstancedCards(treeCardGeo, makeSwayFoliageMat(boxwoodLeafTex, 0x2f4d28, 0.015), boxwoodMatrices);
-  addInstancedCards(tuftCardGeo, makeSwayFoliageMat(lavenderTex, 0x7a62b5, 0.068), lavenderMatrices);
-  addInstancedCards(tuftCardGeo, makeSwayFoliageMat(roseTex, 0xebb894, 0.048), roseMatrices);
-  addInstancedCards(tuftCardGeo, makeSwayFoliageMat(foxgloveTex, 0xedd6c8, 0.062), foxgloveMatrices);
-  addInstancedCards(tuftCardGeo, makeSwayFoliageMat(grassTex, 0x5d7a3c, 0.075), grassMatrices);
-  addInstancedCards(ivyPlaneGeo, makeSwayFoliageMat(ivyTex, 0x264121, 0.010), ivyMatrices);
+  // 5. Beautiful Grounded Climbing English Ivy & Coping-Draping Ivy Curtains (ZERO Floating Mid-Wall Blobs!)
+  {
+    const climbCount = Math.round(44 * densityScale);
+    for (let i = 0; i < climbCount; i++) {
+      const side = i % 5; // 0,1 = West, 2,3 = East, 4 = North/South
+      const wScale = 0.85 + randFlora() * 0.65;
+      const hScale = 0.82 + randFlora() * 0.42;
+      if (side <= 1) {
+        const iz = COURTYARD_NORTH_WALL_Z + 2.4 + randFlora() * (wallSpanZ - 2.0);
+        if (iz > 17.0 && iz < 23.0) continue;
+        dummy.position.set(-COURTYARD_WALL_HALF_X + 0.055, -0.01, iz);
+        dummy.rotation.set(0, Math.PI * 0.5, 0);
+      } else if (side <= 3) {
+        const iz = COURTYARD_NORTH_WALL_Z + 2.4 + randFlora() * (wallSpanZ - 2.0);
+        if (iz > 17.0 && iz < 23.0) continue;
+        dummy.position.set(COURTYARD_WALL_HALF_X - 0.055, -0.01, iz);
+        dummy.rotation.set(0, -Math.PI * 0.5, 0);
+      } else if (i % 2 === 0) {
+        dummy.position.set(-18.5 + randFlora() * 37.0, -0.01, COURTYARD_NORTH_WALL_Z + 0.055);
+        dummy.rotation.set(0, 0, 0);
+      } else {
+        const sx = (randFlora() > 0.5 ? 1 : -1) * (5.2 + randFlora() * 14.2);
+        dummy.position.set(sx, -0.01, COURTYARD_SOUTH_WALL_Z - 0.055);
+        dummy.rotation.set(0, Math.PI, 0);
+      }
+      dummy.scale.set(wScale, hScale, 1);
+      dummy.updateMatrix();
+      ivyClimbMatrices.push(dummy.matrix.clone());
+    }
+
+    const drapeCount = Math.round(38 * densityScale);
+    for (let i = 0; i < drapeCount; i++) {
+      const side = i % 5;
+      const wScale = 0.85 + randFlora() * 0.65;
+      const hScale = 0.72 + randFlora() * 0.45;
+      const topAnchorY = 3.58; // Anchored directly beneath the weathered limestone wall coping!
+      if (side <= 1) {
+        const iz = COURTYARD_NORTH_WALL_Z + 2.6 + randFlora() * (wallSpanZ - 2.4);
+        dummy.position.set(-COURTYARD_WALL_HALF_X + 0.075, topAnchorY, iz);
+        dummy.rotation.set(0, Math.PI * 0.5, 0);
+      } else if (side <= 3) {
+        const iz = COURTYARD_NORTH_WALL_Z + 2.6 + randFlora() * (wallSpanZ - 2.4);
+        dummy.position.set(COURTYARD_WALL_HALF_X - 0.075, topAnchorY, iz);
+        dummy.rotation.set(0, -Math.PI * 0.5, 0);
+      } else if (i % 2 === 0) {
+        dummy.position.set(-18.5 + randFlora() * 37.0, topAnchorY, COURTYARD_NORTH_WALL_Z + 0.075);
+        dummy.rotation.set(0, 0, 0);
+      } else {
+        const sx = (randFlora() > 0.5 ? 1 : -1) * (5.2 + randFlora() * 14.2);
+        dummy.position.set(sx, topAnchorY, COURTYARD_SOUTH_WALL_Z - 0.075);
+        dummy.rotation.set(0, Math.PI, 0);
+      }
+      dummy.scale.set(wScale, hScale, 1);
+      dummy.updateMatrix();
+      ivyDrapeMatrices.push(dummy.matrix.clone());
+    }
+  }
+
+  const tuftCardGeo = trackGeo(createCrossedCardGeometry(0.95, 0.90, true));
+  const fernCardGeo = trackGeo(createCrossedCardGeometry(1.05, 0.62, true));
+  const lawnCardGeo = trackGeo(createThreePlaneGrassTuftGeometry(0.92, 0.27));
+  const ivyClimbGeo = trackGeo(new THREE.PlaneGeometry(1.85, 2.45));
+  ivyClimbGeo.translate(0, 1.225, 0); // Strictly grounded at `y = 0`!
+  const ivyDrapeGeo = trackGeo(new THREE.PlaneGeometry(1.85, 2.15));
+  ivyDrapeGeo.translate(0, -1.075, 0); // Strictly anchored at top coping!
+
+  addInstancedCards(treeCardGeo, makeSwayFoliageMat(boxwoodLeafTex, 0x2f4d28, 0.014), boxwoodMatrices);
+  addInstancedCards(tuftCardGeo, makeSwayFoliageMat(lavenderTex, 0x7a62b5, 0.064), lavenderMatrices);
+  addInstancedCards(tuftCardGeo, makeSwayFoliageMat(roseTex, 0xebb894, 0.044), roseMatrices);
+  addInstancedCards(tuftCardGeo, makeSwayFoliageMat(foxgloveTex, 0xedd6c8, 0.058), foxgloveMatrices);
+  addInstancedCards(fernCardGeo, makeSwayFoliageMat(fernTex, 0x3b632d, 0.036), fernMatrices);
+  addInstancedCards(tuftCardGeo, makeSwayFoliageMat(grassTex, 0x5d7a3c, 0.072), grassMatrices);
+  addInstancedCards(lawnCardGeo, makeSwayFoliageMat(lawnGrassTex, 0x4c6e32, 0.038, 0.28), lawnGrassMatrices);
+  addInstancedCards(ivyClimbGeo, makeSwayFoliageMat(ivyClimbTex, 0x264121, 0.012, 0.32), ivyClimbMatrices);
+  addInstancedCards(ivyDrapeGeo, makeSwayFoliageMat(ivyDrapeTex, 0x264121, 0.020, 0.32), ivyDrapeMatrices);
 
   // ── F. Drifting Sunlit Late-Afternoon Golden Pollen Motes ─────────────────────────────────
   const moteCount = lowPoly ? 60 : isMobile ? 120 : 200;
@@ -1569,6 +3282,9 @@ export function createGreatHallCourtyardStageAssembly(
   return {
     rootGroup,
     skyDomeMesh: skyDome.mesh,
+    setProceduralTreesVisible: (visible: boolean) => {
+      proceduralTreesGroup.visible = visible;
+    },
     update: (timeSec: number, cameraWorldPos: THREE.Vector3, reducedMotion: boolean) => {
       skyDome.mesh.position.copy(cameraWorldPos);
       const t = reducedMotion ? 0 : timeSec;

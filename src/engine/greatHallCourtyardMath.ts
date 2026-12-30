@@ -21,11 +21,11 @@ export const COURTYARD_SOUTH_WALL_Z = 39.0;
 /** Inner face of North (-Z) garden boundary wall behind the Far Stained-Glass Apse orchard. */
 export const COURTYARD_NORTH_WALL_Z = -46.5;
 
-/** Walkable margin inside outer abbey walls so Odysseus's cloak & SunStaff never clip stone coping. */
-export const COURTYARD_WALL_WALK_MARGIN_M = 1.15;
-export const COURTYARD_WALK_MAX_ABS_X = COURTYARD_WALL_HALF_X - COURTYARD_WALL_WALK_MARGIN_M; // 19.85m
-export const COURTYARD_WALK_MAX_Z = COURTYARD_SOUTH_WALL_Z - COURTYARD_WALL_WALK_MARGIN_M; // 37.85m
-export const COURTYARD_WALK_MIN_Z = COURTYARD_NORTH_WALL_Z + COURTYARD_WALL_WALK_MARGIN_M; // -45.35m
+/** Walkable margin inside outer abbey walls so Odysseus's cloak & SunStaff clear projecting wall buttress piers (`0.34m`) and border wildflowers. */
+export const COURTYARD_WALL_WALK_MARGIN_M = 1.52;
+export const COURTYARD_WALK_MAX_ABS_X = COURTYARD_WALL_HALF_X - COURTYARD_WALL_WALK_MARGIN_M; // 19.48m
+export const COURTYARD_WALK_MAX_Z = COURTYARD_SOUTH_WALL_Z - COURTYARD_WALL_WALK_MARGIN_M; // 37.48m
+export const COURTYARD_WALK_MIN_Z = COURTYARD_NORTH_WALL_Z + COURTYARD_WALL_WALK_MARGIN_M; // -44.98m
 
 // ── 2. Exact 1:1 Great Hall Exterior Cathedral Footprint ─────────────────────────────────────
 /** Exterior face of flanking side gallery / stairwell aisle walls (`±12.16m` exact match to interior). */
@@ -40,7 +40,7 @@ export const CATHEDRAL_EXTERIOR_RIDGE_Y = 24.4;
 export const CATHEDRAL_TOWER_TOP_Y = 25.6;
 
 /** Walkable standoff outside the solid exterior cathedral stone walls. */
-export const CATHEDRAL_EXTERIOR_COLLISION_HALF_X = 12.92;
+export const CATHEDRAL_EXTERIOR_COLLISION_HALF_X = 13.02;
 export const CATHEDRAL_EXTERIOR_COLLISION_SOUTH_Z = 4.92;
 export const CATHEDRAL_EXTERIOR_COLLISION_NORTH_Z = -36.15;
 
@@ -186,28 +186,65 @@ export const COURTYARD_TREES: readonly CourtyardTreeSpec[] = [
   { id: 'cyp-flank-e', x: 19.2, z: -18.0, kind: 'cypress', heightM: 8.1, crownRadiusM: 1.18, trunkCollisionRadiusM: 0.78, seed: 109 },
 ] as const;
 
-// ── 7. Exterior Flying Buttress & Entrance Porch Column Colliders ────────────────────────────
+// ── 7. Exterior Flying Buttress, South Tower Buttress & Porch Pier Colliders ─────────────────
 export interface CourtyardCircleObstacle {
   readonly x: number;
   readonly z: number;
   readonly radiusM: number;
 }
 
+export interface CourtyardBoxObstacle {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
 export const CATHEDRAL_EXTERIOR_OBSTACLES: readonly CourtyardCircleObstacle[] = (() => {
   const out: CourtyardCircleObstacle[] = [];
   // Stepped exterior flying-buttress piers along BOTH East (+X) and West (-X) cathedral flanks
+  // (expanded slightly so Odysseus's right-held SunStaff never touches stone piers!)
   for (const pz of CATHEDRAL_PIER_Z_LINES) {
-    out.push({ x: -13.65, z: pz, radiusM: 1.32 });
-    out.push({ x: 13.65, z: pz, radiusM: 1.32 });
+    out.push({ x: -13.65, z: pz, radiusM: 1.48 });
+    out.push({ x: 13.65, z: pz, radiusM: 1.48 });
   }
   // Twin South Entrance Porch outer stone columns framing the splayed Gothic entrance steps
-  out.push({ x: -2.85, z: 5.05, radiusM: 0.92 });
-  out.push({ x: 2.85, z: 5.05, radiusM: 0.92 });
+  out.push({ x: -2.90, z: 5.05, radiusM: 1.12 });
+  out.push({ x: 2.90, z: 5.05, radiusM: 1.12 });
+  // Four South-facing Stairwell Tower corner buttresses (`bx = ±7.74, ±12.04`, projecting out to `z = +4.84m`)
+  for (const sgn of [-1, 1] as const) {
+    out.push({ x: sgn * 7.74, z: 4.62, radiusM: 1.16 });
+    out.push({ x: sgn * 12.04, z: 4.62, radiusM: 1.18 });
+  }
   // North Apse exterior buttress piers
-  out.push({ x: -7.85, z: -35.75, radiusM: 1.18 });
-  out.push({ x: 7.85, z: -35.75, radiusM: 1.18 });
-  out.push({ x: -2.58, z: -35.65, radiusM: 0.92 });
-  out.push({ x: 2.58, z: -35.65, radiusM: 0.92 });
+  out.push({ x: -7.85, z: -35.75, radiusM: 1.32 });
+  out.push({ x: 7.85, z: -35.75, radiusM: 1.32 });
+  out.push({ x: -2.58, z: -35.65, radiusM: 1.08 });
+  out.push({ x: 2.58, z: -35.65, radiusM: 1.08 });
+  return out;
+})();
+
+/** Exact AABB stone buttress & porch cheek boxes with full cloak + SunStaff clearance (`+0.70m`). */
+export const CATHEDRAL_EXTERIOR_BOX_OBSTACLES: readonly CourtyardBoxObstacle[] = (() => {
+  const out: CourtyardBoxObstacle[] = [];
+  // Four South-facing Tower corner buttresses (`bx = ±7.74, ±12.04`, masonry `z <= 4.84m` -> standoff `z <= 5.64m`)
+  for (const sgn of [-1, 1] as const) {
+    for (const bx of [7.74, 12.04]) {
+      const cx = sgn * bx;
+      out.push({ minX: cx - 1.16, maxX: cx + 1.16, minZ: 3.95, maxZ: 5.64 });
+    }
+    // Flanking South Entrance Porch stone buttress cheeks (`|x| = 2.48..3.36m, z = 4.00..5.45m`)
+    const minX = sgn === 1 ? 1.92 : -4.08;
+    const maxX = sgn === 1 ? 4.08 : -1.92;
+    out.push({ minX, maxX, minZ: 3.95, maxZ: 6.08 });
+    // All 14 East & West flying-buttress piers along canonical `CATHEDRAL_PIER_Z_LINES`
+    // (masonry plinth `|x| = 12.16..14.32m, z = pz ± 0.74m` -> standoff `|x| <= 14.96m, z = pz ± 1.44m`)
+    for (const pz of CATHEDRAL_PIER_Z_LINES) {
+      const pMinX = sgn === 1 ? 12.10 : -14.96;
+      const pMaxX = sgn === 1 ? 14.96 : -12.10;
+      out.push({ minX: pMinX, maxX: pMaxX, minZ: pz - 1.44, maxZ: pz + 1.44 });
+    }
+  }
   return out;
 })();
 
@@ -287,16 +324,27 @@ export function evaluateEntranceDoorProximity(
   };
 }
 
-/** Finds the nearest courtyard bench within `maxDistM` (used for future Phase 3 sit-idle & HUD telemetry). */
+/**
+ * Finds the nearest courtyard bench within `maxDistM`.
+ * When `requireFrontApproach` is `true`, only returns benches where Odysseus is standing cleanly in front
+ * of (or gently beside) the seat (`localF >= -0.05m`) so auto-sitting NEVER pulls him backward through a backrest!
+ */
 export function findNearestCourtyardBench(
   x: number,
   z: number,
-  maxDistM = 2.8
+  maxDistM = 2.8,
+  requireFrontApproach = false
 ): { bench: CourtyardBenchSpec; distanceM: number } | null {
   let best: CourtyardBenchSpec | null = null;
   let bestDist = maxDistM;
   for (let i = 0; i < COURTYARD_BENCHES.length; i++) {
     const b = COURTYARD_BENCHES[i];
+    if (requireFrontApproach) {
+      const fwdX = -Math.sin(b.facingYawRad);
+      const fwdZ = -Math.cos(b.facingYawRad);
+      const localF = (x - b.x) * fwdX + (z - b.z) * fwdZ;
+      if (localF < -0.05) continue;
+    }
     const d = Math.hypot(x - b.approachX, z - b.approachZ);
     if (d <= bestDist) {
       bestDist = d;
@@ -395,32 +443,37 @@ export interface GiantDoorChoreographySample {
   readonly leaf: EntranceDoorLeafSide;
   /** Target normalized opening `[0..1]` (`0 = closed 0°`, `1 = fully open 98°`). */
   readonly doorOpen01: number;
-  /** Exact world X/Z root position for Odysseus (subtle grounded weight transfer synced to the brass ring!). */
+  /** Authored GLB animation sample time (seconds) in `OpenDoorPush` (`0..3.40s`) or `OpenDoorPull` (`0..3.60s`). */
+  readonly clipTimeSec: number;
+  /** Exact planted world X/Z root position for Odysseus (zero artificial foot-sliding!). */
   readonly rootX: number;
   readonly rootZ: number;
   /** Body yaw facing the active door leaf (`Math.PI` inside Push, `0` outside Pull). */
   readonly yawRad: number;
-  /** Smooth clip blend weight `[0..1]` (0.14s ease-in / ease-out edges). */
+  /** Smooth clip blend weight `[0..1]` (0.18s ease-in / 0.22s ease-out edges). */
   readonly blendWeight01: number;
-  /** True once the clip reaches palm-on-brass-ring contact (fires heavy latch/hinge audio). */
+  /** True once the clip reaches palm-on-brass-ring contact (fires warm oak door audio). */
   readonly pastRingGrasp: boolean;
-  /** True once the full door clip has finished. */
+  /** True once both Odysseus's clip and the oak door momentum settle have completed. */
   readonly done: boolean;
 }
 
-export const OPEN_DOOR_PUSH_DURATION_SEC = 3.40;
-export const OPEN_DOOR_PULL_DURATION_SEC = 3.60;
+/** Brisk, natural playback wall-clock duration (~1.33× clip rate + 0.20s smooth door settle). */
+export const OPEN_DOOR_PUSH_DURATION_SEC = 2.75;
+export const OPEN_DOOR_PULL_DURATION_SEC = 2.90;
 
 /**
- * Evaluates our Two-Stage Giant Cathedral Door Synchronization for `Odysseus-Explorer-v5-rev4.glb`:
- *   • **Stage 1 — Hand-Locked Inertia Break:**
- *     Odysseus shifts his `SunStaff` smoothly into his left hand (`0.00..0.85s`), grips the sculpted brass
- *     sanctuary ring (`y = 1.20m`) with his right palm (`1.45s` Push / `1.40s` Pull), and breaks the heavy
- *     oak door's inertia (`0° -> ~16°` Push, `0° -> ~20°` Pull) while his palm stays locked to the `1.68m`-radius ring.
- *   • **Stage 2 — Heavy Cathedral Leaf Momentum Glide:**
- *     As his right palm releases (`2.50s` Push / `2.60s` Pull) and reclaims his `SunStaff` back into his right hand,
- *     the massive 4.9m oak door carries smoothly on forged-iron hinge momentum from `16°/20° -> 98°` against the
- *     splayed stone entrance porch wall!
+ * Evaluates our C¹-Continuous Giant Cathedral Door Synchronization for `Odysseus-Explorer-v5-rev4.glb`:
+ *   • **Planted Boots (ZERO Foot-Sliding):** `OpenDoorPush`/`OpenDoorPull` already carries Odysseus's authored
+ *     `-0.22m` pelvis lean & weight shift, so his world root stays solidly planted on the flagstones!
+ *   • **Stage 1 — Smooth Hand-Driven Inertia Break (`graspSec -> releaseSec`):**
+ *     After smoothly shifting his `SunStaff` to his left hand (`0..1.05s`), his right palm grasps the brass
+ *     sanctuary ring and accelerates the massive oak leaf smoothly from `0°/s` up to peak push speed right
+ *     at release (`0° -> ~47°`).
+ *   • **Stage 2 — Exact-Velocity-Matched Heavy Oak Momentum Glide (`releaseSec -> duration`):**
+ *     Entry angular velocity matches Stage 1's exit velocity identically (`C¹ continuous`, ZERO lurch or
+ *     sudden speedup after release!) and decelerates monotonically on heavy damped hinge friction to `98°`
+ *     while Odysseus smoothly reclaims his `SunStaff` back into his right hand!
  */
 export function evaluateGiantDoorChoreography(
   clip: 'OpenDoorPush' | 'OpenDoorPull',
@@ -428,44 +481,48 @@ export function evaluateGiantDoorChoreography(
 ): GiantDoorChoreographySample {
   const isPush = clip === 'OpenDoorPush';
   const duration = isPush ? OPEN_DOOR_PUSH_DURATION_SEC : OPEN_DOOR_PULL_DURATION_SEC;
+  const authoredLen = isPush ? 3.40 : 3.60;
+  const clipPlaybackWallDur = isPush ? 2.55 : 2.70;
   const t = clampNum(timeSec, 0, duration);
 
-  const graspSec = isPush ? 1.45 : 1.40;
-  const releaseSec = isPush ? 2.50 : 2.60;
-  const stage1Open01 = isPush ? 16 / 98 : 20 / 98; // Exact hand-arc opening angle on 1.68m lever arm!
+  const graspSec = isPush ? 1.05 : 1.02;
+  const releaseSec = isPush ? 1.83 : 1.90;
+  const stage1Open01 = isPush ? 0.48 : 0.48; // ~47° at release -> C¹ exponent k ≈ 1.63 monotonic deceleration!
+
+  const t1Span = releaseSec - graspSec;
+  const t2Span = duration - releaseSec;
+  const vRelease = (1.5 * stage1Open01) / t1Span;
+  const rem = 1 - stage1Open01;
+  const decayExp = Math.max(1.25, (vRelease * t2Span) / rem);
 
   let doorOpen01 = 0;
   if (t <= graspSec) {
     doorOpen01 = 0;
   } else if (t <= releaseSec) {
-    // Stage 1: heavy initial shove/pull hand-locked to the brass sanctuary ring
-    const u = smoothstep01((t - graspSec) / (releaseSec - graspSec));
-    doorOpen01 = stage1Open01 * u;
+    // Stage 1: monotonic smooth acceleration `1.5*u^2 - 0.5*u^3` from 0°/s to exact `vRelease`
+    const u = clampNum((t - graspSec) / t1Span, 0, 1);
+    doorOpen01 = stage1Open01 * (1.5 * u * u - 0.5 * u * u * u);
   } else {
-    // Stage 2: heavy oak cathedral leaf momentum glide settling smoothly to 98° against porch wall
-    const u = clampNum((t - releaseSec) / (duration - releaseSec), 0, 1);
-    const momentumEaseOut = 1 - Math.pow(1 - u, 2.6);
-    doorOpen01 = stage1Open01 + (1 - stage1Open01) * momentumEaseOut;
+    // Stage 2: exact C¹-matched damped hinge inertia glide decelerating monotonically to 0°/s at 98°
+    const u = clampNum((t - releaseSec) / t2Span, 0, 1);
+    doorOpen01 = stage1Open01 + rem * (1 - Math.pow(1 - u, decayExp));
   }
 
-  // Subtle grounded weight lean during Stage 1 contact so right palm stays within ~2cm of the brass ring!
-  const leanU =
-    t <= graspSec
-      ? 0
-      : t <= releaseSec
-        ? smoothstep01((t - graspSec) / (releaseSec - graspSec))
-        : 1;
-  const rootX = isPush ? -0.10 : 0.10;
-  const rootZ = isPush ? 2.75 + 0.14 * leanU : 4.27 + 0.16 * leanU;
+  // Keep Odysseus solidly planted (zero world-root ice sliding!) and clear of the 1.955m Right leaf sweep arc
+  const rootX = isPush ? -0.10 : 0.14;
+  const rootZ = isPush ? 2.78 : 4.46;
   const yawRad = isPush ? Math.PI : 0;
 
-  const fadeIn = smoothstep01(t / 0.14);
-  const fadeOut = smoothstep01((duration - t) / 0.14);
-  const blendWeight01 = Math.min(fadeIn, fadeOut);
+  const clipU = clampNum(t / clipPlaybackWallDur, 0, 1);
+  const clipTimeSec = clipU * authoredLen;
+  const fadeIn = smoothstep01(t / 0.18);
+  const fadeOut = smoothstep01((clipPlaybackWallDur - t) / 0.22);
+  const blendWeight01 = t <= clipPlaybackWallDur ? Math.min(fadeIn, fadeOut) : 0;
 
   return {
     leaf: isPush ? 'left' : 'right',
     doorOpen01,
+    clipTimeSec,
     rootX,
     rootZ,
     yawRad,
@@ -477,11 +534,9 @@ export function evaluateGiantDoorChoreography(
 
 /**
  * Clamps a 2D `(x, z)` outdoor position to the walkable Walled Courtyard & 360° Abbey Perimeter:
- *   • Keeps Odysseus strictly inside the `42m × 83m` walled abbey grounds (`|x| <= 19.85m`, `z in [-42.85..+37.85m]`).
- *   • Deflects cleanly around the 1:1 Great Hall exterior footprint (`|x| <= 12.92m, z in [-36.15..+4.92m]`),
- *     EXCEPT through the open cathedral entrance tunnel when `doorOpen01 >= 0.72`.
- *   • Deflects cleanly around the Central Stone Fountain, all 4 Parterre Hedge Beds, all 6 Carved Stone/Oak Benches,
- *     all 12 Sculpted Trees, and all exterior Flying Buttress / Porch Column piers!
+ *   • Keeps Odysseus strictly inside the walled abbey grounds with full cloak + SunStaff pier clearance.
+ *   • Deflects cleanly around the 1:1 Great Hall exterior footprint, South Tower corner buttresses,
+ *     Entrance Porch cheeks, East/West flying buttresses, Fountain, 4 Parterres, 6 Benches, and 12 Trees!
  */
 export function clampToGreatHallCourtyard(
   x: number,
@@ -505,14 +560,14 @@ export function clampToGreatHallCourtyard(
     return { x: tunnelX, z, enteredInteriorHall };
   }
 
-  // Allow standing cleanly on the splayed exterior entrance porch right in front of the oak doors (`|x| <= 1.85, z in [4.18..5.05]`)
+  // Allow standing cleanly on the splayed exterior entrance porch right in front of the oak doors (`|x| <= 1.80, z in [4.18..5.07]`)
   if (
-    Math.abs(x) <= 1.85 &&
+    Math.abs(x) <= 1.80 &&
     z >= 4.18 &&
     z <= CATHEDRAL_EXTERIOR_COLLISION_SOUTH_Z + 0.15
   ) {
     return {
-      x: clampNum(x, -1.80, 1.80),
+      x: clampNum(x, -1.76, 1.76),
       z: clampNum(z, 4.20, CATHEDRAL_EXTERIOR_COLLISION_SOUTH_Z + 0.15),
       enteredInteriorHall: false,
     };
@@ -533,7 +588,13 @@ export function clampToGreatHallCourtyard(
   cx = bldg.x;
   cz = bldg.z;
 
-  // 2. Deflect around exterior flying buttress piers & entrance porch columns
+  // 2. Deflect around South Tower corner buttresses, Entrance Porch cheeks & all flank/apse buttress piers
+  for (let i = 0; i < CATHEDRAL_EXTERIOR_BOX_OBSTACLES.length; i++) {
+    const box = CATHEDRAL_EXTERIOR_BOX_OBSTACLES[i];
+    const p = deflectFromRectOutside(cx, cz, box.minX, box.maxX, box.minZ, box.maxZ);
+    cx = p.x;
+    cz = p.z;
+  }
   for (let i = 0; i < CATHEDRAL_EXTERIOR_OBSTACLES.length; i++) {
     const obs = CATHEDRAL_EXTERIOR_OBSTACLES[i];
     const p = deflectFromCircle(cx, cz, obs.x, obs.z, obs.radiusM);
@@ -614,7 +675,7 @@ export function clampToGreatHallCourtyard(
 
 /**
  * Computes clean third-person outdoor camera bounds:
- *   • Keeps the camera strictly inside the `±20.35m × [-43.35..+38.35m]` walled abbey grounds
+ *   • Keeps the camera strictly inside the walled abbey grounds
  *   • Prevents the camera from clipping into the solid Great Hall exterior masonry walls
  *     (except smoothly through the open doorway tunnel!).
  */
@@ -648,4 +709,55 @@ export function clampCourtyardCameraXZ(
     z = out.z;
   }
   return { x, z };
+}
+
+/**
+ * Close-up-friendly 3D outdoor camera guard:
+ *   • Allows orbiting right up next to and over the shimmering Stone Fountain basin & water jets,
+ *   • While strictly preventing the camera lens from ever penetrating the solid central stone pedestal,
+ *     the lower/upper scalloped limestone bowls, or the octagonal stone rim coping!
+ */
+export function clampCourtyardCamera3D(
+  camX: number,
+  camY: number,
+  camZ: number,
+  doorOpen01: number,
+  activeLeaf: EntranceDoorLeafSide = 'left'
+): { x: number; y: number; z: number } {
+  const xz = clampCourtyardCameraXZ(camX, camZ, doorOpen01, activeLeaf);
+  let x = xz.x;
+  let y = camY;
+  let z = xz.z;
+
+  const dx = x - COURTYARD_FOUNTAIN.x;
+  const dz = z - COURTYARD_FOUNTAIN.z;
+  const dist = Math.hypot(dx, dz);
+
+  // 1. Keep lens cleanly above the octagonal outer basin coping wall (`r in [2.45..3.58m]`)
+  if (dist >= 2.42 && dist <= 3.60 && y < COURTYARD_FOUNTAIN.basinRimY + 0.30) {
+    y = COURTYARD_FOUNTAIN.basinRimY + 0.30;
+  }
+  // 2. Keep lens cleanly outside the solid central pedestal, sculpted scalloped stone bowls,
+  //    AND the falling outer water-arc curtain (`r = 1.62m`) so the camera NEVER ducks under
+  //    the lower bowl or slices through a falling water stream, while leaving `r = 1.86..2.85m`
+  //    wide open for close-up basin water orbiting!
+  let minCoreR = 0;
+  if (y < 1.98) {
+    minCoreR = 1.86; // Pedestal + lower grand scalloped bowl (`1.28m`) + falling water-arc curtain (`1.62m`)
+  } else if (y < 2.86) {
+    minCoreR = 1.22; // Upper scalloped bowl (`0.72m`) + upper water streams (`0.96m`)
+  } else if (y < 4.10) {
+    minCoreR = 0.68; // Top finial urn, brass nozzle & vertical crown plume
+  }
+  if (minCoreR > 0 && dist < minCoreR) {
+    const p = deflectFromCircle(x, z, COURTYARD_FOUNTAIN.x, COURTYARD_FOUNTAIN.z, minCoreR);
+    x = p.x;
+    z = p.z;
+  }
+  // 3. Keep lens cleanly above the water surface if leaning over the pool!
+  if (dist < COURTYARD_FOUNTAIN.basinOuterRadiusM && y < COURTYARD_FOUNTAIN.waterSurfaceY + 0.36) {
+    y = COURTYARD_FOUNTAIN.waterSurfaceY + 0.36;
+  }
+
+  return { x, y, z };
 }
