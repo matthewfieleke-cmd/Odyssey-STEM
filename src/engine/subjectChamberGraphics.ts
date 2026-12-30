@@ -37,6 +37,7 @@ import {
   createOrnateGothicPierCapitalGeometry,
   createRoundedGothicArchCurve3,
   createSculptedGothicFleuronFinialGeometry,
+  createSculptedTeardropFlameGeometry,
   traceRoundedGothicArchPath,
 } from './greatHallCathedralGeometry';
 
@@ -3132,6 +3133,416 @@ function createPhysicsPlanetaryRingTexture(maxAnisotropy: number): THREE.CanvasT
   return tex;
 }
 
+/**
+ * Generates museum-grade `512×1024` carved warm honey-sandstone & gilded-inlay obelisk face
+ * textures (`albedo`, `bump`, `emissive`) depicting the 8 Thresholds of Big History inside a
+ * deeply recessed Mesopotamian/Egyptian architectural cartouche frame — replacing the flat
+ * smooth light-gray polka-dot prism!
+ */
+function createBigHistoryObeliskTextureSet(maxAnisotropy: number): {
+  albedo: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+  emissive: THREE.CanvasTexture;
+} {
+  const w = 512;
+  const h = 1024;
+  const rand = createSeededRng(619847);
+
+  const ac = document.createElement('canvas');
+  ac.width = w;
+  ac.height = h;
+  const aCtx = ac.getContext('2d');
+
+  const bc = document.createElement('canvas');
+  bc.width = w;
+  bc.height = h;
+  const bCtx = bc.getContext('2d');
+
+  const ec = document.createElement('canvas');
+  ec.width = w;
+  ec.height = h;
+  const eCtx = ec.getContext('2d');
+
+  if (aCtx && bCtx && eCtx) {
+    // 1. Warm weathered honey-ochre & rose-sandstone stone slab base (harmonizes with Giza pyramids + Cotswold masonry!)
+    const stoneGrad = aCtx.createLinearGradient(0, 0, w, h);
+    stoneGrad.addColorStop(0.0, '#d8c39f');
+    stoneGrad.addColorStop(0.35, '#ccb289');
+    stoneGrad.addColorStop(0.70, '#c0a175');
+    stoneGrad.addColorStop(1.0, '#ae8d60');
+    aCtx.fillStyle = stoneGrad;
+    aCtx.fillRect(0, 0, w, h);
+
+    bCtx.fillStyle = '#929292';
+    bCtx.fillRect(0, 0, w, h);
+
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, w, h);
+
+    // Fine natural sandstone sedimentary strata & mineral speckle
+    for (let i = 0; i < 650; i++) {
+      const sy = rand() * h;
+      const sx = rand() * w;
+      const sw = 18 + rand() * 88;
+      const sh = 1.5 + rand() * 3.5;
+      const light = rand() > 0.48;
+      aCtx.fillStyle = light
+        ? `rgba(244, 230, 198, ${(0.04 + rand() * 0.08).toFixed(3)})`
+        : `rgba(104, 74, 40, ${(0.05 + rand() * 0.09).toFixed(3)})`;
+      aCtx.fillRect(sx, sy, sw, sh);
+
+      bCtx.fillStyle = light ? 'rgba(185,185,185,0.14)' : 'rgba(95,95,95,0.16)';
+      bCtx.fillRect(sx, sy, sw, sh);
+    }
+
+    // Subtle weathered horizontal monolithic ashlar course joints
+    for (let c = 1; c < 8; c++) {
+      const jy = Math.round((c / 8) * h);
+      aCtx.strokeStyle = 'rgba(84, 58, 28, 0.24)';
+      aCtx.lineWidth = 2;
+      aCtx.beginPath();
+      aCtx.moveTo(0, jy);
+      aCtx.lineTo(w, jy);
+      aCtx.stroke();
+    }
+
+    // 2. Deeply Recessed Outer Beveled Architectural Border & Vertical Stele Cartouche Channel
+    const padX = 56;
+    const padY = 44;
+    const innerW = w - padX * 2;
+    const innerH = h - padY * 2;
+
+    // Slight recessed darker warm sandstone interior well
+    aCtx.fillStyle = 'rgba(92, 64, 34, 0.17)';
+    aCtx.fillRect(padX, padY, innerW, innerH);
+    bCtx.fillStyle = '#747474';
+    bCtx.fillRect(padX, padY, innerW, innerH);
+
+    // Chiseled outer frame bevel shadow + sunlit highlight + inlaid gold-leaf border fillet
+    aCtx.strokeStyle = '#5a3d1c';
+    aCtx.lineWidth = 8;
+    aCtx.strokeRect(padX, padY, innerW, innerH);
+    bCtx.strokeStyle = '#2a2a2a';
+    bCtx.lineWidth = 8;
+    bCtx.strokeRect(padX, padY, innerW, innerH);
+
+    aCtx.strokeStyle = '#e8c474';
+    aCtx.lineWidth = 3;
+    aCtx.strokeRect(padX + 12, padY + 12, innerW - 24, innerH - 24);
+    eCtx.strokeStyle = 'rgba(218, 160, 56, 0.24)';
+    eCtx.lineWidth = 2.5;
+    eCtx.strokeRect(padX + 12, padY + 12, innerW - 24, innerH - 24);
+
+    // 3. Eight Chronological Big History Threshold Carved Relief Registers (Top = Present, Bottom = Big Bang)
+    const cx = w * 0.5;
+    const regCount = 8;
+    const regTop = padY + 26;
+    const regH = (innerH - 52) / regCount;
+
+    const strokeChiseled = (
+      drawPath: (ctx: CanvasRenderingContext2D) => void,
+      lineW: number,
+      goldInlay = true
+    ) => {
+      // Deep carved shadow groove
+      aCtx.save();
+      aCtx.strokeStyle = '#4e3316';
+      aCtx.lineWidth = lineW + 3.5;
+      aCtx.lineCap = 'round';
+      aCtx.lineJoin = 'round';
+      drawPath(aCtx);
+      aCtx.stroke();
+      aCtx.restore();
+
+      // Bump recess
+      bCtx.save();
+      bCtx.strokeStyle = '#262626';
+      bCtx.lineWidth = lineW + 3;
+      bCtx.lineCap = 'round';
+      bCtx.lineJoin = 'round';
+      drawPath(bCtx);
+      bCtx.stroke();
+      bCtx.restore();
+
+      if (goldInlay) {
+        // Warm chased antique-gold leaf inlay catching the sunset light
+        aCtx.save();
+        aCtx.strokeStyle = '#eac672';
+        aCtx.lineWidth = lineW;
+        aCtx.lineCap = 'round';
+        aCtx.lineJoin = 'round';
+        drawPath(aCtx);
+        aCtx.stroke();
+        aCtx.restore();
+
+        eCtx.save();
+        eCtx.strokeStyle = 'rgba(242, 184, 72, 0.34)';
+        eCtx.lineWidth = lineW * 0.85;
+        eCtx.lineCap = 'round';
+        drawPath(eCtx);
+        eCtx.stroke();
+        eCtx.restore();
+      }
+    };
+
+    for (let r = 0; r < regCount; r++) {
+      const y0 = regTop + r * regH;
+      const cy = y0 + regH * 0.5;
+
+      // Divider rule between threshold registers + flanking cuneiform hash marks
+      if (r > 0) {
+        strokeChiseled((ctx) => {
+          ctx.beginPath();
+          ctx.moveTo(padX + 24, y0);
+          ctx.lineTo(w - padX - 24, y0);
+        }, 2.0, true);
+      }
+
+      // Flanking incised Sumerian wedge/cuneiform side columns (`left` & `right` of central emblem)
+      for (const sgn of [-1, 1] as const) {
+        const bx = cx + sgn * 124;
+        for (let k = -1; k <= 1; k++) {
+          const wy = cy + k * 24;
+          strokeChiseled((ctx) => {
+            ctx.beginPath();
+            ctx.moveTo(bx - 16, wy);
+            ctx.lineTo(bx + 16, wy);
+            ctx.moveTo(bx + (k === 0 ? -6 : 6), wy - 7);
+            ctx.lineTo(bx + (k === 0 ? -6 : 6), wy + 7);
+          }, 1.8, false);
+        }
+      }
+
+      // Recessed cartouche medallion ring framing each Deep-Time Threshold emblem
+      strokeChiseled((ctx) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 36, 0, Math.PI * 2);
+      }, 2.6, true);
+
+      // Unique chiseled symbol per Threshold (`r = 0` top modern cosmos down to `r = 7` bottom Big Bang)
+      if (r === 0) {
+        // Threshold 8: Modern Compass Rose / Cosmic Horizon
+        strokeChiseled((ctx) => {
+          ctx.beginPath();
+          for (let a = 0; a < 8; a++) {
+            const rad = (a / 8) * Math.PI * 2;
+            const len = a % 2 === 0 ? 28 : 16;
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(cx + Math.cos(rad) * len, cy + Math.sin(rad) * len);
+          }
+        }, 2.4, true);
+      } else if (r === 1) {
+        // Threshold 7: Agriculture & Stepped Temple Ziggurat
+        strokeChiseled((ctx) => {
+          ctx.beginPath();
+          ctx.moveTo(cx - 26, cy + 20);
+          ctx.lineTo(cx + 26, cy + 20);
+          ctx.moveTo(cx - 20, cy + 8);
+          ctx.lineTo(cx + 20, cy + 8);
+          ctx.moveTo(cx - 12, cy - 4);
+          ctx.lineTo(cx + 12, cy - 4);
+          ctx.moveTo(cx, cy - 22);
+          ctx.lineTo(cx - 12, cy - 4);
+          ctx.moveTo(cx, cy - 22);
+          ctx.lineTo(cx + 12, cy - 4);
+        }, 2.4, true);
+      } else if (r === 2) {
+        // Threshold 6: Collective Learning / Twin Tablets & Flame
+        strokeChiseled((ctx) => {
+          ctx.beginPath();
+          ctx.moveTo(cx - 18, cy + 16);
+          ctx.lineTo(cx - 18, cy - 12);
+          ctx.lineTo(cx, cy - 18);
+          ctx.lineTo(cx + 18, cy - 12);
+          ctx.lineTo(cx + 18, cy + 16);
+          ctx.lineTo(cx, cy + 10);
+          ctx.closePath();
+          ctx.moveTo(cx, cy - 18);
+          ctx.lineTo(cx, cy + 10);
+        }, 2.2, true);
+      } else if (r === 3) {
+        // Threshold 5: Life on Earth / Tree of Life & Helix
+        strokeChiseled((ctx) => {
+          ctx.beginPath();
+          ctx.moveTo(cx, cy + 24);
+          ctx.lineTo(cx, cy - 22);
+          ctx.moveTo(cx, cy + 4);
+          ctx.quadraticCurveTo(cx - 20, cy - 4, cx - 18, cy - 16);
+          ctx.moveTo(cx, cy + 4);
+          ctx.quadraticCurveTo(cx + 20, cy - 4, cx + 18, cy - 16);
+          ctx.moveTo(cx, cy - 6);
+          ctx.quadraticCurveTo(cx - 14, cy - 16, cx - 8, cy - 24);
+          ctx.moveTo(cx, cy - 6);
+          ctx.quadraticCurveTo(cx + 14, cy - 16, cx + 8, cy - 24);
+        }, 2.3, true);
+      } else if (r === 4) {
+        // Threshold 4: Earth & Solar System Concentric Orbits
+        strokeChiseled((ctx) => {
+          ctx.beginPath();
+          ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+          ctx.moveTo(cx + 22, cy);
+          ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+        }, 2.2, true);
+      } else if (r === 5) {
+        // Threshold 3: New Chemical Elements / Atomic Tri-Orbit
+        strokeChiseled((ctx) => {
+          ctx.beginPath();
+          for (let k = 0; k < 3; k++) {
+            const rot = (k / 3) * Math.PI;
+            for (let s = 0; s <= 24; s++) {
+              const t = (s / 24) * Math.PI * 2;
+              const ex = Math.cos(t) * 26;
+              const ey = Math.sin(t) * 10;
+              const px = cx + ex * Math.cos(rot) - ey * Math.sin(rot);
+              const py = cy + ex * Math.sin(rot) + ey * Math.cos(rot);
+              if (s === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+          }
+        }, 1.9, true);
+      } else if (r === 6) {
+        // Threshold 2: Stars Light Up / Spiral Galaxy
+        strokeChiseled((ctx) => {
+          ctx.beginPath();
+          for (const arm of [0, Math.PI]) {
+            for (let s = 0; s <= 20; s++) {
+              const u = s / 20;
+              const ang = arm + u * Math.PI * 2.2;
+              const rad = 3 + u * 24;
+              const px = cx + Math.cos(ang) * rad;
+              const py = cy + Math.sin(ang) * rad;
+              if (s === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+          }
+        }, 2.2, true);
+      } else {
+        // Threshold 1: The Big Bang / 12-Ray Primordial Starburst
+        strokeChiseled((ctx) => {
+          ctx.beginPath();
+          for (let a = 0; a < 12; a++) {
+            const rad = (a / 12) * Math.PI * 2;
+            const len = a % 2 === 0 ? 28 : 18;
+            ctx.moveTo(cx + Math.cos(rad) * 5, cy + Math.sin(rad) * 5);
+            ctx.lineTo(cx + Math.cos(rad) * len, cy + Math.sin(rad) * len);
+          }
+        }, 2.4, true);
+      }
+    }
+  }
+
+  const albedo = new THREE.CanvasTexture(ac);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.wrapS = THREE.ClampToEdgeWrapping;
+  albedo.wrapT = THREE.ClampToEdgeWrapping;
+  albedo.anisotropy = maxAnisotropy;
+
+  const bump = new THREE.CanvasTexture(bc);
+  bump.wrapS = THREE.ClampToEdgeWrapping;
+  bump.wrapT = THREE.ClampToEdgeWrapping;
+  bump.anisotropy = maxAnisotropy;
+
+  const emissive = new THREE.CanvasTexture(ec);
+  emissive.colorSpace = THREE.SRGBColorSpace;
+  emissive.wrapS = THREE.ClampToEdgeWrapping;
+  emissive.wrapT = THREE.ClampToEdgeWrapping;
+  emissive.anisotropy = maxAnisotropy;
+
+  return { albedo, bump, emissive };
+}
+
+/**
+ * Generates a luminous `512×256` hammered solar-amber & chased antique-gold solar core texture
+ * (warm glowing granulation, concentric golden celestial meridians, and solar flares) for the
+ * Big History Shamash Sunburst Orrery core — replacing the plain yellow plastic sphere & octahedron!
+ */
+function createBigHistorySolarCoreTextureSet(maxAnisotropy: number): {
+  albedo: THREE.CanvasTexture;
+  emissive: THREE.CanvasTexture;
+} {
+  const w = 512;
+  const h = 256;
+  const rand = createSeededRng(842159);
+
+  const ac = document.createElement('canvas');
+  ac.width = w;
+  ac.height = h;
+  const aCtx = ac.getContext('2d');
+
+  const ec = document.createElement('canvas');
+  ec.width = w;
+  ec.height = h;
+  const eCtx = ec.getContext('2d');
+
+  if (aCtx && eCtx) {
+    const grad = aCtx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0.0, '#b45309');
+    grad.addColorStop(0.25, '#ea8c14');
+    grad.addColorStop(0.50, '#fbbf24');
+    grad.addColorStop(0.75, '#ea8c14');
+    grad.addColorStop(1.0, '#b45309');
+    aCtx.fillStyle = grad;
+    aCtx.fillRect(0, 0, w, h);
+
+    const eGrad = eCtx.createLinearGradient(0, 0, 0, h);
+    eGrad.addColorStop(0.0, '#78350f');
+    eGrad.addColorStop(0.50, '#f59e0b');
+    eGrad.addColorStop(1.0, '#78350f');
+    eCtx.fillStyle = eGrad;
+    eCtx.fillRect(0, 0, w, h);
+
+    // Rich solar plasma convection mottling & glowing amber filigree
+    for (let i = 0; i < 140; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const r = 10 + rand() * 34;
+      const bright = rand() > 0.35;
+      const gA = aCtx.createRadialGradient(x, y, 0, x, y, r);
+      gA.addColorStop(0.0, bright ? 'rgba(255, 246, 200, 0.55)' : 'rgba(146, 64, 14, 0.42)');
+      gA.addColorStop(1.0, 'rgba(245, 158, 11, 0)');
+      aCtx.fillStyle = gA;
+      aCtx.beginPath();
+      aCtx.arc(x, y, r, 0, Math.PI * 2);
+      aCtx.fill();
+
+      const gE = eCtx.createRadialGradient(x, y, 0, x, y, r);
+      gE.addColorStop(0.0, bright ? 'rgba(255, 232, 148, 0.68)' : 'rgba(90, 32, 4, 0.32)');
+      gE.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+      eCtx.fillStyle = gE;
+      eCtx.beginPath();
+      eCtx.arc(x, y, r, 0, Math.PI * 2);
+      eCtx.fill();
+    }
+
+    // Subtle chased golden equator & meridian filigree rings etched across the solar orb
+    aCtx.strokeStyle = 'rgba(255, 242, 194, 0.62)';
+    aCtx.lineWidth = 2.2;
+    aCtx.beginPath();
+    aCtx.moveTo(0, h * 0.5);
+    aCtx.lineTo(w, h * 0.5);
+    for (let m = 0; m < 8; m++) {
+      const mx = (m / 8) * w;
+      aCtx.moveTo(mx, 0);
+      aCtx.lineTo(mx, h);
+    }
+    aCtx.stroke();
+  }
+
+  const albedo = new THREE.CanvasTexture(ac);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.wrapS = THREE.RepeatWrapping;
+  albedo.wrapT = THREE.ClampToEdgeWrapping;
+  albedo.anisotropy = maxAnisotropy;
+
+  const emissive = new THREE.CanvasTexture(ec);
+  emissive.colorSpace = THREE.SRGBColorSpace;
+  emissive.wrapS = THREE.RepeatWrapping;
+  emissive.wrapT = THREE.ClampToEdgeWrapping;
+  emissive.anisotropy = maxAnisotropy;
+
+  return { albedo, emissive };
+}
+
 interface CrystalMineralColorProfile {
   rootHex: number;
   midHex: number;
@@ -5684,198 +6095,707 @@ function buildSubjectMonumentBuilder(ctx: {
     }
 
     case 'bighistory': {
-      // COSMIC THRESHOLD ZIGGURAT OBELISK, STEPPED STONE PROCESSIONAL STAIRS, GROUNDED CORNER BRAZIERS & CELESTIAL ORRERY
-      const tierGeos = [
-        { geo: trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(4.9, 0.68, 4.9))), y: 0.34 },
-        { geo: trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(3.8, 0.66, 3.8))), y: 1.01 },
-        { geo: trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(2.75, 0.64, 2.75))), y: 1.66 },
-      ];
+      // MUSEUM-GRADE DEEP-TIME THRESHOLD ZIGGURAT, ENGRAVED SANDSTONE OBELISK,
+      // HAMMERED-BRONZE TRIPOD FIRE BRAZIERS & BABYLONIAN SHAMASH SUNBURST SUNDIAL CROWN
+      const obeliskTex = createBigHistoryObeliskTextureSet(maxAnisotropy);
+      trackTex(obeliskTex.albedo);
+      trackTex(obeliskTex.bump);
+      trackTex(obeliskTex.emissive);
 
-      // 9 Descending Carved Cotswold-Limestone Processional Steps + Brass Step Nosings & Flanking Balustrade Cheeks
-      const stairStoneParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
-      const stairBrassParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const solarTex = createBigHistorySolarCoreTextureSet(maxAnisotropy);
+      trackTex(solarTex.albedo);
+      trackTex(solarTex.emissive);
+
+      const sundialScaleTex = createPhysicsBrassScaleTextureSet(maxAnisotropy);
+      trackTex(sundialScaleTex.albedo);
+      trackTex(sundialScaleTex.bump);
+
+      const obeliskStoneMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: obeliskTex.albedo,
+          bumpMap: isSoftwareGl ? null : obeliskTex.bump,
+          bumpScale: 0.042,
+          emissiveMap: obeliskTex.emissive,
+          emissive: new THREE.Color(0xffe09a),
+          emissiveIntensity: 0.65,
+          roughness: 0.62,
+          metalness: 0.08,
+        })
+      );
+      const antiqueBronzeMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x5c462c,
+          roughness: 0.36,
+          metalness: 0.84,
+          emissive: new THREE.Color(0x281b0b),
+          emissiveIntensity: 0.24,
+        })
+      );
+      const electrumGoldMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xe9c46e,
+          roughness: 0.24,
+          metalness: 0.88,
+          emissive: new THREE.Color(0x7c5010),
+          emissiveIntensity: 0.30,
+        })
+      );
+      const engravedSundialMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: sundialScaleTex.albedo,
+          bumpMap: isSoftwareGl ? null : sundialScaleTex.bump,
+          bumpScale: 0.022,
+          roughness: 0.28,
+          metalness: 0.84,
+          emissive: new THREE.Color(0x6e4a12),
+          emissiveIntensity: 0.26,
+          side: THREE.DoubleSide,
+        })
+      );
+      const solarCoreMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: solarTex.albedo,
+          emissiveMap: solarTex.emissive,
+          emissive: new THREE.Color(0xfff0c4),
+          emissiveIntensity: 0.88,
+          roughness: 0.20,
+          metalness: 0.25,
+        })
+      );
+      const emberBedMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x7c2d12,
+          roughness: 0.68,
+          metalness: 0.06,
+          emissive: new THREE.Color(0xf97316),
+          emissiveIntensity: 1.25,
+        })
+      );
+      const outerFlameMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xff8c1a,
+          roughness: 0.12,
+          metalness: 0.0,
+          emissive: new THREE.Color(0xff6a00),
+          emissiveIntensity: 1.55,
+          transparent: true,
+          opacity: 0.78,
+          depthWrite: false,
+        })
+      );
+      const innerFlameMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfffbe6,
+          roughness: 0.08,
+          metalness: 0.0,
+          emissive: new THREE.Color(0xfef08a),
+          emissiveIntensity: 1.85,
+        })
+      );
+      const oceanEarthMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          roughness: 0.20,
+          metalness: 0.28,
+          emissive: new THREE.Color(0x1e40af),
+          emissiveIntensity: 0.52,
+        })
+      );
+      const moltenEpochMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfb923c,
+          roughness: 0.34,
+          metalness: 0.22,
+          emissive: new THREE.Color(0xc2410c),
+          emissiveIntensity: 0.72,
+        })
+      );
+      const silverEpochMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xe2e8f0,
+          roughness: 0.24,
+          metalness: 0.45,
+          emissive: new THREE.Color(0x64748b),
+          emissiveIntensity: 0.35,
+        })
+      );
+
+      // 1. Authentic Buttressed Sumerian Stepped Ziggurat (`y = 0 .. 2.02m`, footprint ≤ 4.90m matching collision math!)
+      const zigAshlarParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const zigTrimParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const zigGoldParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+
+      const tierSpecs = [
+        { w: 4.82, h: 0.62, y0: 0.0, pilasters: 5 },
+        { w: 3.74, h: 0.60, y0: 0.70, pilasters: 4 },
+        { w: 2.68, h: 0.58, y0: 1.37, pilasters: 3 },
+      ] as const;
+
+      for (const ts of tierSpecs) {
+        const yMid = ts.y0 + ts.h * 0.5;
+        // Main ashlar limestone tier core
+        zigAshlarParts.push({
+          geo: applyMetricBoxUvs(new THREE.BoxGeometry(ts.w, ts.h, ts.w)),
+          matrix: new THREE.Matrix4().makeTranslation(0, yMid, 0),
+        });
+        // Overhanging beveled Cotswold-limestone coping ledge crowning each tier
+        zigTrimParts.push({
+          geo: applyMetricBoxUvs(new THREE.BoxGeometry(ts.w + 0.10, 0.08, ts.w + 0.10)),
+          matrix: new THREE.Matrix4().makeTranslation(0, ts.y0 + ts.h + 0.04, 0),
+        });
+        // Slim inlaid antique-gold architectural frieze band tucked right under the coping overhang
+        zigGoldParts.push({
+          geo: new THREE.BoxGeometry(ts.w + 0.06, 0.032, ts.w + 0.06),
+          matrix: new THREE.Matrix4().makeTranslation(0, ts.y0 + ts.h - 0.015, 0),
+        });
+
+        // Rhythmic Mesopotamian vertical wall pilasters along all 4 sides of each tier (clear of front stair!)
+        const half = ts.w * 0.5;
+        for (let p = 0; p < ts.pilasters; p++) {
+          const offset = ((p / (ts.pilasters - 1)) - 0.5) * (ts.w - 0.56);
+          // Left (-X) & Right (+X) sides
+          for (const xSign of [-1, 1] as const) {
+            zigTrimParts.push({
+              geo: applyMetricBoxUvs(new THREE.BoxGeometry(0.08, ts.h - 0.04, 0.22)),
+              matrix: new THREE.Matrix4().makeTranslation(xSign * (half + 0.03), yMid, offset),
+            });
+          }
+          // Rear (-Z) side
+          zigTrimParts.push({
+            geo: applyMetricBoxUvs(new THREE.BoxGeometry(0.22, ts.h - 0.04, 0.08)),
+            matrix: new THREE.Matrix4().makeTranslation(offset, yMid, -(half + 0.03)),
+          });
+          // Front (+Z) side outside the central processional stairway (`|offset| > 0.78m`)
+          if (Math.abs(offset) > 0.78) {
+            zigTrimParts.push({
+              geo: applyMetricBoxUvs(new THREE.BoxGeometry(0.22, ts.h - 0.04, 0.08)),
+              matrix: new THREE.Matrix4().makeTranslation(offset, yMid, half + 0.03),
+            });
+          }
+        }
+      }
+
+      // 9 Solid Carved Cotswold-Limestone Processional Steps + Solid Stepped Stone Parapet Cheek Walls
       const stepCount = 9;
       for (let k = 0; k < stepCount; k++) {
-        const topY = ((stepCount - k) / stepCount) * 1.98;
-        const zFront = 1.38 + (k + 1) * 0.145;
-        stairStoneParts.push({
-          geo: applyMetricBoxUvs(new THREE.BoxGeometry(1.14, topY, 0.19)),
-          matrix: new THREE.Matrix4().makeTranslation(0, topY * 0.5, zFront - 0.095),
+        const topY = ((stepCount - k) / stepCount) * 2.00;
+        const zFront = 1.36 + (k + 1) * 0.142;
+        zigTrimParts.push({
+          geo: applyMetricBoxUvs(new THREE.BoxGeometry(1.12, topY, 0.18)),
+          matrix: new THREE.Matrix4().makeTranslation(0, topY * 0.5, zFront - 0.09),
         });
-        stairBrassParts.push({
-          geo: new THREE.BoxGeometry(1.16, 0.032, 0.044),
-          matrix: new THREE.Matrix4().makeTranslation(0, topY - 0.014, zFront - 0.012),
+        zigGoldParts.push({
+          geo: new THREE.BoxGeometry(1.13, 0.028, 0.038),
+          matrix: new THREE.Matrix4().makeTranslation(0, topY - 0.012, zFront - 0.012),
         });
       }
-      // Twin stepped brass cheek stringers flanking the processional stairs (`x = ±0.61m`)
+      // Solid 3-tier stepped Cotswold-limestone stair parapet walls & entrance newel piers (ZERO bare floating poles!)
+      const parapetSteps = [
+        { z0: 1.34, z1: 1.80, h: 2.10 },
+        { z0: 1.80, z1: 2.24, h: 1.44 },
+        { z0: 2.24, z1: 2.66, h: 0.78 },
+      ] as const;
       for (const xSign of [-1, 1] as const) {
-        const sx = xSign * 0.61;
+        const px = xSign * 0.67;
+        for (const ps of parapetSteps) {
+          const d = ps.z1 - ps.z0;
+          const zMid = (ps.z0 + ps.z1) * 0.5;
+          zigAshlarParts.push({
+            geo: applyMetricBoxUvs(new THREE.BoxGeometry(0.20, ps.h, d)),
+            matrix: new THREE.Matrix4().makeTranslation(px, ps.h * 0.5, zMid),
+          });
+          zigTrimParts.push({
+            geo: applyMetricBoxUvs(new THREE.BoxGeometry(0.26, 0.075, d + 0.05)),
+            matrix: new THREE.Matrix4().makeTranslation(px, ps.h + 0.038, zMid),
+          });
+          zigGoldParts.push({
+            geo: new THREE.BoxGeometry(0.18, 0.026, d + 0.02),
+            matrix: new THREE.Matrix4().makeTranslation(px, ps.h + 0.088, zMid),
+          });
+        }
+        // Entrance newel finial pyramidion cap at the foot of each stone stair cheek (`z = 2.58m`)
+        const newelCap = new THREE.ConeGeometry(0.12, 0.16, 4);
+        newelCap.rotateY(Math.PI * 0.25);
+        zigGoldParts.push({
+          geo: newelCap,
+          matrix: new THREE.Matrix4().makeTranslation(px, 0.94, 2.56),
+        });
+      }
+
+      // Carved Cotswold-Limestone Obelisk Die Plinth (`y = 2.02 .. 2.28m`) + Cavetto Cornice (`y = 5.28 .. 5.66m`)
+      zigTrimParts.push({
+        geo: applyMetricBoxUvs(new THREE.BoxGeometry(1.54, 0.26, 1.54)),
+        matrix: new THREE.Matrix4().makeTranslation(0, 2.15, 0),
+      });
+      zigGoldParts.push({
+        geo: new THREE.BoxGeometry(1.36, 0.065, 1.36),
+        matrix: new THREE.Matrix4().makeTranslation(0, 2.30, 0),
+      });
+
+      // Authentic Concave Flared Egyptian Cavetto Cornice (`LatheGeometry`, 4 sides rotated 45°)
+      const rawCavettoGeo = new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.58, 0.0),
+          new THREE.Vector2(0.61, 0.08),
+          new THREE.Vector2(0.66, 0.18),
+          new THREE.Vector2(0.75, 0.27),
+          new THREE.Vector2(0.80, 0.32),
+          new THREE.Vector2(0.0, 0.32),
+        ],
+        4
+      );
+      const cavettoStoneGeo = applyCardinalBoxStoneUvs(rawCavettoGeo);
+      zigTrimParts.push({
+        geo: cavettoStoneGeo,
+        matrix: new THREE.Matrix4()
+          .makeTranslation(0, 5.30, 0)
+          .multiply(new THREE.Matrix4().makeRotationY(Math.PI * 0.25)),
+      });
+      // Lower gilded Egyptian torus-roll collar + upper pyramidion seat frieze (`y = 5.26m` & `5.66m`)
+      zigGoldParts.push({
+        geo: new THREE.BoxGeometry(0.92, 0.085, 0.92),
+        matrix: new THREE.Matrix4().makeTranslation(0, 5.27, 0),
+      });
+      zigGoldParts.push({
+        geo: new THREE.BoxGeometry(1.12, 0.065, 1.12),
+        matrix: new THREE.Matrix4().makeTranslation(0, 5.64, 0),
+      });
+      zigGoldParts.push({
+        geo: new THREE.BoxGeometry(0.88, 0.075, 0.88),
+        matrix: new THREE.Matrix4().makeTranslation(0, 5.70, 0),
+      });
+
+      // 4 Slender Burnished Antique-Gold Corner Arris Mouldings framing the Tapered Obelisk Shaft (`y = 2.30 .. 5.26m`)
+      const shaftBotHalf = 0.61;
+      const shaftTopHalf = 0.42;
+      for (const [sx, sz] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ] as const) {
         pushStrutPart(
-          stairBrassParts,
-          new THREE.Vector3(sx, 2.04, 1.38),
-          new THREE.Vector3(sx, 0.24, 2.70),
-          0.055,
-          0.055,
+          zigGoldParts,
+          new THREE.Vector3(sx * shaftBotHalf, 2.30, sz * shaftBotHalf),
+          new THREE.Vector3(sx * shaftTopHalf, 5.26, sz * shaftTopHalf),
+          0.025,
+          0.030,
           6
         );
-        stairBrassParts.push({
-          geo: new THREE.BoxGeometry(0.11, 0.34, 0.18),
-          matrix: new THREE.Matrix4().makeTranslation(sx, 0.17, 2.68),
+      }
+
+      // Chiseled Electrum-Gold Pyramidion (`y = 5.73 .. 6.57m`) with 4 Raised Corner Ribs & Embossed Solar Medallions
+      const pyraGeo = new THREE.ConeGeometry(0.61, 0.84, 4);
+      pyraGeo.rotateY(Math.PI * 0.25);
+      zigGoldParts.push({
+        geo: pyraGeo,
+        matrix: new THREE.Matrix4().makeTranslation(0, 6.15, 0),
+      });
+      for (const [sx, sz] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ] as const) {
+        pushStrutPart(
+          zigGoldParts,
+          new THREE.Vector3(sx * 0.43, 5.73, sz * 0.43),
+          new THREE.Vector3(0, 6.57, 0),
+          0.018,
+          0.028,
+          6
+        );
+      }
+      // 4 Embossed Golden Solar-Disc Medallions mounted flush onto the 4 triangular pyramidion faces
+      const pyraSlopeAngle = Math.atan2(0.43, 0.84);
+      for (let f = 0; f < 4; f++) {
+        const fa = f * Math.PI * 0.5;
+        const disc = new THREE.CylinderGeometry(0.115, 0.125, 0.035, 14);
+        disc.rotateX(Math.PI * 0.5 - pyraSlopeAngle);
+        const m = new THREE.Matrix4()
+          .makeRotationY(fa)
+          .multiply(new THREE.Matrix4().makeTranslation(0, 6.08, 0.25));
+        zigGoldParts.push({ geo: disc, matrix: m });
+      }
+      // Turned Lotus Calyx Pedestal seated atop the pyramidion apex (`y = 6.50 .. 6.84m`)
+      zigGoldParts.push({
+        geo: new THREE.LatheGeometry(
+          [
+            new THREE.Vector2(0.0, 6.50),
+            new THREE.Vector2(0.16, 6.50),
+            new THREE.Vector2(0.10, 6.60),
+            new THREE.Vector2(0.19, 6.74),
+            new THREE.Vector2(0.14, 6.84),
+            new THREE.Vector2(0.0, 6.84),
+          ],
+          14
+        ),
+        matrix: new THREE.Matrix4(),
+      });
+
+      // 4 Stepped Octagonal Limestone Brazier Pedestals seated squarely on Tier 2 corners (`y = 1.37 .. 1.51m`)
+      const brazierCorners: ReadonlyArray<[number, number]> = [
+        [-1.58, -1.58],
+        [1.58, -1.58],
+        [-1.58, 1.58],
+        [1.58, 1.58],
+      ];
+      for (const [cx, cz] of brazierCorners) {
+        zigTrimParts.push({
+          geo: applyMetricCylinderUvs(new THREE.CylinderGeometry(0.25, 0.30, 0.14, 8)),
+          matrix: new THREE.Matrix4()
+            .makeTranslation(cx, 1.44, cz)
+            .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 8)),
         });
       }
-      const stairStoneGeo = trackGeo(mergeSimpleStaticGeometries(stairStoneParts));
-      const stairBrassGeo = trackGeo(mergeSimpleStaticGeometries(stairBrassParts));
 
-      // Grounded Sculpted Brass Chalice Brazier Bowls + Luminous Flame Orbs seated squarely on Tier 2 (`y = 1.34m`)
-      const brazierBowlGeo = trackGeo(
-        new THREE.LatheGeometry(
+      const zigguratAshlarGeo = trackGeo(mergeSimpleStaticGeometries(zigAshlarParts));
+      const zigguratTrimGeo = trackGeo(mergeSimpleStaticGeometries(zigTrimParts));
+      const zigguratGoldGeo = trackGeo(mergeSimpleStaticGeometries(zigGoldParts));
+
+      // 2. Explicit 4-Face Tapered Carved Sandstone Obelisk Shaft (`y = 2.28 .. 5.26m`) with Exact 1-to-1 `[0..1]` Face UVs!
+      const buildTaperedObeliskGeo = (
+        yBot: number,
+        yTop: number,
+        hBot: number,
+        hTop: number
+      ): THREE.BufferGeometry => {
+        const positions: number[] = [];
+        const normals: number[] = [];
+        const uvs: number[] = [];
+        const faces: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3]> = [
+          // +Z front
           [
-            new THREE.Vector2(0.0, 0.0),
-            new THREE.Vector2(0.25, 0.0),
-            new THREE.Vector2(0.22, 0.08),
-            new THREE.Vector2(0.11, 0.16),
-            new THREE.Vector2(0.14, 0.23),
-            new THREE.Vector2(0.26, 0.34),
-            new THREE.Vector2(0.21, 0.36),
-            new THREE.Vector2(0.0, 0.24),
+            new THREE.Vector3(-hBot, yBot, hBot),
+            new THREE.Vector3(hBot, yBot, hBot),
+            new THREE.Vector3(hTop, yTop, hTop),
+            new THREE.Vector3(-hTop, yTop, hTop),
           ],
-          12
-        )
-      );
-      const brazierFlameGeo = trackGeo(new THREE.SphereGeometry(0.155, 12, 10));
-      brazierFlameGeo.scale(1, 1.35, 1);
+          // +X right
+          [
+            new THREE.Vector3(hBot, yBot, hBot),
+            new THREE.Vector3(hBot, yBot, -hBot),
+            new THREE.Vector3(hTop, yTop, -hTop),
+            new THREE.Vector3(hTop, yTop, hTop),
+          ],
+          // -Z back
+          [
+            new THREE.Vector3(hBot, yBot, -hBot),
+            new THREE.Vector3(-hBot, yBot, -hBot),
+            new THREE.Vector3(-hTop, yTop, -hTop),
+            new THREE.Vector3(hTop, yTop, -hTop),
+          ],
+          // -X left
+          [
+            new THREE.Vector3(-hBot, yBot, -hBot),
+            new THREE.Vector3(-hBot, yBot, hBot),
+            new THREE.Vector3(-hTop, yTop, hTop),
+            new THREE.Vector3(-hTop, yTop, -hTop),
+          ],
+        ];
+        for (const [bl, br, tr, tl] of faces) {
+          const e1 = new THREE.Vector3().subVectors(br, bl);
+          const e2 = new THREE.Vector3().subVectors(tl, bl);
+          const n = new THREE.Vector3().crossVectors(e1, e2).normalize();
+          for (const [v, uv] of [
+            [bl, [0, 0]],
+            [br, [1, 0]],
+            [tr, [1, 1]],
+            [bl, [0, 0]],
+            [tr, [1, 1]],
+            [tl, [0, 1]],
+          ] as const) {
+            positions.push(v.x, v.y, v.z);
+            normals.push(n.x, n.y, n.z);
+            uvs.push(uv[0], uv[1]);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.computeBoundingSphere();
+        return geo;
+      };
+      const obeliskShaftGeo = trackGeo(buildTaperedObeliskGeo(2.28, 5.26, shaftBotHalf, shaftTopHalf));
 
-      // Tapered 4-sided inscribed obelisk shaft (`y = 1.98 .. 5.20m`, top radius `0.58` -> `0.82m` square side)
-      const obeliskShaftGeo = trackGeo(new THREE.CylinderGeometry(0.58, 0.9, 3.22, 4));
-      // Classical molded Egyptian cavetto cornice & gilded astragal collar (`y = 5.20 .. 5.60m`)
-      const astragalCollarGeo = trackGeo(new THREE.BoxGeometry(0.92, 0.12, 0.92));
-      const cavettoCorniceGeo = trackGeo(
-        applyMetricCylinderUvs(new THREE.CylinderGeometry(0.75, 0.62, 0.2, 4))
-      );
-      const pyramidionSeatGeo = trackGeo(new THREE.BoxGeometry(0.82, 0.08, 0.82));
-      // Flush-mated burnished-gold pyramidion (`radius 0.58 -> 0.82m` square base, `y = 5.60 .. 6.38m` — zero overhang!)
-      const pyramidionGeo = trackGeo(new THREE.ConeGeometry(0.58, 0.78, 4));
+      // 3. Hammered Antique-Bronze Tripod Temple Fire Braziers + Sculpted Multi-Tongued Flames (ZERO yellow Easter eggs!)
+      const brazierBronzeParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const brazierGoldParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const brazierEmberParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const brazierOuterFlameParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+      const brazierInnerFlameParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
 
-      // Gilded brass pedestal finial post & upward-cupping meridian cradle + polar axis spindle anchoring supernova core!
-      const apexFinialPostGeo = trackGeo(new THREE.CylinderGeometry(0.095, 0.145, 0.34, 8));
-      const bhCradleParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
-      const bhArc = new THREE.TorusGeometry(0.88, 0.055, 10, 28, Math.PI);
-      bhArc.rotateZ(Math.PI);
-      bhCradleParts.push({ geo: bhArc, matrix: new THREE.Matrix4() });
-      // Central polar axis spindle piercing from cradle base (`y = -0.88`) through supernova core up to top finial (`y = +1.06`)
-      bhCradleParts.push({
-        geo: new THREE.CylinderGeometry(0.032, 0.042, 1.94, 8),
-        matrix: new THREE.Matrix4().makeTranslation(0, 0.08, 0),
+      const baseTeardropFlame = createSculptedTeardropFlameGeometry(isSoftwareGl);
+
+      for (const [cx, cz] of brazierCorners) {
+        const yBase = 1.50;
+        // 3 Curved Cast-Bronze Tripod Legs rising from the stone pedestal up to clasp the temple cauldron
+        for (let leg = 0; leg < 3; leg++) {
+          const la = (leg / 3) * Math.PI * 2 + Math.PI * 0.25;
+          const cosL = Math.cos(la);
+          const sinL = Math.sin(la);
+          const legCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(cx + cosL * 0.20, yBase, cz + sinL * 0.20),
+            new THREE.Vector3(cx + cosL * 0.13, yBase + 0.16, cz + sinL * 0.13),
+            new THREE.Vector3(cx + cosL * 0.24, yBase + 0.34, cz + sinL * 0.24),
+          ]);
+          brazierBronzeParts.push({
+            geo: new THREE.TubeGeometry(legCurve, 10, 0.028, 6, false),
+            matrix: new THREE.Matrix4(),
+          });
+        }
+        // Central bronze tripod collar ring
+        const triRing = new THREE.TorusGeometry(0.135, 0.022, 6, 16);
+        triRing.rotateX(Math.PI * 0.5);
+        brazierBronzeParts.push({
+          geo: triRing,
+          matrix: new THREE.Matrix4().makeTranslation(cx, yBase + 0.16, cz),
+        });
+        // Deep Fluted Hammered-Bronze Temple Fire Cauldron (`y = 1.72 .. 1.96m`)
+        brazierBronzeParts.push({
+          geo: new THREE.LatheGeometry(
+            [
+              new THREE.Vector2(0.0, 0.0),
+              new THREE.Vector2(0.16, 0.03),
+              new THREE.Vector2(0.25, 0.11),
+              new THREE.Vector2(0.29, 0.21),
+              new THREE.Vector2(0.27, 0.24),
+              new THREE.Vector2(0.22, 0.23),
+              new THREE.Vector2(0.0, 0.14),
+            ],
+            14
+          ),
+          matrix: new THREE.Matrix4().makeTranslation(cx, yBase + 0.22, cz),
+        });
+        // Burnished-gold cauldron lip rim & 4 cast relief studs
+        const rimRing = new THREE.TorusGeometry(0.285, 0.022, 8, 22);
+        rimRing.rotateX(Math.PI * 0.5);
+        brazierGoldParts.push({
+          geo: rimRing,
+          matrix: new THREE.Matrix4().makeTranslation(cx, yBase + 0.45, cz),
+        });
+        for (let b = 0; b < 4; b++) {
+          const ba = b * Math.PI * 0.5;
+          brazierGoldParts.push({
+            geo: new THREE.SphereGeometry(0.028, 6, 6),
+            matrix: new THREE.Matrix4().makeTranslation(
+              cx + Math.cos(ba) * 0.275,
+              yBase + 0.36,
+              cz + Math.sin(ba) * 0.275
+            ),
+          });
+        }
+        // Glowing crimson-orange temple charcoal ember bed (`y = 1.92..2.02m`, visibly mounded inside the rim)
+        const emberDome = new THREE.SphereGeometry(0.225, 10, 8);
+        emberDome.scale(1, 0.44, 1);
+        brazierEmberParts.push({
+          geo: emberDome,
+          matrix: new THREE.Matrix4().makeTranslation(cx, yBase + 0.42, cz),
+        });
+
+        // Multi-Tongued Sculpted Living Temple Fire (`createSculptedTeardropFlameGeometry` native r = 0.032m, h = 0.192m)
+        // Central tongue rises ~0.52m above the ember bed (r ≈ 0.144m), surrounded by 4 curling side tongues + incandescent inner core
+        const flameBaseY = yBase + 0.44;
+        brazierOuterFlameParts.push({
+          geo: baseTeardropFlame.clone(),
+          matrix: new THREE.Matrix4()
+            .makeTranslation(cx, flameBaseY, cz)
+            .multiply(new THREE.Matrix4().makeRotationZ(0.055))
+            .multiply(new THREE.Matrix4().makeScale(4.5, 2.7, 4.5)),
+        });
+        for (let fl = 0; fl < 4; fl++) {
+          const fa = (fl / 4) * Math.PI * 2 + 0.45;
+          const sideScaleY = fl % 2 === 0 ? 1.9 : 1.55;
+          const sideScaleXZ = fl % 2 === 0 ? 2.65 : 2.35;
+          const m = new THREE.Matrix4()
+            .makeTranslation(cx + Math.cos(fa) * 0.095, flameBaseY - 0.015, cz + Math.sin(fa) * 0.095)
+            .multiply(new THREE.Matrix4().makeRotationY(-fa))
+            .multiply(new THREE.Matrix4().makeRotationZ(-0.26))
+            .multiply(new THREE.Matrix4().makeScale(sideScaleXZ, sideScaleY, sideScaleXZ));
+          brazierOuterFlameParts.push({ geo: baseTeardropFlame.clone(), matrix: m });
+        }
+        brazierInnerFlameParts.push({
+          geo: baseTeardropFlame.clone(),
+          matrix: new THREE.Matrix4()
+            .makeTranslation(cx, flameBaseY + 0.015, cz)
+            .multiply(new THREE.Matrix4().makeScale(2.55, 1.72, 2.55)),
+        });
+      }
+      baseTeardropFlame.dispose();
+
+      const bhBrazierBronzeGeo = trackGeo(mergeSimpleStaticGeometries(brazierBronzeParts));
+      const bhBrazierGoldGeo = trackGeo(mergeSimpleStaticGeometries(brazierGoldParts));
+      const bhBrazierEmberGeo = trackGeo(mergeSimpleStaticGeometries(brazierEmberParts));
+      const bhBrazierOuterFlameGeo = trackGeo(mergeSimpleStaticGeometries(brazierOuterFlameParts));
+      const bhBrazierInnerFlameGeo = trackGeo(mergeSimpleStaticGeometries(brazierInnerFlameParts));
+
+      // 4. Regal Babylonian Shamash 12-Ray Gold Sunburst & Flat Engraved Brass Sundial Crown (`crownY = 7.66m`)
+      //    Replaces the chunky yellow octahedron-ball & bright neon-cyan plastic hoop!
+      const crownY = 7.66;
+      const crownGoldParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+
+      // Flat beveled antique-brass upward-cupping meridian crescent cradle (`ExtrudeGeometry` half-ring, `r = 0.84..0.92m`)
+      const crescentShape = new THREE.Shape();
+      const cSegs = isSoftwareGl ? 16 : 28;
+      for (let s = 0; s <= cSegs; s++) {
+        const a = Math.PI + (s / cSegs) * Math.PI;
+        const x = Math.cos(a) * 0.92;
+        const y = Math.sin(a) * 0.92;
+        if (s === 0) crescentShape.moveTo(x, y);
+        else crescentShape.lineTo(x, y);
+      }
+      for (let s = cSegs; s >= 0; s--) {
+        const a = Math.PI + (s / cSegs) * Math.PI;
+        crescentShape.lineTo(Math.cos(a) * 0.84, Math.sin(a) * 0.84);
+      }
+      crescentShape.closePath();
+      const crescentGeo = new THREE.ExtrudeGeometry(crescentShape, {
+        depth: 0.044,
+        bevelEnabled: !isSoftwareGl,
+        bevelThickness: 0.010,
+        bevelSize: 0.010,
+        bevelSegments: 1,
       });
-      bhCradleParts.push({
-        geo: new THREE.ConeGeometry(0.068, 0.20, 6),
-        matrix: new THREE.Matrix4().makeTranslation(0, 1.14, 0),
-      });
-      const meridianCradleAndSpindleGeo = trackGeo(mergeSimpleStaticGeometries(bhCradleParts));
+      crescentGeo.translate(0, 0, -0.022);
+      crownGoldParts.push({ geo: crescentGeo, matrix: new THREE.Matrix4() });
 
-      // Regal Horizontal Celestial Sundial-Orrery & Radiant Supernova Core (`y = 7.30m`)
-      const supernovaSphereGeo = trackGeo(new THREE.SphereGeometry(0.36, 18, 14));
-      const supernovaStarGeo = trackGeo(new THREE.OctahedronGeometry(0.48, 0));
-      const zodiacHorizonRingGeo = trackGeo(new THREE.TorusGeometry(1.18, 0.055, 10, 40));
-      const eclipticOrbitBandGeo = trackGeo(new THREE.TorusGeometry(0.88, 0.036, 10, 32));
-      const epochPlanetGeo = trackGeo(new THREE.SphereGeometry(0.105, 10, 8));
+      // Sleek vertical gilded gnomon spire piercing cradle base -> solar orb -> upper star finial (`y = -0.90 .. +1.22m`)
+      crownGoldParts.push({
+        geo: new THREE.CylinderGeometry(0.024, 0.032, 1.98, 8),
+        matrix: new THREE.Matrix4().makeTranslation(0, 0.09, 0),
+      });
+      crownGoldParts.push({
+        geo: new THREE.SphereGeometry(0.068, 8, 8),
+        matrix: new THREE.Matrix4().makeTranslation(0, 1.04, 0),
+      });
+      crownGoldParts.push({
+        geo: new THREE.ConeGeometry(0.068, 0.24, 4),
+        matrix: new THREE.Matrix4().makeTranslation(0, 1.18, 0),
+      });
+
+      // Embossed Golden Equatorial Bezel & 12-Ray Babylonian Shamash Sunburst Halo radiating around the Solar Core!
+      crownGoldParts.push({
+        geo: new THREE.TorusGeometry(0.38, 0.028, 8, 28),
+        matrix: new THREE.Matrix4(),
+      });
+      for (let ray = 0; ray < 12; ray++) {
+        const ra = (ray / 12) * Math.PI * 2;
+        const isMajor = ray % 2 === 0;
+        const rTip = isMajor ? 0.74 : 0.56;
+        pushStrutPart(
+          crownGoldParts,
+          new THREE.Vector3(Math.cos(ra) * 0.36, Math.sin(ra) * 0.36, 0),
+          new THREE.Vector3(Math.cos(ra) * rTip, Math.sin(ra) * rTip, 0),
+          0.008,
+          isMajor ? 0.038 : 0.026,
+          4
+        );
+      }
+
+      // Slim raised gold edge rims framing the tilted Flat Engraved Equatorial Sundial Band (`r = 1.18m`, `h = 0.14m`)
+      const eqTiltEuler = new THREE.Euler(0.24, 0, 0.12);
+      const eqTiltMat = new THREE.Matrix4().makeRotationFromEuler(eqTiltEuler);
+      for (const ey of [-0.072, 0.072] as const) {
+        const bead = new THREE.TorusGeometry(1.18, 0.018, 6, isSoftwareGl ? 28 : 44);
+        bead.rotateX(Math.PI * 0.5);
+        bead.translate(0, ey, 0);
+        crownGoldParts.push({ geo: bead, matrix: eqTiltMat.clone() });
+      }
+      const bhCrownGoldGeo = trackGeo(mergeSimpleStaticGeometries(crownGoldParts));
+
+      // Flat Engraved Antique-Brass Equatorial Sundial Ring (crisp Roman numerals I–XII & degree ticks!)
+      const bhSundialBandGeo = trackGeo(
+        new THREE.CylinderGeometry(1.18, 1.18, 0.144, isSoftwareGl ? 28 : 48, 1, true)
+      );
+      bhSundialBandGeo.applyMatrix4(eqTiltMat);
+
+      // Single Slender Warm Satin-Bronze Ecliptic Pointer Ring (`r = 0.90m`, NO garish neon cyan!)
+      const bhSecondaryRingGeo = trackGeo(
+        new THREE.TorusGeometry(0.90, 0.024, 8, isSoftwareGl ? 28 : 40)
+      );
+      const solarCoreGeo = trackGeo(
+        new THREE.SphereGeometry(0.33, isSoftwareGl ? 16 : 26, isSoftwareGl ? 12 : 18)
+      );
+      const epochWorldGeo = trackGeo(new THREE.SphereGeometry(0.105, 14, 10));
+      const epochBezelGeo = trackGeo(new THREE.TorusGeometry(0.125, 0.015, 6, 18));
 
       return (index: number) => {
         const g = new THREE.Group();
         const shadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
         shadow.rotation.x = -Math.PI * 0.5;
         shadow.position.y = 0.018;
-        g.add(shadow);
 
-        for (const t of tierGeos) {
-          const tier = new THREE.Mesh(t.geo, carvedLimestoneMat);
-          tier.position.y = t.y;
-          g.add(tier);
-        }
-
-        // Stepped Cotswold-Limestone & Brass Processional Stairway + 4 Grounded Corner Chalice Braziers
+        // Buttressed Sumerian Ziggurat + Stepped Stone Processional Stairway + Cavetto Cornice + Pyramidion
         g.add(
-          new THREE.Mesh(stairStoneGeo, trimLimestoneMat),
-          new THREE.Mesh(stairBrassGeo, brushedGoldMat)
+          shadow,
+          new THREE.Mesh(zigguratAshlarGeo, carvedLimestoneMat),
+          new THREE.Mesh(zigguratTrimGeo, trimLimestoneMat),
+          new THREE.Mesh(zigguratGoldGeo, electrumGoldMat),
+          new THREE.Mesh(obeliskShaftGeo, obeliskStoneMat),
+          new THREE.Mesh(bhBrazierBronzeGeo, antiqueBronzeMat),
+          new THREE.Mesh(bhBrazierGoldGeo, electrumGoldMat),
+          new THREE.Mesh(bhBrazierEmberGeo, emberBedMat),
+          new THREE.Mesh(bhBrazierOuterFlameGeo, outerFlameMat),
+          new THREE.Mesh(bhBrazierInnerFlameGeo, innerFlameMat)
         );
 
-        for (const [cx, cz] of [
-          [-1.62, -1.62],
-          [1.62, -1.62],
-          [-1.62, 1.62],
-          [1.62, 1.62],
-        ]) {
-          const bowl = new THREE.Mesh(brazierBowlGeo, brushedGoldMat);
-          bowl.position.set(cx, 1.34, cz);
-          const flame = new THREE.Mesh(brazierFlameGeo, accentGlowMat);
-          flame.position.set(cx, 1.74, cz);
-          g.add(bowl, flame);
-        }
-
-        // Star-Glyph Engraved Obelisk Shaft (`detailMappedMat`)
-        const obelisk = new THREE.Mesh(obeliskShaftGeo, detailMappedMat);
-        obelisk.position.y = 3.59;
-        obelisk.rotation.y = Math.PI * 0.25;
-
-        // Molded Cavetto Cornice & Flush-Mated Burnished-Gold Pyramidion
-        const astragal = new THREE.Mesh(astragalCollarGeo, brushedGoldMat);
-        astragal.position.y = 5.26;
-
-        const cavetto = new THREE.Mesh(cavettoCorniceGeo, carvedLimestoneMat);
-        cavetto.position.y = 5.42;
-        cavetto.rotation.y = Math.PI * 0.25;
-
-        const seat = new THREE.Mesh(pyramidionSeatGeo, brushedGoldMat);
-        seat.position.y = 5.56;
-
-        const pyramidion = new THREE.Mesh(pyramidionGeo, brushedGoldMat);
-        pyramidion.position.y = 5.99;
-        pyramidion.rotation.y = Math.PI * 0.25;
-
-        const finialPost = new THREE.Mesh(apexFinialPostGeo, brushedGoldMat);
-        finialPost.position.y = 6.35;
-
-        // Upward-cupping Gilded Meridian U-Cradle & Spindle supporting the Horizontal Celestial Orrery Crown
+        // Regal Shamash Sunburst & Engraved Brass Sundial Orrery Crown (`y = 7.66m`)
         const crownGroup = new THREE.Group();
-        crownGroup.position.y = 7.3;
-        crownGroup.rotation.y = index * 0.38;
+        crownGroup.position.y = crownY;
+        crownGroup.rotation.y = index * 0.65;
 
-        const cradle = new THREE.Mesh(meridianCradleAndSpindleGeo, brushedGoldMat);
-        crownGroup.add(cradle);
+        const solarCore = new THREE.Mesh(solarCoreGeo, solarCoreMat);
+        solarCore.rotation.y = index * 0.9;
 
-        const supernovaSphere = new THREE.Mesh(supernovaSphereGeo, accentGlowMat);
-        const supernovaStar = new THREE.Mesh(supernovaStarGeo, brushedGoldMat);
-        supernovaStar.rotation.set(0.35, 0.45, 0.2);
-        crownGroup.add(supernovaSphere, supernovaStar);
+        const secondaryRing = new THREE.Mesh(bhSecondaryRingGeo, antiqueBronzeMat);
+        secondaryRing.rotation.set(Math.PI * 0.5 - 0.42, 0.22, -0.26);
 
-        // Wide horizontal/equatorial engraved brass zodiac ring
-        const zodiacRing = new THREE.Mesh(zodiacHorizonRingGeo, brushedGoldMat);
-        zodiacRing.rotation.set(Math.PI * 0.5 + 0.17, 0, 0.11);
-        crownGroup.add(zodiacRing);
+        crownGroup.add(
+          new THREE.Mesh(bhCrownGoldGeo, electrumGoldMat),
+          new THREE.Mesh(bhSundialBandGeo, engravedSundialMat),
+          secondaryRing,
+          solarCore
+        );
 
-        // Gently-cantilevered luminous cyan ecliptic ring
-        const eclipticBand = new THREE.Mesh(eclipticOrbitBandGeo, secondaryGlowMat);
-        eclipticBand.rotation.set(Math.PI * 0.5 - 0.32, 0.24, -0.22);
-        crownGroup.add(eclipticBand);
+        // 3 Miniature Beveled Epoch Worlds anchored mathematically ON the sundial & ecliptic rings!
+        const w1Phi = 0.42 + index * 0.7;
+        const w1Pos = new THREE.Vector3(Math.cos(w1Phi) * 1.19, 0, Math.sin(w1Phi) * 1.19).applyEuler(
+          eqTiltEuler
+        );
+        const w1Wrap = new THREE.Group();
+        w1Wrap.position.copy(w1Pos);
+        w1Wrap.add(
+          new THREE.Mesh(epochWorldGeo, oceanEarthMat),
+          new THREE.Mesh(epochBezelGeo, electrumGoldMat)
+        );
 
-        // 4 Orbiting Epoch Planetesimals anchored mathematically ON the zodiac & ecliptic rings!
-        const epochSpecs: Array<[THREE.Euler, number, number, boolean]> = [
-          [zodiacRing.rotation, 1.18, 0.15, true],
-          [zodiacRing.rotation, 1.18, Math.PI + 0.22, false],
-          [eclipticBand.rotation, 0.88, Math.PI * 0.5 + 0.12, false],
-          [eclipticBand.rotation, 0.88, -Math.PI * 0.5 - 0.18, true],
-        ];
-        for (const [euler, r, phi, useGold] of epochSpecs) {
-          const planet = new THREE.Mesh(
-            epochPlanetGeo,
-            useGold ? brushedGoldMat : secondaryGlowMat
-          );
-          const p = new THREE.Vector3(Math.cos(phi) * r, Math.sin(phi) * r, 0).applyEuler(euler);
-          planet.position.copy(p);
-          crownGroup.add(planet);
-        }
+        const w2Phi = w1Phi + Math.PI - 0.3;
+        const w2Pos = new THREE.Vector3(Math.cos(w2Phi) * 1.19, 0, Math.sin(w2Phi) * 1.19).applyEuler(
+          eqTiltEuler
+        );
+        const w2Wrap = new THREE.Group();
+        w2Wrap.position.copy(w2Pos);
+        w2Wrap.add(
+          new THREE.Mesh(epochWorldGeo, moltenEpochMat),
+          new THREE.Mesh(epochBezelGeo, electrumGoldMat)
+        );
 
-        g.add(obelisk, astragal, cavetto, seat, pyramidion, finialPost, crownGroup);
+        const w3Phi = 1.25 + index * 0.5;
+        const w3Pos = new THREE.Vector3(Math.cos(w3Phi) * 0.90, Math.sin(w3Phi) * 0.90, 0).applyEuler(
+          secondaryRing.rotation
+        );
+        const w3Wrap = new THREE.Group();
+        w3Wrap.position.copy(w3Pos);
+        const w3Orb = new THREE.Mesh(epochWorldGeo, silverEpochMat);
+        w3Orb.scale.setScalar(0.84);
+        w3Wrap.add(w3Orb, new THREE.Mesh(epochBezelGeo, antiqueBronzeMat));
+
+        crownGroup.add(w1Wrap, w2Wrap, w3Wrap);
+        g.add(crownGroup);
         return g;
       };
     }
