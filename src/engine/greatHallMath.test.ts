@@ -75,6 +75,7 @@ import {
   STONE_TILES_PER_METER,
   TRIFORIUM_GALLERY_OPENINGS,
   UPPER_GALLERY_OPENING_SPEC,
+  VESTIBULE_CLERESTORY_LANCET_SPECS,
   computeCathedralLunetteWallHeight,
   createClusteredGothicPierGeometries,
   createExtrudedGothicBlindArchGeometries,
@@ -591,13 +592,82 @@ test('Film-matched High-Gothic 6.40m bays, monolithic bevelled gables, walkable 
     );
   }
 
-  // 2. High cross-vault clerestory lunette rises from 13.15m at piers to 16.30m at bay center, framing all 3 tall lancets
+  // 2. High cross-vault clerestory lunettes (main 6.40m nave bays + twin entrance vestibule/mezzanine bays):
+  // Every point along BOTH the window opening and its carved +0.09m/+0.12m surround MUST stay strictly inside
+  // the sloped lunette wall so Earcut triangulation never clips or bridges across any clerestory lancet!
   assert.ok(Math.abs(computeCathedralLunetteWallHeight(3.2, 3.2, 3.15) - 13.15) < 1e-6);
   assert.ok(Math.abs(computeCathedralLunetteWallHeight(0, 3.2, 3.15) - 16.30) < 1e-6);
   assert.equal(CLERESTORY_LANCET_SPECS.length, 3);
+  assert.equal(VESTIBULE_CLERESTORY_LANCET_SPECS.length, 4);
+
+  const assertPointedClerestoryFitsLunette = (
+    label: string,
+    spec: { cx: number; halfW: number; baseY: number; springY: number; apexY: number },
+    bayCenter: number,
+    bayHalfW: number,
+    peakRise: number
+  ) => {
+    assert.ok(spec.baseY > 13.30, `${label} base ${spec.baseY} must sit above 13.24m upper cornice`);
+    for (const [kind, hw, apY, minReq] of [
+      ['opening', spec.halfW, spec.apexY, 0.25],
+      ['surround', spec.halfW + 0.09, spec.apexY + 0.12, 0.18],
+    ] as const) {
+      let minMargin = Infinity;
+      const rise = apY - spec.springY;
+      for (const side of [-1, 1] as const) {
+        const p0x = spec.cx + side * hw;
+        const p0y = spec.springY;
+        const p1x = spec.cx + side * hw * 0.62;
+        const p1y = spec.springY + rise * 0.72;
+        const p2x = spec.cx;
+        const p2y = apY;
+        for (let i = 0; i <= 24; i++) {
+          const t = i / 24;
+          const u = 1 - t;
+          const x = u * u * p0x + 2 * u * t * p1x + t * t * p2x;
+          const y = u * u * p0y + 2 * u * t * p1y + t * t * p2y;
+          const lunetteY = computeCathedralLunetteWallHeight(x - bayCenter, bayHalfW, peakRise);
+          minMargin = Math.min(minMargin, lunetteY - y);
+        }
+      }
+      assert.ok(
+        minMargin >= minReq,
+        `${label} ${kind} must stay >= ${minReq}m inside lunette arch (minMargin=${minMargin.toFixed(3)}m)`
+      );
+    }
+  };
+
   for (const ls of CLERESTORY_LANCET_SPECS) {
-    assert.ok(ls.baseY > 13.30, `Clerestory base ${ls.baseY} must sit above 13.24m upper cornice`);
-    assert.ok(ls.apexY < 16.20, `Clerestory apex ${ls.apexY} must fit inside 16.24m lunette formeret`);
+    assertPointedClerestoryFitsLunette(`Main nave clerestory (cx=${ls.cx})`, ls, 0, 3.2, 3.15);
+  }
+  // Verify non-overlapping carved surrounds between adjacent main-nave triple lancets
+  for (let i = 0; i < CLERESTORY_LANCET_SPECS.length - 1; i++) {
+    const a = CLERESTORY_LANCET_SPECS[i];
+    const b = CLERESTORY_LANCET_SPECS[i + 1];
+    const surroundGap = (b.cx - b.halfW - 0.09) - (a.cx + a.halfW + 0.09);
+    assert.ok(surroundGap >= 0.06, `Main nave clerestory surrounds must keep >= 6cm gap (got ${surroundGap.toFixed(3)}m)`);
+  }
+
+  for (const vs of VESTIBULE_CLERESTORY_LANCET_SPECS) {
+    assertPointedClerestoryFitsLunette(
+      `Vestibule clerestory (cx=${vs.cx})`,
+      vs,
+      vs.bayCenterZ,
+      vs.bayHalfW,
+      vs.peakRise
+    );
+  }
+  // Verify Rear Mezzanine Arcade bay (z=-0.1) forms a symmetrical graduated triple-lancet with non-overlapping surrounds
+  const mezLancets = VESTIBULE_CLERESTORY_LANCET_SPECS.filter((s) => s.bayCenterZ === -0.1);
+  assert.equal(mezLancets.length, 3, 'Rear Mezzanine bay must feature a symmetrical triple-lancet clerestory');
+  assert.ok(Math.abs((mezLancets[0].cx + mezLancets[2].cx) * 0.5 - -0.1) < 1e-6);
+  assert.ok(Math.abs(mezLancets[1].cx - -0.1) < 1e-6);
+  assert.ok(mezLancets[1].apexY > mezLancets[0].apexY + 0.5, 'Center mezzanine lancet must rise higher than flanking pair');
+  for (let i = 0; i < mezLancets.length - 1; i++) {
+    const a = mezLancets[i];
+    const b = mezLancets[i + 1];
+    const surroundGap = (b.cx - b.halfW - 0.09) - (a.cx + a.halfW + 0.09);
+    assert.ok(surroundGap >= 0.06, `Mezzanine clerestory surrounds must keep >= 6cm gap (got ${surroundGap.toFixed(3)}m)`);
   }
 
   for (const lowPoly of [false, true]) {
@@ -652,7 +722,7 @@ test('Film-matched High-Gothic 6.40m bays, monolithic bevelled gables, walkable 
     assert.ok(stairMez.trimStoneGeo.attributes.position.count > 500);
     assert.ok(stairMez.flagstoneFloorGeo.attributes.position.count > 200);
     assert.ok(stairMez.wornStairTreadGeo.attributes.position.count > 500);
-    assert.equal(stairMez.stairWindowGlassPositions.length, 14, '7 sunlit stairwell/clerestory lancets per side');
+    assert.equal(stairMez.stairWindowGlassPositions.length, 16, '8 sunlit stairwell/clerestory lancets per side');
     assert.ok(stairMez.torchHaloAnchors.length >= 10);
     stairMez.pierStoneGeo.dispose();
     stairMez.trimStoneGeo.dispose();

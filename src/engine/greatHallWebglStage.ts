@@ -3671,7 +3671,7 @@ export function mountGreatHallWebglStage(
   const bayWallShape = new THREE.Shape();
   bayWallShape.moveTo(-3.2, 0);
   bayWallShape.lineTo(3.2, 0);
-  const lunetteTopSegs = 24;
+  const lunetteTopSegs = 36;
   for (let li = 0; li <= lunetteTopSegs; li++) {
     const lx = 3.2 - (li / lunetteTopSegs) * 6.4;
     bayWallShape.lineTo(lx, computeCathedralLunetteWallHeight(lx, 3.2, 3.15) + 0.05);

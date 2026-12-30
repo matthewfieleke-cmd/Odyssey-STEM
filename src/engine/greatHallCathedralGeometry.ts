@@ -65,9 +65,25 @@ export const OUTER_GALLERY_WINDOW_SPECS: readonly TriforiumOpeningSpec[] = [
  * each `6.40m` bay's cross-vault lunette (`y = 13.42 .. 15.96m`), cut completely through the upper wall.
  */
 export const CLERESTORY_LANCET_SPECS: readonly TriforiumOpeningSpec[] = [
-  { cx: -1.24, halfW: 0.42, baseY: 13.42, springY: 14.62, apexY: 15.26 },
-  { cx: 0.0, halfW: 0.52, baseY: 13.42, springY: 15.05, apexY: 15.96 },
-  { cx: 1.24, halfW: 0.42, baseY: 13.42, springY: 14.62, apexY: 15.26 },
+  { cx: -1.18, halfW: 0.39, baseY: 13.42, springY: 14.24, apexY: 14.86 },
+  { cx: 0.0, halfW: 0.50, baseY: 13.42, springY: 14.96, apexY: 15.84 },
+  { cx: 1.18, halfW: 0.39, baseY: 13.42, springY: 14.24, apexY: 14.86 },
+] as const;
+
+/**
+ * Shared pointed-lancet clerestory specs for the twin Entrance Vestibule Stairway bay (`z = -8.2..-3.6`, peak `-5.9`)
+ * and Rear Mezzanine Arcade bay (`z = -3.6..+3.4`, peak `-0.1`) — symmetrical graduated triple-lancet nestled strictly
+ * inside the curved vault lunette with >= 0.42m stone clearance above every apex and >= 0.29m around every carved surround!
+ */
+export const VESTIBULE_CLERESTORY_LANCET_SPECS: readonly (TriforiumOpeningSpec & {
+  bayCenterZ: number;
+  bayHalfW: number;
+  peakRise: number;
+})[] = [
+  { cx: -5.9, halfW: 0.46, baseY: 13.42, springY: 14.52, apexY: 15.26, bayCenterZ: -5.9, bayHalfW: 2.3, peakRise: 2.55 },
+  { cx: -1.18, halfW: 0.36, baseY: 13.42, springY: 14.22, apexY: 14.82, bayCenterZ: -0.1, bayHalfW: 3.5, peakRise: 2.95 },
+  { cx: -0.1, halfW: 0.46, baseY: 13.42, springY: 14.80, apexY: 15.62, bayCenterZ: -0.1, bayHalfW: 3.5, peakRise: 2.95 },
+  { cx: 0.98, halfW: 0.36, baseY: 13.42, springY: 14.22, apexY: 14.82, bayCenterZ: -0.1, bayHalfW: 3.5, peakRise: 2.95 },
 ] as const;
 
 /**
@@ -3654,17 +3670,25 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       const vestWall = new THREE.Shape();
       vestWall.moveTo(-8.2, 0);
       vestWall.lineTo(3.6, 0);
-      const topSteps = 32;
-      for (let i = 0; i <= topSteps; i++) {
-        const wz = 3.6 - (i / topSteps) * 11.8;
-        let topY = 13.15;
-        if (wz > -8.2 && wz < -3.6) {
-          topY = computeCathedralLunetteWallHeight(wz - -5.9, 2.3, 2.55) + 0.05;
-        } else if (wz >= -3.6 && wz < 3.4) {
-          topY = computeCathedralLunetteWallHeight(wz - -0.1, 3.5, 2.95) + 0.05;
+      const pushLunetteHalf = (
+        zStart: number,
+        zEnd: number,
+        bayCenterZ: number,
+        bayHalfW: number,
+        peakRise: number,
+        steps: number
+      ) => {
+        for (let i = 1; i <= steps; i++) {
+          const wz = zStart + (zEnd - zStart) * (i / steps);
+          vestWall.lineTo(wz, computeCathedralLunetteWallHeight(wz - bayCenterZ, bayHalfW, peakRise) + 0.05);
         }
-        vestWall.lineTo(wz, topY);
-      }
+      };
+      vestWall.lineTo(3.6, 13.15);
+      vestWall.lineTo(3.4, 13.15);
+      pushLunetteHalf(3.4, -0.1, -0.1, 3.5, 2.95, 20);
+      pushLunetteHalf(-0.1, -3.6, -0.1, 3.5, 2.95, 20);
+      pushLunetteHalf(-3.6, -5.9, -5.9, 2.3, 2.55, 14);
+      pushLunetteHalf(-5.9, -8.2, -5.9, 2.3, 2.55, 14);
       vestWall.closePath();
 
       const entryArchSpec: TriforiumOpeningSpec = { cx: -5.9, halfW: 1.16, baseY: 0, springY: 3.68, apexY: 5.62 };
@@ -3675,11 +3699,16 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       const upGal2: TriforiumOpeningSpec = { cx: -1.03, halfW: 1.50, baseY: Y_TOP, springY: 10.10, apexY: 12.42 };
       // Grand 2nd-Level Mezzanine Crossing Portal Archway (`z = +1.12..+3.32m`, 2.20m wide × 3.94m tall) connecting both sides!
       const mezCrossArch: TriforiumOpeningSpec = { cx: 2.22, halfW: 1.10, baseY: Y_TOP, springY: 10.42, apexY: 12.34 };
-      const vCler1: TriforiumOpeningSpec = { cx: -5.9, halfW: 0.48, baseY: 13.42, springY: 14.55, apexY: 15.32 };
-      const vCler2: TriforiumOpeningSpec = { cx: -1.0, halfW: 0.48, baseY: 13.42, springY: 14.70, apexY: 15.55 };
-      const vCler3: TriforiumOpeningSpec = { cx: 0.85, halfW: 0.48, baseY: 13.42, springY: 14.70, apexY: 15.55 };
 
-      for (const op of [entryArchSpec, viewArch1, viewArch2, upGal1, upGal2, mezCrossArch, vCler1, vCler2, vCler3]) {
+      for (const op of [
+        entryArchSpec,
+        viewArch1,
+        viewArch2,
+        upGal1,
+        upGal2,
+        mezCrossArch,
+        ...VESTIBULE_CLERESTORY_LANCET_SPECS,
+      ]) {
         const h = new THREE.Path();
         tracePointedTriforiumOpeningPath(h, op);
         vestWall.holes.push(h);
@@ -3914,8 +3943,48 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       // Ornate Gothic wall sconce seated flush on solid masonry below `viewArch2` (clear of clustered pier `-3.6`!)
       pushWallTorch(xAbs(lowPoly ? 7.178 : 7.160), 2.48, 0.42, -sgn, 0);
 
-      for (const vc of [vCler1, vCler2, vCler3]) {
+      for (const vc of VESTIBULE_CLERESTORY_LANCET_SPECS) {
         stairWindowGlassPositions.push({ sideSign: sgn, x: xAbs(7.42), z: 0, spec: vc });
+        const clShape = buildPointedArchSurroundShape(
+          vc.cx,
+          vc.halfW - 0.004,
+          vc.apexY - 0.004,
+          vc.halfW + 0.09,
+          vc.apexY + 0.12,
+          vc.springY,
+          vc.baseY,
+          true,
+          lowPoly ? 7 : 12
+        );
+        trimParts.push(buildSideExtrude(clShape, 0.14, 7.09, STONE_TILES_PER_METER, 0.012));
+        const clSill = applyMetricBoxUvs(new THREE.BoxGeometry(0.20, 0.09, vc.halfW * 2 + 0.20));
+        clSill.translate(xAbs(7.13), vc.baseY - 0.02, vc.cx);
+        trimParts.push(clSill);
+      }
+
+      // Matching High-Gothic curved stone formeret arch ribs framing both vestibule clerestory lunettes
+      for (const lunBay of [
+        { cz: -5.9, halfW: 2.3, peakRise: 2.55 },
+        { cz: -0.1, halfW: 3.5, peakRise: 2.95 },
+      ]) {
+        const clearHalf = Math.max(0.45, lunBay.halfW - 0.34);
+        const segs = lowPoly ? 8 : 16;
+        for (const ds of [-1, 1] as const) {
+          const pts: THREE.Vector3[] = [];
+          for (let i = 0; i <= segs; i++) {
+            const dz = ds * clearHalf * (1 - i / segs);
+            const wy = computeCathedralLunetteWallHeight(dz, lunBay.halfW, lunBay.peakRise) - 0.02;
+            pts.push(new THREE.Vector3(xAbs(7.14), wy, lunBay.cz + dz));
+          }
+          const formCurve = new THREE.CatmullRomCurve3(pts);
+          trimParts.push(
+            applyMetricTubeUvs(
+              new THREE.TubeGeometry(formCurve, segs, 0.095, lowPoly ? 5 : 7, false),
+              formCurve.getLength(),
+              0.095
+            )
+          );
+        }
       }
 
       // B. Outer Sunlit Stairwell Cathedral Wall (`|x| = 11.86 .. 12.16m`, `z = -8.25 .. +3.68m`)
