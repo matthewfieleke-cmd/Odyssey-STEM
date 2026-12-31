@@ -188,9 +188,56 @@ function OdysseyGameApp({
     el.style.willChange = '';
   }, []);
 
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const [progressSaveError, setProgressSaveError] = useState<string | null>(null);
+
+  const persistProgressNow = useCallback((next: UserProgress): boolean => {
+    const ok = saveProgressToStorage(next);
+    setProgressSaveError(
+      ok
+        ? null
+        : 'Could not save progress to browser storage (storage full or restricted). Your current session is kept in memory.'
+    );
+    return ok;
+  }, []);
+
   useEffect(() => {
-    saveProgressToStorage(progress);
-  }, [progress]);
+    persistProgressNow(progress);
+  }, [progress, persistProgressNow]);
+
+  const handleAcknowledgeKeyPresentation = useCallback((): boolean => {
+    const cur = progressRef.current;
+    if (cur.keyEarned !== true || cur.keyPresentationPending !== true) return true;
+    const next: UserProgress = {
+      ...cur,
+      keyEarned: true,
+      keyPresentationPending: false,
+    };
+    const ok = persistProgressNow(next);
+    if (ok) {
+      progressRef.current = next;
+      setProgress(next);
+    }
+    return ok;
+  }, [persistProgressNow]);
+
+  const handleCommitSouthGateOpen = useCallback((): boolean => {
+    const cur = progressRef.current;
+    if (cur.keyEarned !== true && cur.southGateOpen !== true) return false;
+    const next: UserProgress = {
+      ...cur,
+      keyEarned: true,
+      keyPresentationPending: false,
+      southGateOpen: true,
+    };
+    const ok = persistProgressNow(next);
+    if (ok) {
+      progressRef.current = next;
+      setProgress(next);
+    }
+    return ok;
+  }, [persistProgressNow]);
 
   const handleToggleSound = useCallback(() => {
     setSoundMuted((prev) => {
@@ -629,6 +676,11 @@ function OdysseyGameApp({
         skipColdIntro={hasVisitedWorldInSession}
         onOdieReturnComplete={handleOdieReturnComplete}
         onEnterSubjectChamber={handleEnterSubjectChamber}
+        onOpenLessonFromBoard={(_subjectId, _subtopicId, lessonId) =>
+          navigateDirect({ view: 'lesson', lessonId })
+        }
+        onAcknowledgeKeyPresentation={handleAcknowledgeKeyPresentation}
+        onCommitSouthGateOpen={handleCommitSouthGateOpen}
         soundMuted={soundMuted}
         onToggleSound={handleToggleSound}
       />
@@ -674,6 +726,21 @@ function OdysseyGameApp({
           src={BUILT_IN_RETURN_TO_PLAY_VIDEO_URL}
           className="pointer-events-none fixed -left-[9999px] -top-[9999px] h-px w-px opacity-0"
         />
+      )}
+      {progressSaveError && (
+        <div
+          role="alert"
+          className="fixed bottom-4 left-1/2 z-[90] flex max-w-md -translate-x-1/2 items-center gap-3 rounded-xl border border-[#F3C979]/55 bg-[#1B140C]/95 px-4 py-2.5 text-xs text-[#FBF6EA] shadow-xl"
+        >
+          <span className="flex-1">{progressSaveError}</span>
+          <button
+            type="button"
+            onClick={() => persistProgressNow(progressRef.current)}
+            className="shrink-0 rounded-lg border border-[#F3C979]/50 bg-[#7B521D] px-2.5 py-1 font-semibold text-[#FFF8E8] hover:bg-[#936324]"
+          >
+            Retry Save
+          </button>
+        </div>
       )}
       <OfflineIndicator />
     </div>

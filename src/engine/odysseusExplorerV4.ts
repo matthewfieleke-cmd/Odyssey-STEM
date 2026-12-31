@@ -129,6 +129,15 @@ export interface CourtyardActionDrive {
   weight01?: number;
 }
 
+export interface ExternalActionDrive {
+  clip: string;
+  timeSec: number;
+  /** Optional smooth blend weight in `[0..1]` (defaults to `1.0`). */
+  weight01?: number;
+  /** When true, applies only upper-body/staff/arm tracks while locomotion owns the legs. */
+  upperOnly?: boolean;
+}
+
 export type Focus = { id: string; right: number; up: number }; // radians from body forward
 export type Frame = {
   dt: number;
@@ -147,6 +156,8 @@ export type Frame = {
   cancelReviewAction?: boolean; // immediate cancel signal from player input or game event
   /** Full-body authored courtyard override (`OpenDoorPush`/`OpenDoorPull` or bench `SitDown`/`SitIdle`/`StandUp`). */
   courtyardAction?: CourtyardActionDrive | null;
+  /** Runtime-registered external clip override (e.g. `AcceptKey`, `DrawKey`, `StowKey`, `UseKeyUnlock`, gate pushes). */
+  externalAction?: ExternalActionDrive | null;
 };
 
 export type ExplorerV4Sample = {
@@ -195,6 +206,9 @@ export type ExplorerV4Player = {
   cancelReviewAction: () => void;
   isReviewActionActive: () => boolean;
   isStaffGroundedLocked: () => boolean;
+  registerExternalClips: (clips: readonly THREE.AnimationClip[]) => void;
+  hasExternalClip: (clipName: string) => boolean;
+  seekExternalClipPose: (clipName: string, timeSec: number) => boolean;
 };
 
 export type TravelController = ReturnType<typeof createTravel>;
@@ -997,6 +1011,24 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     legs: action(clip(k), true),
   }));
 
+  // Runtime-registered external meshless clips (e.g. AcceptKey, DrawKey, StowKey, UseKeyUnlock, gate pushes).
+  const externalClips = new Map<
+    string,
+    { len: number; upper: THREE.AnimationAction; legs: THREE.AnimationAction }
+  >();
+  function registerExternalClips(extClips: readonly THREE.AnimationClip[]) {
+    for (const c of extClips) {
+      if (!c || !c.name || externalClips.has(c.name)) continue;
+      const upper = action(c, false);
+      const legs = action(c, true);
+      upper.setLoop(THREE.LoopOnce, 1);
+      upper.clampWhenFinished = true;
+      legs.setLoop(THREE.LoopOnce, 1);
+      legs.clampWhenFinished = true;
+      externalClips.set(c.name, { len: c.duration, upper, legs });
+    }
+  }
+
   // Restore the last mixer pose before the next evaluation. Three may skip
   // writing a property if the underlying sample has stayed the same.
   const nativeHead = head.quaternion.clone();
@@ -1059,32 +1091,90 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
   const localGrip = new THREE.Quaternion(),
     parentFrame = new THREE.Quaternion();
 
+  function seekExternalClipPose(clipName: string, timeSec: number): boolean {
+    const target = externalClips.get(clipName);
+    if (!target) return false;
+    restorePose();
+    for (const b of base) {
+      b.legs.setEffectiveWeight(0);
+      b.upper.setEffectiveWeight(0);
+    }
+    for (const e of extra) {
+      e.legs.setEffectiveWeight(0);
+      e.upper.setEffectiveWeight(0);
+    }
+    for (const r of reviewClips) {
+      r.legs.setEffectiveWeight(0);
+      r.upper.setEffectiveWeight(0);
+    }
+    for (const c of courtyardClips) {
+      c.legs.setEffectiveWeight(0);
+      c.upper.setEffectiveWeight(0);
+    }
+    const clamped = Math.min(target.len, Math.max(0, timeSec));
+    for (const [name, entry] of externalClips) {
+      const w = name === clipName ? 1 : 0;
+      entry.legs.time = entry.upper.time = w > 0 ? clamped : 0;
+      entry.legs.setEffectiveWeight(w);
+      entry.upper.setEffectiveWeight(w);
+    }
+    mixer.update(0);
+    if (mantleLeftCuff) {
+      nativeLeftCuffPos.copy(mantleLeftCuff.position);
+      nativeLeftCuffScale.copy(mantleLeftCuff.scale);
+    }
+    if (mantleLeftSleeve) nativeLeftSleevePos.copy(mantleLeftSleeve.position);
+    if (mantleLeftDrapePeak) nativeLeftDrapePeakPos.copy(mantleLeftDrapePeak.position);
+    if (mantleLeftDrapeTip) nativeLeftDrapeTipPos.copy(mantleLeftDrapeTip.position);
+    nativePos.copy(staff!.position);
+    nativeRot.copy(staff!.quaternion);
+    nativeHead.copy(head!.quaternion);
+    for (let i = 0; i < weights.length; i++) {
+      animated[i] = weights[i]!;
+      weights[i] = sat(animated[i]!);
+    }
+    root.updateMatrixWorld(true);
+    return true;
+  }
+
   function update(f: Frame) {
+    const requestedExternal =
+      f.externalAction &&
+      externalClips.has(f.externalAction.clip) &&
+      (f.externalAction.weight01 ?? 1) > 1e-4
+        ? f.externalAction
+        : null;
     const requestedCourtyard =
+      !requestedExternal &&
       f.courtyardAction &&
       availableCourtyardActions.includes(f.courtyardAction.clip) &&
       (f.courtyardAction.weight01 ?? 1) > 1e-4
         ? f.courtyardAction
         : null;
     const courtyardWeight = requestedCourtyard ? sat(requestedCourtyard.weight01 ?? 1) : 0;
-    const nonCourtyardScale = 1 - courtyardWeight;
+    const externalUpperWeight = requestedExternal ? sat(requestedExternal.weight01 ?? 1) : 0;
+    const externalLegsWeight =
+      requestedExternal && !requestedExternal.upperOnly ? externalUpperWeight : 0;
+    const nonOverrideUpperScale = 1 - Math.max(courtyardWeight, externalUpperWeight);
+    const nonOverrideLegsScale = 1 - Math.max(courtyardWeight, externalLegsWeight);
 
-    const sampleInput: Frame = requestedCourtyard
-      ? {
-          ...f,
-          busy: true,
-          focus: undefined,
-          cancelReviewAction: true,
-        }
-      : f;
+    const sampleInput: Frame =
+      requestedCourtyard || requestedExternal
+        ? {
+            ...f,
+            busy: true,
+            focus: undefined,
+            cancelReviewAction: true,
+          }
+        : f;
     const s = state.sample(sampleInput);
     if (!s) return;
     restorePose();
     const w = [1 - s.stride, s.stride * (1 - s.fast), s.stride * s.fast];
     base.forEach(({ name, legs, upper, len }, i) => {
       legs.time = upper.time = name === 'Idle' ? s.clock % len : s.phase * len;
-      legs.setEffectiveWeight(w[i]! * (i === 0 ? 1 - s.weight : 1) * nonCourtyardScale);
-      upper.setEffectiveWeight(w[i]! * (1 - s.weight) * nonCourtyardScale);
+      legs.setEffectiveWeight(w[i]! * (i === 0 ? 1 - s.weight : 1) * nonOverrideLegsScale);
+      upper.setEffectiveWeight(w[i]! * (1 - s.weight) * nonOverrideUpperScale);
     });
     for (const { name, upper, legs, len } of extra) {
       // Both interaction clips reach their peak at the midpoint. Game progress
@@ -1102,14 +1192,14 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
         weight = s.idleWeight;
       }
       legs.time = upper.time = time;
-      legs.setEffectiveWeight((1 - s.stride) * weight * nonCourtyardScale);
-      upper.setEffectiveWeight(weight * nonCourtyardScale);
+      legs.setEffectiveWeight((1 - s.stride) * weight * nonOverrideLegsScale);
+      upper.setEffectiveWeight(weight * nonOverrideUpperScale);
     }
     let authoredStaffWeight = 0;
     for (const { name, upper, legs, len } of reviewClips) {
       const isPlaying = s.reviewAction === name;
       const time = isPlaying ? Math.min(len, Math.max(0, s.reviewActionTime)) : 0;
-      const weight = isPlaying ? s.reviewActionWeight * nonCourtyardScale : 0;
+      const weight = isPlaying ? s.reviewActionWeight * nonOverrideUpperScale : 0;
       if (isPlaying) authoredStaffWeight = Math.max(authoredStaffWeight, weight);
       legs.time = upper.time = time;
       legs.setEffectiveWeight((1 - s.stride) * weight);
@@ -1128,6 +1218,16 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
       legs.time = upper.time = time;
       legs.setEffectiveWeight(weight);
       upper.setEffectiveWeight(weight);
+    }
+    for (const [name, entry] of externalClips) {
+      const isPlaying = requestedExternal !== null && requestedExternal.clip === name;
+      const time = isPlaying ? Math.min(entry.len, Math.max(0, requestedExternal!.timeSec)) : 0;
+      const uWeight = isPlaying ? externalUpperWeight : 0;
+      const lWeight = isPlaying ? externalLegsWeight : 0;
+      if (isPlaying) authoredStaffWeight = Math.max(authoredStaffWeight, uWeight);
+      entry.legs.time = entry.upper.time = time;
+      entry.legs.setEffectiveWeight(lWeight);
+      entry.upper.setEffectiveWeight(uWeight);
     }
 
     // The actions are paused. Their times come from the phase and one-shot clocks.
@@ -1169,13 +1269,13 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     nativeRot.copy(staff!.quaternion);
     for (let i = 0; i < weights.length; i++) animated[i] = weights[i]!;
     nativeHead.copy(head!.quaternion);
-    if (nonCourtyardScale > 1e-4) {
+    if (nonOverrideUpperScale > 1e-4) {
       head!.quaternion.multiply(
         offset.setFromEuler(
           euler.set(
-            s.pitch * nonCourtyardScale,
-            s.yaw * nonCourtyardScale,
-            s.roll * nonCourtyardScale,
+            s.pitch * nonOverrideUpperScale,
+            s.yaw * nonOverrideUpperScale,
+            s.roll * nonOverrideUpperScale,
             'YXZ'
           )
         )
@@ -1191,11 +1291,11 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
       for (let i = 0; i < weights.length; i++) {
         weights[i] = sat(animated[i]!);
       }
-      if (nonCourtyardScale > 1e-4) {
+      if (nonOverrideUpperScale > 1e-4) {
         for (const [key, delta] of Object.entries(s.faceDelta)) {
           const i = dict[key];
           if (i !== undefined && delta > 0) {
-            weights[i] = sat(animated[i]! + (1 - s.weight) * nonCourtyardScale * openEye * delta);
+            weights[i] = sat(animated[i]! + (1 - s.weight) * nonOverrideUpperScale * openEye * delta);
           }
         }
       }
@@ -1264,6 +1364,9 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     cancelReviewAction: () => state.cancelReviewAction(),
     isReviewActionActive: () => state.isReviewActionActive(),
     isStaffGroundedLocked: () => state.isStaffGroundedLocked(),
+    registerExternalClips,
+    hasExternalClip: (clipName: string) => externalClips.has(clipName),
+    seekExternalClipPose,
   };
 }
 

@@ -3704,6 +3704,12 @@ diffuseColor.rgb *= grvTint;`
       pushBox(wingIron, xLo, xHi, ry - 0.048, ry + 0.048, -0.044, 0.044, 0.5);
     }
 
+    // Right leaf hand rest. Ties into the meeting stile behind the receiver.
+    // Contact face z = 39.260 at closure. No separate material or draw call.
+    if (side === 'right') {
+      pushBox(wingIron, 2.38, 2.82, 1.06, 1.24, -0.020, 0.006, 0.5);
+    }
+
     // Heavy outer hinge stile at localX = 0 (`±0.044m` thickness -> clears plinth at ±3.02m by > 7.5cm across 75° sweep!)
     pushBox(wingIron, Math.min(0, dir * 0.088), Math.max(0, dir * 0.088), 0.14, 3.06, -0.046, 0.046, 0.5);
     for (const hy of [0.64, 1.55, 2.95]) {

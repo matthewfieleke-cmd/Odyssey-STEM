@@ -275,15 +275,17 @@ export const GREAT_HALL_SCOREBOARD_SPEC = {
   bayMaxX: 5.4,
   dadoSplitLeftMaxX: 3.18,
   dadoSplitRightMinX: 5.42,
-  readerCenter: [4.3, 1.45] as const,
-  readerRadiusM: 0.5,
+  readerCenter: [4.3, 1.65] as const,
+  readerRadiusM: 0.85,
   minFacingDot: Math.cos(Math.PI / 4),
 } as const;
 
 /**
  * Pure main-floor activation check for the Great Hall Progress Scoreboard.
- * Requires Odysseus himself on the main floor within `0.50m` of `(4.30, 1.45)`, body facing within `45°`,
- * and an unobstructed line of sight — camera zoom, remote focus, or standing on the mezzanine NEVER triggers it.
+ * Requires Odysseus himself on the main floor within `0.85m` of `(4.30, 1.65)` (covering both the
+ * classic `(4.30, 1.45)` center and standing right up to the wall clamp `Z = 2.10`), body facing
+ * within `45°`, and an unobstructed line of sight — camera zoom, remote focus, or standing on the
+ * mezzanine NEVER triggers it.
  */
 export function canReadGreatHallScoreboard(input: {
   readonly floorLevel: string;

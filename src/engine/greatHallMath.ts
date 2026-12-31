@@ -2087,7 +2087,13 @@ export interface V4GreatHallTravelAdapter {
     wizardZ: number,
     gazeYaw: number,
     yawDeltaRad: number
-  ) => { nextX: number; nextZ: number; requestedWorldDist: number };
+  ) => {
+    nextX: number;
+    nextZ: number;
+    requestedWorldDist: number;
+    intendedDirX?: number;
+    intendedDirZ?: number;
+  };
   stepGoal: (
     dtSec: number,
     wizardX: number,
@@ -2137,6 +2143,8 @@ export function stepGreatHallState(
   const prevBodyYaw = state.wizardBodyYaw;
   let completedEntrySubjectId: SubjectId | null = null;
   let crossingBloom01 = 0;
+  let intendedSteerDirX = 0;
+  let intendedSteerDirZ = 0;
 
   if (state.crossingSubjectId) {
     const arch = getArchwayBySubjectId(state.crossingSubjectId);
@@ -2379,6 +2387,15 @@ export function stepGreatHallState(
         state.gazeYaw,
         gazeYawDelta
       );
+      if (
+        typeof stepRes.intendedDirX === 'number' &&
+        typeof stepRes.intendedDirZ === 'number' &&
+        Number.isFinite(stepRes.intendedDirX) &&
+        Number.isFinite(stepRes.intendedDirZ)
+      ) {
+        intendedSteerDirX = stepRes.intendedDirX;
+        intendedSteerDirZ = stepRes.intendedDirZ;
+      }
       const clampedFloor = clampToGreatHallWalkable(
         stepRes.nextX,
         stepRes.nextZ,
@@ -2406,6 +2423,8 @@ export function stepGreatHallState(
           const { stepWorldM } = explorerMotion.computeStep(dt, intent01, Infinity);
           const dirX = state.explorerStickDirX ?? -Math.sin(state.gazeYaw);
           const dirZ = state.explorerStickDirZ ?? -Math.cos(state.gazeYaw);
+          intendedSteerDirX = dirX;
+          intendedSteerDirZ = dirZ;
           state.wizardX += dirX * stepWorldM;
           state.wizardZ += dirZ * stepWorldM;
           state.targetWizardX = state.wizardX;
@@ -2529,6 +2548,12 @@ export function stepGreatHallState(
       state.wizardBodyYaw = dampAngle(state.wizardBodyYaw, travelYaw, 13.5, dt);
       state.headLookYawOffsetRad = dampHall(state.headLookYawOffsetRad, 0, 10, dt);
       state.headLookPitchOffsetRad = dampHall(state.headLookPitchOffsetRad, 0, 10, dt);
+    } else if (Math.hypot(intendedSteerDirX, intendedSteerDirZ) > 1e-3) {
+      // Blocked against a wall/gate clamp while pressing a movement key/stick: smoothly turn body to face input!
+      const intendedYaw = Math.atan2(-intendedSteerDirX, -intendedSteerDirZ);
+      state.wizardBodyYaw = dampAngle(state.wizardBodyYaw, intendedYaw, 11.0, dt);
+      state.headLookYawOffsetRad = dampHall(state.headLookYawOffsetRad, 0, 8, dt);
+      state.headLookPitchOffsetRad = dampHall(state.headLookPitchOffsetRad, 0, 8, dt);
     } else {
       // Idle: wizardBodyYaw stays independent so camera can orbit 360° around Odysseus's front & back!
       const relGazeYaw = shortestAngleDelta(state.wizardBodyYaw, state.gazeYaw);

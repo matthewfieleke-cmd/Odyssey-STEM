@@ -97,6 +97,7 @@ import {
   type ExplorerV4Player,
   type ExplorerV4Sample,
   type ExplorerViewBinding,
+  type ExternalActionDrive,
   type ReviewAction,
 } from './odysseusExplorerV4';
 import {
@@ -251,6 +252,8 @@ export interface HallGlbSimulationTickInput {
   onStage?: boolean;
   /** Full-body authored courtyard override (`OpenDoorPush`/`OpenDoorPull` or bench `SitDown`/`SitIdle`/`StandUp`). */
   courtyardAction?: CourtyardActionDrive | null;
+  /** Runtime-registered external meshless clip override (`AcceptKey`, `DrawKey`, `StowKey`, `UseKeyUnlock`, gate pushes). */
+  externalAction?: ExternalActionDrive | null;
 }
 
 export interface HallGlbSimulationTickResult {
@@ -1161,6 +1164,7 @@ export class GreatHallGlbCharacterRuntime {
   private pendingTestOnce: Gesture | null = null;
   private skipNextDistanceSample = false;
   private legacyWizardDrawAttemptsInV4 = 0;
+  private externalClipsCache: THREE.AnimationClip[] = [];
   private snapshot: HallGlbRuntimeSnapshot;
 
   constructor(
@@ -1767,6 +1771,80 @@ export class GreatHallGlbCharacterRuntime {
     return this.activeInstance.player.availableCourtyardActions.includes(clip);
   }
 
+  /** Registers runtime-loaded meshless animation clips on the active Explorer v4/v5 mixer and caches them across reloads. */
+  public registerExternalClips(clips: readonly THREE.AnimationClip[]): void {
+    if (this.disposed || clips.length === 0) return;
+    const existingNames = new Set(this.externalClipsCache.map((c) => c.name));
+    for (const c of clips) {
+      if (c && c.name && !existingNames.has(c.name)) {
+        this.externalClipsCache.push(c);
+        existingNames.add(c.name);
+      }
+    }
+    if (this.activeInstance?.kind === 'explorer-v4') {
+      this.activeInstance.player.registerExternalClips(this.externalClipsCache);
+    }
+  }
+
+  public hasExternalClip(clipName: string): boolean {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind !== 'explorer-v4' ||
+      !this.snapshot.userEnabled
+    ) {
+      return false;
+    }
+    return this.activeInstance.player.hasExternalClip(clipName);
+  }
+
+  /** Evaluates an isolated external clip at exact `timeSec` (`mixer.update(0)` + `updateMatrixWorld(true)`) for sub-mm contact swaps. */
+  public seekExternalClipPose(clipName: string, timeSec: number): boolean {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind !== 'explorer-v4' ||
+      !this.snapshot.userEnabled
+    ) {
+      return false;
+    }
+    this.mountGroup.updateMatrixWorld(true);
+    return this.activeInstance.player.seekExternalClipPose(clipName, timeSec);
+  }
+
+  /** Returns the live unit-scale actor root for mounting actor-scoped props (`SouthGateKey`, `BeltKeeper`). */
+  public getActiveActorRoot(): THREE.Object3D | null {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind !== 'explorer-v4' ||
+      !this.snapshot.userEnabled
+    ) {
+      return null;
+    }
+    return this.activeInstance.root;
+  }
+
+  /** True whenever `JumpingJacks` detaches `OdysseusOuterTunic` onto `TunicGroundProp` so belt props hide cleanly as a pair. */
+  public isOuterTunicHidden(): boolean {
+    if (
+      this.disposed ||
+      !this.activeInstance ||
+      this.activeInstance.kind !== 'explorer-v4'
+    ) {
+      return false;
+    }
+    const inst = this.activeInstance;
+    if (inst.lastSample?.reviewAction === 'JumpingJacks' && inst.lastSample.staffOnFloor) {
+      return true;
+    }
+    const tunic = inst.root.getObjectByName(ODYSSEUS_EXPLORER_V5_OUTER_TUNIC_NAME);
+    if (tunic && (!tunic.visible || tunic.scale.lengthSq() < 0.05)) {
+      return true;
+    }
+    return false;
+  }
+
   public setEnabled(enabled: boolean): void {
     if (this.disposed) return;
     const next = Boolean(enabled);
@@ -1930,6 +2008,9 @@ export class GreatHallGlbCharacterRuntime {
       let player: ExplorerV4Player;
       try {
         player = createExplorerV4(clonedRoot, template.animations);
+        if (this.externalClipsCache.length > 0) {
+          player.registerExternalClips(this.externalClipsCache);
+        }
       } catch (err) {
         this.reportFailurePreservingLastGood(
           fileName,
@@ -2630,6 +2711,7 @@ export class GreatHallGlbCharacterRuntime {
       testOnce,
       cancelReviewAction: !onStage || odie01 > 0.01,
       courtyardAction: input.courtyardAction ?? null,
+      externalAction: input.externalAction ?? null,
     });
 
     if (sample) {

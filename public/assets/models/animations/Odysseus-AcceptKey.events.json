@@ -1,0 +1,223 @@
+{
+  "asset": "Odysseus-AcceptKey.glb",
+  "commit": "3c9ba801f122542f97cbb7e28440fbee7362fefa",
+  "fps": 30,
+  "clips": [
+    {
+      "name": "AcceptKey",
+      "duration": 3.4,
+      "loop": false,
+      "events": [
+        {
+          "event": "accept",
+          "timeSec": 0.7,
+          "time": 0.7,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000168,
+              "deg": 0.0000038
+            },
+            "Mobile": {
+              "mm": 0.0000168,
+              "deg": 0.0000038
+            },
+            "Lite": {
+              "mm": 0.0000168,
+              "deg": 0.0000038
+            }
+          },
+          "compare": "KeyGripSocket → presented KeyGrip",
+          "targetWorld": {
+            "m": [
+              -0.233,
+              1.273,
+              -0.347
+            ],
+            "xyzw": [
+              0.02635906,
+              0.993866801,
+              0.042023748,
+              0.098833122
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              -0.233000006,
+              1.272999985,
+              -0.347000004
+            ],
+            "xyzw": [
+              0.026359078,
+              0.993866804,
+              0.042023747,
+              0.098833092
+            ]
+          }
+        },
+        {
+          "event": "stow",
+          "timeSec": 2.45,
+          "time": 2.45,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000114,
+              "deg": 0.0000042
+            },
+            "Mobile": {
+              "mm": 0.0000114,
+              "deg": 0.0000042
+            },
+            "Lite": {
+              "mm": 0.0000114,
+              "deg": 0.0000042
+            }
+          },
+          "compare": "held BeltSeat → BeltKeySocket",
+          "targetWorld": {
+            "m": [
+              -0.061993555,
+              1.083949132,
+              -0.218008989
+            ],
+            "xyzw": [
+              -0.05746832,
+              0.99834733,
+              0,
+              0
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              -0.061993549,
+              1.083949122,
+              -0.218008991
+            ],
+            "xyzw": [
+              -0.057468341,
+              0.998347329,
+              2.4e-8,
+              1.7e-8
+            ]
+          }
+        }
+      ],
+      "clearance": {
+        "Desktop": {
+          "samples": 205,
+          "sampleHz": 60,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 3.34639,
+          "sleeveToKeeperMm": 49.6091,
+          "wristJointToOuterTunicMm": 1.83378,
+          "keyToKeeperMm": 1.23055
+        },
+        "Mobile": {
+          "samples": 205,
+          "sampleHz": 60,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 2.1842,
+          "sleeveToKeeperMm": 49.9766,
+          "wristJointToOuterTunicMm": 9.67347,
+          "keyToKeeperMm": 1.23055
+        },
+        "Lite": {
+          "samples": 205,
+          "sampleHz": 60,
+          "staffBaseMm": 1.03,
+          "outerTunicToKeyMm": 2.60806,
+          "sleeveToKeeperMm": 51.6009,
+          "wristJointToOuterTunicMm": 14.8487,
+          "keyToKeeperMm": 1.23055
+        }
+      },
+      "presentedKeyActorLocal": {
+        "m": [
+          -0.233,
+          1.273,
+          -0.347
+        ],
+        "xyzw": [
+          0.02635906,
+          0.993866801,
+          0.042023748,
+          0.098833122
+        ]
+      },
+      "instruction": "Parent a presentation pivot to the actor instance, outside the animated hand. Place KeyGrip there at accept. Blend the floating key into the stationary pivot before 0.70, then transfer the same key."
+    }
+  ],
+  "sha256": "849731ec09ea4068ca1cf44cd0eaa17cbc29239b4ecaf337c8cfd9b95c1b527d",
+  "threeRevision": "187",
+  "rigs": {
+    "Desktop": {
+      "file": "Odysseus-Explorer-v5-rev4.glb",
+      "sha256": "734e68dbb55b94ab113800a365383f75f8715a6c59f1b5e384199875362273ed",
+      "clipCount": 16,
+      "matchingNames": 118,
+      "matchingHierarchy": true,
+      "matchingRestTRS": true
+    },
+    "Mobile": {
+      "file": "Odysseus-Mobile-v5-rev4.glb",
+      "sha256": "6e3071c5a6856849f16c0d58a01a3de52899977999d89c154c4db5972292120b",
+      "clipCount": 16,
+      "matchingNames": 118,
+      "matchingHierarchy": true,
+      "matchingRestTRS": true
+    },
+    "Lite": {
+      "file": "Odysseus-FireTV-Lite.glb",
+      "sha256": "b7cbdcfff92fde34ed72975c5efb058e7c3d0329f1f3bcb025821fa3e3f8a469",
+      "clipCount": 9,
+      "matchingNames": 118,
+      "matchingHierarchy": true,
+      "matchingRestTRS": true
+    }
+  },
+  "units": "metres, seconds, radians for drive angles, xyzw quaternion. World audit positions use the listed stance, or an identity actor for non-gate clips.",
+  "playback": "THREE.LoopOnce, clampWhenFinished. 30 Hz plus exact fractional-frame contacts and end keys. No root motion. Sample crossedContactEvents with timeSec. Apply markers before changing parents.",
+  "acceptance": {
+    "positionMmBelow": 2,
+    "orientationDegBelow": 2
+  },
+  "auditMethod": "The moving frame is sampled from each loaded GLB at full weight before handoff. Contact poses report the Explorer world frame. Other bases report independent errors against the same frame. See verification/Playback.json for joints, boundaries and subframe results.",
+  "sockets": {
+    "keyModelRelPath": "assets/models/props/SouthGateKey.glb",
+    "keeperModelRelPath": "assets/models/props/BeltKeeper.glb",
+    "lengthM": 0.19,
+    "bowWidthM": 0.07,
+    "anchorsLocalY": {
+      "KeyGrip": 0,
+      "BeltSeat": -0.083,
+      "LockTip": -0.155
+    },
+    "beltKeySocketUnderSpine": {
+      "position": [
+        -0.05499144024,
+        0.08059992346,
+        -0.21967172673
+      ],
+      "quaternionBase": [
+        0.00187767976,
+        0.99994816805,
+        0.00988067027,
+        -0.00158362917
+      ],
+      "cantZRad": -0.115
+    },
+    "leftHandKeyGripSocket": {
+      "position": [
+        0.012,
+        -0.048,
+        -0.022
+      ],
+      "eulerXYZ": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "reducedMotion": "On steady Idle call kit.stow() for an earned key. Clear the saved pending flag after committing the award. No action is required.",
+  "clearanceMethod": "Decoded skinned triangle samples at 60 Hz and markers. Distances in mm, capped at 55. Wrist is the joint point. Sleeve excludes the fixed Mantle_Spine belt mounting area, where the keeper flanks are embedded at Idle. No continuous collision guarantee."
+}

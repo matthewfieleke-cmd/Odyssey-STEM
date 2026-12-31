@@ -1,0 +1,245 @@
+{
+  "asset": "Odysseus-KeyBeltActions.glb",
+  "commit": "3c9ba801f122542f97cbb7e28440fbee7362fefa",
+  "fps": 30,
+  "clips": [
+    {
+      "name": "DrawKey",
+      "duration": 1.25,
+      "loop": false,
+      "events": [
+        {
+          "event": "draw",
+          "timeSec": 0.55,
+          "time": 0.55,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000063,
+              "deg": 0.0000042
+            },
+            "Mobile": {
+              "mm": 0.0000063,
+              "deg": 0.0000042
+            },
+            "Lite": {
+              "mm": 0.0000063,
+              "deg": 0.0000042
+            }
+          },
+          "compare": "KeyGripSocket → stowed KeyGrip",
+          "targetWorld": {
+            "m": [
+              -0.07151753,
+              1.166400899,
+              -0.21800899
+            ],
+            "xyzw": [
+              -0.05746832,
+              0.99834733,
+              0,
+              0
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              -0.071517526,
+              1.166400895,
+              -0.218008987
+            ],
+            "xyzw": [
+              -0.057468341,
+              0.998347329,
+              2.4e-8,
+              1.7e-8
+            ]
+          }
+        }
+      ],
+      "clearance": {
+        "Desktop": {
+          "samples": 76,
+          "sampleHz": 60,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 3.34978,
+          "sleeveToKeeperMm": 49.6091,
+          "wristJointToOuterTunicMm": 1.83378,
+          "keyToKeeperMm": 1.18492
+        },
+        "Mobile": {
+          "samples": 76,
+          "sampleHz": 60,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 2.79099,
+          "sleeveToKeeperMm": 49.9766,
+          "wristJointToOuterTunicMm": 9.67347,
+          "keyToKeeperMm": 1.18492
+        },
+        "Lite": {
+          "samples": 76,
+          "sampleHz": 60,
+          "staffBaseMm": 1.03,
+          "outerTunicToKeyMm": 2.68748,
+          "sleeveToKeeperMm": 51.6009,
+          "wristJointToOuterTunicMm": 14.8487,
+          "keyToKeeperMm": 1.18492
+        }
+      }
+    },
+    {
+      "name": "StowKey",
+      "duration": 1.3,
+      "loop": false,
+      "events": [
+        {
+          "event": "stow",
+          "timeSec": 0.7,
+          "time": 0.7,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000114,
+              "deg": 0.0000042
+            },
+            "Mobile": {
+              "mm": 0.0000114,
+              "deg": 0.0000042
+            },
+            "Lite": {
+              "mm": 0.0000114,
+              "deg": 0.0000042
+            }
+          },
+          "compare": "held BeltSeat → BeltKeySocket",
+          "targetWorld": {
+            "m": [
+              -0.061993555,
+              1.083949132,
+              -0.218008989
+            ],
+            "xyzw": [
+              -0.05746832,
+              0.99834733,
+              0,
+              0
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              -0.061993549,
+              1.083949122,
+              -0.218008991
+            ],
+            "xyzw": [
+              -0.057468341,
+              0.998347329,
+              2.4e-8,
+              1.7e-8
+            ]
+          }
+        }
+      ],
+      "clearance": {
+        "Desktop": {
+          "samples": 79,
+          "sampleHz": 60,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 3.35082,
+          "sleeveToKeeperMm": 49.6091,
+          "wristJointToOuterTunicMm": 1.83378,
+          "keyToKeeperMm": 1.18912
+        },
+        "Mobile": {
+          "samples": 79,
+          "sampleHz": 60,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 2.79099,
+          "sleeveToKeeperMm": 49.9766,
+          "wristJointToOuterTunicMm": 9.67347,
+          "keyToKeeperMm": 1.18912
+        },
+        "Lite": {
+          "samples": 79,
+          "sampleHz": 60,
+          "staffBaseMm": 1.03,
+          "outerTunicToKeyMm": 2.68592,
+          "sleeveToKeeperMm": 51.6009,
+          "wristJointToOuterTunicMm": 14.8487,
+          "keyToKeeperMm": 1.18912
+        }
+      }
+    }
+  ],
+  "sha256": "3ed5b86ac035d08f2bd22e83fdbd91937af6184811231fe5622900806f605d4c",
+  "threeRevision": "187",
+  "rigs": {
+    "Desktop": {
+      "file": "Odysseus-Explorer-v5-rev4.glb",
+      "sha256": "734e68dbb55b94ab113800a365383f75f8715a6c59f1b5e384199875362273ed",
+      "clipCount": 16,
+      "matchingNames": 118,
+      "matchingHierarchy": true,
+      "matchingRestTRS": true
+    },
+    "Mobile": {
+      "file": "Odysseus-Mobile-v5-rev4.glb",
+      "sha256": "6e3071c5a6856849f16c0d58a01a3de52899977999d89c154c4db5972292120b",
+      "clipCount": 16,
+      "matchingNames": 118,
+      "matchingHierarchy": true,
+      "matchingRestTRS": true
+    },
+    "Lite": {
+      "file": "Odysseus-FireTV-Lite.glb",
+      "sha256": "b7cbdcfff92fde34ed72975c5efb058e7c3d0329f1f3bcb025821fa3e3f8a469",
+      "clipCount": 9,
+      "matchingNames": 118,
+      "matchingHierarchy": true,
+      "matchingRestTRS": true
+    }
+  },
+  "units": "metres, seconds, radians for drive angles, xyzw quaternion. World audit positions use the listed stance, or an identity actor for non-gate clips.",
+  "playback": "THREE.LoopOnce, clampWhenFinished. 30 Hz plus exact fractional-frame contacts and end keys. No root motion. Sample crossedContactEvents with timeSec. Apply markers before changing parents.",
+  "acceptance": {
+    "positionMmBelow": 2,
+    "orientationDegBelow": 2
+  },
+  "auditMethod": "The moving frame is sampled from each loaded GLB at full weight before handoff. Contact poses report the Explorer world frame. Other bases report independent errors against the same frame. See verification/Playback.json for joints, boundaries and subframe results.",
+  "sockets": {
+    "keyModelRelPath": "assets/models/props/SouthGateKey.glb",
+    "keeperModelRelPath": "assets/models/props/BeltKeeper.glb",
+    "lengthM": 0.19,
+    "bowWidthM": 0.07,
+    "anchorsLocalY": {
+      "KeyGrip": 0,
+      "BeltSeat": -0.083,
+      "LockTip": -0.155
+    },
+    "beltKeySocketUnderSpine": {
+      "position": [
+        -0.05499144024,
+        0.08059992346,
+        -0.21967172673
+      ],
+      "quaternionBase": [
+        0.00187767976,
+        0.99994816805,
+        0.00988067027,
+        -0.00158362917
+      ],
+      "cantZRad": -0.115
+    },
+    "leftHandKeyGripSocket": {
+      "position": [
+        0.012,
+        -0.048,
+        -0.022
+      ],
+      "eulerXYZ": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "reducedMotion": "Keep one earned key docked with kit.stow() on steady Idle. Omit both actions.",
+  "clearanceMethod": "Decoded skinned triangle samples at 60 Hz and markers. Distances in mm, capped at 55. Wrist is the joint point. Sleeve excludes the fixed Mantle_Spine belt mounting area, where the keeper flanks are embedded at Idle. No continuous collision guarantee."
+}

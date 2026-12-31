@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -13,7 +14,13 @@ import {
   COURTYARD_BENCHES,
   COURTYARD_WALK_MAX_Z,
 } from './greatHallCourtyardMath';
+import { batchMergeStaticGroupByMaterial } from './greatHallCathedralGeometry';
+import { HALL_MAX_Z, clampToGreatHallFloor } from './greatHallMath';
 import { createGreatHallCourtyardStageAssembly } from './greatHallCourtyardGeometry';
+import {
+  buildGreatHallScoreboardViewModel,
+  mountGreatHallScoreboardDisplay,
+} from './greatHallScoreboardRuntime';
 import {
   CATHEDRAL_KEY_SUBJECT_IDS,
   GREAT_HALL_SCOREBOARD_SPEC,
@@ -26,6 +33,14 @@ import {
   reconcileSouthGateKeyState,
 } from './southGateKeyMath';
 import { mountSouthGateKeyOnActor } from './southGateKeyPropRuntime';
+import {
+  SOUTH_GATE_CLOSED_STATE,
+  SOUTH_GATE_KEY_CLIPS,
+  advanceSouthGateClip,
+  evaluateSouthGateProximity,
+  settleSouthGateAndKey,
+  type SouthGateKeyClipName,
+} from './southGatePlaybackRuntime';
 import type { UserProgress } from '../types/curriculum';
 
 function markLessonsComplete(base: UserProgress, lessonIds: readonly string[]): UserProgress {
@@ -213,16 +228,24 @@ test('South Gate Key eligibility against live 8-Subject / 60-Subtopic / 424-Less
 
 test('canReadGreatHallScoreboard enforces main floor, reader radius, body facing, clear sight, and finite inputs', () => {
   const [rx, rz] = GREAT_HALL_SCOREBOARD_SPEC.readerCenter;
-  assert.equal(
-    canReadGreatHallScoreboard({
-      floorLevel: 'main',
-      wizardX: rx,
-      wizardZ: rz,
-      wizardBodyYaw: Math.PI, // facing +Z directly toward Z = 3.245
-      clearSight: true,
-    }),
-    true
-  );
+  const clampedClassic = clampToGreatHallFloor(4.3, 1.45);
+  const clampedWall = clampToGreatHallFloor(4.3, HALL_MAX_Z);
+  assert.ok(Math.abs(clampedClassic.x - 4.3) < 1e-6 && Math.abs(clampedClassic.z - 1.45) < 1e-6);
+  assert.ok(Math.abs(clampedWall.x - 4.3) < 1e-6 && Math.abs(clampedWall.z - HALL_MAX_Z) < 1e-6);
+  // Both (4.30, 1.45) and standing right up against the wall stop at Z = 2.10 qualify
+  for (const testZ of [1.45, rz, HALL_MAX_Z]) {
+    assert.equal(
+      canReadGreatHallScoreboard({
+        floorLevel: 'main',
+        wizardX: rx,
+        wizardZ: testZ,
+        wizardBodyYaw: Math.PI, // facing +Z directly toward Z = 3.245
+        clearSight: true,
+      }),
+      true,
+      `Expected scoreboard readable at (4.30, ${testZ})`
+    );
+  }
   // Mezzanine above NEVER triggers
   assert.equal(
     canReadGreatHallScoreboard({
@@ -234,12 +257,22 @@ test('canReadGreatHallScoreboard enforces main floor, reader radius, body facing
     }),
     false
   );
-  // Outside 0.50m radius fails
+  // Outside reader radius (stepping back into nave or over near oak doors) fails
   assert.equal(
     canReadGreatHallScoreboard({
       floorLevel: 'main',
       wizardX: rx,
-      wizardZ: rz - 0.55,
+      wizardZ: rz - GREAT_HALL_SCOREBOARD_SPEC.readerRadiusM - 0.1,
+      wizardBodyYaw: Math.PI,
+      clearSight: true,
+    }),
+    false
+  );
+  assert.equal(
+    canReadGreatHallScoreboard({
+      floorLevel: 'main',
+      wizardX: 2.5,
+      wizardZ: HALL_MAX_Z,
       wizardBodyYaw: Math.PI,
       clearSight: true,
     }),
@@ -551,3 +584,425 @@ test('Bundled SouthGateKey.glb & BeltKeeper.glb contracts and actor-scoped mount
   assert.equal(actor.getObjectByName('BeltKeySocket'), undefined);
   assert.equal(actor.getObjectByName('KeyGripSocket'), undefined);
 });
+
+test('Bundled meshless animation GLBs and .events.json manifests match SOUTH_GATE_KEY_CLIPS bit-for-bit', () => {
+  const animDir = path.resolve(process.cwd(), 'public/assets/models/animations');
+  const sets = ['AcceptKey', 'KeyBeltActions', 'UseSouthGateKey'] as const;
+  let checkedClips = 0;
+
+  for (const suffix of sets) {
+    const stem = `Odysseus-${suffix}`;
+    const glbBytes = fs.readFileSync(path.join(animDir, `${stem}.glb`));
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(animDir, `${stem}.events.json`), 'utf8')
+    ) as {
+      sha256: string;
+      clips: Array<{
+        name: SouthGateKeyClipName;
+        duration: number;
+        events: Array<{ event: string; timeSec: number }>;
+        curves?: Record<string, Array<[number, number]>>;
+      }>;
+    };
+
+    const actualSha = crypto.createHash('sha256').update(glbBytes).digest('hex');
+    assert.equal(actualSha, manifest.sha256, `${stem}.glb SHA-256 mismatch`);
+
+    const jsonLen = glbBytes.readUInt32LE(12);
+    const header = JSON.parse(glbBytes.subarray(20, 20 + jsonLen).toString('utf8')) as {
+      nodes?: unknown[];
+      meshes?: unknown[];
+      skins?: unknown[];
+      materials?: unknown[];
+      textures?: unknown[];
+      images?: unknown[];
+      animations?: Array<{ name?: string }>;
+    };
+    assert.equal(header.nodes?.length, 118, `${stem}.glb must preserve exact 118-node hierarchy`);
+    assert.equal(header.meshes, undefined, `${stem}.glb must be meshless`);
+    assert.equal(header.skins, undefined, `${stem}.glb must have zero skins`);
+    assert.equal(header.materials, undefined, `${stem}.glb must have zero materials`);
+    assert.equal(header.textures, undefined, `${stem}.glb must have zero textures`);
+    assert.equal(header.images, undefined, `${stem}.glb must have zero images`);
+
+    const glbClipNames = (header.animations ?? []).map((a) => a.name);
+    const manifestClipNames = manifest.clips.map((c) => c.name);
+    assert.deepEqual(glbClipNames, manifestClipNames);
+
+    for (const c of manifest.clips) {
+      const runtimeSpec = SOUTH_GATE_KEY_CLIPS[c.name];
+      assert.ok(runtimeSpec, `Missing runtime clip spec for ${c.name}`);
+      assert.equal(runtimeSpec.duration, c.duration, `Duration mismatch for ${c.name}`);
+      assert.deepEqual(
+        runtimeSpec.events.map((e) => ({ event: e.event, timeSec: e.timeSec })),
+        c.events.map((e) => ({ event: e.event, timeSec: e.timeSec })),
+        `Event markers mismatch for ${c.name}`
+      );
+      checkedClips++;
+    }
+  }
+  assert.equal(checkedClips, 7, 'Expected all 7 South Gate Key animation clips verified');
+});
+
+test('GreatHallScoreboard.glb binary contract, view-model, and dynamic DisplaySurface/IdleCrest gating', () => {
+  const boardPath = path.resolve(process.cwd(), 'public/assets/models/hall/GreatHallScoreboard.glb');
+  assert.equal(fs.existsSync(boardPath), true, 'Expected GreatHallScoreboard.glb under public/assets/models/hall');
+  const buf = fs.readFileSync(boardPath);
+  assert.equal(buf.toString('ascii', 0, 4), 'glTF');
+  assert.ok(buf.length <= 2.5 * 1024 * 1024, 'GreatHallScoreboard.glb must stay <= 2.5 MB');
+  const jsonLen = buf.readUInt32LE(12);
+  const header = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8')) as {
+    nodes?: Array<{ name?: string; extras?: { dynamic?: boolean } }>;
+    materials?: Array<{ name?: string; alphaMode?: string }>;
+  };
+  assert.equal(header.materials?.length, 4, 'Expected 4 opaque PBR materials');
+  for (const mat of header.materials ?? []) {
+    assert.notEqual(mat.alphaMode, 'BLEND', `Scoreboard material ${mat.name} must not use BLEND`);
+  }
+  const byName = new Map((header.nodes ?? []).map((n) => [n.name, n]));
+  assert.ok(byName.has('GreatHallScoreboard'));
+  assert.equal(byName.get('DisplaySurface')?.extras?.dynamic, true);
+  assert.equal(byName.get('IdleCrest')?.extras?.dynamic, true);
+
+  // Build view model & verify dynamic IdleCrest toggle strictly follows canReadGreatHallScoreboard
+  const model = buildGreatHallScoreboardViewModel(createInitialProgress());
+  assert.equal(model.subjects.length, 8);
+  assert.equal(model.totalLessons, 424);
+  assert.equal(model.keyStatus, 'locked');
+
+  const anchor = new THREE.Group();
+  const mockScene = new THREE.Group();
+  const board = new THREE.Group();
+  board.name = 'GreatHallScoreboard';
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.68, 0.84), new THREE.MeshBasicMaterial());
+  screen.name = 'DisplaySurface';
+  screen.userData.dynamic = true;
+  const crest = new THREE.Group();
+  crest.name = 'IdleCrest';
+  crest.userData.dynamic = true;
+  board.add(screen, crest);
+  mockScene.add(board);
+
+  const display = mountGreatHallScoreboardDisplay({ scene: mockScene, anchor, lite: true });
+  assert.equal(crest.visible, true, 'IdleCrest must be visible at rest');
+
+  // Standing on mezzanine above board -> stays hidden
+  assert.equal(
+    display.update(
+      { floorLevel: 'gallery', wizardX: 4.3, wizardZ: 1.45, wizardBodyYaw: Math.PI, clearSight: true },
+      '1',
+      model,
+      null
+    ),
+    false
+  );
+  assert.equal(crest.visible, true);
+
+  // Standing on main floor at reader mark facing board with clear sight -> switches to reading mode
+  assert.equal(
+    display.update(
+      { floorLevel: 'main', wizardX: 4.3, wizardZ: 1.45, wizardBodyYaw: Math.PI, clearSight: true },
+      '1',
+      model,
+      null
+    ),
+    true
+  );
+  assert.equal(crest.visible, false);
+
+  // Losing clear sight immediately restores IdleCrest
+  assert.equal(
+    display.update(
+      { floorLevel: 'main', wizardX: 4.3, wizardZ: 1.45, wizardBodyYaw: Math.PI, clearSight: false },
+      '1',
+      model,
+      null
+    ),
+    false
+  );
+  assert.equal(crest.visible, true);
+  display.dispose();
+});
+
+test('Full 6-clip South Gate playback sequence enforces latch prerequisites, low-FPS marker jumps, and settle guards', () => {
+  // Build mock actor & mounted key kit
+  const actor = new THREE.Group();
+  const spine = new THREE.Group();
+  spine.name = 'Spine';
+  const leftHand = new THREE.Group();
+  leftHand.name = 'LeftHand';
+  actor.add(spine, leftHand);
+  const keyScene = new THREE.Group();
+  const keyRoot = new THREE.Group();
+  keyRoot.name = 'SouthGateKey';
+  for (const [name, y] of Object.entries(SOUTH_GATE_KEY_PROP_SPEC.anchorsLocalY)) {
+    const m = new THREE.Object3D();
+    m.name = name;
+    m.position.set(0, y, 0);
+    keyRoot.add(m);
+  }
+  keyScene.add(keyRoot);
+  const keeperScene = new THREE.Group();
+  const keeperRoot = new THREE.Group();
+  keeperRoot.name = 'BeltKeeper';
+  keeperScene.add(keeperRoot);
+
+  const kit = mountSouthGateKeyOnActor({ actor, keyScene, keeperScene });
+  kit.stow();
+  const lockTarget = new THREE.Object3D();
+  const gateState = { ...SOUTH_GATE_CLOSED_STATE };
+  const applied = { ...SOUTH_GATE_CLOSED_STATE };
+  const setGate = (next: Partial<typeof applied>) => Object.assign(applied, next);
+  const noopSeek = () => {};
+
+  // Guard: pushing Left wing before deadbolt is retracted throws
+  assert.throws(() => {
+    advanceSouthGateClip({
+      clip: SOUTH_GATE_KEY_CLIPS.PushSouthGateLeft,
+      prev: -1,
+      now: 1.16,
+      seek: noopSeek,
+      kit,
+      lockTarget,
+      state: gateState,
+      setSouthGateState: setGate,
+    });
+  });
+
+  // 1. DrawKey (single coarse low-FPS frame jump still fires draw)
+  const fired: string[] = [];
+  advanceSouthGateClip({
+    clip: SOUTH_GATE_KEY_CLIPS.DrawKey,
+    prev: -1,
+    now: 1.25,
+    seek: noopSeek,
+    kit,
+    onMarker: (ev) => fired.push(ev),
+  });
+  assert.equal(kit.key.parent, kit.leftGripSocket);
+
+  // 2. UseKeyUnlock (coarse jump crosses insert, turnStart, deadboltFree, turnReturn, withdraw in order)
+  advanceSouthGateClip({
+    clip: SOUTH_GATE_KEY_CLIPS.UseKeyUnlock,
+    prev: -1,
+    now: 2.55,
+    seek: noopSeek,
+    kit,
+    lockTarget,
+    state: gateState,
+    setSouthGateState: setGate,
+    onMarker: (ev) => fired.push(ev),
+  });
+  assert.deepEqual(fired, ['draw', 'insert', 'turnStart', 'deadboltFree', 'turnReturn', 'withdraw']);
+  assert.equal(kit.key.parent, kit.leftGripSocket, 'Key returns to hand at withdraw');
+  assert.equal(gateState.deadboltRetract01, 1, 'Deadbolt stays retracted after key returns to 0');
+
+  // 3. StowKey
+  advanceSouthGateClip({
+    clip: SOUTH_GATE_KEY_CLIPS.StowKey,
+    prev: -1,
+    now: 1.3,
+    seek: noopSeek,
+    kit,
+  });
+  assert.equal(kit.key.parent, kit.beltSocket);
+
+  // Guard: lifting drop bolt before Left wing opens throws
+  assert.throws(() => {
+    advanceSouthGateClip({
+      clip: SOUTH_GATE_KEY_CLIPS.LiftSouthGateDropBolt,
+      prev: -1,
+      now: 1.6,
+      seek: noopSeek,
+      kit,
+      state: gateState,
+      setSouthGateState: setGate,
+    });
+  });
+
+  // 4. PushSouthGateLeft -> 5. LiftSouthGateDropBolt -> 6. PushSouthGateRight
+  advanceSouthGateClip({
+    clip: SOUTH_GATE_KEY_CLIPS.PushSouthGateLeft,
+    prev: -1,
+    now: 1.16,
+    seek: noopSeek,
+    kit,
+    state: gateState,
+    setSouthGateState: setGate,
+  });
+  assert.equal(gateState.leftOpen01, 1);
+
+  advanceSouthGateClip({
+    clip: SOUTH_GATE_KEY_CLIPS.LiftSouthGateDropBolt,
+    prev: -1,
+    now: 1.6,
+    seek: noopSeek,
+    kit,
+    state: gateState,
+    setSouthGateState: setGate,
+  });
+  assert.equal(gateState.dropBoltLift01, 1);
+
+  advanceSouthGateClip({
+    clip: SOUTH_GATE_KEY_CLIPS.PushSouthGateRight,
+    prev: -1,
+    now: 1.16,
+    seek: noopSeek,
+    kit,
+    state: gateState,
+    setSouthGateState: setGate,
+  });
+  assert.deepEqual(applied, {
+    deadboltRetract01: 1,
+    leftOpen01: 1,
+    dropBoltLift01: 1,
+    rightOpen01: 1,
+  });
+
+  // settleSouthGateAndKey rejects unlocked=true without earned=true
+  assert.throws(() => {
+    settleSouthGateAndKey({
+      kit,
+      state: gateState,
+      setSouthGateState: setGate,
+      earned: false,
+      unlocked: true,
+    });
+  });
+  settleSouthGateAndKey({
+    kit,
+    state: gateState,
+    setSouthGateState: setGate,
+    earned: true,
+    unlocked: false,
+  });
+  assert.deepEqual(applied, SOUTH_GATE_CLOSED_STATE);
+  assert.equal(kit.key.visible, true);
+  kit.detach();
+});
+
+test('evaluateSouthGateProximity requires standing on courtyard floor between piers facing +Z within approach band', () => {
+  for (const testZ of [36.0, COURTYARD_WALK_MAX_Z]) {
+    assert.equal(
+      evaluateSouthGateProximity({
+        floorLevel: 'courtyard',
+        wizardX: 0,
+        wizardZ: testZ,
+        wizardBodyYaw: Math.PI,
+        seated: false,
+      }).near,
+      true,
+      `Expected South Gate near at Z = ${testZ}`
+    );
+  }
+  // Seated, wrong floor, facing away, outside piers, or too far north in courtyard all fail
+  assert.equal(
+    evaluateSouthGateProximity({
+      floorLevel: 'courtyard',
+      wizardX: 0,
+      wizardZ: COURTYARD_WALK_MAX_Z,
+      wizardBodyYaw: Math.PI,
+      seated: true,
+    }).near,
+    false
+  );
+  assert.equal(
+    evaluateSouthGateProximity({
+      floorLevel: 'main',
+      wizardX: 0,
+      wizardZ: COURTYARD_WALK_MAX_Z,
+      wizardBodyYaw: Math.PI,
+      seated: false,
+    }).near,
+    false
+  );
+  assert.equal(
+    evaluateSouthGateProximity({
+      floorLevel: 'courtyard',
+      wizardX: 0,
+      wizardZ: COURTYARD_WALK_MAX_Z,
+      wizardBodyYaw: 0,
+      seated: false,
+    }).near,
+    false
+  );
+  assert.equal(
+    evaluateSouthGateProximity({
+      floorLevel: 'courtyard',
+      wizardX: 3.1,
+      wizardZ: COURTYARD_WALK_MAX_Z,
+      wizardBodyYaw: Math.PI,
+      seated: false,
+    }).near,
+    false
+  );
+  assert.equal(
+    evaluateSouthGateProximity({
+      floorLevel: 'courtyard',
+      wizardX: 0,
+      wizardZ: 34.5, // Too far north in courtyard
+      wizardBodyYaw: Math.PI,
+      seated: false,
+    }).near,
+    false
+  );
+});
+
+test('batchMergeStaticGroupByMaterial preserves empty dynamic anchor nodes in the scene graph', () => {
+  const root = new THREE.Group();
+  const wallGroup = new THREE.Group();
+  wallGroup.position.set(0, 0, 3.6);
+  const mat = new THREE.MeshBasicMaterial();
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 0.2), mat);
+  const anchor = new THREE.Object3D();
+  anchor.name = 'GreatHallScoreboardBayAnchor';
+  anchor.userData.dynamic = true;
+  anchor.position.set(4.3, 0, -0.075);
+  wallGroup.add(wall, anchor);
+  root.add(wallGroup);
+
+  const tracked: THREE.BufferGeometry[] = [];
+  batchMergeStaticGroupByMaterial(root, (g) => {
+    tracked.push(g);
+    return g;
+  }, false);
+
+  const found = root.getObjectByName('GreatHallScoreboardBayAnchor');
+  assert.equal(found, anchor, 'Dynamic anchor must NOT be pruned by batchMergeStaticGroupByMaterial');
+  for (const g of tracked) g.dispose();
+  wall.geometry.dispose();
+  mat.dispose();
+});
+
+test('SouthGateRight includes solid forged-iron palm push plate at (-0.26, 1.15, 39.26) from SouthGateRight-pad.patch', () => {
+  const stubMat = new THREE.MeshBasicMaterial();
+  const assembly = createGreatHallCourtyardStageAssembly(
+    {
+      pierStoneMat: stubMat,
+      trimStoneMat: stubMat,
+      flagstoneMat: stubMat,
+      englishOakMat: stubMat,
+      englishOakTrimMat: stubMat,
+      forgedIronMat: stubMat,
+      antiqueBrassMat: stubMat,
+    },
+    { lowPoly: false, isMobile: false, maxAnisotropy: 4 }
+  );
+  const rightIron = assembly.southGateRightGroup.getObjectByName('SouthGateRightIron') as THREE.Mesh | undefined;
+  assert.ok(rightIron && rightIron.geometry instanceof THREE.BufferGeometry);
+  const pos = rightIron.geometry.getAttribute('position');
+  // Local palm pad bounds: x in [2.38..2.82], y in [1.06..1.24], z in [-0.020..+0.006]
+  let padVerts = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (x >= 2.379 && x <= 2.821 && y >= 1.059 && y <= 1.241 && z >= -0.021 && z <= 0.007) {
+      padVerts++;
+    }
+  }
+  assert.ok(padVerts >= 24, `Expected solid iron push-plate vertices on SouthGateRightIron, found ${padVerts}`);
+  assembly.dispose();
+  stubMat.dispose();
+});
+

@@ -1,0 +1,1113 @@
+{
+  "asset": "Odysseus-UseSouthGateKey.glb",
+  "commit": "3c9ba801f122542f97cbb7e28440fbee7362fefa",
+  "fps": 30,
+  "clips": [
+    {
+      "name": "UseKeyUnlock",
+      "duration": 2.55,
+      "loop": false,
+      "stanceId": "unlock",
+      "stance": {
+        "x": 0.02,
+        "z": 38.76,
+        "yawRad": 3.141592653589793,
+        "y": 0
+      },
+      "events": [
+        {
+          "event": "insert",
+          "timeSec": 0.65,
+          "time": 0.65,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000086,
+              "deg": 0.0000017
+            },
+            "Mobile": {
+              "mm": 0.0000086,
+              "deg": 0.0000017
+            },
+            "Lite": {
+              "mm": 0.0000086,
+              "deg": 0.0000017
+            }
+          },
+          "compare": "held LockTip → lock frame",
+          "targetWorld": {
+            "m": [
+              0.2,
+              1.1,
+              39.18
+            ],
+            "xyzw": [
+              0.5,
+              -0.5,
+              0.5,
+              -0.5
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              0.200000004,
+              1.099999995,
+              39.180000006
+            ],
+            "xyzw": [
+              0.500000017,
+              -0.499999995,
+              0.49999999,
+              -0.499999998
+            ]
+          }
+        },
+        {
+          "event": "turnStart",
+          "timeSec": 0.9,
+          "time": 0.9,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000183,
+              "deg": 0.000003
+            },
+            "Mobile": {
+              "mm": 0.0000183,
+              "deg": 0.000003
+            },
+            "Lite": {
+              "mm": 0.0000183,
+              "deg": 0.000003
+            }
+          },
+          "compare": "held LockTip → lock frame",
+          "targetWorld": {
+            "m": [
+              0.2,
+              1.1,
+              39.23
+            ],
+            "xyzw": [
+              0.5,
+              -0.5,
+              0.5,
+              -0.5
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              0.199999985,
+              1.10000001,
+              39.23
+            ],
+            "xyzw": [
+              0.499999987,
+              -0.500000009,
+              0.500000017,
+              -0.499999987
+            ]
+          }
+        },
+        {
+          "event": "deadboltFree",
+          "timeSec": 1.3,
+          "time": 1.3,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000186,
+              "deg": 0.0000038
+            },
+            "Mobile": {
+              "mm": 0.0000186,
+              "deg": 0.0000038
+            },
+            "Lite": {
+              "mm": 0.0000186,
+              "deg": 0.0000038
+            }
+          },
+          "compare": "held LockTip → lock frame",
+          "targetWorld": {
+            "m": [
+              0.2,
+              1.1,
+              39.23
+            ],
+            "xyzw": [
+              0.707106781,
+              0,
+              0,
+              -0.707106781
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              0.199999995,
+              1.099999985,
+              39.23000001
+            ],
+            "xyzw": [
+              -0.707106764,
+              -1.4e-8,
+              -3e-9,
+              0.707106798
+            ]
+          }
+        },
+        {
+          "event": "turnReturn",
+          "timeSec": 1.65,
+          "time": 1.65,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000183,
+              "deg": 0.0000038
+            },
+            "Mobile": {
+              "mm": 0.0000183,
+              "deg": 0.0000038
+            },
+            "Lite": {
+              "mm": 0.0000183,
+              "deg": 0.0000038
+            }
+          },
+          "compare": "held LockTip → lock frame",
+          "targetWorld": {
+            "m": [
+              0.2,
+              1.1,
+              39.23
+            ],
+            "xyzw": [
+              0.5,
+              -0.5,
+              0.5,
+              -0.5
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              0.199999985,
+              1.10000001,
+              39.229999999
+            ],
+            "xyzw": [
+              0.499999982,
+              -0.500000014,
+              0.500000022,
+              -0.499999982
+            ]
+          }
+        },
+        {
+          "event": "withdraw",
+          "timeSec": 1.9,
+          "time": 1.9,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000073,
+              "deg": 0.0000017
+            },
+            "Mobile": {
+              "mm": 0.0000073,
+              "deg": 0.0000017
+            },
+            "Lite": {
+              "mm": 0.0000073,
+              "deg": 0.0000017
+            }
+          },
+          "compare": "held LockTip → lock frame",
+          "targetWorld": {
+            "m": [
+              0.2,
+              1.1,
+              39.18
+            ],
+            "xyzw": [
+              0.5,
+              -0.5,
+              0.5,
+              -0.5
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              0.200000003,
+              1.099999995,
+              39.180000005
+            ],
+            "xyzw": [
+              -0.500000016,
+              0.499999993,
+              -0.499999989,
+              0.500000002
+            ]
+          }
+        }
+      ],
+      "clearance": {
+        "Desktop": {
+          "samples": 155,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 170.083,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 28.2672,
+          "sleeveToKeeperMm": 55,
+          "wristJointToOuterTunicMm": 55,
+          "keyToKeeperMm": 55
+        },
+        "Mobile": {
+          "samples": 155,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 170.082,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 29.1184,
+          "sleeveToKeeperMm": 55,
+          "wristJointToOuterTunicMm": 55,
+          "keyToKeeperMm": 55
+        },
+        "Lite": {
+          "samples": 155,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 170.206,
+          "staffBaseMm": 1.03,
+          "outerTunicToKeyMm": 33.4256,
+          "sleeveToKeeperMm": 55,
+          "wristJointToOuterTunicMm": 55,
+          "keyToKeeperMm": 55
+        }
+      },
+      "curves": {
+        "insertionM": [
+          [
+            0.65,
+            0
+          ],
+          [
+            0.9,
+            0.05
+          ],
+          [
+            1.65,
+            0.05
+          ],
+          [
+            1.9,
+            0
+          ]
+        ],
+        "turnRad": [
+          [
+            0.9,
+            0
+          ],
+          [
+            1.3,
+            1.5707963267948966
+          ],
+          [
+            1.32,
+            1.5707963267948966
+          ],
+          [
+            1.65,
+            0
+          ]
+        ],
+        "deadboltRetract01": [
+          [
+            0.9,
+            0
+          ],
+          [
+            1.3,
+            1
+          ]
+        ]
+      },
+      "lock": {
+        "faceInLeftLeaf": [
+          -2.7,
+          1.1,
+          -0.1
+        ],
+        "startQuaternion": [
+          0.5,
+          -0.5,
+          0.5,
+          -0.5
+        ],
+        "face": [
+          0.2,
+          1.1,
+          39.18
+        ],
+        "seated": [
+          0.2,
+          1.1,
+          39.23
+        ],
+        "gripSeated": [
+          0.2,
+          1.1,
+          39.075
+        ],
+        "axes": [
+          [
+            0,
+            -1,
+            0
+          ],
+          [
+            0,
+            0,
+            -1
+          ],
+          [
+            1,
+            0,
+            0
+          ]
+        ],
+        "deadboltTip": [
+          [
+            -0.05,
+            1.1,
+            39.28
+          ],
+          [
+            0.03,
+            1.1,
+            39.28
+          ]
+        ],
+        "instruction": "Drive LockTipTarget in SouthGateLeft local space before kit.insert. Keep leaf closed. At withdraw the tip is back at the face. Return it to the hand and retain the retracted bolt."
+      },
+      "interpolation": "Each curve is [local seconds, absolute value] pairs. Clamp outside the time range. Per segment interpolate with u*u*(3-2*u). Persist untouched gate fields between clips."
+    },
+    {
+      "name": "PushSouthGateLeft",
+      "duration": 1.16,
+      "loop": false,
+      "stanceId": "pushLeft",
+      "stance": {
+        "x": 0.06,
+        "z": 38.94,
+        "yawRad": 3.141592653589793,
+        "y": 0
+      },
+      "events": [
+        {
+          "event": "pushContact",
+          "timeSec": 0.43,
+          "time": 0.43,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000118,
+              "deg": 0.0000017
+            },
+            "Mobile": {
+              "mm": 0.0000118,
+              "deg": 0.0000017
+            },
+            "Lite": {
+              "mm": 0.0000118,
+              "deg": 0.0000017
+            }
+          },
+          "compare": "LeftHand palm pad → moving leaf",
+          "targetWorld": {
+            "m": [
+              0.395,
+              1.15,
+              39.194
+            ],
+            "xyzw": [
+              -0.670652624,
+              0.224109478,
+              -0.670652624,
+              0.224109478
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              0.395000011,
+              1.149999998,
+              39.194000002
+            ],
+            "xyzw": [
+              0.670652636,
+              -0.224109482,
+              0.670652609,
+              -0.224109483
+            ]
+          },
+          "frontPalmToPlaneMm": {
+            "Desktop": 0.00052,
+            "Mobile": 0.03458,
+            "Lite": 0.00052
+          }
+        },
+        {
+          "event": "pushRelease",
+          "timeSec": 0.55,
+          "time": 0.55,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000034,
+              "deg": 0.0000034
+            },
+            "Mobile": {
+              "mm": 0.0000034,
+              "deg": 0.0000034
+            },
+            "Lite": {
+              "mm": 0.0000034,
+              "deg": 0.0000034
+            }
+          },
+          "compare": "LeftHand palm pad → moving leaf",
+          "targetWorld": {
+            "m": [
+              0.393958206,
+              1.15,
+              39.233357439
+            ],
+            "xyzw": [
+              -0.675899178,
+              0.2258627,
+              -0.6653647,
+              0.222342433
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              0.393958207,
+              1.150000002,
+              39.233357437
+            ],
+            "xyzw": [
+              0.67589919,
+              -0.225862679,
+              0.665364694,
+              -0.222342437
+            ]
+          },
+          "frontPalmToPlaneMm": {
+            "Desktop": 0.00052,
+            "Mobile": 0.03458,
+            "Lite": 0.00052
+          }
+        }
+      ],
+      "clearance": {
+        "Desktop": {
+          "samples": 72,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 171.083,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 5.47271,
+          "sleeveToKeeperMm": 55,
+          "wristJointToOuterTunicMm": 1.83378,
+          "keyToKeeperMm": 1.82
+        },
+        "Mobile": {
+          "samples": 72,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 171.082,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 2.97582,
+          "sleeveToKeeperMm": 55,
+          "wristJointToOuterTunicMm": 9.67348,
+          "keyToKeeperMm": 1.82
+        },
+        "Lite": {
+          "samples": 72,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 171.206,
+          "staffBaseMm": 1.03,
+          "outerTunicToKeyMm": 3.34595,
+          "sleeveToKeeperMm": 55,
+          "wristJointToOuterTunicMm": 14.8487,
+          "keyToKeeperMm": 1.82
+        }
+      },
+      "requires": {
+        "deadboltRetract01": 1
+      },
+      "curves": {
+        "leftOpen01": [
+          [
+            0.43,
+            0
+          ],
+          [
+            0.55,
+            0.012
+          ],
+          [
+            1.16,
+            1
+          ]
+        ]
+      },
+      "pad": {
+        "leftHandLocalM": [
+          0.035331,
+          -0.055536,
+          -0.028555
+        ],
+        "closedPalmOrientationWorld": [
+          -0.670652624,
+          0.224109478,
+          -0.670652624,
+          0.224109478
+        ],
+        "hinge": [
+          2.9,
+          0,
+          39.28
+        ],
+        "openAngleRad": 1.3089969389957472,
+        "closedPointM": [
+          0.395,
+          1.15,
+          39.194
+        ],
+        "nominalPointM": [
+          0.36,
+          1.15,
+          39.26
+        ],
+        "surface": "LockCase front, offset 35 mm toward the hinge and 66 mm toward the courtyard from the nominal point to clear the escutcheon.",
+        "measurement": "The calibrated palm reference is a common LeftHand local point from the front of the skinned Explorer palm. Angles compare hand orientation to the authored palm frame on the moving leaf."
+      },
+      "interpolation": "Each curve is [local seconds, absolute value] pairs. Clamp outside the time range. Per segment interpolate with u*u*(3-2*u). Persist untouched gate fields between clips."
+    },
+    {
+      "name": "LiftSouthGateDropBolt",
+      "duration": 1.6,
+      "loop": false,
+      "stanceId": "liftDropBolt",
+      "stance": {
+        "x": -0.24,
+        "z": 38.86,
+        "yawRad": 3.141592653589793,
+        "y": 0
+      },
+      "events": [
+        {
+          "event": "leverGrip",
+          "timeSec": 0.45,
+          "time": 0.45,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000047,
+              "deg": 0
+            },
+            "Mobile": {
+              "mm": 0.0000047,
+              "deg": 0
+            },
+            "Lite": {
+              "mm": 0.0000047,
+              "deg": 0
+            }
+          },
+          "compare": "KeyGripSocket → lever grip",
+          "targetWorld": {
+            "m": [
+              -0.09,
+              1.05,
+              39.18
+            ],
+            "xyzw": [
+              0.215922221,
+              0.792149317,
+              -0.570542907,
+              -0.018916803
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              -0.089999997,
+              1.049999997,
+              39.180000001
+            ],
+            "xyzw": [
+              0.215922216,
+              0.792149321,
+              -0.570542904,
+              -0.018916794
+            ]
+          }
+        },
+        {
+          "event": "dropBoltFree",
+          "timeSec": 1.1,
+          "time": 1.1,
+          "error": {
+            "Desktop": {
+              "mm": 0.000013,
+              "deg": 0.0000034
+            },
+            "Mobile": {
+              "mm": 0.000013,
+              "deg": 0.0000034
+            },
+            "Lite": {
+              "mm": 0.000013,
+              "deg": 0.0000034
+            }
+          },
+          "compare": "KeyGripSocket → lever grip",
+          "targetWorld": {
+            "m": [
+              -0.09,
+              1.19,
+              39.18
+            ],
+            "xyzw": [
+              0.215922221,
+              0.792149317,
+              -0.570542907,
+              -0.018916803
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              -0.090000006,
+              1.190000011,
+              39.179999997
+            ],
+            "xyzw": [
+              0.215922241,
+              0.792149304,
+              -0.570542918,
+              -0.018916782
+            ]
+          }
+        },
+        {
+          "event": "leverRelease",
+          "timeSec": 1.16,
+          "time": 1.16,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000127,
+              "deg": 0.0000034
+            },
+            "Mobile": {
+              "mm": 0.0000127,
+              "deg": 0.0000034
+            },
+            "Lite": {
+              "mm": 0.0000127,
+              "deg": 0.0000034
+            }
+          },
+          "compare": "KeyGripSocket → lever grip",
+          "targetWorld": {
+            "m": [
+              -0.09,
+              1.19,
+              39.18
+            ],
+            "xyzw": [
+              0.215922221,
+              0.792149317,
+              -0.570542907,
+              -0.018916803
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              -0.090000005,
+              1.190000011,
+              39.179999997
+            ],
+            "xyzw": [
+              0.215922241,
+              0.792149305,
+              -0.570542916,
+              -0.018916782
+            ]
+          }
+        }
+      ],
+      "clearance": {
+        "Desktop": {
+          "samples": 98,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 251.083,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 7.21454,
+          "sleeveToKeeperMm": 55,
+          "wristJointToOuterTunicMm": 1.83378,
+          "keyToKeeperMm": 1.82
+        },
+        "Mobile": {
+          "samples": 98,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 251.082,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 5.12179,
+          "sleeveToKeeperMm": 55,
+          "wristJointToOuterTunicMm": 9.67348,
+          "keyToKeeperMm": 1.82
+        },
+        "Lite": {
+          "samples": 98,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 251.206,
+          "staffBaseMm": 1.03,
+          "outerTunicToKeyMm": 4.99308,
+          "sleeveToKeeperMm": 55,
+          "wristJointToOuterTunicMm": 14.8487,
+          "keyToKeeperMm": 1.82
+        }
+      },
+      "requires": {
+        "deadboltRetract01": 1,
+        "leftOpen01": 1
+      },
+      "curves": {
+        "dropBoltLift01": [
+          [
+            0.45,
+            0
+          ],
+          [
+            1.1,
+            1
+          ]
+        ]
+      },
+      "lever": {
+        "start": [
+          -0.09,
+          1.05,
+          39.18
+        ],
+        "end": [
+          -0.09,
+          1.19,
+          39.18
+        ],
+        "pinTip": [
+          [
+            -0.09,
+            -0.085,
+            39.28
+          ],
+          [
+            -0.09,
+            0.055,
+            39.28
+          ]
+        ],
+        "gripWorldQuaternion": [
+          0.215922221,
+          0.792149317,
+          -0.570542907,
+          -0.018916803
+        ],
+        "measurement": "Left hand socket at lever stem. Roll is the authored grip orientation for the cylindrical handle."
+      },
+      "interpolation": "Each curve is [local seconds, absolute value] pairs. Clamp outside the time range. Per segment interpolate with u*u*(3-2*u). Persist untouched gate fields between clips."
+    },
+    {
+      "name": "PushSouthGateRight",
+      "duration": 1.16,
+      "loop": false,
+      "stanceId": "pushRight",
+      "stance": {
+        "x": -0.36,
+        "z": 38.94,
+        "yawRad": 3.141592653589793,
+        "y": 0
+      },
+      "events": [
+        {
+          "event": "pushContact",
+          "timeSec": 0.43,
+          "time": 0.43,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000092,
+              "deg": 0.0000017
+            },
+            "Mobile": {
+              "mm": 0.0000092,
+              "deg": 0.0000017
+            },
+            "Lite": {
+              "mm": 0.0000092,
+              "deg": 0.0000017
+            }
+          },
+          "compare": "LeftHand palm pad → moving leaf",
+          "targetWorld": {
+            "m": [
+              -0.26,
+              1.15,
+              39.26
+            ],
+            "xyzw": [
+              -0.670652624,
+              0.224109478,
+              -0.670652624,
+              0.224109478
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              -0.260000006,
+              1.150000006,
+              39.259999995
+            ],
+            "xyzw": [
+              0.670652605,
+              -0.224109487,
+              0.670652639,
+              -0.224109478
+            ]
+          },
+          "frontPalmToPlaneMm": {
+            "Desktop": 0.00053,
+            "Mobile": 0.03459,
+            "Lite": 0.00053
+          }
+        },
+        {
+          "event": "pushRelease",
+          "timeSec": 0.55,
+          "time": 0.55,
+          "error": {
+            "Desktop": {
+              "mm": 0.0000052,
+              "deg": 0.0000017
+            },
+            "Mobile": {
+              "mm": 0.0000052,
+              "deg": 0.0000017
+            },
+            "Lite": {
+              "mm": 0.0000052,
+              "deg": 0.0000017
+            }
+          },
+          "compare": "LeftHand palm pad → moving leaf",
+          "targetWorld": {
+            "m": [
+              -0.260011544,
+              1.15,
+              39.301469785
+            ],
+            "xyzw": [
+              -0.6653647,
+              0.222342433,
+              -0.675899178,
+              0.2258627
+            ]
+          },
+          "explorerWorld": {
+            "m": [
+              -0.260011547,
+              1.150000002,
+              39.301469781
+            ],
+            "xyzw": [
+              0.665364696,
+              -0.22234243,
+              0.675899184,
+              -0.2258627
+            ]
+          },
+          "frontPalmToPlaneMm": {
+            "Desktop": 0.00052,
+            "Mobile": 0.03459,
+            "Lite": 0.00052
+          }
+        }
+      ],
+      "clearance": {
+        "Desktop": {
+          "samples": 72,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 171.083,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 5.47271,
+          "sleeveToKeeperMm": 33.8666,
+          "wristJointToOuterTunicMm": 1.83378,
+          "keyToKeeperMm": 1.82
+        },
+        "Mobile": {
+          "samples": 72,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 171.082,
+          "staffBaseMm": 1.026,
+          "outerTunicToKeyMm": 2.97582,
+          "sleeveToKeeperMm": 53.7413,
+          "wristJointToOuterTunicMm": 9.67348,
+          "keyToKeeperMm": 1.82
+        },
+        "Lite": {
+          "samples": 72,
+          "sampleHz": 60,
+          "staffPlaneGapMm": 171.206,
+          "staffBaseMm": 1.03,
+          "outerTunicToKeyMm": 3.34595,
+          "sleeveToKeeperMm": 55,
+          "wristJointToOuterTunicMm": 14.8487,
+          "keyToKeeperMm": 1.82
+        }
+      },
+      "requires": {
+        "deadboltRetract01": 1,
+        "leftOpen01": 1,
+        "dropBoltLift01": 1
+      },
+      "curves": {
+        "rightOpen01": [
+          [
+            0.43,
+            0
+          ],
+          [
+            0.55,
+            0.012
+          ],
+          [
+            1.16,
+            1
+          ]
+        ]
+      },
+      "pad": {
+        "leftHandLocalM": [
+          0.035331,
+          -0.055536,
+          -0.028555
+        ],
+        "closedPalmOrientationWorld": [
+          -0.670652624,
+          0.224109478,
+          -0.670652624,
+          0.224109478
+        ],
+        "hinge": [
+          -2.9,
+          0,
+          39.28
+        ],
+        "openAngleRad": -1.3089969389957472,
+        "closedPointM": [
+          -0.26,
+          1.15,
+          39.26
+        ],
+        "nominalPointM": [
+          -0.26,
+          1.15,
+          39.26
+        ],
+        "surface": "Apply integration/SouthGateRight-pad.patch. The pinned gate has no solid support at the nominal point.",
+        "measurement": "The calibrated palm reference is a common LeftHand local point from the front of the skinned Explorer palm. Angles compare hand orientation to the authored palm frame on the moving leaf."
+      },
+      "interpolation": "Each curve is [local seconds, absolute value] pairs. Clamp outside the time range. Per segment interpolate with u*u*(3-2*u). Persist untouched gate fields between clips."
+    }
+  ],
+  "sha256": "5890069e6f24fae022bf891402fce24856cbda21bac3a6aa80ff2a895697ffb0",
+  "threeRevision": "187",
+  "rigs": {
+    "Desktop": {
+      "file": "Odysseus-Explorer-v5-rev4.glb",
+      "sha256": "734e68dbb55b94ab113800a365383f75f8715a6c59f1b5e384199875362273ed",
+      "clipCount": 16,
+      "matchingNames": 118,
+      "matchingHierarchy": true,
+      "matchingRestTRS": true
+    },
+    "Mobile": {
+      "file": "Odysseus-Mobile-v5-rev4.glb",
+      "sha256": "6e3071c5a6856849f16c0d58a01a3de52899977999d89c154c4db5972292120b",
+      "clipCount": 16,
+      "matchingNames": 118,
+      "matchingHierarchy": true,
+      "matchingRestTRS": true
+    },
+    "Lite": {
+      "file": "Odysseus-FireTV-Lite.glb",
+      "sha256": "b7cbdcfff92fde34ed72975c5efb058e7c3d0329f1f3bcb025821fa3e3f8a469",
+      "clipCount": 9,
+      "matchingNames": 118,
+      "matchingHierarchy": true,
+      "matchingRestTRS": true
+    }
+  },
+  "units": "metres, seconds, radians for drive angles, xyzw quaternion. World audit positions use the listed stance, or an identity actor for non-gate clips.",
+  "playback": "THREE.LoopOnce, clampWhenFinished. 30 Hz plus exact fractional-frame contacts and end keys. No root motion. Sample crossedContactEvents with timeSec. Apply markers before changing parents.",
+  "acceptance": {
+    "positionMmBelow": 2,
+    "orientationDegBelow": 2
+  },
+  "auditMethod": "The moving frame is sampled from each loaded GLB at full weight before handoff. Contact poses report the Explorer world frame. Other bases report independent errors against the same frame. See verification/Playback.json for joints, boundaries and subframe results.",
+  "sockets": {
+    "keyModelRelPath": "assets/models/props/SouthGateKey.glb",
+    "keeperModelRelPath": "assets/models/props/BeltKeeper.glb",
+    "lengthM": 0.19,
+    "bowWidthM": 0.07,
+    "anchorsLocalY": {
+      "KeyGrip": 0,
+      "BeltSeat": -0.083,
+      "LockTip": -0.155
+    },
+    "beltKeySocketUnderSpine": {
+      "position": [
+        -0.05499144024,
+        0.08059992346,
+        -0.21967172673
+      ],
+      "quaternionBase": [
+        0.00187767976,
+        0.99994816805,
+        0.00988067027,
+        -0.00158362917
+      ],
+      "cantZRad": -0.115
+    },
+    "leftHandKeyGripSocket": {
+      "position": [
+        0.012,
+        -0.048,
+        -0.022
+      ],
+      "eulerXYZ": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "reducedMotion": {
+    "requires": "Verified earned key and confirmed opening",
+    "action": "Cancel the action, restore Idle at a safe stance, kit.stow(), then setSouthGateState with all four values together and update collision and persisted progress. No clips required.",
+    "state": {
+      "deadboltRetract01": 1,
+      "leftOpen01": 1,
+      "dropBoltLift01": 1,
+      "rightOpen01": 1
+    }
+  },
+  "sequence": [
+    "DrawKey",
+    "UseKeyUnlock",
+    "StowKey",
+    "PushSouthGateLeft",
+    "LiftSouthGateDropBolt",
+    "PushSouthGateRight"
+  ],
+  "clearanceMethod": "Decoded skinned triangle samples at 60 Hz and markers. Distances in mm, capped at 55. Wrist is the joint point. Sleeve excludes the fixed Mantle_Spine belt mounting area, where the keeper flanks are embedded at Idle. No continuous collision guarantee."
+}

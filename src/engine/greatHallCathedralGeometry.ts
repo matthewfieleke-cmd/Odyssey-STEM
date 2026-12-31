@@ -550,7 +550,7 @@ export function batchMergeStaticGroupByMaterial<T extends THREE.BufferGeometry>(
     pruned = false;
     const emptyGroups: THREE.Object3D[] = [];
     rootGroup.traverse((obj) => {
-      if (obj !== rootGroup && !(obj instanceof THREE.Mesh) && obj.children.length === 0) {
+      if (obj !== rootGroup && !(obj instanceof THREE.Mesh) && obj.children.length === 0 && !isDynamicNode(obj)) {
         emptyGroups.push(obj);
       }
     });

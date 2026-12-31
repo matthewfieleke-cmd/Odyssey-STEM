@@ -1,12 +1,15 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  BookOpen,
   ChevronDown,
   ChevronUp,
   DoorOpen,
+  KeyRound,
   Play,
   SkipForward,
 } from 'lucide-react';
+import { GreatHallScoreboardModal } from './GreatHallScoreboardModal';
 import { getSubjectById } from '../data/subjects';
 import {
   getSubjectAllLessons,
@@ -101,6 +104,9 @@ export interface GreatHallViewProps {
   skipColdIntro?: boolean;
   onOdieReturnComplete?: () => void;
   onEnterSubjectChamber: (subjectId: SubjectId) => void;
+  onOpenLessonFromBoard?: (subjectId: SubjectId, subtopicId: string, lessonId: string) => void;
+  onAcknowledgeKeyPresentation?: () => boolean;
+  onCommitSouthGateOpen?: () => boolean;
   soundMuted: boolean;
   onToggleSound: () => void;
 }
@@ -165,6 +171,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   skipColdIntro = false,
   onOdieReturnComplete,
   onEnterSubjectChamber,
+  onOpenLessonFromBoard,
+  onAcknowledgeKeyPresentation,
+  onCommitSouthGateOpen,
   soundMuted,
   onToggleSound,
 }) => {
@@ -200,6 +209,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   onEnterChamberRef.current = onEnterSubjectChamber;
   const onOdieReturnCompleteRef = useRef(onOdieReturnComplete);
   onOdieReturnCompleteRef.current = onOdieReturnComplete;
+  const onAcknowledgeKeyPresentationRef = useRef(onAcknowledgeKeyPresentation);
+  onAcknowledgeKeyPresentationRef.current = onAcknowledgeKeyPresentation;
+  const onCommitSouthGateOpenRef = useRef(onCommitSouthGateOpen);
+  onCommitSouthGateOpenRef.current = onCommitSouthGateOpen;
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
   const entryDispatchedRef = useRef(false);
 
   const autoSkippedColdIntro = shouldAutoSkipIntro(
@@ -228,6 +243,21 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   }>({ near: false, side: 'inside', open: false, busy: false });
   const entranceDoorUiRef = useRef(entranceDoorUi);
   entranceDoorUiRef.current = entranceDoorUi;
+  const [scoreboardCanRead, setScoreboardCanRead] = useState(false);
+  const scoreboardCanReadRef = useRef(false);
+  const [scoreboardModalOpen, setScoreboardModalOpen] = useState(false);
+  const [scoreboardSelectedSubjectId, setScoreboardSelectedSubjectId] = useState<SubjectId | null>(null);
+  const [keyPresentationActive, setKeyPresentationActive] = useState(false);
+  const keyPresentationActiveRef = useRef(false);
+  const [southGateUi, setSouthGateUi] = useState<{
+    near: boolean;
+    open: boolean;
+    busy: boolean;
+    canUnlock: boolean;
+    needsKey: boolean;
+  }>({ near: false, open: false, busy: false, canUnlock: false, needsKey: false });
+  const southGateUiRef = useRef(southGateUi);
+  southGateUiRef.current = southGateUi;
   const [inCourtyard, setInCourtyard] = useState(false);
   const inCourtyardRef = useRef(false);
   const povActiveRef = useRef<boolean>(false);
@@ -955,6 +985,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         rootRef.current.dataset.nearestBench = tel.nearestBenchId ?? '';
         rootRef.current.dataset.wildlifeLoaded = tel.wildlifeLoaded ? 'true' : 'false';
         rootRef.current.dataset.wildlifeCount = String(tel.wildlifeCount ?? 0);
+        rootRef.current.dataset.scoreboardCanRead = tel.scoreboard?.canRead ? 'true' : 'false';
+        rootRef.current.dataset.scoreboardMounted = tel.scoreboard?.mounted ? 'true' : 'false';
+        rootRef.current.dataset.southGateNear = tel.southGate?.near ? 'true' : 'false';
       }
       setCourtyardAmbienceLevel(
         tel.outdoorBlend01 ?? 0,
@@ -982,6 +1015,44 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           };
           entranceDoorUiRef.current = next;
           setEntranceDoorUi(next);
+        }
+      }
+      if (tel.scoreboard) {
+        const nextCanRead = Boolean(tel.scoreboard.canRead);
+        if (nextCanRead !== scoreboardCanReadRef.current) {
+          scoreboardCanReadRef.current = nextCanRead;
+          setScoreboardCanRead(nextCanRead);
+          if (!nextCanRead) {
+            setScoreboardModalOpen(false);
+          }
+        }
+      }
+      if (tel.keyPresentation) {
+        const nextPres = Boolean(tel.keyPresentation.active);
+        if (nextPres !== keyPresentationActiveRef.current) {
+          keyPresentationActiveRef.current = nextPres;
+          setKeyPresentationActive(nextPres);
+        }
+      }
+      if (tel.southGate) {
+        const prevGate = southGateUiRef.current;
+        const sg = tel.southGate;
+        if (
+          prevGate.near !== sg.near ||
+          prevGate.open !== sg.open ||
+          prevGate.busy !== sg.busy ||
+          prevGate.canUnlock !== sg.canUnlock ||
+          prevGate.needsKey !== sg.needsKey
+        ) {
+          const nextGate = {
+            near: sg.near,
+            open: sg.open,
+            busy: sg.busy,
+            canUnlock: sg.canUnlock,
+            needsKey: sg.needsKey,
+          };
+          southGateUiRef.current = nextGate;
+          setSouthGateUi(nextGate);
         }
       }
       if (rootRef.current) {
@@ -1195,6 +1266,15 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           onOdieReturnCompleteRef.current?.();
         },
         reducedMotion,
+        initialProgress: progressRef.current,
+        onKeyPresentationComplete: () =>
+          onAcknowledgeKeyPresentationRef.current
+            ? onAcknowledgeKeyPresentationRef.current()
+            : true,
+        onSouthGateOpened: () =>
+          onCommitSouthGateOpenRef.current
+            ? onCommitSouthGateOpenRef.current()
+            : true,
         onFrame: handleFrame,
         onContextLossChange: handleContextLossChange,
         onDoorSound: (opening) => {
@@ -1238,11 +1318,30 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stageRemountKey, deferWebglForIntro]);
 
+  useEffect(() => {
+    stageHandleRef.current?.syncProgressState(progress, scoreboardSelectedSubjectId);
+  }, [progress, scoreboardSelectedSubjectId]);
+
   const handleToggleEntranceDoor = useCallback(() => {
     if (avatarCoverVisibleRef.current || !stageHandleRef.current) return;
     unlockHallSoundscape();
     stageHandleRef.current.toggleEntranceDoor();
   }, [unlockHallSoundscape]);
+
+  const handleUnlockSouthGate = useCallback(() => {
+    if (avatarCoverVisibleRef.current || !stageHandleRef.current) return;
+    unlockHallSoundscape();
+    stageHandleRef.current.startSouthGateUnlock();
+  }, [unlockHallSoundscape]);
+
+  const handleSkipKeyChoreography = useCallback(() => {
+    stageHandleRef.current?.skipActiveKeyChoreography();
+  }, []);
+
+  const handleOpenScoreboard = useCallback(() => {
+    if (!scoreboardCanReadRef.current) return;
+    setScoreboardModalOpen(true);
+  }, []);
 
   const handleEnterSubject = useCallback(
     (subjectId: SubjectId) => {
@@ -1862,14 +1961,30 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       } else if (e.key === 'Escape' && povActiveRef.current) {
         e.preventDefault();
         stageHandleRef.current?.recenterCamera({ easeTelephotoToFirstPerson: true });
-      } else if ((e.key === 'e' || e.key === 'E') && entranceDoorUiRef.current.near) {
-        e.preventDefault();
-        wakeHud();
-        handleToggleEntranceDoor();
+      } else if (e.key === 'e' || e.key === 'E') {
+        if (scoreboardCanReadRef.current) {
+          e.preventDefault();
+          wakeHud();
+          handleOpenScoreboard();
+        } else if (southGateUiRef.current.canUnlock) {
+          e.preventDefault();
+          wakeHud();
+          handleUnlockSouthGate();
+        } else if (entranceDoorUiRef.current.near) {
+          e.preventDefault();
+          wakeHud();
+          handleToggleEntranceDoor();
+        }
       } else if (isTvSelectKey(e.key)) {
         wakeHud();
         if (!(document.activeElement instanceof HTMLButtonElement)) {
-          if (entranceDoorUiRef.current.near && !aimedSubjectIdRef.current) {
+          if (scoreboardCanReadRef.current) {
+            e.preventDefault();
+            handleOpenScoreboard();
+          } else if (southGateUiRef.current.canUnlock) {
+            e.preventDefault();
+            handleUnlockSouthGate();
+          } else if (entranceDoorUiRef.current.near && !aimedSubjectIdRef.current) {
             e.preventDefault();
             handleToggleEntranceDoor();
           } else if (aimedSubjectIdRef.current) {
@@ -1923,8 +2038,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     finishIntro,
     handleBeginOdyssey,
     handleEnterSubject,
+    handleOpenScoreboard,
     handleScrollThrust,
     handleToggleEntranceDoor,
+    handleUnlockSouthGate,
     revealReturnSkipTemporarily,
     revealSkipControlTemporarily,
     unlockHallSoundscape,
@@ -2214,7 +2331,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             data-aimed="false"
             data-scroll-ready="false"
             onClick={() => handleEnterSubject(item.subjectId)}
-            aria-label={`Enter ${item.name} chamber (${item.spec.chamberTitle}): ${item.topicCount} topics, ${item.completedCount} of ${item.lessonCount} labs completed`}
+            aria-label={`Enter ${item.name} chamber (${item.spec.chamberTitle}): ${item.topicCount} topics, ${item.lessonCount} labs`}
             className="group absolute flex min-h-[64px] min-w-[92px] flex-col items-center justify-end px-2 py-1 text-center focus-visible:outline-none sm:min-h-[82px] sm:min-w-[148px]"
           >
             <span
@@ -2234,10 +2351,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 />
               </span>
               <span className="mt-0.5 block truncate font-mono text-[10.5px] text-[#C8BFA8] tabular-nums">
-                {item.topicCount} topics ·{' '}
-                {item.completedCount > 0
-                  ? `${item.completedCount}/${item.lessonCount} done`
-                  : `${item.lessonCount} labs`}
+                {item.topicCount} topics · {item.lessonCount} labs
               </span>
             </span>
           </button>
@@ -2434,11 +2548,17 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-xs text-[#FBF6EA]">
                     <span className="truncate font-display text-[12.5px] font-bold sm:text-[13.5px]">
-                      {entranceDoorUi.near
-                        ? 'Cathedral Oak Entrance'
-                        : inCourtyard
-                          ? 'Abbey Courtyard & Gardens'
-                          : focusedStats.name}
+                      {keyPresentationActive
+                        ? 'South Gate Key Earned'
+                        : scoreboardCanRead
+                          ? 'Great Hall Progress Ledger'
+                          : southGateUi.near
+                            ? 'South Abbey Vista Gate'
+                            : entranceDoorUi.near
+                              ? 'Cathedral Oak Entrance'
+                              : inCourtyard
+                                ? 'Abbey Courtyard & Gardens'
+                                : focusedStats.name}
                     </span>
                     {!isMobileLandscape && (
                       <>
@@ -2446,13 +2566,25 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                           ·
                         </span>
                         <span className="hidden truncate text-[#E2C792] sm:inline">
-                          {entranceDoorUi.near
-                            ? entranceDoorUi.open
-                              ? 'Walk Through Into the Sunlit Courtyard or Great Hall'
-                              : 'Walled Late-Afternoon Gardens & Fountain Beyond'
-                            : inCourtyard
-                              ? 'Late-Afternoon Fountain, Gardens & 360° Cathedral Walk'
-                              : focusedStats.spec.chamberTitle}
+                          {keyPresentationActive
+                            ? 'Odysseus Receives the Brass South Gate Key'
+                            : scoreboardCanRead
+                              ? 'Mastery Across All Eight Cathedral Chambers'
+                              : southGateUi.near
+                                ? southGateUi.busy
+                                  ? 'Unlocking & Opening the Two-Leaf South Gate'
+                                  : southGateUi.open
+                                    ? 'Gate Open · Cotswold Countryside Ahead'
+                                    : southGateUi.canUnlock
+                                      ? 'Brass Key Carried at Belt · Ready to Unlock'
+                                      : 'Locked · Requires the South Gate Key'
+                                : entranceDoorUi.near
+                                  ? entranceDoorUi.open
+                                    ? 'Walk Through Into the Sunlit Courtyard or Great Hall'
+                                    : 'Walled Late-Afternoon Gardens & Fountain Beyond'
+                                  : inCourtyard
+                                    ? 'Late-Afternoon Fountain, Gardens & 360° Cathedral Walk'
+                                    : focusedStats.spec.chamberTitle}
                         </span>
                       </>
                     )}
@@ -2460,44 +2592,125 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                   {!isMobileLandscape ? (
                     <>
                       <p className="hidden truncate text-[11px] text-[#B8AFA0] sm:block">
-                        {entranceDoorUi.near
-                          ? entranceDoorUi.open
-                            ? 'Door open — walk straight through the threshold or press E to close'
-                            : 'Click Open Doors or press E to swing open the cathedral oak door'
-                          : inCourtyard
-                            ? 'Explore the stone fountain, botanical parterres, garden benches, and walk 360° around the Great Hall'
-                            : readyForScrollEntry
-                              ? `Near ${focusedStats.name} — walk straight through the archway or press Enter / A to step inside`
-                              : 'Move cursor or Right Stick for 360° look · Scroll or Left Stick to walk right up to any archway'}
+                        {keyPresentationActive
+                          ? 'Odysseus stows the chased-brass key in his belt keeper — press Skip to finish immediately'
+                          : scoreboardCanRead
+                            ? 'Click Read Ledger or press E to inspect all Subjects, Subtopics, Lessons & South Gate Key routes'
+                            : southGateUi.near
+                              ? southGateUi.busy
+                                ? 'Odysseus unlocks the brass deadbolt, raises the drop bolt, and opens both wrought-iron wings'
+                                : southGateUi.open
+                                  ? 'Both wrought-iron leaves stand open — continuous valley exploration arrives in Phase 2'
+                                  : southGateUi.canUnlock
+                                    ? 'Click Unlock South Gate or press E to draw the key and open the two-leaf gate'
+                                    : 'Visit the Progress Ledger on the East entrance wall inside the Great Hall to earn the key'
+                              : entranceDoorUi.near
+                                ? entranceDoorUi.open
+                                  ? 'Door open — walk straight through the threshold or press E to close'
+                                  : 'Click Open Doors or press E to swing open the cathedral oak door'
+                                : inCourtyard
+                                  ? 'Explore the stone fountain, botanical parterres, garden benches, and walk 360° around the Great Hall'
+                                  : readyForScrollEntry
+                                    ? `Near ${focusedStats.name} — walk straight through the archway or press Enter / A to step inside`
+                                    : 'Move cursor or Right Stick for 360° look · Scroll or Left Stick to walk right up to any archway'}
                       </p>
                       <p className="truncate text-[10.5px] text-[#B8AFA0] sm:hidden">
-                        {entranceDoorUi.near
-                          ? entranceDoorUi.open
-                            ? 'Step through doorway'
-                            : 'Tap Open Doors'
-                          : inCourtyard
-                            ? 'Courtyard · 360° Walk'
-                            : readyForScrollEntry
-                              ? 'Step through or tap Enter'
-                              : 'Scroll · Drag 360°'}
+                        {keyPresentationActive
+                          ? 'Receiving South Gate Key'
+                          : scoreboardCanRead
+                            ? 'Tap Read Ledger'
+                            : southGateUi.near
+                              ? southGateUi.busy
+                                ? 'Unlocking gate…'
+                                : southGateUi.open
+                                  ? 'South Gate Open'
+                                  : southGateUi.canUnlock
+                                    ? 'Tap Unlock South Gate'
+                                    : 'Check Great Hall Board for key'
+                              : entranceDoorUi.near
+                                ? entranceDoorUi.open
+                                  ? 'Step through doorway'
+                                  : 'Tap Open Doors'
+                                : inCourtyard
+                                  ? 'Courtyard · 360° Walk'
+                                  : readyForScrollEntry
+                                    ? 'Step through or tap Enter'
+                                    : 'Scroll · Drag 360°'}
                       </p>
                     </>
                   ) : (
                     <p className="truncate text-[10.5px] text-[#B8AFA0]">
-                      {entranceDoorUi.near
-                        ? entranceDoorUi.open
-                          ? 'Walk through doorway'
-                          : 'Tap Open Doors'
-                        : inCourtyard
-                          ? 'Explore courtyard & 360° cathedral walk'
-                          : readyForScrollEntry
-                            ? 'Walk through or tap Enter'
-                            : 'Left stick walk · Drag right 360°'}
+                      {keyPresentationActive
+                        ? 'Receiving South Gate Key'
+                        : scoreboardCanRead
+                          ? 'Tap Read Ledger'
+                          : southGateUi.near
+                            ? southGateUi.canUnlock
+                              ? 'Tap Unlock South Gate'
+                              : southGateUi.open
+                                ? 'South Gate Open'
+                                : 'Earn key at Great Hall Board'
+                            : entranceDoorUi.near
+                              ? entranceDoorUi.open
+                                ? 'Walk through doorway'
+                                : 'Tap Open Doors'
+                              : inCourtyard
+                                ? 'Explore courtyard & 360° cathedral walk'
+                                : readyForScrollEntry
+                                  ? 'Walk through or tap Enter'
+                                  : 'Left stick walk · Drag right 360°'}
                     </p>
                   )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                  {(keyPresentationActive || southGateUi.busy) && (
+                    <button
+                      type="button"
+                      data-testid="hall-skip-key-choreo"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={handleSkipKeyChoreography}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#F3C979]/55 bg-[#7B521D] px-3 text-xs font-semibold whitespace-nowrap text-[#FFF8E8] transition-colors hover:bg-[#936324] active:scale-95 ${
+                        isMobileLandscape ? 'min-h-[36px]' : 'min-h-[38px] sm:min-h-[40px] sm:px-3.5'
+                      }`}
+                    >
+                      <SkipForward className="h-3.5 w-3.5 shrink-0 text-[#F9DF9F]" aria-hidden="true" />
+                      <span>Skip</span>
+                    </button>
+                  )}
+
+                  {scoreboardCanRead && !keyPresentationActive && (
+                    <button
+                      type="button"
+                      data-testid="hall-open-scoreboard"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={handleOpenScoreboard}
+                      aria-label="Open Great Hall Progress Ledger"
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#F3C979]/55 bg-[#0F4C46] px-3 text-xs font-semibold whitespace-nowrap text-[#FFF8E8] shadow-[inset_0_1px_0_rgba(255,235,190,0.3)] transition-colors hover:bg-[#15635B] active:scale-95 ${
+                        isMobileLandscape ? 'min-h-[36px]' : 'min-h-[38px] sm:min-h-[40px] sm:px-3.5'
+                      }`}
+                    >
+                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#F9DF9F]" aria-hidden="true" />
+                      <span>Read Ledger</span>
+                    </button>
+                  )}
+
+                  {southGateUi.canUnlock && (
+                    <button
+                      type="button"
+                      data-testid="hall-unlock-south-gate"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={handleUnlockSouthGate}
+                      aria-label="Unlock South Abbey Gate"
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#F3C979]/65 bg-[#7B521D] px-3 text-xs font-semibold whitespace-nowrap text-[#FFF8E8] shadow-[inset_0_1px_0_rgba(255,235,190,0.3)] transition-colors hover:bg-[#936324] active:scale-95 ${
+                        isMobileLandscape ? 'min-h-[36px]' : 'min-h-[38px] sm:min-h-[40px] sm:px-3.5'
+                      }`}
+                    >
+                      <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#F9DF9F]" aria-hidden="true" />
+                      <span>Unlock South Gate</span>
+                    </button>
+                  )}
+
                   {entranceDoorUi.near && (
                     <button
                       type="button"
@@ -2954,6 +3167,15 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             'radial-gradient(circle at 50% 48%, rgba(36, 27, 16, 1) 0%, rgba(9, 13, 22, 1) 74%)',
         }}
         className="pointer-events-none absolute inset-0 z-50"
+      />
+      <GreatHallScoreboardModal
+        open={scoreboardModalOpen && scoreboardCanRead}
+        progress={progress}
+        selectedSubjectId={scoreboardSelectedSubjectId}
+        onSelectSubject={setScoreboardSelectedSubjectId}
+        onClose={() => setScoreboardModalOpen(false)}
+        onEnterSubjectChamber={handleEnterSubject}
+        onOpenLesson={onOpenLessonFromBoard}
       />
     </div>
   );
