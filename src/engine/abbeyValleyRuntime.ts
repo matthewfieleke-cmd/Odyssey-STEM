@@ -355,6 +355,7 @@ export interface AbbeyValleyRuntime {
     readonly ready: boolean;
     readonly open: boolean;
     readonly open01: number;
+    readonly moving: boolean;
   };
   readonly getWalkOptions: () => AbbeyValleyWalkOptions;
   readonly update: (dtSec: number, actorX?: number, actorZ?: number) => void;
@@ -659,11 +660,14 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
     ready: Boolean(cottageRoot),
     open: cottageDoorTarget01 >= 0.5,
     open01: cottageDoorOpen01,
+    moving: Boolean(cottageRoot) && Math.abs(cottageDoorOpen01 - cottageDoorTarget01) > 1e-4,
   });
 
   const getWalkOptions = (): AbbeyValleyWalkOptions => ({
     cottageInteriorReady: Boolean(cottageRoot),
     cottageDoorOpen01,
+    cottageDoorMoving:
+      Boolean(cottageRoot) && Math.abs(cottageDoorOpen01 - cottageDoorTarget01) > 1e-4,
     cottageInteriorBounds: cottageMeta?.interiorBounds ?? null,
     cottageFurnitureObstacles: cottageMeta?.furnitureObstacles ?? null,
     cottageDoorPassRangeX: cottageMeta?.doorPassRangeX ?? null,
@@ -675,9 +679,9 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
   const update = (dtSec: number, actorX?: number, actorZ?: number) => {
     const dt = Math.min(0.08, Math.max(0, dtSec));
 
-    // 1. Smoothly swing `CottageDoorLeaf` (`0° -> -100°` outward)
+    // 1. Smoothly swing `CottageDoorLeaf` (`0° -> -100°` outward over ~1.18 s weighty oak arc)
     if (cottageRoot && Math.abs(cottageDoorOpen01 - cottageDoorTarget01) > 1e-4) {
-      const rate = 1.25;
+      const rate = 0.85;
       if (cottageDoorOpen01 < cottageDoorTarget01) {
         cottageDoorOpen01 = Math.min(cottageDoorTarget01, cottageDoorOpen01 + dt * rate);
       } else {

@@ -1020,6 +1020,659 @@ export function playEntranceDoorSound(opening: boolean, muted: boolean): void {
   }
 }
 
+/**
+ * Celebratory 3.4-second Cathedral Discovery Fanfare synced precisely to Odysseus's `AcceptKey` presentation:
+ *   • 0.00s – 0.68s: Shimmering ascending celesta/harp D-major9 arpeggio + warm vaulted string fifth pad
+ *   • 0.68s – 2.35s (`accept` hand grasp at 0.70s): Heroic low-passed brass horn swell + cathedral chime bloom
+ *   • 2.42s – 3.35s (`stow` belt keeper at 2.45s): Crisp chased-brass keeper latch click + resolving golden shimmer
+ *
+ * Returns a smooth cancel/fade handle so clicking Skip fades gracefully in ~85ms.
+ */
+export function playSouthGateKeyFanfare(muted: boolean): () => void {
+  if (muted) return () => {};
+  const ctx = getCtx(true);
+  if (!ctx) return () => {};
+  if (ctx.state !== 'running') {
+    void ctx.resume().catch(() => {});
+  }
+
+  const now = ctx.currentTime + 0.015;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.86, now);
+  master.connect(ctx.destination);
+
+  const reverbSend = ctx.createGain();
+  reverbSend.gain.setValueAtTime(0.46, now);
+  reverbSend.connect(getCathedralConvolver(ctx));
+
+  const nodes: AudioScheduledSourceNode[] = [];
+  const pink = getPinkNoise(ctx);
+
+  // Act I (0.00s..0.68s): Warm low string fifth pad (`D3` + `A3`) rising under a celesta/harp Dmaj9 flourish
+  for (const [hz, peak] of [
+    [146.83, 0.042],
+    [220.0, 0.032],
+    [293.66, 0.022],
+  ] as const) {
+    const pad = ctx.createOscillator();
+    pad.type = 'triangle';
+    pad.frequency.setValueAtTime(hz, now);
+    const padLp = ctx.createBiquadFilter();
+    padLp.type = 'lowpass';
+    padLp.frequency.setValueAtTime(420, now);
+    padLp.frequency.exponentialRampToValueAtTime(860, now + 0.75);
+    padLp.frequency.exponentialRampToValueAtTime(520, now + 2.65);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(peak, now + 0.68);
+    env.gain.setValueAtTime(peak * 0.92, now + 1.45);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 2.95);
+
+    pad.connect(padLp);
+    padLp.connect(env);
+    env.connect(master);
+    env.connect(reverbSend);
+    pad.start(now);
+    pad.stop(now + 3.05);
+    nodes.push(pad);
+  }
+
+  // Shimmering ascending harp/celesta prelude leading right into `accept` (`t = 0.70s`)
+  const preludeNotes = [293.66, 369.99, 440.0, 554.37, 587.33, 659.25, 739.99];
+  preludeNotes.forEach((hz, idx) => {
+    const t = now + 0.03 + idx * 0.088;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(hz, t);
+    const overtone = ctx.createOscillator();
+    overtone.type = 'sine';
+    overtone.frequency.setValueAtTime(hz * 2.0, t);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(0.034 + idx * 0.0025, t + 0.018);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.92);
+
+    const ovEnv = ctx.createGain();
+    ovEnv.gain.setValueAtTime(0.0001, t);
+    ovEnv.gain.linearRampToValueAtTime(0.009, t + 0.012);
+    ovEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+
+    osc.connect(env);
+    overtone.connect(ovEnv);
+    env.connect(master);
+    env.connect(reverbSend);
+    ovEnv.connect(master);
+    ovEnv.connect(reverbSend);
+    osc.start(t);
+    osc.stop(t + 0.96);
+    overtone.start(t);
+    overtone.stop(t + 0.40);
+    nodes.push(osc, overtone);
+  });
+
+  // Act II (`t = 0.68s`, synced to `accept` grasp at 0.70s): Noble French-horn motif (`D4 -> A4 -> D5`) + cathedral chime bloom
+  const hornMotif: Array<{ start: number; dur: number; hz: number; gain: number }> = [
+    { start: 0.68, dur: 0.34, hz: 293.66, gain: 0.052 },
+    { start: 0.98, dur: 0.36, hz: 440.0, gain: 0.058 },
+    { start: 1.28, dur: 1.38, hz: 587.33, gain: 0.068 },
+  ];
+  for (const note of hornMotif) {
+    const t = now + note.start;
+    // Dual gently detuned sawtooth/triangle horn blend strictly low-passed <= 980 Hz for warm velvety brass!
+    for (const [type, detuneCents, gScale] of [
+      ['sawtooth', -4.5, 0.52],
+      ['triangle', +4.5, 0.62],
+    ] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(note.hz, t);
+      osc.detune.setValueAtTime(detuneCents, t);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.value = 0.95;
+      lp.frequency.setValueAtTime(540, t);
+      lp.frequency.exponentialRampToValueAtTime(980, t + Math.min(0.18, note.dur * 0.45));
+      lp.frequency.exponentialRampToValueAtTime(620, t + note.dur);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(note.gain * gScale, t + 0.065);
+      env.gain.setValueAtTime(note.gain * gScale * 0.86, t + note.dur * 0.62);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + note.dur + 0.14);
+
+      osc.connect(lp);
+      lp.connect(env);
+      env.connect(master);
+      env.connect(reverbSend);
+      osc.start(t);
+      osc.stop(t + note.dur + 0.18);
+      nodes.push(osc);
+    }
+  }
+
+  // Radiant golden bell chord burst right at `t = 0.70s` (key grasp) & soaring resolution at `t = 1.28s`
+  const bellHits: Array<{ t: number; hz: number; gain: number; dur: number }> = [
+    { t: 0.70, hz: 587.33, gain: 0.044, dur: 1.45 },
+    { t: 0.72, hz: 880.0, gain: 0.036, dur: 1.35 },
+    { t: 0.75, hz: 1174.66, gain: 0.026, dur: 1.25 },
+    { t: 1.28, hz: 739.99, gain: 0.034, dur: 1.45 },
+    { t: 1.31, hz: 880.0, gain: 0.032, dur: 1.45 },
+    { t: 1.34, hz: 1174.66, gain: 0.034, dur: 1.60 },
+    { t: 1.39, hz: 1479.98, gain: 0.020, dur: 1.40 },
+  ];
+  for (const hit of bellHits) {
+    const t = now + hit.t;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(hit.hz, t);
+    const shimmer = ctx.createOscillator();
+    shimmer.type = 'sine';
+    shimmer.frequency.setValueAtTime(hit.hz * 2.003, t);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(hit.gain, t + 0.015);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + hit.dur);
+
+    const shEnv = ctx.createGain();
+    shEnv.gain.setValueAtTime(0.0001, t);
+    shEnv.gain.linearRampToValueAtTime(hit.gain * 0.24, t + 0.01);
+    shEnv.gain.exponentialRampToValueAtTime(0.0001, t + hit.dur * 0.48);
+
+    osc.connect(env);
+    shimmer.connect(shEnv);
+    env.connect(master);
+    env.connect(reverbSend);
+    shEnv.connect(master);
+    shEnv.connect(reverbSend);
+    osc.start(t);
+    osc.stop(t + hit.dur + 0.05);
+    shimmer.start(t);
+    shimmer.stop(t + hit.dur * 0.52);
+    nodes.push(osc, shimmer);
+  }
+
+  // Soft airy golden shimmer swell right at grasp (`t = 0.66s..1.45s`)
+  {
+    const shimmerNoise = ctx.createBufferSource();
+    shimmerNoise.buffer = pink;
+    shimmerNoise.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2.2;
+    bp.frequency.setValueAtTime(1400, now + 0.64);
+    bp.frequency.exponentialRampToValueAtTime(2600, now + 1.12);
+    bp.frequency.exponentialRampToValueAtTime(1600, now + 1.55);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now + 0.64);
+    env.gain.linearRampToValueAtTime(0.024, now + 0.80);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 1.58);
+
+    shimmerNoise.connect(bp);
+    bp.connect(env);
+    env.connect(master);
+    env.connect(reverbSend);
+    shimmerNoise.start(now + 0.64);
+    shimmerNoise.stop(now + 1.62);
+    nodes.push(shimmerNoise);
+  }
+
+  // Act III (`t = 2.45s`, synced to `stow` into belt keeper): Subtle antique brass clasp click + resolving twinkle
+  {
+    const stowT = now + 2.44;
+    const clasp = ctx.createOscillator();
+    clasp.type = 'sine';
+    clasp.frequency.setValueAtTime(420, stowT);
+    clasp.frequency.exponentialRampToValueAtTime(210, stowT + 0.055);
+    const claspEnv = ctx.createGain();
+    claspEnv.gain.setValueAtTime(0.0001, stowT);
+    claspEnv.gain.linearRampToValueAtTime(0.055, stowT + 0.006);
+    claspEnv.gain.exponentialRampToValueAtTime(0.0001, stowT + 0.075);
+    clasp.connect(claspEnv);
+    claspEnv.connect(master);
+    clasp.start(stowT);
+    clasp.stop(stowT + 0.09);
+    nodes.push(clasp);
+
+    for (const [dt, hz, peak] of [
+      [0.02, 880.0, 0.022],
+      [0.10, 1174.66, 0.026],
+    ] as const) {
+      const t = stowT + dt;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, t);
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(peak, t + 0.015);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+      osc.connect(env);
+      env.connect(master);
+      env.connect(reverbSend);
+      osc.start(t);
+      osc.stop(t + 0.90);
+      nodes.push(osc);
+    }
+  }
+
+  return () => {
+    const t = ctx.currentTime;
+    try {
+      master.gain.cancelScheduledValues(t);
+      master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), t);
+      master.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+      reverbSend.gain.cancelScheduledValues(t);
+      reverbSend.gain.setValueAtTime(Math.max(0.0001, reverbSend.gain.value), t);
+      reverbSend.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+    } catch {
+      // Ignore
+    }
+    window.setTimeout(() => {
+      nodes.forEach((n) => {
+        try {
+          n.stop();
+        } catch {
+          // Ignore
+        }
+      });
+      try {
+        master.disconnect();
+        reverbSend.disconnect();
+      } catch {
+        // Ignore
+      }
+    }, 115);
+  };
+}
+
+/**
+ * Crisp, grounded open-air mechanical lock sounds synced to exact South Gate unlock contact markers:
+ *   • `'insert'`: Brass key sliding softly into the wrought-iron lock escutcheon (`UseKeyUnlock` `insert`)
+ *   • `'deadbolt'`: Heavy brass tumbler turn & iron deadbolt bolt-throw clunk (`UseKeyUnlock` `deadboltFree`)
+ *   • `'dropBolt'`: Forged-iron drop bolt lifting cleanly free of the limestone sill (`LiftSouthGateDropBolt` `dropBoltFree`)
+ */
+export function playSouthGateLockSound(
+  kind: 'insert' | 'deadbolt' | 'dropBolt',
+  muted: boolean
+): void {
+  if (muted) return;
+  const ctx = getCtx(true);
+  if (!ctx || ctx.state !== 'running') return;
+  const now = ctx.currentTime + 0.005;
+  const pink = getPinkNoise(ctx);
+
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.42, now);
+  master.connect(ctx.destination);
+
+  if (kind === 'insert') {
+    // Gentle brass-on-iron slide scrape + soft key seating click
+    const slide = ctx.createBufferSource();
+    slide.buffer = pink;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 3.2;
+    bp.frequency.setValueAtTime(860, now);
+    bp.frequency.exponentialRampToValueAtTime(520, now + 0.11);
+    const sEnv = ctx.createGain();
+    sEnv.gain.setValueAtTime(0.0001, now);
+    sEnv.gain.linearRampToValueAtTime(0.11, now + 0.015);
+    sEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    slide.connect(bp);
+    bp.connect(sEnv);
+    sEnv.connect(master);
+    slide.start(now, 0.22, 0.14);
+
+    const seat = ctx.createOscillator();
+    seat.type = 'triangle';
+    seat.frequency.setValueAtTime(460, now + 0.085);
+    seat.frequency.exponentialRampToValueAtTime(240, now + 0.145);
+    const seatEnv = ctx.createGain();
+    seatEnv.gain.setValueAtTime(0.0001, now + 0.085);
+    seatEnv.gain.linearRampToValueAtTime(0.14, now + 0.092);
+    seatEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    seat.connect(seatEnv);
+    seatEnv.connect(master);
+    seat.start(now + 0.085);
+    seat.stop(now + 0.18);
+    return;
+  }
+
+  if (kind === 'deadbolt') {
+    // Heavy antique tumbler engagement + solid wrought-iron bolt retraction clunk
+    for (const [dt, f0, f1, peak, dur] of [
+      [0.0, 390, 175, 0.18, 0.075],
+      [0.045, 148, 66, 0.34, 0.165],
+      [0.05, 510, 310, 0.10, 0.13],
+    ] as const) {
+      const t = now + dt;
+      const osc = ctx.createOscillator();
+      osc.type = dt === 0.045 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f0, t);
+      osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 950;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(peak, t + 0.008);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(lp);
+      lp.connect(env);
+      env.connect(master);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+
+    const clunkNoise = ctx.createBufferSource();
+    clunkNoise.buffer = pink;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.9;
+    bp.frequency.setValueAtTime(420, now + 0.04);
+    bp.frequency.exponentialRampToValueAtTime(190, now + 0.17);
+    const nEnv = ctx.createGain();
+    nEnv.gain.setValueAtTime(0.0001, now + 0.04);
+    nEnv.gain.linearRampToValueAtTime(0.18, now + 0.05);
+    nEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    clunkNoise.connect(bp);
+    bp.connect(nEnv);
+    nEnv.connect(master);
+    clunkNoise.start(now + 0.04, 0.65, 0.17);
+    return;
+  }
+
+  // `'dropBolt'`: Forged-iron cane bolt lifting smoothly out of the limestone threshold socket
+  {
+    const scrape = ctx.createBufferSource();
+    scrape.buffer = pink;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2.6;
+    bp.frequency.setValueAtTime(290, now);
+    bp.frequency.exponentialRampToValueAtTime(580, now + 0.14);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.16, now + 0.025);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    scrape.connect(bp);
+    bp.connect(env);
+    env.connect(master);
+    scrape.start(now, 1.05, 0.18);
+
+    // Subtle damped forged-iron ring as the cane bolt clears the socket
+    for (const [hz, peak, dur] of [
+      [255, 0.15, 0.24],
+      [392, 0.085, 0.19],
+    ] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(hz, now + 0.055);
+      osc.frequency.exponentialRampToValueAtTime(hz * 0.94, now + 0.055 + dur);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 920;
+      const rEnv = ctx.createGain();
+      rEnv.gain.setValueAtTime(0.0001, now + 0.055);
+      rEnv.gain.linearRampToValueAtTime(peak, now + 0.068);
+      rEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.055 + dur);
+      osc.connect(lp);
+      lp.connect(rEnv);
+      rEnv.connect(master);
+      osc.start(now + 0.055);
+      osc.stop(now + 0.08 + dur);
+    }
+  }
+}
+
+/**
+ * Synthesizes an authentic, warm, weighty wrought-iron hinge creak timed to a heavy South Gate leaf swing
+ * (`~2.65 s` inertia breakaway -> steady arc -> soft iron stop settle).
+ *
+ * Strictly shaped in the warm low-mid physical iron register (`90 – 1180 Hz`, ZERO shrill screech or
+ * robotic sine beep!), using velocity-matched resonant stick-slip pink-noise formants, a deep forged-iron
+ * pintle groan, subtle stereo wing placement (`left: -0.24`, `right: +0.24`), and a soft stop rest thump.
+ */
+export function playSouthGateIronCreak(
+  side: 'left' | 'right',
+  durationSec = 2.65,
+  muted = false
+): () => void {
+  if (muted) return () => {};
+  const ctx = getCtx(true);
+  if (!ctx || ctx.state !== 'running') return () => {};
+
+  const now = ctx.currentTime + 0.008;
+  const dur = Math.max(1.2, Math.min(4.0, durationSec));
+  const pink = getPinkNoise(ctx);
+  const nodes: AudioScheduledSourceNode[] = [];
+
+  // Slightly distinct natural forged-hinge resonance between the left & right wings
+  const pitchOffset = side === 'left' ? 1.0 : 0.87;
+
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.46, now);
+
+  // Master warm low-pass ceiling (`1180 Hz`) guarantees zero harsh/grating high-frequency screech!
+  const warmCeiling = ctx.createBiquadFilter();
+  warmCeiling.type = 'lowpass';
+  warmCeiling.Q.value = 0.65;
+  warmCeiling.frequency.setValueAtTime(1180, now);
+
+  master.connect(warmCeiling);
+  if (typeof ctx.createStereoPanner === 'function') {
+    const pan = ctx.createStereoPanner();
+    pan.pan.setValueAtTime(side === 'left' ? -0.24 : 0.24, now);
+    warmCeiling.connect(pan);
+    pan.connect(ctx.destination);
+  } else {
+    warmCeiling.connect(ctx.destination);
+  }
+
+  // 1. Initial palm push contact & wrought-iron static-friction breakaway (`t = 0.00..0.22s`)
+  {
+    const pushBody = ctx.createOscillator();
+    pushBody.type = 'triangle';
+    pushBody.frequency.setValueAtTime(124 * pitchOffset, now);
+    pushBody.frequency.exponentialRampToValueAtTime(64 * pitchOffset, now + 0.20);
+    const pushLp = ctx.createBiquadFilter();
+    pushLp.type = 'lowpass';
+    pushLp.frequency.value = 280;
+    const pushEnv = ctx.createGain();
+    pushEnv.gain.setValueAtTime(0.0001, now);
+    pushEnv.gain.linearRampToValueAtTime(0.24, now + 0.022);
+    pushEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+    pushBody.connect(pushLp);
+    pushLp.connect(pushEnv);
+    pushEnv.connect(master);
+    pushBody.start(now);
+    pushBody.stop(now + 0.25);
+    nodes.push(pushBody);
+  }
+
+  // 2. Primary warm wrought-iron pintle creak body (resonated pink-noise stick-slip formants, `t = 0.08 .. 0.88*dur`)
+  //    Shaped strictly to the heavy-gate angular velocity curve (peaks near `0.38*dur`, eases slowly to rest!)
+  {
+    const creakStart = now + 0.08;
+    const creakEnd = now + dur * 0.90;
+    const creakSpan = Math.max(0.6, creakEnd - creakStart);
+
+    const src = ctx.createBufferSource();
+    src.buffer = pink;
+    src.loop = true;
+
+    // Two harmonic wrought-iron strap formant resonances (`~235 Hz` fundamental & `~475 Hz` warm iron body)
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.Q.value = 6.2;
+    f1.frequency.setValueAtTime(190 * pitchOffset, creakStart);
+    f1.frequency.exponentialRampToValueAtTime(275 * pitchOffset, creakStart + creakSpan * 0.34);
+    f1.frequency.exponentialRampToValueAtTime(235 * pitchOffset, creakStart + creakSpan * 0.66);
+    f1.frequency.exponentialRampToValueAtTime(155 * pitchOffset, creakEnd);
+
+    const f2 = ctx.createBiquadFilter();
+    f2.type = 'bandpass';
+    f2.Q.value = 7.4;
+    f2.frequency.setValueAtTime(385 * pitchOffset, creakStart);
+    f2.frequency.exponentialRampToValueAtTime(545 * pitchOffset, creakStart + creakSpan * 0.36);
+    f2.frequency.exponentialRampToValueAtTime(440 * pitchOffset, creakStart + creakSpan * 0.68);
+    f2.frequency.exponentialRampToValueAtTime(300 * pitchOffset, creakEnd);
+
+    // Subtle organic stick-slip pitch ripple (`5.8 Hz -> 2.4 Hz` slowing down as the gate decelerates!)
+    const slipLfo = ctx.createOscillator();
+    slipLfo.type = 'sine';
+    slipLfo.frequency.setValueAtTime(6.2, creakStart);
+    slipLfo.frequency.exponentialRampToValueAtTime(2.3, creakEnd);
+
+    const slipDepth1 = ctx.createGain();
+    slipDepth1.gain.setValueAtTime(18 * pitchOffset, creakStart);
+    slipDepth1.gain.linearRampToValueAtTime(26 * pitchOffset, creakStart + creakSpan * 0.35);
+    slipDepth1.gain.linearRampToValueAtTime(9 * pitchOffset, creakEnd);
+
+    const slipDepth2 = ctx.createGain();
+    slipDepth2.gain.setValueAtTime(34 * pitchOffset, creakStart);
+    slipDepth2.gain.linearRampToValueAtTime(46 * pitchOffset, creakStart + creakSpan * 0.35);
+    slipDepth2.gain.linearRampToValueAtTime(14 * pitchOffset, creakEnd);
+
+    slipLfo.connect(slipDepth1);
+    slipDepth1.connect(f1.frequency);
+    slipLfo.connect(slipDepth2);
+    slipDepth2.connect(f2.frequency);
+
+    // Gentle amplitude flutter synchronized to stick-slip friction bursts (keeps it alive & organic!)
+    const flutterBus = ctx.createGain();
+    flutterBus.gain.setValueAtTime(0.78, creakStart);
+    const flutterDepth = ctx.createGain();
+    flutterDepth.gain.setValueAtTime(0.22, creakStart);
+    slipLfo.connect(flutterDepth);
+    flutterDepth.connect(flutterBus.gain);
+
+    // Main angular-velocity envelope: soft breakaway -> resonant mid-swing -> sighing decay
+    const env1 = ctx.createGain();
+    env1.gain.setValueAtTime(0.0001, creakStart);
+    env1.gain.linearRampToValueAtTime(0.32, creakStart + creakSpan * 0.22);
+    env1.gain.linearRampToValueAtTime(0.38, creakStart + creakSpan * 0.42);
+    env1.gain.linearRampToValueAtTime(0.20, creakStart + creakSpan * 0.72);
+    env1.gain.exponentialRampToValueAtTime(0.0001, creakEnd);
+
+    const env2 = ctx.createGain();
+    env2.gain.setValueAtTime(0.0001, creakStart);
+    env2.gain.linearRampToValueAtTime(0.16, creakStart + creakSpan * 0.25);
+    env2.gain.linearRampToValueAtTime(0.21, creakStart + creakSpan * 0.44);
+    env2.gain.linearRampToValueAtTime(0.09, creakStart + creakSpan * 0.74);
+    env2.gain.exponentialRampToValueAtTime(0.0001, creakEnd);
+
+    src.connect(f1);
+    f1.connect(env1);
+    env1.connect(flutterBus);
+
+    src.connect(f2);
+    f2.connect(env2);
+    env2.connect(flutterBus);
+
+    flutterBus.connect(master);
+
+    src.start(creakStart, side === 'left' ? 0.12 : 0.78);
+    src.stop(creakEnd + 0.05);
+    slipLfo.start(creakStart);
+    slipLfo.stop(creakEnd + 0.05);
+    nodes.push(src, slipLfo);
+  }
+
+  // 3. Deep forged-iron pintle resonance groan (`108 -> 136 -> 84 Hz`, quiet & velvety low-mid weight)
+  {
+    const groanStart = now + 0.12;
+    const groanEnd = now + dur * 0.86;
+    const groanSpan = Math.max(0.5, groanEnd - groanStart);
+
+    const groan = ctx.createOscillator();
+    groan.type = 'triangle';
+    groan.frequency.setValueAtTime(102 * pitchOffset, groanStart);
+    groan.frequency.exponentialRampToValueAtTime(134 * pitchOffset, groanStart + groanSpan * 0.36);
+    groan.frequency.exponentialRampToValueAtTime(112 * pitchOffset, groanStart + groanSpan * 0.68);
+    groan.frequency.exponentialRampToValueAtTime(80 * pitchOffset, groanEnd);
+
+    // Tiny FM stick-slip warmth on the pintle groan
+    const fm = ctx.createOscillator();
+    fm.type = 'sine';
+    fm.frequency.setValueAtTime(5.4, groanStart);
+    fm.frequency.exponentialRampToValueAtTime(2.1, groanEnd);
+    const fmGain = ctx.createGain();
+    fmGain.gain.setValueAtTime(5.5 * pitchOffset, groanStart);
+    fmGain.gain.linearRampToValueAtTime(2.2 * pitchOffset, groanEnd);
+    fm.connect(fmGain);
+    fmGain.connect(groan.frequency);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(260 * pitchOffset, groanStart);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, groanStart);
+    env.gain.linearRampToValueAtTime(0.11, groanStart + groanSpan * 0.24);
+    env.gain.linearRampToValueAtTime(0.13, groanStart + groanSpan * 0.46);
+    env.gain.linearRampToValueAtTime(0.06, groanStart + groanSpan * 0.76);
+    env.gain.exponentialRampToValueAtTime(0.0001, groanEnd);
+
+    groan.connect(lp);
+    lp.connect(env);
+    env.connect(master);
+    groan.start(groanStart);
+    groan.stop(groanEnd + 0.04);
+    fm.start(groanStart);
+    fm.stop(groanEnd + 0.04);
+    nodes.push(groan, fm);
+  }
+
+  // 4. Gentle heavy-iron arrival settle (`t = 0.94 * dur`) as the massive wing comes to rest at 75°
+  {
+    const stopT = now + dur * 0.94;
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(92 * pitchOffset, stopT);
+    thump.frequency.exponentialRampToValueAtTime(48 * pitchOffset, stopT + 0.16);
+    const thumpEnv = ctx.createGain();
+    thumpEnv.gain.setValueAtTime(0.0001, stopT);
+    thumpEnv.gain.linearRampToValueAtTime(0.14, stopT + 0.015);
+    thumpEnv.gain.exponentialRampToValueAtTime(0.0001, stopT + 0.18);
+    thump.connect(thumpEnv);
+    thumpEnv.connect(master);
+    thump.start(stopT);
+    thump.stop(stopT + 0.20);
+    nodes.push(thump);
+  }
+
+  return () => {
+    const t = ctx.currentTime;
+    try {
+      master.gain.cancelScheduledValues(t);
+      master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), t);
+      master.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    } catch {
+      // Ignore
+    }
+    window.setTimeout(() => {
+      nodes.forEach((n) => {
+        try {
+          n.stop();
+        } catch {
+          // Ignore
+        }
+      });
+      try {
+        master.disconnect();
+        warmCeiling.disconnect();
+      } catch {
+        // Ignore
+      }
+    }, 105);
+  };
+}
+
 let courtyardAmbienceNodes: {
   source: AudioBufferSourceNode;
   lfoBasin: OscillatorNode;

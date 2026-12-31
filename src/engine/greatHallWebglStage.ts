@@ -69,6 +69,7 @@ import {
   LATE_AFTERNOON_SUN_DIR,
   createGreatHallCourtyardStageAssembly,
   createWeatheredSlateRoofTexture,
+  type SouthGateRigState,
 } from './greatHallCourtyardGeometry';
 import { createGreatHallCourtyardTreesRuntime } from './greatHallCourtyardTreesRuntime';
 import { createGreatHallCourtyardSculpturesRuntime } from './greatHallCourtyardSculpturesRuntime';
@@ -92,11 +93,13 @@ import {
 import {
   SOUTH_GATE_CLOSED_STATE,
   SOUTH_GATE_KEY_CLIPS,
+  SOUTH_GATE_LEAF_SWING_DURATION_SEC,
   SOUTH_GATE_SAFE_APPROACH,
   SOUTH_GATE_STAGING_Z,
   advanceSouthGateClip,
   evaluateSouthGateProximity,
   loadSouthGateKeyAssets,
+  sampleHeavyIronGateSwing01,
   settleSouthGateAndKey,
   type LoadedSouthGateKeyAssets,
   type SouthGateKeyClipName,
@@ -104,7 +107,9 @@ import {
 } from './southGatePlaybackRuntime';
 import {
   classifyAbbeyValleyRegion,
+  computeSafeCottageDoorStandPos,
   evaluateCottageDoorProximity,
+  isInsideCottageDoorSweepArc,
   sampleAbbeyValleySurface,
 } from './abbeyValleyMath';
 import { createAbbeyValleyRuntime } from './abbeyValleyRuntime';
@@ -370,6 +375,11 @@ export interface GreatHallWebglStageOptions {
   onFrame: (telemetry: GreatHallFrameTelemetry) => void;
   onContextLossChange?: (lost: boolean) => void;
   onDoorSound?: (opening: boolean) => void;
+  onSouthGateKeyFanfareStart?: () => void;
+  onSouthGateKeyFanfareCancel?: () => void;
+  onSouthGateAudioEvent?: (
+    ev: 'insert' | 'deadbolt' | 'dropBolt' | 'creakLeft' | 'creakRight' | 'cancelCreak'
+  ) => void;
 }
 
 export type ExplorerCheatWarpTarget =
@@ -5493,23 +5503,109 @@ export function mountGreatHallWebglStage(
   const southGateLockTipTarget: THREE.Object3D | null =
     courtyardAssembly.southGateLeftGroup.getObjectByName('LockTipTarget') ?? null;
 
-  // Dedicated golden shimmer halo reused from `candleHaloTex` (0 extra textures/lights!) during AcceptKey presentation
+  // Celebratory 3D golden fanfare visuals during `AcceptKey` (reusing `candleHaloTex` — 0 extra textures!)
   const keyPresentationPivot = new THREE.Group();
   keyPresentationPivot.name = 'SouthGateKeyPresentationPivot';
+
+  const keyFanfareFxGroup = new THREE.Group();
+  keyFanfareFxGroup.name = 'SouthGateKeyFanfareFxGroup';
+  keyFanfareFxGroup.visible = false;
+  scene.add(keyFanfareFxGroup);
+
   const keyPresentationHaloMat = track(
     new THREE.SpriteMaterial({
       map: candleHaloTex,
-      color: 0xffe08a,
+      color: 0xffe492,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.85,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     })
   );
   const keyPresentationHalo = new THREE.Sprite(keyPresentationHaloMat);
   keyPresentationHalo.scale.set(0.42, 0.42, 1);
-  keyPresentationHalo.visible = false;
-  keyPresentationPivot.add(keyPresentationHalo);
+  keyFanfareFxGroup.add(keyPresentationHalo);
+
+  const keyFanfareLight = new THREE.PointLight(0xffda78, 0, 6.2, 1.4);
+  keyFanfareLight.castShadow = false;
+  keyFanfareFxGroup.add(keyFanfareLight);
+
+  const KEY_FANFARE_SPARKLE_COUNT = 28;
+  const keyFanfareSparklePos = new Float32Array(KEY_FANFARE_SPARKLE_COUNT * 3);
+  const keyFanfareSparkleCol = new Float32Array(KEY_FANFARE_SPARKLE_COUNT * 3);
+  for (let i = 0; i < KEY_FANFARE_SPARKLE_COUNT; i++) {
+    const warmMix = (i % 3) / 2;
+    keyFanfareSparkleCol[i * 3] = 1.0;
+    keyFanfareSparkleCol[i * 3 + 1] = 0.86 + warmMix * 0.12;
+    keyFanfareSparkleCol[i * 3 + 2] = 0.46 + warmMix * 0.36;
+  }
+  const keyFanfareSparkleGeo = track(new THREE.BufferGeometry());
+  keyFanfareSparkleGeo.setAttribute('position', new THREE.BufferAttribute(keyFanfareSparklePos, 3));
+  keyFanfareSparkleGeo.setAttribute('color', new THREE.BufferAttribute(keyFanfareSparkleCol, 3));
+  const keyFanfareSparkleMat = track(
+    new THREE.PointsMaterial({
+      map: candleHaloTex,
+      size: 0.24,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexColors: true,
+    })
+  );
+  const keyFanfareSparkles = new THREE.Points(keyFanfareSparkleGeo, keyFanfareSparkleMat);
+  keyFanfareSparkles.frustumCulled = false;
+  keyFanfareFxGroup.add(keyFanfareSparkles);
+  const _keyFanfareWorldPos = new THREE.Vector3();
+
+  const updateKeyFanfareVisuals = (
+    elapsedSec: number,
+    anchorX: number,
+    anchorY: number,
+    anchorZ: number
+  ) => {
+    keyFanfareFxGroup.visible = true;
+    const totalDur = SOUTH_GATE_KEY_CLIPS.AcceptKey.duration;
+    // Envelope: gentle rise -> triumphant burst peak right at `t = 0.70 s` grasp -> warm admire glow -> soft fade after `2.45 s` stow
+    const rise01 = Math.min(1, elapsedSec / 0.42);
+    const graspBurst = Math.exp(-Math.pow((elapsedSec - 0.74) / 0.28, 2));
+    const stowFade01 = elapsedSec <= 2.45 ? 1 : Math.max(0, 1 - (elapsedSec - 2.45) / (totalDur - 2.45));
+    const masterEnv = rise01 * stowFade01;
+
+    if (southGateKeyKit) {
+      southGateKeyKit.key.getWorldPosition(_keyFanfareWorldPos);
+    } else {
+      _keyFanfareWorldPos.set(anchorX, anchorY + 1.32, anchorZ);
+    }
+    keyPresentationHalo.position.copy(_keyFanfareWorldPos);
+    const haloScale = (0.34 + 0.26 * masterEnv + 0.78 * graspBurst) * (0.94 + 0.06 * Math.sin(elapsedSec * 9.5));
+    keyPresentationHalo.scale.set(haloScale, haloScale, 1);
+    keyPresentationHaloMat.opacity = Math.min(0.95, (0.48 + 0.46 * graspBurst) * masterEnv);
+
+    keyFanfareLight.position.set(
+      _keyFanfareWorldPos.x,
+      _keyFanfareWorldPos.y + 0.14,
+      _keyFanfareWorldPos.z
+    );
+    keyFanfareLight.intensity = (1.35 + 2.45 * graspBurst) * masterEnv;
+
+    const posAttr = keyFanfareSparkleGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < KEY_FANFARE_SPARKLE_COUNT; i++) {
+      const frac = i / KEY_FANFARE_SPARKLE_COUNT;
+      const helix = i % 2 === 0 ? 1 : -1;
+      const phase = elapsedSec * (1.85 + (i % 5) * 0.18) + frac * Math.PI * 2;
+      const cycleY = (elapsedSec * 0.52 + frac * 1.4) % 1.0;
+      const burstExpand = 0.42 * graspBurst * (0.65 + 0.35 * Math.sin(frac * 18));
+      const radius = 0.36 + 0.34 * Math.sin(cycleY * Math.PI) + burstExpand;
+      const sx = anchorX + Math.cos(phase * helix) * radius;
+      const sy = anchorY + 0.35 + cycleY * 2.05 + graspBurst * 0.16;
+      const sz = anchorZ + Math.sin(phase * helix) * radius;
+      posAttr.setXYZ(i, sx, sy, sz);
+    }
+    posAttr.needsUpdate = true;
+    keyFanfareSparkleMat.opacity = Math.min(0.94, (0.58 + 0.36 * graspBurst) * masterEnv);
+  };
 
   let keyChoreographyRunId = 0;
 
@@ -5517,11 +5613,27 @@ export function mountGreatHallWebglStage(
     runId: number;
     prevTimeSec: number;
     elapsedSec: number;
+    anchorFloorLevel: GreatHallFloorLevel;
     anchorX: number;
+    anchorY: number;
     anchorZ: number;
     anchorYaw: number;
   }
   let keyPresentationChoreo: KeyPresentationChoreoState | null = null;
+
+  interface CottageDoorStepBackState {
+    targetOpen: boolean;
+    startX: number;
+    startZ: number;
+    targetX: number;
+    targetZ: number;
+    startYaw: number;
+    walkYaw: number;
+    targetYaw: number;
+    elapsedSec: number;
+    durationSec: number;
+  }
+  let cottageDoorStepBack: CottageDoorStepBackState | null = null;
 
   type SouthGateUnlockStage =
     | {
@@ -5536,6 +5648,13 @@ export function mountGreatHallWebglStage(
     | {
         kind: 'clip';
         clipName: SouthGateKeyClipName;
+        stanceX: number;
+        stanceZ: number;
+        stanceYaw: number;
+      }
+    | {
+        kind: 'wait';
+        durationSec: number;
         stanceX: number;
         stanceZ: number;
         stanceYaw: number;
@@ -5574,6 +5693,8 @@ export function mountGreatHallWebglStage(
       guardTime: 0,
     },
     { kind: 'clip', clipName: 'PushSouthGateLeft', stanceX: 0.06, stanceZ: 38.94, stanceYaw: Math.PI },
+    // Calm 1.45s beat letting the heavy wrought-iron left wing swing smoothly clear before stepping to the drop bolt!
+    { kind: 'wait', durationSec: 1.45, stanceX: 0.06, stanceZ: 38.94, stanceYaw: Math.PI },
     {
       kind: 'walk',
       toX: -0.24,
@@ -5599,7 +5720,7 @@ export function mountGreatHallWebglStage(
       toX: SOUTH_GATE_SAFE_APPROACH.x,
       toZ: SOUTH_GATE_SAFE_APPROACH.z,
       toYaw: SOUTH_GATE_SAFE_APPROACH.yawRad,
-      speedMps: 1.45,
+      speedMps: 1.35,
     },
   ];
 
@@ -5616,7 +5737,42 @@ export function mountGreatHallWebglStage(
   }
   let southGateChoreo: SouthGateChoreoState | null = null;
 
+  // Decoupled heavy wrought-iron visual swing physics (`2.65 s` per wing) driven from exact `pushContact` markers!
+  const visualSouthGateSwing = {
+    leftActive: false,
+    leftElapsedSec: 0,
+    rightActive: false,
+    rightElapsedSec: 0,
+  };
+
+  const resetVisualSouthGateSwing = () => {
+    visualSouthGateSwing.leftActive = false;
+    visualSouthGateSwing.leftElapsedSec = 0;
+    visualSouthGateSwing.rightActive = false;
+    visualSouthGateSwing.rightElapsedSec = 0;
+  };
+
+  const setSouthGateVisualWithHeavySwing = (next: SouthGateRigState) => {
+    courtyardAssembly.setSouthGateState({
+      deadboltRetract01: next.deadboltRetract01,
+      dropBoltLift01: next.dropBoltLift01,
+      leftOpen01: visualSouthGateSwing.leftActive
+        ? sampleHeavyIronGateSwing01(
+            visualSouthGateSwing.leftElapsedSec,
+            SOUTH_GATE_LEAF_SWING_DURATION_SEC
+          )
+        : next.leftOpen01,
+      rightOpen01: visualSouthGateSwing.rightActive
+        ? sampleHeavyIronGateSwing01(
+            visualSouthGateSwing.rightElapsedSec,
+            SOUTH_GATE_LEAF_SWING_DURATION_SEC
+          )
+        : next.rightOpen01,
+    });
+  };
+
   const restoreSteadyKeyAndGateFromProgress = () => {
+    resetVisualSouthGateSwing();
     const earned = syncedProgress.keyEarned === true || syncedProgress.southGateOpen === true;
     const unlocked = syncedProgress.southGateOpen === true;
     const pending = earned && !unlocked && syncedProgress.keyPresentationPending === true;
@@ -5642,7 +5798,8 @@ export function mountGreatHallWebglStage(
       southGateKeyKit = null;
     }
     keyPresentationPivot.removeFromParent();
-    keyPresentationHalo.visible = false;
+    keyFanfareFxGroup.visible = false;
+    keyFanfareLight.intensity = 0;
     try {
       southGateKeyKit = mountSouthGateKeyOnActor({
         actor: actorRoot,
@@ -5671,9 +5828,13 @@ export function mountGreatHallWebglStage(
       // Non-fatal in previews without secondary GLB access
     });
 
-  const finishKeyPresentation = (acknowledgeSave: boolean) => {
+  const finishKeyPresentation = (acknowledgeSave: boolean, cancelAudio = false) => {
+    if (cancelAudio) {
+      options.onSouthGateKeyFanfareCancel?.();
+    }
     keyPresentationChoreo = null;
-    keyPresentationHalo.visible = false;
+    keyFanfareFxGroup.visible = false;
+    keyFanfareLight.intensity = 0;
     keyPresentationPivot.removeFromParent();
     if (acknowledgeSave) {
       const saved = options.onKeyPresentationComplete ? options.onKeyPresentationComplete() : true;
@@ -5692,6 +5853,7 @@ export function mountGreatHallWebglStage(
     if (!southGateChoreo) return;
     const wasCommitted = southGateChoreo.committed;
     southGateChoreo = null;
+    options.onSouthGateAudioEvent?.('cancelCreak');
     if (!wasCommitted) {
       restoreSteadyKeyAndGateFromProgress();
     }
@@ -5708,6 +5870,7 @@ export function mountGreatHallWebglStage(
       southGateChoreo ||
       doorChoreography ||
       benchSitState ||
+      cottageDoorStepBack ||
       syncedProgress.keyEarned !== true ||
       syncedProgress.keyPresentationPending !== true ||
       syncedProgress.southGateOpen === true
@@ -5723,7 +5886,8 @@ export function mountGreatHallWebglStage(
       Boolean(southGateMountedActorRoot) &&
       Boolean(devGlbRuntime?.hasExternalClip('AcceptKey'));
     if (!canPlayClip || !southGateKeyKit || !southGateMountedActorRoot) {
-      finishKeyPresentation(true);
+      options.onSouthGateKeyFanfareStart?.();
+      finishKeyPresentation(true, false);
       return true;
     }
     const spec = SOUTH_GATE_KEY_CLIPS.AcceptKey.presentedKeyActorLocal!;
@@ -5731,16 +5895,19 @@ export function mountGreatHallWebglStage(
     keyPresentationPivot.quaternion.set(spec.xyzw[0], spec.xyzw[1], spec.xyzw[2], spec.xyzw[3]).normalize();
     southGateMountedActorRoot.add(keyPresentationPivot);
     keyPresentationPivot.updateMatrixWorld(true);
-    keyPresentationHalo.visible = true;
     southGateKeyKit.accept(keyPresentationPivot);
     keyPresentationChoreo = {
       runId: ++keyChoreographyRunId,
       prevTimeSec: -1,
       elapsedSec: 0,
+      anchorFloorLevel: navState.floorLevel,
       anchorX: navState.wizardX,
+      anchorY: navState.wizardY,
       anchorZ: navState.wizardZ,
       anchorYaw: navState.wizardBodyYaw,
     };
+    updateKeyFanfareVisuals(0, navState.wizardX, navState.wizardY, navState.wizardZ);
+    options.onSouthGateKeyFanfareStart?.();
     ensureMotionLoop();
     return true;
   };
@@ -5758,6 +5925,8 @@ export function mountGreatHallWebglStage(
     doorChoreography = null;
     benchSitState = null;
     activeSeatedBenchId = null;
+    cottageDoorStepBack = null;
+    resetVisualSouthGateSwing();
     devGlbRuntime?.cancelReviewAction();
     clearV4ManualInput();
     ensureSouthGateKeyMountedOnCurrentActor();
@@ -5822,13 +5991,14 @@ export function mountGreatHallWebglStage(
 
   const skipActiveKeyChoreographyInternal = () => {
     if (keyPresentationChoreo) {
-      finishKeyPresentation(true);
+      finishKeyPresentation(true, keyPresentationChoreo.elapsedSec < 2.85);
       requestRender();
       return;
     }
     if (southGateChoreo) {
       const wasCommitted = southGateChoreo.committed;
       southGateChoreo = null;
+      options.onSouthGateAudioEvent?.('cancelCreak');
       if (!wasCommitted) {
         const saved = options.onSouthGateOpened ? options.onSouthGateOpened() : true;
         if (saved) {
@@ -5973,10 +6143,15 @@ export function mountGreatHallWebglStage(
     returnAutoWalkActive ||
     doorChoreography !== null ||
     benchSitState !== null ||
+    cottageDoorStepBack !== null ||
     keyPresentationChoreo !== null ||
     southGateChoreo !== null ||
+    visualSouthGateSwing.leftActive ||
+    visualSouthGateSwing.rightActive ||
+    abbeyValleyRuntime.getCottageDoorState().moving ||
     Math.abs(entranceDoorTarget01 - entranceDoorOpen01) > 0.002 ||
     navState.floorLevel === 'courtyard' ||
+    navState.floorLevel === 'valley' ||
     wildlifeRuntime.isPeacockInsideHall() ||
     wildlifeRuntime.hasBirdInsideHall() ||
     v4TouchRoute.active ||
@@ -6293,6 +6468,7 @@ export function mountGreatHallWebglStage(
     } | null = null;
     let courtyardScriptedPose: {
       x: number;
+      y?: number;
       z: number;
       yaw: number;
       floorLevel: GreatHallFloorLevel;
@@ -6301,6 +6477,26 @@ export function mountGreatHallWebglStage(
 
     if (benchIdleCooldownSec > 0 && simDtSec > 0) {
       benchIdleCooldownSec = Math.max(0, benchIdleCooldownSec - simDtSec);
+    }
+
+    // Independently tick heavy wrought-iron South Gate leaf swings (`2.65 s` per wing) so each leaf glides
+    // smoothly to rest at 75° even across the calm post-push pause & final walk back!
+    if (visualSouthGateSwing.leftActive || visualSouthGateSwing.rightActive) {
+      if (visualSouthGateSwing.leftActive) {
+        visualSouthGateSwing.leftElapsedSec += simDtSec;
+        if (visualSouthGateSwing.leftElapsedSec >= SOUTH_GATE_LEAF_SWING_DURATION_SEC) {
+          visualSouthGateSwing.leftElapsedSec = SOUTH_GATE_LEAF_SWING_DURATION_SEC;
+          visualSouthGateSwing.leftActive = false;
+        }
+      }
+      if (visualSouthGateSwing.rightActive) {
+        visualSouthGateSwing.rightElapsedSec += simDtSec;
+        if (visualSouthGateSwing.rightElapsedSec >= SOUTH_GATE_LEAF_SWING_DURATION_SEC) {
+          visualSouthGateSwing.rightElapsedSec = SOUTH_GATE_LEAF_SWING_DURATION_SEC;
+          visualSouthGateSwing.rightActive = false;
+        }
+      }
+      setSouthGateVisualWithHeavySwing(southGateRigState);
     }
 
     if (keyPresentationChoreo) {
@@ -6312,9 +6508,10 @@ export function mountGreatHallWebglStage(
       kp.prevTimeSec = nowT;
       courtyardScriptedPose = {
         x: kp.anchorX,
+        y: kp.anchorY,
         z: kp.anchorZ,
         yaw: kp.anchorYaw,
-        floorLevel: 'main',
+        floorLevel: kp.anchorFloorLevel,
         movedDist: 0,
       };
       activeExternalAction = {
@@ -6382,6 +6579,33 @@ export function mountGreatHallWebglStage(
             sg.walkDurSec = Math.max(
               0.25,
               Math.hypot(nextStage.toX - stage.toX, nextStage.toZ - stage.toZ) / nextStage.speedMps
+            );
+          }
+        }
+      } else if (stage.kind === 'wait') {
+        sg.stageElapsedSec += simDtSec;
+        courtyardScriptedPose = {
+          x: stage.stanceX,
+          z: stage.stanceZ,
+          yaw: stage.stanceYaw,
+          floorLevel: 'courtyard',
+          movedDist: 0,
+        };
+        if (sg.stageElapsedSec >= stage.durationSec - 1e-4) {
+          sg.stageIdx += 1;
+          sg.stageElapsedSec = 0;
+          sg.clipPrevTimeSec = -1;
+          const nextStage = SOUTH_GATE_UNLOCK_STAGES[sg.stageIdx];
+          if (!nextStage) {
+            southGateChoreo = null;
+          } else if (nextStage.kind === 'walk') {
+            sg.walkStartX = stage.stanceX;
+            sg.walkStartZ = stage.stanceZ;
+            sg.walkStartYaw = stage.stanceYaw;
+            sg.walkDurSec = Math.max(
+              0.25,
+              Math.hypot(nextStage.toX - stage.stanceX, nextStage.toZ - stage.stanceZ) /
+                nextStage.speedMps
             );
           }
         }
@@ -6604,6 +6828,36 @@ export function mountGreatHallWebglStage(
           navState.exitingBenchId = bs.bench.id;
           benchSitState = null;
         }
+      }
+    } else if (cottageDoorStepBack) {
+      const cs = cottageDoorStepBack;
+      const prevU = cs.durationSec > 1e-4 ? Math.min(1, cs.elapsedSec / cs.durationSec) : 1;
+      const prevEase = prevU * prevU * (3 - 2 * prevU);
+      const prevX = cs.startX + (cs.targetX - cs.startX) * prevEase;
+      const prevZ = cs.startZ + (cs.targetZ - cs.startZ) * prevEase;
+
+      cs.elapsedSec += simDtSec;
+      const u = cs.durationSec > 1e-4 ? Math.min(1, cs.elapsedSec / cs.durationSec) : 1;
+      const easeU = u * u * (3 - 2 * u);
+      const nextX = cs.startX + (cs.targetX - cs.startX) * easeU;
+      const nextZ = cs.startZ + (cs.targetZ - cs.startZ) * easeU;
+      const movedDist = Math.hypot(nextX - prevX, nextZ - prevZ);
+      const desiredYaw = u < 0.58 ? cs.walkYaw : cs.targetYaw;
+      const nextYaw = lerpAngleShortest(cs.startYaw, desiredYaw, Math.min(1, u * 2.8));
+      const surfY = sampleAbbeyValleySurface(nextX, nextZ, navState.valleyWalkOptions).y;
+      courtyardScriptedPose = {
+        x: nextX,
+        y: surfY,
+        z: nextZ,
+        yaw: nextYaw,
+        floorLevel: 'valley',
+        movedDist,
+      };
+      if (u >= 1 - 1e-4) {
+        const targetOpen = cs.targetOpen;
+        cottageDoorStepBack = null;
+        abbeyValleyRuntime.setCottageDoorOpen(targetOpen);
+        options.onDoorSound?.(targetOpen);
       }
     } else if (Math.abs(entranceDoorTarget01 - entranceDoorOpen01) > 1e-4) {
       // Fallback smooth weighty swing (closing doors, Fire TV Lite, reducedMotion, or distant toggle)
@@ -6972,7 +7226,7 @@ export function mountGreatHallWebglStage(
       // `skipWalkableClamp: true` — eliminates the 60 Hz clamp snap (`2.78m -> 2.10m`) that caused
       // machine-gun footsteps & leg blur during OpenDoorPush/OpenDoorPull!
       navState.wizardX = courtyardScriptedPose.x;
-      navState.wizardY = 0;
+      navState.wizardY = courtyardScriptedPose.y ?? 0;
       navState.wizardZ = courtyardScriptedPose.z;
       navState.targetWizardX = courtyardScriptedPose.x;
       navState.targetWizardZ = courtyardScriptedPose.z;
@@ -7428,17 +7682,38 @@ export function mountGreatHallWebglStage(
             kit: southGateKeyKit,
             lockTarget: southGateLockTipTarget,
             state: adv.kind === 'gate' ? southGateRigState : undefined,
-            setSouthGateState: adv.kind === 'gate' ? courtyardAssembly.setSouthGateState : undefined,
-            onMarker: (ev) => {
-              if (adv.kind === 'accept' && ev === 'accept') {
-                keyPresentationHalo.visible = false;
+            setSouthGateState: adv.kind === 'gate' ? setSouthGateVisualWithHeavySwing : undefined,
+            onMarker: (ev, markerTimeSec) => {
+              if (adv.kind !== 'gate') return;
+              if (ev === 'insert') {
+                options.onSouthGateAudioEvent?.('insert');
+              } else if (ev === 'deadboltFree') {
+                options.onSouthGateAudioEvent?.('deadbolt');
+              } else if (ev === 'dropBoltFree') {
+                options.onSouthGateAudioEvent?.('dropBolt');
+              } else if (ev === 'pushContact' && adv.clipName === 'PushSouthGateLeft') {
+                visualSouthGateSwing.leftActive = true;
+                visualSouthGateSwing.leftElapsedSec = Math.max(0, adv.nowTimeSec - markerTimeSec);
+                options.onSouthGateAudioEvent?.('creakLeft');
+              } else if (ev === 'pushContact' && adv.clipName === 'PushSouthGateRight') {
+                visualSouthGateSwing.rightActive = true;
+                visualSouthGateSwing.rightElapsedSec = Math.max(0, adv.nowTimeSec - markerTimeSec);
+                options.onSouthGateAudioEvent?.('creakRight');
               }
             },
           });
+          if (adv.kind === 'accept' && keyPresentationChoreo?.runId === adv.runId) {
+            updateKeyFanfareVisuals(
+              adv.nowTimeSec,
+              keyPresentationChoreo.anchorX,
+              keyPresentationChoreo.anchorY,
+              keyPresentationChoreo.anchorZ
+            );
+          }
         } catch {
           // Recover cleanly on any unexpected state mismatch without stranding prop or gate
           if (adv.kind === 'accept') {
-            finishKeyPresentation(false);
+            finishKeyPresentation(false, true);
           } else {
             cancelSouthGateUnlock(true);
           }
@@ -7446,7 +7721,7 @@ export function mountGreatHallWebglStage(
 
         if (adv.finishedClip) {
           if (adv.kind === 'accept' && keyPresentationChoreo?.runId === adv.runId) {
-            finishKeyPresentation(true);
+            finishKeyPresentation(true, false);
           } else if (adv.kind === 'gate' && southGateChoreo?.runId === adv.runId) {
             const sg = southGateChoreo;
             if (adv.clipName === 'PushSouthGateRight' && !sg.committed) {
@@ -7492,6 +7767,7 @@ export function mountGreatHallWebglStage(
         navState.floorLevel === 'courtyard' &&
         !doorChoreography &&
         !benchSitState &&
+        !cottageDoorStepBack &&
         !southGateChoreo &&
         !keyPresentationChoreo &&
         benchIdleCooldownSec <= 0 &&
@@ -7516,18 +7792,20 @@ export function mountGreatHallWebglStage(
         benchIdleTimerSec = 0;
       }
 
-      // One-off AcceptKey presentation once earned, pending, and Odysseus stands safely on the Great Hall main floor
+      // Celebratory one-off AcceptKey fanfare once earned, pending, and Odysseus stands calmly on any ground level
       if (
-        navState.floorLevel === 'main' &&
+        (navState.floorLevel === 'main' ||
+          navState.floorLevel === 'courtyard' ||
+          navState.floorLevel === 'valley') &&
         !live3DReturnActive &&
         !returnAutoWalkActive &&
         !doorChoreography &&
         !benchSitState &&
+        !cottageDoorStepBack &&
         !keyPresentationChoreo &&
         !southGateChoreo &&
         !avatarBusy &&
         !steering &&
-        !scoreboardCanReadNow &&
         navState.walkSpeedMps < 0.05 &&
         syncedProgress.keyEarned === true &&
         syncedProgress.keyPresentationPending === true &&
@@ -8730,7 +9008,8 @@ export function mountGreatHallWebglStage(
     enterArchway(subjectId: SubjectId) {
       notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(navState));
       doorChoreography = null;
-      if (keyPresentationChoreo) finishKeyPresentation(true);
+      cottageDoorStepBack = null;
+      if (keyPresentationChoreo) finishKeyPresentation(true, true);
       if (southGateChoreo) cancelSouthGateUnlock(true);
       requestStandUpFromBench(true);
       cancelReturnAutoWalk();
@@ -8757,7 +9036,8 @@ export function mountGreatHallWebglStage(
       if (navState.crossingSubjectId) return;
       notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(navState));
       doorChoreography = null;
-      if (keyPresentationChoreo) finishKeyPresentation(true);
+      cottageDoorStepBack = null;
+      if (keyPresentationChoreo) finishKeyPresentation(true, true);
       if (southGateChoreo) cancelSouthGateUnlock(true);
       requestStandUpFromBench(true);
       cancelReturnAutoWalk();
@@ -8795,9 +9075,10 @@ export function mountGreatHallWebglStage(
       finishLive3DReturnIfActive(false);
       recenterGreatHallCamera(navState, { resetZoomToDefault: true });
       doorChoreography = null;
+      cottageDoorStepBack = null;
       benchSitState = null;
       activeSeatedBenchId = null;
-      if (keyPresentationChoreo) finishKeyPresentation(false);
+      if (keyPresentationChoreo) finishKeyPresentation(false, true);
       if (southGateChoreo) cancelSouthGateUnlock(false);
       entranceDoorTarget01 = 0;
       entranceDoorOpen01 = 0;
@@ -8821,7 +9102,51 @@ export function mountGreatHallWebglStage(
     toggleCottageDoor() {
       const st = abbeyValleyRuntime.getCottageDoorState();
       if (!st.ready) return false;
+      if (cottageDoorStepBack) return cottageDoorStepBack.targetOpen;
       const nextOpen = !st.open;
+      // Brook Cottage's heavy oak door swings OUTWARD (`-100°` toward `+Z`): if Odysseus stands
+      // inside its swing arc or doorway jamb, smoothly step him clear BEFORE swinging the leaf!
+      if (isInsideCottageDoorSweepArc(navState.wizardX, navState.wizardZ)) {
+        const safe = computeSafeCottageDoorStandPos(navState.wizardX, navState.wizardZ);
+        clearV4ManualInput();
+        devGlbRuntime?.cancelReviewAction();
+        if (options.reducedMotion) {
+          navState.wizardX = safe.x;
+          navState.wizardZ = safe.z;
+          navState.targetWizardX = safe.x;
+          navState.targetWizardZ = safe.z;
+          navState.wizardY = sampleAbbeyValleySurface(
+            safe.x,
+            safe.z,
+            navState.valleyWalkOptions
+          ).y;
+          navState.wizardBodyYaw = safe.yawRad;
+          devGlbRuntime?.markPositionReset();
+          abbeyValleyRuntime.setCottageDoorOpen(nextOpen);
+          options.onDoorSound?.(nextOpen);
+        } else {
+          const dx = safe.x - navState.wizardX;
+          const dz = safe.z - navState.wizardZ;
+          const dist = Math.hypot(dx, dz);
+          const walkYaw = dist > 0.08 ? Math.atan2(-dx, -dz) : safe.yawRad;
+          const durationSec = Math.max(0.32, Math.min(0.85, dist / 1.75));
+          cottageDoorStepBack = {
+            targetOpen: nextOpen,
+            startX: navState.wizardX,
+            startZ: navState.wizardZ,
+            targetX: safe.x,
+            targetZ: safe.z,
+            startYaw: navState.wizardBodyYaw,
+            walkYaw,
+            targetYaw: safe.yawRad,
+            elapsedSec: 0,
+            durationSec,
+          };
+        }
+        ensureMotionLoop();
+        requestRender();
+        return nextOpen;
+      }
       abbeyValleyRuntime.setCottageDoorOpen(nextOpen);
       options.onDoorSound?.(nextOpen);
       ensureMotionLoop();
@@ -8841,9 +9166,10 @@ export function mountGreatHallWebglStage(
       finishLive3DReturnIfActive(false);
       cancelReturnAutoWalk();
       doorChoreography = null;
+      cottageDoorStepBack = null;
       benchSitState = null;
       activeSeatedBenchId = null;
-      if (keyPresentationChoreo) finishKeyPresentation(true);
+      if (keyPresentationChoreo) finishKeyPresentation(true, true);
       if (southGateChoreo) cancelSouthGateUnlock(false);
       devGlbRuntime?.cancelReviewAction();
       v4TouchRoute.end(true);
@@ -8920,6 +9246,7 @@ export function mountGreatHallWebglStage(
         notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(navState));
         cancelReturnAutoWalk();
         devGlbRuntime.cancelReviewAction();
+        cottageDoorStepBack = null;
         if (doorChoreography?.phase === 'walk-to' || doorChoreography?.phase === 'turn-to') {
           doorChoreography = null;
         }
@@ -8972,6 +9299,7 @@ export function mountGreatHallWebglStage(
       notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(navState));
       cancelReturnAutoWalk();
       devGlbRuntime.cancelReviewAction();
+      cottageDoorStepBack = null;
       if (doorChoreography?.phase === 'walk-to' || doorChoreography?.phase === 'turn-to') {
         doorChoreography = null;
       }
@@ -9073,8 +9401,13 @@ export function mountGreatHallWebglStage(
       v4TouchRoute.end(true);
       cancelScheduledLoop();
       finishLive3DReturnIfActive(false);
+      cottageDoorStepBack = null;
+      resetVisualSouthGateSwing();
+      options.onSouthGateKeyFanfareCancel?.();
+      options.onSouthGateAudioEvent?.('cancelCreak');
       keyPresentationChoreo = null;
       southGateChoreo = null;
+      keyFanfareFxGroup.removeFromParent();
       keyPresentationPivot.removeFromParent();
       if (southGateKeyKit) {
         southGateKeyKit.detach();

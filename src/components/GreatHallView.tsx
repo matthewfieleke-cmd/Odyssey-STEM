@@ -9,6 +9,7 @@ import {
   KeyRound,
   Play,
   SkipForward,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { GreatHallScoreboardModal } from './GreatHallScoreboardModal';
@@ -26,10 +27,14 @@ import {
 import {
   GreatHallSoundscapeController,
   playEntranceDoorSound,
+  playSouthGateIronCreak,
+  playSouthGateKeyFanfare,
+  playSouthGateLockSound,
   playTernToWizardAudioSequence,
   setCourtyardAmbienceLevel,
   stopCourtyardAmbience,
 } from '../engine/greatHallAudio';
+import { SOUTH_GATE_LEAF_SWING_DURATION_SEC } from '../engine/southGatePlaybackRuntime';
 import { clearBackgroundPausedMarker } from '../engine/mediaLifecycle';
 import {
   RETURN_MOMENTUM_WALK_DISTANCE_M,
@@ -319,6 +324,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   const [scoreboardSelectedSubjectId, setScoreboardSelectedSubjectId] = useState<SubjectId | null>(null);
   const [keyPresentationActive, setKeyPresentationActive] = useState(false);
   const keyPresentationActiveRef = useRef(false);
+  const [keyFanfareBannerVisible, setKeyFanfareBannerVisible] = useState(false);
+  const keyFanfareBannerTimerRef = useRef<number>(0);
+  const cancelKeyFanfareAudioRef = useRef<(() => void) | null>(null);
+  const cancelSouthGateCreakRef = useRef<(() => void) | null>(null);
   const [southGateUi, setSouthGateUi] = useState<{
     near: boolean;
     open: boolean;
@@ -492,9 +501,46 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       document.body.dataset.state = introState === 'curtain' ? 'title' : 'playing';
     }
     stageHandleRef.current?.setAvatarBusy(
-      introState !== 'done' || returnVideoStage === 'playing' || avatarCoverVisible
+      introState !== 'done' ||
+        returnVideoStage === 'playing' ||
+        avatarCoverVisible ||
+        scoreboardModalOpen
     );
-  }, [introState, returnVideoStage, avatarCoverVisible]);
+  }, [introState, returnVideoStage, avatarCoverVisible, scoreboardModalOpen]);
+
+  // Keep the gilded South Gate Key celebration crest visible throughout AcceptKey and linger gently for 2.2s after
+  useEffect(() => {
+    if (keyPresentationActive) {
+      if (keyFanfareBannerTimerRef.current) {
+        window.clearTimeout(keyFanfareBannerTimerRef.current);
+        keyFanfareBannerTimerRef.current = 0;
+      }
+      setKeyFanfareBannerVisible(true);
+      return;
+    }
+    if (keyFanfareBannerVisible) {
+      if (keyFanfareBannerTimerRef.current) {
+        window.clearTimeout(keyFanfareBannerTimerRef.current);
+      }
+      keyFanfareBannerTimerRef.current = window.setTimeout(() => {
+        keyFanfareBannerTimerRef.current = 0;
+        setKeyFanfareBannerVisible(false);
+      }, 2200);
+    }
+  }, [keyPresentationActive, keyFanfareBannerVisible]);
+
+  useEffect(() => {
+    return () => {
+      if (keyFanfareBannerTimerRef.current) {
+        window.clearTimeout(keyFanfareBannerTimerRef.current);
+        keyFanfareBannerTimerRef.current = 0;
+      }
+      cancelKeyFanfareAudioRef.current?.();
+      cancelKeyFanfareAudioRef.current = null;
+      cancelSouthGateCreakRef.current?.();
+      cancelSouthGateCreakRef.current = null;
+    };
+  }, []);
 
   const portalStats: SubjectPortalStats[] = useMemo(() => {
     return GREAT_HALL_ARCHWAYS.map((spec) => {
@@ -1400,6 +1446,34 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         onContextLossChange: handleContextLossChange,
         onDoorSound: (opening) => {
           playEntranceDoorSound(opening, soundMutedRef.current);
+        },
+        onSouthGateKeyFanfareStart: () => {
+          cancelKeyFanfareAudioRef.current?.();
+          if (keyFanfareBannerTimerRef.current) {
+            window.clearTimeout(keyFanfareBannerTimerRef.current);
+            keyFanfareBannerTimerRef.current = 0;
+          }
+          setKeyFanfareBannerVisible(true);
+          cancelKeyFanfareAudioRef.current = playSouthGateKeyFanfare(soundMutedRef.current);
+        },
+        onSouthGateKeyFanfareCancel: () => {
+          cancelKeyFanfareAudioRef.current?.();
+          cancelKeyFanfareAudioRef.current = null;
+        },
+        onSouthGateAudioEvent: (ev) => {
+          if (ev === 'cancelCreak') {
+            cancelSouthGateCreakRef.current?.();
+            cancelSouthGateCreakRef.current = null;
+          } else if (ev === 'creakLeft' || ev === 'creakRight') {
+            cancelSouthGateCreakRef.current?.();
+            cancelSouthGateCreakRef.current = playSouthGateIronCreak(
+              ev === 'creakLeft' ? 'left' : 'right',
+              SOUTH_GATE_LEAF_SWING_DURATION_SEC,
+              soundMutedRef.current
+            );
+          } else {
+            playSouthGateLockSound(ev, soundMutedRef.current);
+          }
         },
       });
       mountedHandle = handle;
@@ -2620,6 +2694,40 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             />
           </div>
         </header>
+      )}
+
+      {/* Celebratory Gilded Crest Banner when Odysseus Receives the South Gate Key */}
+      {showInteractiveHud && (
+        <div
+          data-testid="south-gate-key-fanfare-banner"
+          aria-live="polite"
+          aria-hidden={!keyFanfareBannerVisible}
+          style={{
+            opacity: keyFanfareBannerVisible ? 1 : 0,
+            transform: keyFanfareBannerVisible ? 'translateY(0px) scale(1)' : 'translateY(-10px) scale(0.97)',
+            transition: 'opacity 600ms cubic-bezier(0.22, 1, 0.36, 1), transform 600ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+          className="pointer-events-none absolute inset-x-0 top-14 z-35 flex justify-center px-4 sm:top-16"
+        >
+          <div className="relative flex items-center gap-3.5 rounded-2xl border border-[#F3C979]/70 bg-gradient-to-b from-[#271C10]/94 via-[#19120B]/92 to-[#120D08]/94 px-5 py-3 text-[#FBF6EA] shadow-[0_14px_44px_rgba(243,201,121,0.32),0_12px_28px_rgba(0,0,0,0.84)] backdrop-blur-md">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#F7D78A]/80 bg-[radial-gradient(circle_at_35%_30%,#FCE39E_0%,#B7822E_65%,#5E3C12_100%)] shadow-[0_0_24px_rgba(247,215,138,0.65)]">
+              <KeyRound className="h-5 w-5 text-[#1A1208]" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-bold tracking-[0.18em] text-[#F3C979] uppercase">
+                <Sparkles className="h-3 w-3 shrink-0 text-[#FCE39E]" aria-hidden="true" />
+                <span>Abbey Milestone Unlocked</span>
+                <Sparkles className="h-3 w-3 shrink-0 text-[#FCE39E]" aria-hidden="true" />
+              </div>
+              <div className="font-display text-base font-bold tracking-tight text-[#FFF9EC] sm:text-lg">
+                South Gate Key Acquired
+              </div>
+              <div className="text-xs text-[#E4D3B3]">
+                Carry it to the South Abbey Vista Gate to unlock the Valley beyond.
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Secret Explorer Cheat Vault (5 rapid taps on "Odyssey" logo or Shift+K) */}

@@ -241,6 +241,27 @@ export function sampleSouthGateCurve(knots: readonly CurveKnot[], t: number): nu
   return knots[knots.length - 1]![1];
 }
 
+/** Stately, heavy wrought-iron South Gate leaf swing duration per wing (seconds) after `pushContact`. */
+export const SOUTH_GATE_LEAF_SWING_DURATION_SEC = 2.65;
+
+/**
+ * C¹ heavy wrought-iron gate swing envelope `[0..1]` over `durationSec` (default `2.65 s`):
+ *   • Slow breakaway over the first `0.12 s` (`~0.012` at `pushRelease`, matching Odysseus's hand contact!)
+ *   • Smooth heavy-iron swing through mid-arc (peaking around `t ≈ 0.38 * duration`)
+ *   • Long, dignified inertial coast softly settling to `1.0` (`75°` open) with zero velocity snap!
+ */
+export function sampleHeavyIronGateSwing01(
+  elapsedSec: number,
+  durationSec = SOUTH_GATE_LEAF_SWING_DURATION_SEC
+): number {
+  if (!Number.isFinite(elapsedSec) || elapsedSec <= 0) return 0;
+  if (!Number.isFinite(durationSec) || durationSec <= 1e-6) return 1;
+  if (elapsedSec >= durationSec) return 1;
+  const u = elapsedSec / durationSec;
+  const p = 1 - Math.pow(1 - u, 1.45);
+  return p * p * (3 - 2 * p);
+}
+
 /** Poses `SouthGateLeft`'s `LockTipTarget` child along its insertion travel and `+90°` turn about `+Z`. */
 export function poseSouthGateLockTarget(
   target: THREE.Object3D,

@@ -9,6 +9,7 @@ import {
   ABBEY_VALLEY_BRIDGE,
   ABBEY_VALLEY_BROOK_SAFE_HALF_Z,
   ABBEY_VALLEY_COTTAGE,
+  ABBEY_VALLEY_COTTAGE_DOOR_SWEEP,
   ABBEY_VALLEY_FORK,
   ABBEY_VALLEY_MAX_Z,
   ABBEY_VALLEY_PASTURE_GATES,
@@ -18,12 +19,14 @@ import {
   applyAbbeyValleyCameraGuard,
   clampToAbbeyValleyWalkable,
   classifyAbbeyValleyRegion,
+  computeSafeCottageDoorStandPos,
   evaluateCottageDoorProximity,
   getAbbeyBridgeInnerHalfWidthZ,
   getOuterCountrysideY,
   getOuterMeadowBrookZ,
   getSouthLaneCenterX,
   isInsideBrookCottageFootprint,
+  isInsideCottageDoorSweepArc,
   isNearCottageFootpath,
   isWithinSouthGatePassageX,
   sampleAbbeyBridgeDeckLocalY,
@@ -32,6 +35,10 @@ import {
   worldToAbbeyBridgeLocal,
   worldToAbbeyCottageLocal,
 } from './abbeyValleyMath';
+import {
+  SOUTH_GATE_LEAF_SWING_DURATION_SEC,
+  sampleHeavyIronGateSwing01,
+} from './southGatePlaybackRuntime';
 import {
   parseBridgeMetaJson,
   parseCottageMetaJson,
@@ -574,4 +581,98 @@ test('Delivered Phase 2 GLBs and .meta.json manifests verify SHA-256 integrity, 
     );
   }
 });
+
+test('Heavy wrought-iron South Gate leaf swing envelope eases smoothly over 2.65s and matches PushSouthGate hand breakaway', () => {
+  assert.ok(SOUTH_GATE_LEAF_SWING_DURATION_SEC >= 2.4 && SOUTH_GATE_LEAF_SWING_DURATION_SEC <= 3.0);
+  assert.equal(sampleHeavyIronGateSwing01(-0.5), 0);
+  assert.equal(sampleHeavyIronGateSwing01(0), 0);
+  assert.equal(sampleHeavyIronGateSwing01(SOUTH_GATE_LEAF_SWING_DURATION_SEC), 1);
+  assert.equal(sampleHeavyIronGateSwing01(SOUTH_GATE_LEAF_SWING_DURATION_SEC + 1), 1);
+
+  // At pushRelease (t = 0.12s after pushContact), heavy breakaway stays gently near ~0.012 matching hand contact
+  const atRelease = sampleHeavyIronGateSwing01(0.12);
+  assert.ok(
+    atRelease > 0.008 && atRelease < 0.02,
+    `Heavy iron breakaway at 0.12s should stay near 0.012 (got ${atRelease.toFixed(4)})`
+  );
+
+  // Stately mid-swing: well under 55% open after 1.0s (no fast snap!) and strictly monotone across entire arc
+  const atOneSec = sampleHeavyIronGateSwing01(1.0);
+  assert.ok(atOneSec > 0.35 && atOneSec < 0.55, `Expected stately ~0.49 at 1.0s, got ${atOneSec.toFixed(3)}`);
+
+  let prev = 0;
+  for (let i = 1; i <= 50; i++) {
+    const t = (i / 50) * SOUTH_GATE_LEAF_SWING_DURATION_SEC;
+    const v = sampleHeavyIronGateSwing01(t);
+    assert.ok(v >= prev && v <= 1, `Swing curve must be monotonically increasing at t=${t.toFixed(3)}`);
+    prev = v;
+  }
+});
+
+test('Brook Cottage outward -100° oak door detects sweep-arc overlap, computes safe stand stance, and deflects around moving & open leaves', () => {
+  // 1. Standing right outside the closed oak door (porch stop at lz = 4.27) IS inside the outward door sweep arc!
+  const porchClose = abbeyCottageLocalToWorld(0, 4.27);
+  assert.equal(
+    isInsideCottageDoorSweepArc(porchClose.x, porchClose.z),
+    true,
+    'Porch stop right outside closed cottage door must be flagged inside the outward -100° sweep arc'
+  );
+
+  // 2. Safe outdoor stand spot sits strictly OUTSIDE every door angle (0°..-100°) AND stays inside door prompt radius!
+  const safeOutside = computeSafeCottageDoorStandPos(porchClose.x, porchClose.z);
+  assert.equal(safeOutside.side, 'outside');
+  assert.equal(
+    isInsideCottageDoorSweepArc(safeOutside.x, safeOutside.z),
+    false,
+    'Safe outdoor stand spot must sit cleanly outside the outward oak door sweep radius'
+  );
+  const safeLocal = worldToAbbeyCottageLocal(safeOutside.x, safeOutside.z);
+  const hingeDist = Math.hypot(
+    safeLocal.lx - ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.hingeLocalX,
+    safeLocal.lz - ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.hingeLocalZ
+  );
+  assert.ok(
+    hingeDist >= ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.safeClearRadiusM + 0.15,
+    `Safe outdoor stance must clear door hinge by >= 2.37m (got ${hingeDist.toFixed(3)}m)`
+  );
+  const proxAtSafe = evaluateCottageDoorProximity(safeOutside.x, safeOutside.z, true);
+  assert.equal(proxAtSafe.near, true, 'Safe outdoor stand spot must remain inside cottage door interact radius');
+
+  // 3. Standing right inside the threshold jamb triggers safe indoor step-back inside interior floor bounds
+  const indoorJamb = abbeyCottageLocalToWorld(0, 2.50);
+  assert.equal(isInsideCottageDoorSweepArc(indoorJamb.x, indoorJamb.z), true);
+  const safeInside = computeSafeCottageDoorStandPos(indoorJamb.x, indoorJamb.z);
+  assert.equal(safeInside.side, 'inside');
+  assert.equal(isInsideCottageDoorSweepArc(safeInside.x, safeInside.z), false);
+
+  // 4. While cottageDoorMoving === true, clampToAbbeyValleyWalkable actively pushes Odysseus out of the sweep disk!
+  const clampedMoving = clampToAbbeyValleyWalkable(porchClose.x, porchClose.z, {
+    cottageInteriorReady: true,
+    cottageDoorOpen01: 0.45,
+    cottageDoorMoving: true,
+  });
+  assert.equal(
+    isInsideCottageDoorSweepArc(clampedMoving.x, clampedMoving.z),
+    false,
+    'Active door swing clamp must deflect Odysseus strictly outside the moving door sweep disk'
+  );
+
+  // 5. Once fully open (-100°), standing right inside the resting open oak panel gets deflected out while main doorway corridor stays open!
+  const intoOpenLeaf = abbeyCottageLocalToWorld(-1.0, 4.45);
+  const clampedLeaf = clampToAbbeyValleyWalkable(intoOpenLeaf.x, intoOpenLeaf.z, {
+    cottageInteriorReady: true,
+    cottageDoorOpen01: 1.0,
+    cottageDoorMoving: false,
+  });
+  const clampedLeafLocal = worldToAbbeyCottageLocal(clampedLeaf.x, clampedLeaf.z);
+  const leafBox = ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.openLeafColliderLocal;
+  assert.ok(
+    clampedLeafLocal.lx <= leafBox.minX + 1e-4 ||
+      clampedLeafLocal.lx >= leafBox.maxX - 1e-4 ||
+      clampedLeafLocal.lz <= leafBox.minZ + 1e-4 ||
+      clampedLeafLocal.lz >= leafBox.maxZ - 1e-4,
+    'Resting open oak door leaf must deflect Odysseus rather than letting him walk through the panel'
+  );
+});
+
 

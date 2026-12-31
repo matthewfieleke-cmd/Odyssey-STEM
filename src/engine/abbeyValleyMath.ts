@@ -339,7 +339,7 @@ export const ABBEY_VALLEY_COTTAGE = {
     outerSillZ: 3.59,
     minY: 0,
     maxY: 2.69,
-    interactRadiusM: 3.45,
+    interactRadiusM: 3.95,
   },
   /** Exact door swing angles from `CotswoldBrookCottage.meta.json` (`0° -> -100°` outward toward `+Z`). */
   defaultDoorClosedRad: 0,
@@ -347,6 +347,29 @@ export const ABBEY_VALLEY_COTTAGE = {
   /** Outer sill landing (`(-19.303, -1.500, 65.384)`) & front porch approach (`(-18.626, -1.500, 67.298)`). */
   landingLocal: { x: 0, z: 3.59 },
   porchApproachLocal: { x: 0, z: 5.15 },
+} as const;
+
+/**
+ * Exact physical swing-arc & clearance envelope for `CottageDoorLeaf` (`1.636 m` oak door hinged at
+ * cottage local `(-0.845, 3.55)`, swinging outward `+Z` by `-100°` to `(-1.13, 5.16)`).
+ */
+export const ABBEY_VALLEY_COTTAGE_DOOR_SWEEP = {
+  hingeLocalX: -0.845,
+  hingeLocalZ: 3.55,
+  leafRadiusM: 1.66,
+  /** Leaf radius (`1.66 m`) + Odysseus cloak & SunStaff clearance (`0.56 m`). */
+  safeClearRadiusM: 2.22,
+  /** Safe porch apron stand spot (`dist = 2.48 m` from hinge, `2.25 m` from doorway center) outside EVERY swing angle! */
+  safeOutsideLocal: { lx: 0.48, lz: 5.65 } as const,
+  /** Safe interior flagstone stand spot back from the threshold when closing/opening from inside. */
+  safeInsideLocal: { lx: 0.0, lz: 2.25 } as const,
+  /** Solid resting open door panel box at `-100°` (leaves doorway corridor `lx >= -0.32` 100% clear!). */
+  openLeafColliderLocal: {
+    minX: -1.52,
+    maxX: -0.64,
+    minZ: 3.35,
+    maxZ: 5.55,
+  } as ValleyBoxCollider2D,
 } as const;
 
 export function worldToAbbeyCottageLocal(x: number, z: number): { lx: number; lz: number } {
@@ -363,6 +386,46 @@ export function abbeyCottageLocalToWorld(lx: number, lz: number): { x: number; z
     x: ABBEY_VALLEY_COTTAGE.centerX + lx * COTTAGE_COS + lz * COTTAGE_SIN,
     z: ABBEY_VALLEY_COTTAGE.centerZ - lx * COTTAGE_SIN + lz * COTTAGE_COS,
   };
+}
+
+/**
+ * Returns `true` when world `(x, z)` lies inside Brook Cottage's outward `-100°` oak door sweep sector
+ * (or right inside the doorway jamb), so Odysseus must step clear BEFORE the heavy oak leaf swings!
+ */
+export function isInsideCottageDoorSweepArc(x: number, z: number, extraMarginM = 0): boolean {
+  const cl = worldToAbbeyCottageLocal(x, z);
+  const margin = Math.max(0, extraMarginM);
+  if (cl.lz >= 3.10) {
+    const distFromHinge = Math.hypot(
+      cl.lx - ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.hingeLocalX,
+      cl.lz - ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.hingeLocalZ
+    );
+    return distFromHinge < ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.safeClearRadiusM + margin;
+  }
+  return cl.lz >= 2.38 - margin && Math.abs(cl.lx) <= 1.15 + margin;
+}
+
+/**
+ * Computes a natural, unobstructed standing spot & facing yaw just outside Brook Cottage's `-100°`
+ * outward oak door sweep (on the sunny gravel porch apron when outside, or cleanly on the flagstones
+ * back from the jamb when inside).
+ */
+export function computeSafeCottageDoorStandPos(
+  x: number,
+  z: number
+): { readonly x: number; readonly z: number; readonly yawRad: number; readonly side: 'outside' | 'inside' } {
+  const cl = worldToAbbeyCottageLocal(x, z);
+  const side: 'outside' | 'inside' =
+    cl.lz < ABBEY_VALLEY_COTTAGE.defaultDoorway.zPlane ? 'inside' : 'outside';
+  const targetLocal =
+    side === 'inside'
+      ? ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.safeInsideLocal
+      : ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.safeOutsideLocal;
+  const standWorld = abbeyCottageLocalToWorld(targetLocal.lx, targetLocal.lz);
+  const doorWorld = abbeyCottageLocalToWorld(0, ABBEY_VALLEY_COTTAGE.defaultDoorway.zPlane);
+  // Canonical actor forward is (-sin(yaw), -cos(yaw))
+  const yawRad = Math.atan2(-(doorWorld.x - standWorld.x), -(doorWorld.z - standWorld.z));
+  return { x: standWorld.x, z: standWorld.z, yawRad, side };
 }
 
 /**
@@ -577,6 +640,8 @@ export interface AbbeyValleyWalkOptions {
   readonly cottageInteriorReady?: boolean;
   /** `[0..1]` opening progress of `CottageDoorLeaf` (`>= 0.92` allows walking cleanly inside/outside). */
   readonly cottageDoorOpen01?: number;
+  /** True while `CottageDoorLeaf` is actively swinging so Odysseus is kept safely outside the outward door sweep arc! */
+  readonly cottageDoorMoving?: boolean;
   /** Optional custom interior bounds parsed from `CotswoldBrookCottage.meta.json`. */
   readonly cottageInteriorBounds?: ValleyBoxCollider2D | null;
   /** Optional interior furniture obstacles parsed from `CotswoldBrookCottage.meta.json`. */
@@ -817,8 +882,10 @@ export function clampToAbbeyValleyWalkable(
     };
   }
 
-  // 2. Walkable Brook Cottage Interior (when hero cottage GLB is loaded; wait for full door swing >= 0.92 before crossing!)
-  const doorPassable = Boolean(opts?.cottageInteriorReady) && (opts?.cottageDoorOpen01 ?? 0) >= 0.92;
+  // 2. Walkable Brook Cottage Interior (when hero cottage GLB is loaded; wait for full door swing >= 0.92 & settled before crossing!)
+  const doorMoving = Boolean(opts?.cottageInteriorReady) && Boolean(opts?.cottageDoorMoving);
+  const doorPassable =
+    Boolean(opts?.cottageInteriorReady) && !doorMoving && (opts?.cottageDoorOpen01 ?? 0) >= 0.92;
   const cLocalRaw = worldToAbbeyCottageLocal(rawX, rawZ);
   const innerBounds = opts?.cottageInteriorBounds ?? ABBEY_VALLEY_COTTAGE.defaultInteriorBounds;
   const passMinX = (opts?.cottageDoorPassRangeX?.[0] ?? ABBEY_VALLEY_COTTAGE.defaultDoorway.passMinX) + 0.38;
@@ -974,20 +1041,42 @@ export function clampToAbbeyValleyWalkable(
       cl.lx >= doorSafeMinX &&
       cl.lx <= doorSafeMaxX &&
       cl.lz >= ABBEY_VALLEY_COTTAGE.defaultInteriorBounds.maxZ - 0.15;
+    let lx = cl.lx;
+    let lz = cl.lz;
     if (!inOpenDoorway) {
       const p = deflectBoxOutside2D(
-        cl.lx,
-        cl.lz,
+        lx,
+        lz,
         -(ABBEY_VALLEY_COTTAGE.exteriorHalfX + m),
         ABBEY_VALLEY_COTTAGE.exteriorHalfX + m,
         -(ABBEY_VALLEY_COTTAGE.exteriorHalfZ + m),
         ABBEY_VALLEY_COTTAGE.exteriorHalfZ + m
       );
-      if (p.x !== cl.lx || p.z !== cl.lz) {
-        const wp = abbeyCottageLocalToWorld(p.x, p.z);
-        cx = wp.x;
-        cz = wp.z;
-      }
+      lx = p.x;
+      lz = p.z;
+    }
+    // 4B. Dynamic outward oak door protection: deflect cleanly outside the entire `-100°` swing disk while moving,
+    //     and deflect cleanly around the resting open oak panel once swung wide!
+    if (doorMoving && lz >= 3.10) {
+      const sweepP = deflectCircleOutside2D(
+        lx,
+        lz,
+        ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.hingeLocalX,
+        ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.hingeLocalZ,
+        ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.safeClearRadiusM
+      );
+      lx = sweepP.x;
+      lz = Math.max(ABBEY_VALLEY_COTTAGE.exteriorHalfZ + m, sweepP.z);
+    } else if (doorPassable) {
+      const leafBox = ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.openLeafColliderLocal;
+      const leafP = deflectBoxOutside2D(lx, lz, leafBox.minX, leafBox.maxX, leafBox.minZ, leafBox.maxZ);
+      lx = leafP.x;
+      lz = leafP.z;
+    }
+    if (lx !== cl.lx || lz !== cl.lz) {
+      const wp = abbeyCottageLocalToWorld(lx, lz);
+      cx = wp.x;
+      cz = wp.z;
     }
   }
 
