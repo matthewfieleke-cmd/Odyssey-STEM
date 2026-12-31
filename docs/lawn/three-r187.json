@@ -1,0 +1,118 @@
+{
+  "revision": "187",
+  "attributes": "position f32x3, normal f32x3, color UNORM8x4, uv/uv1/uv2 f32x2",
+  "meshes": [
+    {
+      "name": "LawnPatchHero",
+      "vertices": 4974,
+      "triangles": 3534,
+      "blades": 720,
+      "clipped": 310,
+      "maxRadius": 0.2782731866421602,
+      "minHeight": 0.02200697548687458,
+      "maxHeight": 0.04796187952160835,
+      "maxRootMidpointErrorMm": 0.00001501712528671799,
+      "maxTipErrorMm": 0,
+      "splitMetadata": 0,
+      "sourceDelta": 0
+    },
+    {
+      "name": "LawnPatchMid",
+      "vertices": 1520,
+      "triangles": 960,
+      "blades": 280,
+      "clipped": 120,
+      "maxRadius": 0.44694896093504594,
+      "minHeight": 0.035018425434827805,
+      "maxHeight": 0.047819774597883224,
+      "maxRootMidpointErrorMm": 0.000021073424255447017,
+      "maxTipErrorMm": 0,
+      "splitMetadata": 0,
+      "sourceDelta": 0
+    },
+    {
+      "name": "LawnPatchFar",
+      "vertices": 446,
+      "triangles": 186,
+      "blades": 130,
+      "clipped": 56,
+      "maxRadius": 0.6427821443990333,
+      "minHeight": 0.03510356694459915,
+      "maxHeight": 0.0479215532541275,
+      "maxRootMidpointErrorMm": 0.00003332000937312528,
+      "maxTipErrorMm": 0,
+      "splitMetadata": 0,
+      "sourceDelta": 0
+    }
+  ],
+  "render": {
+    "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "views": [
+      {
+        "eyeY": 0.06,
+        "pitch": 20.2,
+        "fov": 40,
+        "visible": [
+          372,
+          1209,
+          728
+        ],
+        "groundOnly": {
+          "meanRGB": [
+            104.24,
+            124.47,
+            52.54
+          ],
+          "nearBlackPixels": 0,
+          "triangles": 2,
+          "drawCalls": 1
+        },
+        "lawn": {
+          "meanRGB": [
+            102.9,
+            124.26,
+            52.19
+          ],
+          "nearBlackPixels": 0,
+          "triangles": 2610698,
+          "drawCalls": 4
+        }
+      },
+      {
+        "eyeY": 1.65,
+        "pitch": 26.5,
+        "fov": 41,
+        "visible": [
+          363,
+          1270,
+          418
+        ],
+        "groundOnly": {
+          "meanRGB": [
+            105.42,
+            126.06,
+            52.94
+          ],
+          "nearBlackPixels": 0,
+          "triangles": 2,
+          "drawCalls": 1
+        },
+        "lawn": {
+          "meanRGB": [
+            104.25,
+            125.14,
+            52.32
+          ],
+          "nearBlackPixels": 0,
+          "triangles": 2579792,
+          "drawCalls": 4
+        }
+      }
+    ],
+    "pressTest": {
+      "changedChannels": 35512,
+      "identicalAfterRelease": true
+    }
+  }
+}

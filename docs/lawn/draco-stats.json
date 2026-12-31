@@ -1,0 +1,44 @@
+{
+  "validator": "2.0.0-dev.3.10",
+  "validation": {
+    "source": {
+      "bytes": 393484,
+      "numErrors": 0,
+      "numWarnings": 0,
+      "numInfos": 9,
+      "numHints": 0
+    },
+    "draco": {
+      "bytes": 380508,
+      "numErrors": 0,
+      "numWarnings": 0,
+      "numInfos": 13,
+      "numHints": 0
+    },
+    "decoded": {
+      "bytes": 393484,
+      "numErrors": 0,
+      "numWarnings": 0,
+      "numInfos": 9,
+      "numHints": 0
+    }
+  },
+  "identicalAccessors": 21,
+  "meshes": [
+    {
+      "name": "LawnPatchHero",
+      "vertices": 4974,
+      "triangles": 3534
+    },
+    {
+      "name": "LawnPatchMid",
+      "vertices": 1520,
+      "triangles": 960
+    },
+    {
+      "name": "LawnPatchFar",
+      "vertices": 446,
+      "triangles": 186
+    }
+  ]
+}
