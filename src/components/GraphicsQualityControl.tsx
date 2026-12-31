@@ -97,9 +97,9 @@ export const GraphicsQualityControl: React.FC<GraphicsQualityControlProps> = ({
           role="menu"
           aria-label="Graphics Quality"
           data-testid="graphics-quality-menu"
-          className="absolute right-0 mt-2 w-64 origin-top-right rounded-2xl border border-[#F3C979]/30 bg-[#110D0A]/96 p-2 text-left text-[#F8F3E8] shadow-[0_20px_50px_rgba(0,0,0,0.82)] sm:w-72"
+          className="absolute right-0 z-50 mt-2 max-h-[calc(100dvh-4.75rem)] w-64 origin-top-right overflow-y-auto rounded-2xl border border-[#F3C979]/30 bg-[#110D0A]/96 p-2 text-left text-[#F8F3E8] shadow-[0_20px_50px_rgba(0,0,0,0.85)] backdrop-blur-md sm:w-72 [@media(max-height:520px)]:mt-1.5 [@media(max-height:520px)]:w-[min(450px,calc(100vw-2rem))] [@media(max-height:520px)]:p-1.5"
         >
-          <div className="flex items-center justify-between border-b border-white/10 px-2.5 pt-1 pb-2">
+          <div className="flex items-center justify-between border-b border-white/10 px-2.5 pt-1 pb-2 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:pt-0.5 [@media(max-height:520px)]:pb-1.5">
             <span className="font-display text-xs font-bold tracking-wide text-[#FBF6EA]">
               Graphics Quality
             </span>
@@ -108,15 +108,15 @@ export const GraphicsQualityControl: React.FC<GraphicsQualityControlProps> = ({
             </span>
           </div>
 
-          <div className="mt-1.5 flex flex-col gap-1">
-            {/* Auto option */}
+          <div className="mt-1.5 grid grid-cols-1 gap-1 [@media(max-height:520px)]:mt-1 [@media(max-height:520px)]:grid-cols-2 [@media(max-height:520px)]:gap-1">
+            {/* Auto option — spans full width cleanly above the 2x2 tier grid in short mobile landscape */}
             <button
               type="button"
               role="menuitemradio"
               aria-checked={profile.setting === 'auto'}
               data-testid="graphics-quality-option-auto"
               onClick={() => handleSelect('auto')}
-              className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
+              className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors [@media(max-height:520px)]:col-span-2 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1.5 ${
                 profile.setting === 'auto'
                   ? 'border border-[#F3C979]/50 bg-[#F3C979]/15 text-[#FBF6EA]'
                   : 'border border-transparent text-[#D6CEC0] hover:bg-white/6 hover:text-[#FBF6EA]'
@@ -126,7 +126,7 @@ export const GraphicsQualityControl: React.FC<GraphicsQualityControlProps> = ({
                 <span className="block text-xs font-semibold">
                   Auto <span className="font-normal text-[#F3C979]">· {autoLabel}</span>
                 </span>
-                <span className="mt-0.5 block text-[10.5px] leading-snug text-[#B8AF9C]">
+                <span className="mt-0.5 block text-[10.5px] leading-snug text-[#B8AF9C] [@media(max-height:520px)]:text-[10px] [@media(max-height:520px)]:leading-tight">
                   {profile.steppedDownAfterContextLoss
                     ? 'Stepped down for stability after graphics reset'
                     : 'Best quality for this device with crash protection'}
@@ -148,7 +148,7 @@ export const GraphicsQualityControl: React.FC<GraphicsQualityControlProps> = ({
                   aria-checked={selected}
                   data-testid={`graphics-quality-option-${tier}`}
                   onClick={() => handleSelect(tier)}
-                  className={`flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                  className={`flex w-full items-start justify-between gap-1.5 rounded-xl px-2.5 py-2 text-left transition-colors [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1.5 ${
                     selected
                       ? 'border border-[#F3C979]/50 bg-[#F3C979]/15 text-[#FBF6EA]'
                       : 'border border-transparent text-[#D6CEC0] hover:bg-white/6 hover:text-[#FBF6EA]'
@@ -156,7 +156,7 @@ export const GraphicsQualityControl: React.FC<GraphicsQualityControlProps> = ({
                 >
                   <span className="min-w-0">
                     <span className="block text-xs font-semibold">{spec.label}</span>
-                    <span className="mt-0.5 block text-[10.5px] leading-snug text-[#B8AF9C]">
+                    <span className="mt-0.5 block text-[10.5px] leading-snug text-[#B8AF9C] [@media(max-height:520px)]:text-[10px] [@media(max-height:520px)]:leading-tight">
                       {spec.shortSummary}
                     </span>
                   </span>

@@ -13,11 +13,13 @@ import {
   COURTYARD_BENCH_SEAT_DEPTH_M,
   COURTYARD_BENCH_SEAT_Y,
   COURTYARD_FOUNTAIN,
+  COURTYARD_NORTH_WALL_Z,
   COURTYARD_PARTERRE_BEDS,
   COURTYARD_TREES,
   COURTYARD_WALK_MAX_ABS_X,
   COURTYARD_WALK_MAX_Z,
   COURTYARD_WALK_MIN_Z,
+  COURTYARD_WALL_HALF_X,
   ENTRANCE_DOOR_PASS_CENTER_X,
   OPEN_DOOR_PULL_DURATION_SEC,
   OPEN_DOOR_PUSH_DURATION_SEC,
@@ -25,6 +27,7 @@ import {
   clampCourtyardCameraXZ,
   clampToGreatHallCourtyard,
   computeBenchSitPose,
+  computeGreatHallGroundCameraSpringArmT,
   computeOutdoorAtmosphereBlend01,
   evaluateEntranceDoorProximity,
   evaluateGiantDoorChoreography,
@@ -51,6 +54,7 @@ import {
   createCarvedBackEntranceWallGeometry,
   createCarvedNorthApseWallGeometry,
   createGreatHallOakEntranceDoorGeometries,
+  createVestibuleStairwayAndMezzanineGeometries,
 } from './greatHallCathedralGeometry';
 import {
   EXTERIOR_PINNACLE_PLACEMENTS,
@@ -714,3 +718,181 @@ test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird), hero tree GLBs 
     }
   }
 });
+
+test('Seamless entrance doorway camera transition has zero threshold jump walking out or back in, and avoids open/closed oak door leaves', () => {
+  // 1. Walking OUT from Great Hall nave (`z = 1.0`) through open Left oak door into courtyard (`z = 8.5`)
+  const outState = createGreatHallNavigationState();
+  outState.wizardX = ENTRANCE_DOOR_PASS_CENTER_X;
+  outState.wizardZ = 1.0;
+  outState.targetWizardX = ENTRANCE_DOOR_PASS_CENTER_X;
+  outState.targetWizardZ = 8.5;
+  outState.gazeYaw = Math.PI; // Facing +Z toward courtyard
+  outState.targetGazeYaw = Math.PI;
+  outState.entranceDoorOpen01 = 1.0;
+  outState.entranceDoorLeaf = 'left';
+
+  let prevCam = stepGreatHallState(outState, 0, { isPortraitMobile: false }).camera;
+  let maxOutJump = 0;
+  let crossedOut = false;
+  for (let i = 0; i < 240; i++) {
+    const res = stepGreatHallState(outState, 1 / 60, { isPortraitMobile: false });
+    const jump = Math.hypot(
+      res.camera.camX - prevCam.camX,
+      res.camera.camY - prevCam.camY,
+      res.camera.camZ - prevCam.camZ
+    );
+    if (jump > maxOutJump) maxOutJump = jump;
+    if (outState.floorLevel === 'courtyard') crossedOut = true;
+    prevCam = res.camera;
+  }
+  assert.equal(crossedOut, true, 'Odysseus must walk smoothly out into the courtyard');
+  assert.ok(
+    maxOutJump < 0.25,
+    `Walking OUT across the doorway threshold must have zero POV snap (max per-frame cam delta = ${maxOutJump.toFixed(3)}m)`
+  );
+
+  // 2. Walking BACK IN from courtyard (`z = 8.5`) through open Left oak door into nave (`z = -1.5`)
+  const inState = createGreatHallNavigationState();
+  inState.floorLevel = 'courtyard';
+  inState.wizardX = ENTRANCE_DOOR_PASS_CENTER_X;
+  inState.wizardZ = 8.5;
+  inState.targetWizardX = ENTRANCE_DOOR_PASS_CENTER_X;
+  inState.targetWizardZ = -1.5;
+  inState.gazeYaw = 0; // Facing -Z back into Great Hall
+  inState.targetGazeYaw = 0;
+  inState.entranceDoorOpen01 = 1.0;
+  inState.entranceDoorLeaf = 'left';
+
+  prevCam = stepGreatHallState(inState, 0, { isPortraitMobile: false }).camera;
+  let maxInJump = 0;
+  let crossedIn = false;
+  for (let i = 0; i < 260; i++) {
+    const res = stepGreatHallState(inState, 1 / 60, { isPortraitMobile: false });
+    const jump = Math.hypot(
+      res.camera.camX - prevCam.camX,
+      res.camera.camY - prevCam.camY,
+      res.camera.camZ - prevCam.camZ
+    );
+    if (jump > maxInJump) maxInJump = jump;
+    if ((inState.floorLevel as string) === 'main') crossedIn = true;
+    prevCam = res.camera;
+  }
+  assert.equal(crossedIn, true, 'Odysseus must walk smoothly back into the Great Hall');
+  assert.ok(
+    maxInJump < 0.25,
+    `Walking IN across the doorway threshold must have zero POV snap (max per-frame cam delta = ${maxInJump.toFixed(3)}m)`
+  );
+
+  // 3. Orbiting sideways inside doorway pulls the spring arm short BEFORE intersecting the swung-open oak door leaf!
+  const doorLeafRay = computeGreatHallGroundCameraSpringArmT({
+    pivotX: -0.98,
+    pivotY: 1.5,
+    pivotZ: 4.35,
+    rawCamX: -3.2,
+    rawCamY: 1.5,
+    rawCamZ: 4.35,
+    onCourtyard: true,
+    maxInteriorAbsX: 5.72,
+    hallMinZ: -33.7,
+    doorOpen01: 1.0,
+    activeLeaf: 'left',
+  });
+  assert.ok(
+    doorLeafRay.tHit < 0.65,
+    `Camera ray toward the swung-open left oak door leaf must pull in short (got tHit=${doorLeafRay.tHit.toFixed(3)})`
+  );
+});
+
+test('Exterior camera guards block all 14 flying-buttress piers, stairwell lancets clear every pier, perimeter roses are protected, and perched squirrels hug oak bark vertically', () => {
+  // 1. Flying-buttress pier camera collision (photo-6): camera orbiting along cloister walk NEVER enters a pier box!
+  for (const pz of CATHEDRAL_PIER_Z_LINES) {
+    for (const sgn of [-1, 1] as const) {
+      const clamped = clampCourtyardCameraXZ(sgn * 13.5, pz, 0);
+      const insidePier = Math.abs(clamped.x) < 14.66 && Math.abs(clamped.z - pz) < 1.04;
+      assert.equal(
+        insidePier,
+        false,
+        `clampCourtyardCameraXZ must never allow camera inside flying buttress at (${sgn * 13.5}, ${pz}), got (${clamped.x.toFixed(2)}, ${clamped.z.toFixed(2)})`
+      );
+      const arm = computeGreatHallGroundCameraSpringArmT({
+        pivotX: sgn * 16.4,
+        pivotY: 1.5,
+        pivotZ: pz,
+        rawCamX: sgn * 13.2,
+        rawCamY: 1.5,
+        rawCamZ: pz,
+        onCourtyard: true,
+        maxInteriorAbsX: 5.72,
+        hallMinZ: -33.7,
+        doorOpen01: 0,
+        activeLeaf: 'left',
+      });
+      const camX = sgn * 16.4 + (sgn * 13.2 - sgn * 16.4) * arm.tHit;
+      assert.ok(
+        Math.abs(camX) >= 14.65,
+        `Spring arm must stop outside flying-buttress pier outer face >= 14.65m (got |x|=${Math.abs(camX).toFixed(2)}m)`
+      );
+    }
+  }
+
+  // 2. Stairwell outer stained-glass lancets strictly clear every flying-buttress pier (`pz ± 0.72m`) (photo-1)
+  const stairMez = createVestibuleStairwayAndMezzanineGeometries(true);
+  const outerStairGlass = stairMez.stairWindowGlassPositions.filter((w) => Math.abs(w.x) > 10);
+  assert.equal(outerStairGlass.length, 8, 'Expected 4 outer stairwell lancets per cathedral flank');
+  for (const w of outerStairGlass) {
+    const winMinZ = w.spec.cx - w.spec.halfW;
+    const winMaxZ = w.spec.cx + w.spec.halfW;
+    for (const pz of CATHEDRAL_PIER_Z_LINES) {
+      const pierMinZ = pz - 0.72;
+      const pierMaxZ = pz + 0.72;
+      const overlaps = winMaxZ > pierMinZ && winMinZ < pierMaxZ;
+      assert.equal(
+        overlaps,
+        false,
+        `Stairwell window [${winMinZ.toFixed(2)}..${winMaxZ.toFixed(2)}] must NOT overlap pier at pz=${pz} ([${pierMinZ.toFixed(2)}..${pierMaxZ.toFixed(2)}])`
+      );
+    }
+  }
+  for (const val of Object.values(stairMez)) {
+    if (val instanceof THREE.BufferGeometry) val.dispose();
+  }
+
+  // 3. Perimeter abbey wall floral border clearance (photo-2): Odysseus stays >= 0.90m clear of North/East/West border plantings
+  assert.ok(
+    COURTYARD_WALK_MIN_Z - (COURTYARD_NORTH_WALL_Z + 0.96) >= 0.95,
+    'North Apse walkable limit must clear North wall roses & hydrangeas by >= 0.95m'
+  );
+  assert.ok(
+    COURTYARD_WALL_HALF_X - 0.88 - COURTYARD_WALK_MAX_ABS_X >= 1.0,
+    'East/West walkable limit must clear flank wall hydrangeas & roses by >= 1.0m'
+  );
+
+  // 4. Perched squirrel clings vertically against oak bark (`pitchRad > 1.2 rad`, zero floating gap) and descends head-down belly-to-bark (photo-3)
+  const sq = createCourtyardSquirrels(4)[0];
+  sq.state = 'climb-up';
+  sq.y = sq.climbTargetY - 0.05;
+  const distantOd = { x: 0, y: 0, z: 20, speedMps: 0, seatedBenchId: null };
+  for (let i = 0; i < 10; i++) stepSquirrelState(sq, 0.05, distantOd);
+  assert.equal(sq.state, 'perched-trunk');
+  assert.ok(
+    sq.pitchRad > 1.2,
+    `Perched squirrel must cling vertically against bark instead of floating horizontally (got pitchRad=${sq.pitchRad.toFixed(2)})`
+  );
+  const perchR = Math.hypot(sq.x - sq.treeX, sq.z - sq.treeZ);
+  assert.ok(
+    perchR >= 0.36 && perchR <= 0.52,
+    `Perched squirrel must sit flush on OakTree.glb bark envelope (~0.41..0.46m), got ${perchR.toFixed(3)}m`
+  );
+  // Advance past perch duration so it transitions to climb-down and verify head-down belly-to-bark orientation
+  for (let i = 0; i < 100 && sq.state === 'perched-trunk'; i++) stepSquirrelState(sq, 0.05, distantOd);
+  assert.equal(sq.state, 'climb-down');
+  stepSquirrelState(sq, 0.05, distantOd);
+  assert.ok(sq.pitchRad < -1.2, `Descending squirrel must pitch head-down (got ${sq.pitchRad.toFixed(2)})`);
+  const outwardDot =
+    -Math.sin(sq.yawRad) * (sq.x - sq.treeX) + -Math.cos(sq.yawRad) * (sq.z - sq.treeZ);
+  assert.ok(
+    outwardDot > 0,
+    'Descending head-down squirrel yaw must face outward so belly & paws stay pressed against the bark'
+  );
+});
+

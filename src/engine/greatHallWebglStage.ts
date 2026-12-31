@@ -6531,6 +6531,12 @@ export function mountGreatHallWebglStage(
       navState.wizardZ,
       entranceDoorOpen01
     );
+    // Fade Odysseus's indoor cool-portal teal fill completely to 0 outdoors (prevents cyan spill onto nearby trees!)
+    // Keep `.visible` invariant so Three.js never recompiles shaders while crossing the doorway.
+    const indoorAvatarFill01 = Math.max(0, 1 - outdoorBlend01);
+    odysseusTealFillLight.intensity = 1.35 * indoorAvatarFill01 * indoorAvatarFill01;
+    odysseusBackRimLight.intensity = 1.75 * (1 - outdoorBlend01 * 0.86);
+
     const showExteriorWorld =
       outdoorBlend01 > 0.008 ||
       entranceDoorOpen01 > 0.008 ||

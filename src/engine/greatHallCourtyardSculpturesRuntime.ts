@@ -449,14 +449,14 @@ function buildEnglishFlowerMatrices(isMobile: boolean): {
       }
     }
   }
-  // North Apse border roses & lavender weaving beside the hydrangeas flanking the North Bench Alcove
+  // North Apse border roses & lavender nestled cleanly inside the North wall bed beside the hydrangeas
   const northFlowerXs = isMobile ? [-4.8, 4.8] : [-12.0, -4.8, 4.8, 12.0];
   for (let i = 0; i < northFlowerXs.length; i++) {
     const nx = northFlowerXs[i] + (rand() - 0.5) * 0.5;
     if (i % 2 === 0) {
-      pushCluster(roses, nx, 0.02, COURTYARD_NORTH_WALL_Z + 1.48, 0.90, 1.14);
+      pushCluster(roses, nx, 0.02, COURTYARD_NORTH_WALL_Z + 0.96, 0.90, 1.14);
     } else {
-      pushCluster(lavender, nx, 0.02, COURTYARD_NORTH_WALL_Z + 1.48, 0.92, 1.16);
+      pushCluster(lavender, nx, 0.02, COURTYARD_NORTH_WALL_Z + 0.96, 0.92, 1.16);
     }
   }
 
@@ -513,17 +513,17 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
   for (let i = 0; i < northHydXs.length; i++) {
     const nx = northHydXs[i] + (rand() - 0.5) * 0.45;
     if (i % 2 === 0) {
-      pushShrub(hydrangeas, nx, -0.015, COURTYARD_NORTH_WALL_Z + 0.96, 0.88, 1.12);
+      pushShrub(hydrangeas, nx, -0.015, COURTYARD_NORTH_WALL_Z + 0.92, 0.88, 1.12);
     } else {
-      pushShrub(laurels, nx, -0.015, COURTYARD_NORTH_WALL_Z + 0.92, 0.84, 1.08);
+      pushShrub(laurels, nx, -0.015, COURTYARD_NORTH_WALL_Z + 0.88, 0.84, 1.08);
     }
-    // Arching woodland fern nestled softly along the front lawn margin of alternating shrubs
+    // Arching woodland fern nestled softly along the front border edge of alternating shrubs
     if (!isMobile || i % 2 === 0) {
-      pushShrub(ferns, nx + (rand() - 0.5) * 0.75, -0.015, COURTYARD_NORTH_WALL_Z + 1.56, 0.78, 1.05);
+      pushShrub(ferns, nx + (rand() - 0.5) * 0.75, -0.015, COURTYARD_NORTH_WALL_Z + 1.24, 0.78, 1.05);
     }
   }
 
-  // 2. West & East Abbey Perimeter Wall Borders (`|x| = 19.95m`, strictly clear of cross-walk stubs & tree pits!)
+  // 2. West & East Abbey Perimeter Wall Borders (`|x| = 20.10m`, strictly clear of cross-walk stubs & tree pits!)
   const flankZs = isMobile
     ? [-39.5, -28.5, -14.5, -3.5, 11.5, 26.5, 32.8]
     : [-41.2, -35.8, -30.2, -24.5, -14.2, -9.0, -3.2, 3.6, 11.6, 15.0, 25.0, 29.4, 32.8];
@@ -531,7 +531,7 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
     for (let i = 0; i < flankZs.length; i++) {
       const fz = flankZs[i] + (rand() - 0.5) * 0.55;
       if (fz > 16.9 && fz < 23.1) continue; // Keep West/East cross-walk stubs clean
-      const fx = sgn * (COURTYARD_WALL_HALF_X - 0.94);
+      const fx = sgn * (COURTYARD_WALL_HALF_X - 0.88);
       if (isTooCloseToTree(fx, fz, 0.95)) continue;
       if ((i + (sgn > 0 ? 1 : 0)) % 2 === 0) {
         pushShrub(hydrangeas, fx, -0.015, fz, 0.84, 1.08);
@@ -539,7 +539,7 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
         pushShrub(laurels, fx, -0.015, fz, 0.80, 1.04);
       }
       if (!isMobile || i % 2 === 0) {
-        const fernX = sgn * (COURTYARD_WALL_HALF_X - 1.48);
+        const fernX = sgn * (COURTYARD_WALL_HALF_X - 1.24);
         const fernZ = fz + (rand() - 0.5) * 0.9;
         if (!isTooCloseToTree(fernX, fernZ, 0.85)) {
           pushShrub(ferns, fernX, -0.015, fernZ, 0.72, 0.98);
@@ -548,16 +548,16 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
     }
   }
 
-  // 3. South Gate Corner Abbey Wall Borders (`z = 38.05m`, framing the wrought-iron countryside gate!)
+  // 3. South Gate Corner Abbey Wall Borders (`z = 38.12m`, framing the wrought-iron countryside gate!)
   const southXs = isMobile ? [-13.2, -7.8, 7.8, 13.2] : [-14.2, -10.8, -7.6, 7.6, 10.8, 14.2];
   for (let i = 0; i < southXs.length; i++) {
     const sx = southXs[i] + (rand() - 0.5) * 0.4;
     if (i % 2 === 0) {
-      pushShrub(hydrangeas, sx, -0.015, COURTYARD_SOUTH_WALL_Z - 0.92, 0.84, 1.08);
+      pushShrub(hydrangeas, sx, -0.015, COURTYARD_SOUTH_WALL_Z - 0.88, 0.84, 1.08);
     } else {
-      pushShrub(laurels, sx, -0.015, COURTYARD_SOUTH_WALL_Z - 0.90, 0.82, 1.06);
+      pushShrub(laurels, sx, -0.015, COURTYARD_SOUTH_WALL_Z - 0.86, 0.82, 1.06);
     }
-    pushShrub(ferns, sx + (rand() - 0.5) * 0.6, -0.015, COURTYARD_SOUTH_WALL_Z - 1.46, 0.74, 0.96);
+    pushShrub(ferns, sx + (rand() - 0.5) * 0.6, -0.015, COURTYARD_SOUTH_WALL_Z - 1.24, 0.74, 0.96);
   }
 
   // 4. Shaded Woodland Fern Accents tucked beside the outer Cathedral Flank Bays (sunlit grass pockets between piers!)

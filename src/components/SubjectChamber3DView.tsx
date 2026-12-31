@@ -1723,7 +1723,7 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       {/* Clean 3-Zone Top Bar (Zero backdrop-filter, Zero pill badges) */}
       <header
         data-chamber-hud="true"
-        className={`pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between bg-gradient-to-b from-[#070B13]/84 via-[#070B13]/38 to-transparent px-safe-x pt-safe tv-safe-x tv-safe-top ${
+        className={`pointer-events-none fixed inset-x-0 top-0 z-40 flex items-center justify-between bg-gradient-to-b from-[#070B13]/84 via-[#070B13]/38 to-transparent px-safe-x pt-safe tv-safe-x tv-safe-top ${
           isMobileLandscape ? 'gap-3 py-1.5' : 'gap-4 py-2.5 sm:gap-6 sm:py-3'
         }`}
       >

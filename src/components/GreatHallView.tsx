@@ -2027,7 +2027,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             transition: 'opacity 700ms cubic-bezier(0.22, 1, 0.36, 1)',
             pointerEvents: hudVisible ? undefined : 'none',
           }}
-          className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-4 px-safe-x pt-safe tv-safe-x sm:gap-8 ${
+          className={`pointer-events-none absolute inset-x-0 top-0 z-40 flex items-center justify-between gap-4 px-safe-x pt-safe tv-safe-x sm:gap-8 ${
             isMobileLandscape ? 'py-1' : ''
           }`}
         >

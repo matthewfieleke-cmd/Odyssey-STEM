@@ -3995,9 +3995,9 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       outerStairWall.lineTo(-8.25, 13.05);
       outerStairWall.closePath();
 
-      const swMidLanding: TriforiumOpeningSpec = { cx: 2.58, halfW: 0.64, baseY: 4.85, springY: 7.40, apexY: 8.45 };
-      const swFlight2A: TriforiumOpeningSpec = { cx: -0.25, halfW: 0.62, baseY: 6.45, springY: 9.85, apexY: 11.05 };
-      const swFlight2B: TriforiumOpeningSpec = { cx: -2.85, halfW: 0.62, baseY: 8.15, springY: 10.65, apexY: 11.75 };
+      const swMidLanding: TriforiumOpeningSpec = { cx: 1.70, halfW: 0.56, baseY: 4.85, springY: 7.40, apexY: 8.45 };
+      const swFlight2A: TriforiumOpeningSpec = { cx: -0.10, halfW: 0.56, baseY: 6.45, springY: 9.85, apexY: 11.05 };
+      const swFlight2B: TriforiumOpeningSpec = { cx: -1.90, halfW: 0.56, baseY: 8.15, springY: 10.65, apexY: 11.75 };
       const swUpperEntry: TriforiumOpeningSpec = { cx: -5.90, halfW: 0.64, baseY: 8.92, springY: 10.95, apexY: 12.02 };
 
       for (const sw of [swMidLanding, swFlight2A, swFlight2B, swUpperEntry]) {

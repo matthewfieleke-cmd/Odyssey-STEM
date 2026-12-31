@@ -11,8 +11,8 @@ import type { SubjectId } from '../types/curriculum';
 import type { Point2D, RectBox, TernPose } from './birdFlightMath';
 import {
   ENTRANCE_DOOR_OPEN_PASS_MIN_01,
-  clampCourtyardCamera3D,
-  clampCourtyardCameraXZ,
+  applyCourtyardFountainCamera3DGuard,
+  computeGreatHallGroundCameraSpringArmT,
   clampToGreatHallCourtyard,
   getEntranceDoorPassBoundsX,
   type EntranceDoorLeafSide,
@@ -1274,6 +1274,8 @@ export interface GreatHallNavigationState {
   desktopWheelAgeSec?: number;
   /** Smoothly damped third-person camera follow distance (prevents instant zoom snaps when entering stairs/gallery). */
   camFollowDistSmoothed?: number;
+  /** Smoothly damped spring-arm scale `[0..1]` (fast-in on stone/door obstruction, silky smooth-out recovery). */
+  camArmScaleSmoothed?: number;
   /** Elapsed seconds since the player's last manual camera look input (gates gentle stairwell follow-yaw assist). */
   manualLookIdleSec?: number;
   /** Live opening progress `[0..1]` of the active hinged Great Hall oak entrance door (`>= 0.72` allows courtyard pass-through). */
@@ -2318,6 +2320,29 @@ export function stepGreatHallState(
     level === 'gallery' &&
     state.wizardZ >= HALL_MEZZANINE_MIN_Z - 0.25 &&
     Math.abs(state.wizardX) <= 9.15;
+  const doorOpen01 = state.entranceDoorOpen01 ?? 0;
+  const activeDoorLeaf = state.entranceDoorLeaf ?? 'left';
+  const doorPassable = doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01;
+
+  // Smooth bell-curve doorway follow-distance glide: draws camera softly closer behind Odysseus's
+  // shoulder while stepping through the grand oak entrance portal, then opens smoothly back out
+  // into either the sunlit courtyard or vaulted nave — zero abrupt zoom or threshold POV jump!
+  const normalGroundDist = onCourtyard
+    ? isPortrait
+      ? 5.25
+      : 6.85
+    : isPortrait
+      ? 4.85
+      : 6.25;
+  let groundFollowDist = normalGroundDist;
+  if (!onUpperOrStairs && doorPassable && Math.abs(state.wizardX) < 3.4 && state.wizardZ > -0.6 && state.wizardZ < 8.6) {
+    const zFocus = smoothstepHall01(1 - Math.abs(state.wizardZ - 3.95) / 4.55);
+    const xFocus = smoothstepHall01(1 - Math.abs(state.wizardX) / 3.4);
+    const doorFocus01 = zFocus * xFocus;
+    const doorDist = isPortrait ? 2.85 : 3.55;
+    groundFollowDist = lerpHall(normalGroundDist, doorDist, doorFocus01);
+  }
+
   const targetFollowDist = onUpperOrStairs
     ? onRearMezzanine
       ? isPortrait
@@ -2326,15 +2351,9 @@ export function stepGreatHallState(
       : isPortrait
         ? 2.95
         : 3.45
-    : onCourtyard
-      ? isPortrait
-        ? 5.25
-        : 6.85
-      : isPortrait
-        ? 4.85
-        : 6.25;
+    : groundFollowDist;
 
-  // Exponentially damp camera follow distance so entering/leaving stairways NEVER snaps the zoom!
+  // Exponentially damp camera follow distance so entering/leaving stairways or doorway NEVER snaps the zoom!
   if (state.camFollowDistSmoothed === undefined || dt <= 1e-5) {
     state.camFollowDistSmoothed = targetFollowDist;
   } else {
@@ -2347,12 +2366,11 @@ export function stepGreatHallState(
     : Math.abs(Math.sin(state.stridePhaseRad)) * (0.022 + state.sprintBlend01 * 0.014) * strideAmplitude01;
 
   const maxCamAbsX = state.crossingSubjectId ? 6.45 : 5.72;
-  const doorOpen01 = state.entranceDoorOpen01 ?? 0;
-  const activeDoorLeaf = state.entranceDoorLeaf ?? 'left';
   let sphericalCam: Omit<GreatHallCameraPose, 'fovDeg'>;
 
-  if (onCourtyard) {
-    sphericalCam = computeTotkSphericalCamera({
+  if (!onUpperOrStairs) {
+    // ── Unified AAA Ground-Level, Doorway Portal & Exterior Buttress Spring-Arm Camera ─────────
+    const rawCam = computeTotkSphericalCamera({
       anchorX: state.wizardX,
       anchorY: state.wizardY ?? 0,
       anchorZ: state.wizardZ,
@@ -2363,45 +2381,72 @@ export function stepGreatHallState(
       walkCamBob,
       parallaxX: state.parallaxX,
       parallaxY: state.parallaxY,
-      clampCamXZ: (cx, cz) => clampCourtyardCameraXZ(cx, cz, doorOpen01, activeDoorLeaf),
     });
-    const safe3d = clampCourtyardCamera3D(
-      sphericalCam.camX,
-      sphericalCam.camY,
-      sphericalCam.camZ,
+
+    const wizardY = state.wizardY ?? 0;
+    const pivotX = state.wizardX;
+    const pivotY = wizardY + 1.50;
+    const pivotZ = state.wizardZ;
+    const arm = computeGreatHallGroundCameraSpringArmT({
+      pivotX,
+      pivotY,
+      pivotZ,
+      rawCamX: rawCam.camX,
+      rawCamY: rawCam.camY,
+      rawCamZ: rawCam.camZ,
+      onCourtyard,
+      maxInteriorAbsX: maxCamAbsX,
+      hallMinZ: HALL_MIN_Z - 1.5,
       doorOpen01,
-      activeDoorLeaf
-    );
-    sphericalCam = {
-      ...sphericalCam,
-      camX: safe3d.x,
-      camY: safe3d.y,
-      camZ: safe3d.z,
-    };
-  } else if (!onUpperOrStairs) {
-    const passBounds = getEntranceDoorPassBoundsX(activeDoorLeaf);
-    const passingOpenDoor =
-      doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01 &&
-      state.wizardZ > 1.85 &&
-      state.wizardX >= passBounds.minX - 0.5 &&
-      state.wizardX <= passBounds.maxX + 0.5;
-    sphericalCam = computeTotkSphericalCamera({
-      anchorX: state.wizardX,
-      anchorY: state.wizardY ?? 0,
-      anchorZ: state.wizardZ,
-      yawRad: state.gazeYaw,
-      pitchRad: state.gazePitch,
-      baseFollowDist,
-      baseCamHeight,
-      walkCamBob,
-      parallaxX: state.parallaxX,
-      parallaxY: state.parallaxY,
-      clampCamXZ: (cx, cz) => ({
-        x: clampHall(cx, -maxCamAbsX, maxCamAbsX),
-        // Keep camera strictly inside the rear English-oak entrance wall (`backWallGroup` at z=+3.60) unless passing through open door!
-        z: clampHall(cz, HALL_MIN_Z - 1.5, passingOpenDoor ? 5.25 : 2.35),
-      }),
+      activeLeaf: activeDoorLeaf,
     });
+
+    // Fast-in (never penetrate stone piers or oak door leaves), silky smooth-out recovery!
+    if (state.camArmScaleSmoothed === undefined || dt <= 1e-5) {
+      state.camArmScaleSmoothed = arm.tHit;
+    } else if (arm.tHit < state.camArmScaleSmoothed) {
+      state.camArmScaleSmoothed = arm.tHit;
+    } else {
+      state.camArmScaleSmoothed = dampHall(state.camArmScaleSmoothed, arm.tHit, 5.8, dt);
+    }
+    const armScale = clampHall(state.camArmScaleSmoothed, 0.05, 1.0);
+
+    let camX = clampHall(
+      pivotX + (rawCam.camX - pivotX) * armScale,
+      arm.outerBounds.minX,
+      arm.outerBounds.maxX
+    );
+    let camZ = clampHall(
+      pivotZ + (rawCam.camZ - pivotZ) * armScale,
+      arm.outerBounds.minZ,
+      arm.outerBounds.maxZ
+    );
+    let camY = pivotY + (rawCam.camY - pivotY) * Math.max(0.58, armScale);
+
+    if (onCourtyard || arm.inDoorPortalCorridor) {
+      const safe3d = applyCourtyardFountainCamera3DGuard(camX, camY, camZ);
+      camX = safe3d.x;
+      camY = safe3d.y;
+      camZ = safe3d.z;
+    }
+
+    const compress01 = clampHall(1 - armScale, 0, 1);
+    let lookX = rawCam.lookX;
+    let lookY = rawCam.lookY;
+    let lookZ = rawCam.lookZ;
+    if (compress01 > 1e-3) {
+      const forwardX = -Math.sin(state.gazeYaw);
+      const forwardZ = -Math.cos(state.gazeYaw);
+      const anchorLookX = pivotX + forwardX * 5.6;
+      const anchorLookZ = pivotZ + forwardZ * 5.6;
+      const anchorLookY = pivotY - 0.06 + Math.sin(state.gazePitch) * 3.8;
+      const reframe01 = clampHall(compress01 * 0.78, 0, 0.85);
+      lookX = lerpHall(rawCam.lookX, anchorLookX, reframe01);
+      lookY = lerpHall(rawCam.lookY, anchorLookY, reframe01);
+      lookZ = lerpHall(rawCam.lookZ, anchorLookZ, reframe01);
+    }
+
+    sphericalCam = { camX, camY, camZ, lookX, lookY, lookZ };
   } else {
     // ── AAA Spring-Arm Stairwell & 2nd-Level Gallery Camera ────────────────────────────────────
     // 1. Compute desired unclipped third-person spherical pose

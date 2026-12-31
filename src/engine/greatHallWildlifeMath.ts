@@ -704,29 +704,37 @@ export function stepSquirrelState(
     sq.stateDurationSec = durationSec;
   };
 
-  // Match OakTree.glb's measured bark radius envelope (`0.55..0.79m` scaled by `heightM / 8.8`) plus slight
-  // bark-surface padding so upsized `~1.58x` squirrels cling crisply ON the outer oak bark (never buried inside!).
+  // Match OakTree.glb's measured bark radius envelope (`0.57m` at root flare tapering to `0.41m` at `y = 1.4..2.5m`,
+  // scaled by `heightM / 8.8`) so squirrel paws hug the bark crisply with ZERO midair floating gap!
   const oakScale = sq.homeTreeHeightM / 8.8;
   const trunkRAtY = (y: number) =>
-    (0.57 + 0.17 * Math.pow(clampNum(1 - y / 1.45, 0, 1), 1.85)) * Math.max(0.95, oakScale);
+    (0.41 + 0.16 * Math.pow(clampNum(1 - y / 1.35, 0, 1), 1.85)) * Math.max(0.95, oakScale);
 
   if (sq.state === 'climb-up') {
     sq.y = Math.min(sq.climbTargetY, sq.y + SQUIRREL_CLIMB_SPEED_MPS * dt);
     const climbR = trunkRAtY(sq.y);
     sq.x = sq.treeX + Math.cos(sq.climbSideAngleRad) * climbR;
     sq.z = sq.treeZ + Math.sin(sq.climbSideAngleRad) * climbR;
+    // Belly/paws pressed inward against bark (`-Z`), nose pitched straight up (`+Y`)
     sq.yawRad = yawFacing(sq.x, sq.z, sq.treeX, sq.treeZ);
-    sq.pitchRad = Math.PI * 0.48;
+    sq.pitchRad = Math.PI * 0.46;
     if (sq.y >= sq.climbTargetY - 0.02) {
-      sq.pitchRad = 0;
+      sq.pitchRad = Math.PI * 0.43;
       setMode('perched-trunk', 'AlertLook', 4.0);
     }
     return;
   }
 
   if (sq.state === 'perched-trunk') {
-    sq.yawRad = dampAngle(sq.yawRad, yawFacing(sq.x, sq.z, odysseus.x, odysseus.z), 4.0, dt);
-    sq.pitchRad = 0;
+    // Cling vertically flat against the oak bark while subtly sidestepping around the trunk contour
+    // toward Odysseus (NEVER flattening horizontally at `pitchRad = 0` into thin air!)
+    const climbR = trunkRAtY(sq.y);
+    const desiredSideAng = Math.atan2(odysseus.z - sq.treeZ, odysseus.x - sq.treeX);
+    sq.climbSideAngleRad = dampAngle(sq.climbSideAngleRad, desiredSideAng, 0.75, dt);
+    sq.x = sq.treeX + Math.cos(sq.climbSideAngleRad) * climbR;
+    sq.z = sq.treeZ + Math.sin(sq.climbSideAngleRad) * climbR;
+    sq.yawRad = yawFacing(sq.x, sq.z, sq.treeX, sq.treeZ);
+    sq.pitchRad = Math.PI * 0.43;
     if (sq.stateTimerSec >= sq.stateDurationSec && distToOd > 4.2) {
       setMode('climb-down', 'Climb', 5.0);
     }
@@ -734,12 +742,13 @@ export function stepSquirrelState(
   }
 
   if (sq.state === 'climb-down') {
-    // Descend cleanly onto the top of the dark mulch bed (`y = TREE_PIT_MULCH_TOP_Y`), NEVER underground inside the kerb!
+    // Descend head-down with belly/paws pressed flush against the oak bark (`yawRad` facing outward + negative pitch)
+    // landing cleanly onto the dark mulch bed (`y = TREE_PIT_MULCH_TOP_Y`), NEVER underground inside the kerb!
     sq.y = Math.max(TREE_PIT_MULCH_TOP_Y, sq.y - SQUIRREL_CLIMB_SPEED_MPS * dt);
     const climbR = trunkRAtY(sq.y);
     sq.x = sq.treeX + Math.cos(sq.climbSideAngleRad) * climbR;
     sq.z = sq.treeZ + Math.sin(sq.climbSideAngleRad) * climbR;
-    sq.yawRad = yawFacing(sq.x, sq.z, sq.treeX, sq.treeZ);
+    sq.yawRad = yawFacing(sq.treeX, sq.treeZ, sq.x, sq.z);
     sq.pitchRad = -Math.PI * 0.46;
     if (sq.y <= TREE_PIT_MULCH_TOP_Y + 0.02) {
       sq.y = TREE_PIT_MULCH_TOP_Y;

@@ -3145,10 +3145,11 @@ diffuseColor.rgb *= grvTint;`
       trimParts.push(gateOrb);
     }
 
-    // Ornate Double Wrought-Iron Countryside Vista Gate (`x = -3.20 .. +3.20m`, open filigree so hills glow through!)
+    // Ornate Double Wrought-Iron Countryside Vista Gate (`x = -3.20 .. +3.20m`, substantial medieval forged-iron
+    // pickets >= 7.2cm wide so bars rasterize solidly with ZERO sub-pixel dashed aliasing from across the courtyard!)
     const gZ = SZ + W_T * 0.5;
     for (const ry of [0.22, 1.55, 2.95]) {
-      pushBox(ironParts, -GATE_HW, GATE_HW, ry - 0.035, ry + 0.035, gZ - 0.035, gZ + 0.035, 0.5);
+      pushBox(ironParts, -GATE_HW, GATE_HW, ry - 0.048, ry + 0.048, gZ - 0.045, gZ + 0.045, 0.5);
     }
     // Arched top wrought-iron overthrow cresting
     const gateArch = new THREE.QuadraticBezierCurve3(
@@ -3156,18 +3157,27 @@ diffuseColor.rgb *= grvTint;`
       new THREE.Vector3(0, 4.45, gZ),
       new THREE.Vector3(GATE_HW, 2.95, gZ)
     );
-    ironParts.push(new THREE.TubeGeometry(gateArch, lowPoly ? 12 : 24, 0.048, 6, false));
-    // Vertical spear-tip pickets with golden brass finial tips
-    const picketCount = lowPoly ? 16 : 26;
+    ironParts.push(new THREE.TubeGeometry(gateArch, lowPoly ? 14 : 24, 0.062, 6, false));
+    // Heavy twin central meeting stiles framing the double-leaf abbey gate opening
+    for (const stileSign of [-1, 1] as const) {
+      const sx = stileSign * 0.085;
+      pushBox(ironParts, sx - 0.046, sx + 0.046, 0.12, 3.92, gZ - 0.046, gZ + 0.046, 0.5);
+      const stileFinial = new THREE.ConeGeometry(0.064, 0.22, 6);
+      stileFinial.translate(sx, 4.03, gZ);
+      brassParts.push(stileFinial);
+    }
+    // Substantial forged-iron vertical pickets with gilded brass spear-tip finials
+    const picketCount = lowPoly ? 14 : 18;
     for (let pi = 0; pi <= picketCount; pi++) {
-      const px = -GATE_HW + 0.16 + (pi / picketCount) * (GATE_HW * 2 - 0.32);
+      const px = -GATE_HW + 0.22 + (pi / picketCount) * (GATE_HW * 2 - 0.44);
+      if (Math.abs(px) < 0.22) continue; // Keep clear of heavy central double-gate meeting stiles
       const tNorm = 1 - Math.abs(px) / GATE_HW;
       const topY = 2.95 + Math.pow(Math.max(0, tNorm), 0.72) * 0.92;
-      const bar = new THREE.CylinderGeometry(0.018, 0.018, topY - 0.12, 5);
+      const bar = new THREE.CylinderGeometry(0.036, 0.036, topY - 0.12, 6);
       bar.translate(px, 0.12 + (topY - 0.12) * 0.5, gZ);
       ironParts.push(bar);
-      const spear = new THREE.ConeGeometry(0.032, 0.14, 5);
-      spear.translate(px, topY + 0.07, gZ);
+      const spear = new THREE.ConeGeometry(0.052, 0.18, 6);
+      spear.translate(px, topY + 0.09, gZ);
       brassParts.push(spear);
     }
   }

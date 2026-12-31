@@ -825,9 +825,9 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
   // ═══════════════════════════════════════════════════════════════════════════════════════════
   const naveBayCenters = [-11.4, -17.8, -24.2, -30.6] as const;
   const stairOuterWindows = [
-    { cx: 2.58, halfW: 0.64, baseY: 4.85, springY: 7.40, apexY: 8.45 },
-    { cx: -0.25, halfW: 0.62, baseY: 6.45, springY: 9.85, apexY: 11.05 },
-    { cx: -2.85, halfW: 0.62, baseY: 8.15, springY: 10.65, apexY: 11.75 },
+    { cx: 1.70, halfW: 0.56, baseY: 4.85, springY: 7.40, apexY: 8.45 },
+    { cx: -0.10, halfW: 0.56, baseY: 6.45, springY: 9.85, apexY: 11.05 },
+    { cx: -1.90, halfW: 0.56, baseY: 8.15, springY: 10.65, apexY: 11.75 },
     { cx: -5.90, halfW: 0.64, baseY: 8.92, springY: 10.95, apexY: 12.02 },
   ] as const;
 
@@ -894,7 +894,7 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         pushBox(trimParts, pxA, pxB, 0.0, 0.65, pz0, pz1);
       }
       // Break the `y = 8.32..8.56m` stringcourse cleanly around both the flying-buttress piers (`pz ± 0.70m`)
-      // AND the 3 stairwell lancets that cross `y = 8.4m` (`[-3.47..-2.23]`, `[-0.87..+0.37]`, `[+1.94..+3.22]`)!
+      // AND the 3 stairwell lancets crossing `y = 8.4m` (`[-2.46..-1.34]`, `[-0.66..+0.46]`, `[+1.14..+2.26]`)!
       for (const [sz0, sz1] of [
         [-35.35, -34.50],
         [-33.10, -28.10],
@@ -902,8 +902,10 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         [-20.30, -15.30],
         [-13.90, -8.90],
         [-7.50, -4.30],
-        [-2.12, -0.98],
-        [0.48, 1.84],
+        [-2.90, -2.58],
+        [-1.22, -0.78],
+        [0.58, 1.02],
+        [2.38, 2.70],
       ] as const) {
         const sxA = sz0 < -8.2 ? xA : sgn === 1 ? AISLE_X - 0.04 : -(AISLE_X + 0.16);
         const sxB = sz0 < -8.2 ? xB : sgn === 1 ? AISLE_X + 0.16 : -(AISLE_X - 0.04);
@@ -1106,11 +1108,11 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       const lowOuterAbs = 14.12;
       const midOuterAbs = 13.78;
 
-      // 1. Stepped Chamfered Base Plinth (`y = 0 -> 1.24m`) with non-overlapping sloped limestone weathering
+      // 1. Stepped Chamfered Base Plinth (`y = 0 -> 1.24m`) with clean 2cm limestone drip-edge overhang (zero coplanar seam!)
       const plinthMinX = sgn === 1 ? pierInnerAbs : -baseOuterAbs;
       const plinthMaxX = sgn === 1 ? baseOuterAbs : -pierInnerAbs;
       pushBox(trimParts, plinthMinX, plinthMaxX, 0.0, 0.92, pz - 0.72, pz + 0.72);
-      pushSlopedWeatheringX(lowOuterAbs - 0.06, baseOuterAbs, 0.92, 1.00, 1.24, pz - 0.70, pz + 0.70);
+      pushSlopedWeatheringX(lowOuterAbs - 0.04, baseOuterAbs + 0.025, 0.922, 1.01, 1.24, pz - 0.73, pz + 0.73);
 
       // 2. Lower Stepped Outer Limestone Buttress Pier (`y = 0.92 -> 8.38m`, strictly below water-table!)
       pushBox(ashlarParts, pierMinX, pierMaxX, 0.92, 8.38, pz - 0.62, pz + 0.62);
@@ -1119,7 +1121,7 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       const wtMinX = sgn === 1 ? pierInnerAbs : -(lowOuterAbs + 0.08);
       const wtMaxX = sgn === 1 ? lowOuterAbs + 0.08 : -pierInnerAbs;
       pushBox(trimParts, wtMinX, wtMaxX, 8.38, 8.54, pz - 0.70, pz + 0.70);
-      pushSlopedWeatheringX(midOuterAbs - 0.06, lowOuterAbs + 0.04, 8.54, 8.64, 9.02, pz - 0.66, pz + 0.66);
+      pushSlopedWeatheringX(midOuterAbs - 0.04, lowOuterAbs + 0.055, 8.542, 8.65, 9.02, pz - 0.68, pz + 0.68);
 
       // 3. Upper Stepped Buttress Pier (`y = 8.54 -> 15.86m`)
       const midMinX = sgn === 1 ? pierInnerAbs : -midOuterAbs;

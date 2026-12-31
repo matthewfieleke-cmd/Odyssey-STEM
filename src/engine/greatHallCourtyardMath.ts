@@ -21,11 +21,11 @@ export const COURTYARD_SOUTH_WALL_Z = 39.0;
 /** Inner face of North (-Z) garden boundary wall behind the Far Stained-Glass Apse orchard. */
 export const COURTYARD_NORTH_WALL_Z = -46.5;
 
-/** Walkable margin inside outer abbey walls so Odysseus's cloak & SunStaff clear projecting wall buttress piers (`0.34m`) and border wildflowers. */
-export const COURTYARD_WALL_WALK_MARGIN_M = 1.52;
-export const COURTYARD_WALK_MAX_ABS_X = COURTYARD_WALL_HALF_X - COURTYARD_WALL_WALK_MARGIN_M; // 19.48m
-export const COURTYARD_WALK_MAX_Z = COURTYARD_SOUTH_WALL_Z - COURTYARD_WALL_WALK_MARGIN_M; // 37.48m
-export const COURTYARD_WALK_MIN_Z = COURTYARD_NORTH_WALL_Z + COURTYARD_WALL_WALK_MARGIN_M; // -44.98m
+/** Walkable margin inside outer abbey walls so Odysseus's cloak & SunStaff cleanly clear wall buttresses and perimeter rose/hydrangea borders. */
+export const COURTYARD_WALL_WALK_MARGIN_M = 1.96;
+export const COURTYARD_WALK_MAX_ABS_X = COURTYARD_WALL_HALF_X - COURTYARD_WALL_WALK_MARGIN_M; // 19.04m
+export const COURTYARD_WALK_MAX_Z = COURTYARD_SOUTH_WALL_Z - COURTYARD_WALL_WALK_MARGIN_M; // 37.04m
+export const COURTYARD_WALK_MIN_Z = COURTYARD_NORTH_WALL_Z + COURTYARD_WALL_WALK_MARGIN_M; // -44.54m
 
 // ── 2. Exact 1:1 Great Hall Exterior Cathedral Footprint ─────────────────────────────────────
 /** Exterior face of flanking side gallery / stairwell aisle walls (`±12.16m` exact match to interior). */
@@ -245,6 +245,46 @@ export const CATHEDRAL_EXTERIOR_BOX_OBSTACLES: readonly CourtyardBoxObstacle[] =
       const pMaxX = sgn === 1 ? 14.96 : -12.10;
       out.push({ minX: pMinX, maxX: pMaxX, minZ: pz - 1.44, maxZ: pz + 1.44 });
     }
+  }
+  return out;
+})();
+
+/**
+ * Tight camera-lens AABB masonry boxes (`+0.36m` lens clearance) covering every projecting exterior
+ * limestone pier, tower buttress, entrance porch cheek, and north apse buttress so third-person
+ * orbiting along the cloister walks NEVER slips inside hollow front-face-culled masonry!
+ */
+export const CATHEDRAL_CAMERA_BOX_OBSTACLES: readonly CourtyardBoxObstacle[] = (() => {
+  const out: CourtyardBoxObstacle[] = [];
+  for (const sgn of [-1, 1] as const) {
+    // 1. All 14 East & West flying-buttress piers (`|x| = 12.08..14.32m, z = pz ± 0.72m`)
+    for (const pz of CATHEDRAL_PIER_Z_LINES) {
+      const pMinX = sgn === 1 ? 12.0 : -14.68;
+      const pMaxX = sgn === 1 ? 14.68 : -12.0;
+      out.push({ minX: pMinX, maxX: pMaxX, minZ: pz - 1.06, maxZ: pz + 1.06 });
+    }
+    // 2. Four South Tower corner buttresses (`bx = ±7.74, ±12.04, z = 4.00..4.84m`)
+    for (const bx of [7.74, 12.04]) {
+      const cx = sgn * bx;
+      out.push({ minX: cx - 0.88, maxX: cx + 0.88, minZ: 3.95, maxZ: 5.20 });
+    }
+    // 3. Two South Entrance Porch stone cheeks (`|x| = 2.58..3.34m, z = 4.00..5.45m`)
+    const cheekMinX = sgn === 1 ? 2.22 : -3.70;
+    const cheekMaxX = sgn === 1 ? 3.70 : -2.22;
+    out.push({ minX: cheekMinX, maxX: cheekMaxX, minZ: 3.95, maxZ: 5.78 });
+    // 4. Four North Apse exterior buttress piers (`|x| = 7.85, 2.58`)
+    out.push({
+      minX: sgn * 7.85 - 0.94,
+      maxX: sgn * 7.85 + 0.94,
+      minZ: -36.20,
+      maxZ: -35.05,
+    });
+    out.push({
+      minX: sgn * 2.58 - 0.74,
+      maxX: sgn * 2.58 + 0.74,
+      minZ: -36.08,
+      maxZ: -35.05,
+    });
   }
   return out;
 })();
@@ -703,7 +743,8 @@ export function clampToGreatHallCourtyard(
 /**
  * Computes clean third-person outdoor camera bounds:
  *   • Keeps the camera strictly inside the walled abbey grounds
- *   • Prevents the camera from clipping into the solid Great Hall exterior masonry walls
+ *   • Prevents the camera from clipping into the solid Great Hall exterior masonry walls,
+ *     flying-buttress piers, tower corners, porch cheeks, or north apse buttresses
  *     (except smoothly through the open doorway tunnel!).
  */
 export function clampCourtyardCameraXZ(
@@ -734,27 +775,28 @@ export function clampCourtyardCameraXZ(
     );
     x = out.x;
     z = out.z;
+    for (let i = 0; i < CATHEDRAL_CAMERA_BOX_OBSTACLES.length; i++) {
+      const box = CATHEDRAL_CAMERA_BOX_OBSTACLES[i];
+      const p = deflectFromRectOutside(x, z, box.minX, box.maxX, box.minZ, box.maxZ);
+      x = p.x;
+      z = p.z;
+    }
   }
   return { x, z };
 }
 
 /**
- * Close-up-friendly 3D outdoor camera guard:
- *   • Allows orbiting right up next to and over the shimmering Stone Fountain basin & water jets,
- *   • While strictly preventing the camera lens from ever penetrating the solid central stone pedestal,
- *     the lower/upper scalloped limestone bowls, or the octagonal stone rim coping!
+ * Fountain-only 3D camera guard (used both by `clampCourtyardCamera3D` and by the unified
+ * spring-arm doorway/courtyard camera solver).
  */
-export function clampCourtyardCamera3D(
+export function applyCourtyardFountainCamera3DGuard(
   camX: number,
   camY: number,
-  camZ: number,
-  doorOpen01: number,
-  activeLeaf: EntranceDoorLeafSide = 'left'
+  camZ: number
 ): { x: number; y: number; z: number } {
-  const xz = clampCourtyardCameraXZ(camX, camZ, doorOpen01, activeLeaf);
-  let x = xz.x;
+  let x = camX;
   let y = camY;
-  let z = xz.z;
+  let z = camZ;
 
   const dx = x - COURTYARD_FOUNTAIN.x;
   const dz = z - COURTYARD_FOUNTAIN.z;
@@ -788,3 +830,321 @@ export function clampCourtyardCamera3D(
 
   return { x, y, z };
 }
+
+/**
+ * Close-up-friendly 3D outdoor camera guard:
+ *   • Allows orbiting right up next to and over the shimmering Stone Fountain basin & water jets,
+ *   • While strictly preventing the camera lens from ever penetrating the solid central stone pedestal,
+ *     the lower/upper scalloped limestone bowls, or the octagonal stone rim coping!
+ */
+export function clampCourtyardCamera3D(
+  camX: number,
+  camY: number,
+  camZ: number,
+  doorOpen01: number,
+  activeLeaf: EntranceDoorLeafSide = 'left'
+): { x: number; y: number; z: number } {
+  const xz = clampCourtyardCameraXZ(camX, camZ, doorOpen01, activeLeaf);
+  return applyCourtyardFountainCamera3DGuard(xz.x, camY, xz.z);
+}
+
+/**
+ * 2D Kay-Kajiya ray-segment vs AABB intersection along `P(t) = (px + t*dx, pz + t*dz)`, `t ∈ [0, 1]`.
+ * Returns entry fraction `t ∈ (0, 1)` if the segment enters the box from outside, else `1.0`.
+ */
+export function raySegmentVsAabb2D(
+  px: number,
+  pz: number,
+  dx: number,
+  dz: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number
+): number {
+  // Ignore if origin itself starts inside box (prevents collapsing the arm to 0 on tangent starts)
+  if (px > minX && px < maxX && pz > minZ && pz < maxZ) {
+    return 1.0;
+  }
+  let tMin = 0.0;
+  let tMax = 1.0;
+
+  if (Math.abs(dx) < 1e-8) {
+    if (px < minX || px > maxX) return 1.0;
+  } else {
+    const invD = 1 / dx;
+    let t1 = (minX - px) * invD;
+    let t2 = (maxX - px) * invD;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return 1.0;
+  }
+
+  if (Math.abs(dz) < 1e-8) {
+    if (pz < minZ || pz > maxZ) return 1.0;
+  } else {
+    const invD = 1 / dz;
+    let t1 = (minZ - pz) * invD;
+    let t2 = (maxZ - pz) * invD;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return 1.0;
+  }
+
+  return tMin > 1e-5 && tMin < 1.0 ? tMin : 1.0;
+}
+
+/**
+ * 2D ray-segment intersection against an oriented rectangular slab (used for the swung-open
+ * cathedral oak entrance door leaves so the camera arm NEVER clips into or behind an open door!).
+ */
+function raySegmentVsRotatedSlab2D(
+  px: number,
+  pz: number,
+  dx: number,
+  dz: number,
+  hingeX: number,
+  hingeZ: number,
+  ux: number,
+  uz: number,
+  lengthM: number,
+  halfThickM: number,
+  startPadM = 0.14,
+  endPadM = 0.18
+): number {
+  const vx = -uz;
+  const vz = ux;
+  const relX = px - hingeX;
+  const relZ = pz - hingeZ;
+  const oU = relX * ux + relZ * uz;
+  const oV = relX * vx + relZ * vz;
+  const dU = dx * ux + dz * uz;
+  const dV = dx * vx + dz * vz;
+  return raySegmentVsAabb2D(
+    oU,
+    oV,
+    dU,
+    dV,
+    -startPadM,
+    lengthM + endPadM,
+    -halfThickM,
+    halfThickM
+  );
+}
+
+export interface GroundCameraSpringArmInput {
+  pivotX: number;
+  pivotY: number;
+  pivotZ: number;
+  rawCamX: number;
+  rawCamY: number;
+  rawCamZ: number;
+  onCourtyard: boolean;
+  maxInteriorAbsX: number;
+  hallMinZ: number;
+  doorOpen01: number;
+  activeLeaf: EntranceDoorLeafSide;
+}
+
+/**
+ * Unified AAA ground-level & doorway spring-arm camera obstacle solver shared identically across
+ * `floorLevel === 'main'` and `floorLevel === 'courtyard'`:
+ *   • Eliminates the jarring multi-meter POV teleport when walking out of or back into the Great Hall
+ *     by allowing the camera arm to travel continuously across `z = 2.35..4.44m` through the open door.
+ *   • Ray-clips cleanly against solid stone doorway walls, closed oak door leaves, the exact swept
+ *     rotated slab of the swung-open oak door leaf, and all 14 flying-buttress piers + porch cheeks!
+ *   • Returns the unobstructed arm fraction `tHit ∈ (0, 1]` so callers can apply fast-in / smooth-out
+ *     exponential arm-length damping with zero stone or timber penetration.
+ */
+export function computeGreatHallGroundCameraSpringArmT(
+  input: GroundCameraSpringArmInput
+): {
+  tHit: number;
+  inDoorPortalCorridor: boolean;
+  outerBounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+} {
+  const {
+    pivotX,
+    pivotZ,
+    rawCamX,
+    rawCamZ,
+    onCourtyard,
+    maxInteriorAbsX,
+    hallMinZ,
+    doorOpen01,
+    activeLeaf,
+  } = input;
+
+  const dx = rawCamX - pivotX;
+  const dz = rawCamZ - pivotZ;
+  const doorPassable = doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01;
+  // Identical condition on BOTH sides of the threshold (`main` and `courtyard`) so crossing
+  // `z = 2.85m` (out) or `z = 2.35m` (in) causes ZERO obstacle-set discontinuity!
+  const inDoorPortalCorridor =
+    doorPassable &&
+    Math.abs(pivotX) <= 5.8 &&
+    pivotZ >= -5.8 &&
+    pivotZ <= 12.2;
+
+  const courtyardMinX = -(COURTYARD_WALL_HALF_X - 0.65);
+  const courtyardMaxX = COURTYARD_WALL_HALF_X - 0.65;
+  const courtyardMinZ = COURTYARD_NORTH_WALL_Z + 0.65;
+  const courtyardMaxZ = COURTYARD_SOUTH_WALL_Z - 0.65;
+
+  const outerBounds = inDoorPortalCorridor
+    ? {
+        minX: courtyardMinX,
+        maxX: courtyardMaxX,
+        minZ: hallMinZ,
+        maxZ: courtyardMaxZ,
+      }
+    : onCourtyard
+      ? {
+          minX: courtyardMinX,
+          maxX: courtyardMaxX,
+          minZ: courtyardMinZ,
+          maxZ: courtyardMaxZ,
+        }
+      : {
+          minX: -maxInteriorAbsX,
+          maxX: maxInteriorAbsX,
+          minZ: hallMinZ,
+          maxZ: 2.35,
+        };
+
+  let tHit = 1.0;
+
+  // 1. Clip ray cleanly against outer enclosing bounds (abbey perimeter walls or closed nave walls)
+  if (dx > 1e-6 && rawCamX > outerBounds.maxX) {
+    tHit = Math.min(tHit, Math.max(0, (outerBounds.maxX - pivotX) / dx));
+  } else if (dx < -1e-6 && rawCamX < outerBounds.minX) {
+    tHit = Math.min(tHit, Math.max(0, (outerBounds.minX - pivotX) / dx));
+  }
+  if (dz > 1e-6 && rawCamZ > outerBounds.maxZ) {
+    tHit = Math.min(tHit, Math.max(0, (outerBounds.maxZ - pivotZ) / dz));
+  } else if (dz < -1e-6 && rawCamZ < outerBounds.minZ) {
+    tHit = Math.min(tHit, Math.max(0, (outerBounds.minZ - pivotZ) / dz));
+  }
+
+  if (inDoorPortalCorridor) {
+    // 2A. Open Doorway Portal Corridor: continuous interior <-> exterior camera pass-through!
+    // Solid interior nave side walls (`z <= 3.12m`): prevents camera inside the hall from leaving `|x| <= maxInteriorAbsX`
+    tHit = Math.min(
+      tHit,
+      raySegmentVsAabb2D(pivotX, pivotZ, dx, dz, -12.6, -maxInteriorAbsX, hallMinZ - 2.0, 3.12),
+      raySegmentVsAabb2D(pivotX, pivotZ, dx, dz, maxInteriorAbsX, 12.6, hallMinZ - 2.0, 3.12)
+    );
+
+    // Solid South Entrance Wall split cleanly around the active open oak door leaf aperture!
+    const openMinX = activeLeaf === 'left' ? -1.72 : 0.24;
+    const openMaxX = activeLeaf === 'left' ? -0.24 : 1.72;
+    tHit = Math.min(
+      tHit,
+      raySegmentVsAabb2D(pivotX, pivotZ, dx, dz, -12.6, openMinX, 2.98, 4.44),
+      raySegmentVsAabb2D(pivotX, pivotZ, dx, dz, openMaxX, 12.6, 2.98, 4.44)
+    );
+
+    // Exact rotated slab for the swung-open active oak door leaf (prevents camera jamming inside wood!)
+    const swingRad = clampNum(doorOpen01, 0, 1) * ENTRANCE_DOOR_MAX_SWING_RAD;
+    if (activeLeaf === 'left') {
+      // Hinged at (-1.96, 3.43), swings outward +Z via -Y rotation -> dir = (cos(theta), sin(theta))
+      tHit = Math.min(
+        tHit,
+        raySegmentVsRotatedSlab2D(
+          pivotX,
+          pivotZ,
+          dx,
+          dz,
+          -1.96,
+          3.43,
+          Math.cos(swingRad),
+          Math.sin(swingRad),
+          1.96,
+          0.28
+        )
+      );
+    } else {
+      // Right leaf hinged at (+1.96, 3.43), swings outward +Z via +Y rotation -> dir = (-cos(theta), sin(theta))
+      tHit = Math.min(
+        tHit,
+        raySegmentVsRotatedSlab2D(
+          pivotX,
+          pivotZ,
+          dx,
+          dz,
+          1.96,
+          3.43,
+          -Math.cos(swingRad),
+          Math.sin(swingRad),
+          1.96,
+          0.28
+        )
+      );
+      // Left leaf parts slightly ajar (~22°) when Right leaf is pulled open from outside
+      const ajarRad = Math.min(swingRad * 1.18, (22 * Math.PI) / 180);
+      tHit = Math.min(
+        tHit,
+        raySegmentVsRotatedSlab2D(
+          pivotX,
+          pivotZ,
+          dx,
+          dz,
+          -1.96,
+          3.43,
+          Math.cos(ajarRad),
+          Math.sin(ajarRad),
+          1.96,
+          0.24
+        )
+      );
+    }
+
+    // All exterior porch cheeks, South Tower corner buttresses & flank piers
+    for (let i = 0; i < CATHEDRAL_CAMERA_BOX_OBSTACLES.length; i++) {
+      const box = CATHEDRAL_CAMERA_BOX_OBSTACLES[i];
+      tHit = Math.min(
+        tHit,
+        raySegmentVsAabb2D(pivotX, pivotZ, dx, dz, box.minX, box.maxX, box.minZ, box.maxZ)
+      );
+    }
+  } else if (onCourtyard) {
+    // 2B. Full Courtyard & 360° Cathedral Walk: ray-shorten smoothly against cathedral body + all 14 flying buttresses!
+    tHit = Math.min(
+      tHit,
+      raySegmentVsAabb2D(
+        pivotX,
+        pivotZ,
+        dx,
+        dz,
+        -(CATHEDRAL_EXTERIOR_HALF_X + 0.44),
+        CATHEDRAL_EXTERIOR_HALF_X + 0.44,
+        CATHEDRAL_EXTERIOR_NORTH_Z - 0.44,
+        CATHEDRAL_EXTERIOR_SOUTH_Z + 0.44
+      )
+    );
+    for (let i = 0; i < CATHEDRAL_CAMERA_BOX_OBSTACLES.length; i++) {
+      const box = CATHEDRAL_CAMERA_BOX_OBSTACLES[i];
+      tHit = Math.min(
+        tHit,
+        raySegmentVsAabb2D(pivotX, pivotZ, dx, dz, box.minX, box.maxX, box.minZ, box.maxZ)
+      );
+    }
+  }
+
+  return {
+    tHit: clampNum(tHit, 0.05, 1.0),
+    inDoorPortalCorridor,
+    outerBounds,
+  };
+}
+

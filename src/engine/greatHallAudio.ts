@@ -1164,14 +1164,14 @@ export function setCourtyardAmbienceLevel(
   }
 
   const now = ctx.currentTime;
-  // Tight natural courtyard fountain rolloff: warm & lively near the stone basin, fades gently across the gardens
-  const linearProx = Math.max(0, Math.min(1, 1 - Math.max(0, distToFountainM - 3.6) / 17.5));
+  // Gentle, natural courtyard fountain rolloff: calm & pleasant up close at the stone rim, fades across the gardens
+  const linearProx = Math.max(0, Math.min(1, 1 - Math.max(0, distToFountainM - 4.0) / 18.0));
   const fountainProx = linearProx * linearProx;
   courtyardAmbienceNodes.currentOutdoor = clampedOut;
   courtyardAmbienceNodes.currentProx = fountainProx;
-  courtyardAmbienceNodes.fountainBasinGain.gain.setTargetAtTime(0.022 * fountainProx, now, 0.18);
-  courtyardAmbienceNodes.fountainRibbonGain.gain.setTargetAtTime(0.015 * fountainProx, now, 0.18);
-  courtyardAmbienceNodes.splashBus.gain.setTargetAtTime(0.85 * fountainProx, now, 0.16);
+  courtyardAmbienceNodes.fountainBasinGain.gain.setTargetAtTime(0.0115 * fountainProx, now, 0.18);
+  courtyardAmbienceNodes.fountainRibbonGain.gain.setTargetAtTime(0.0082 * fountainProx, now, 0.18);
+  courtyardAmbienceNodes.splashBus.gain.setTargetAtTime(0.46 * fountainProx, now, 0.16);
   courtyardAmbienceNodes.breezeGain.gain.setTargetAtTime(0.0075, now, 0.28);
   courtyardAmbienceNodes.masterGain.gain.setTargetAtTime(clampedOut, now, 0.22);
 
