@@ -278,7 +278,7 @@ export function computeFootstepAcousticProfile(
   const indoorEcho01 = out >= 0.72 ? 0 : Math.pow(1 - out / 0.72, 1.35);
   return {
     reverbSendGain: indoorEcho01 > 0.005 ? (0.74 + sprint * 0.08) * indoorEcho01 : 0,
-    dryBusGain: 0.95 - out * 0.04,
+    dryBusGain: 0.95 - out * 0.31,
     heelFreqScale: 1 - out * 0.50,
     heelGainScale: 1 - out * 0.65,
     heelAttackSec: 0.003 + out * 0.003,
