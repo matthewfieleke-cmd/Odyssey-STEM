@@ -37,6 +37,12 @@ export interface CameraFocusTarget {
   pitchRad?: number;
   /** True while actively airborne so chase tracking stays strictly 2–3 ft away with zero lag. */
   isFlying?: boolean;
+  /** True when the focused Peacock or interior-touring Robin is inside the Great Hall nave. */
+  isInsideHall?: boolean;
+  /** True when perched on a cathedral wall ledge or interior balustrade so camera frames the outward vista. */
+  isWallBackedPerch?: boolean;
+  /** True for miniature wildlife (bumblebees) so FOV, near plane, and orbit distance adjust to tiny scale! */
+  macroScale?: boolean;
   /** Vertical eye height offset above target center in Animal First-Person. */
   eyeOffsetY?: number;
   /** Forward offset along animal heading in Animal First-Person. */
@@ -80,6 +86,8 @@ export interface CameraPovState {
   /** Additional optical telephoto zoom `[0..1]` (`1x .. 2.5x`) when pinching even closer inside Tap-to-Focus. */
   targetFocusOptical01: number;
   focusOptical01: number;
+  /** Latches true once a landed wall-ledge bird's outward vista alignment completes (or on manual drag). */
+  perchLookoutAligned?: boolean;
 }
 
 export interface CameraPovProfile {
@@ -154,6 +162,7 @@ export function createCameraPovState(): CameraPovState {
     focusFirstPerson01: 0,
     targetFocusOptical01: 0,
     focusOptical01: 0,
+    perchLookoutAligned: false,
   };
 }
 
@@ -269,11 +278,11 @@ export function applyCameraPovZoomDelta(pov: CameraPovState, zoomDelta: number):
     const supportsAnimalFp = t.category === 'wildlife';
     if (zoomDelta > 0) {
       // 1. Pull orbit distance toward `minDistM`
-      if (pov.targetFocusOrbitDist > t.minDistM + 0.01) {
+      if (pov.targetFocusOrbitDist > t.minDistM + 0.004) {
         const factor = Math.exp(-zoomDelta * 1.15);
         pov.targetFocusOrbitDist = Math.max(t.minDistM, pov.targetFocusOrbitDist * factor);
       } else if (supportsAnimalFp && pov.targetFocusFirstPerson01 < 0.995) {
-        // 2. For wildlife, pinching past `minDistM` smoothly enters Animal First-Person ("Be the Bird/Squirrel")!
+        // 2. For wildlife, pinching past `minDistM` smoothly enters Animal First-Person ("Be the Bird/Squirrel/Bee")!
         pov.targetFocusFirstPerson01 = clampPov(
           pov.targetFocusFirstPerson01 + zoomDelta * 2.15,
           0,
@@ -405,7 +414,7 @@ export function engageCameraFocusTarget(
 }
 
 /**
- * Smoothly updates a focused target's live world position (for moving robins, squirrels, peacock).
+ * Smoothly updates a focused target's live world position (for moving robins, squirrels, peacock, bees).
  */
 export function updateCameraFocusTargetWorldPos(
   pov: CameraPovState,
@@ -421,7 +430,7 @@ export function updateCameraFocusTargetWorldPos(
 
 /**
  * Updates a focused wildlife actor's full live 3D kinematics (position, heading, pitch, flight state,
- * and Animal First-Person eye offsets) so flying birds track with zero lag and seamless perspective!
+ * interior/wall-ledge flags, macro scale, and Animal First-Person eye offsets).
  */
 export function updateCameraFocusTargetKinematics(
   pov: CameraPovState,
@@ -432,6 +441,9 @@ export function updateCameraFocusTargetKinematics(
     readonly yawRad?: number;
     readonly pitchRad?: number;
     readonly isFlying?: boolean;
+    readonly isInsideHall?: boolean;
+    readonly isWallBackedPerch?: boolean;
+    readonly macroScale?: boolean;
     readonly eyeOffsetY?: number;
     readonly eyeForwardM?: number;
   }
@@ -443,6 +455,9 @@ export function updateCameraFocusTargetKinematics(
   if (typeof k.yawRad === 'number') pov.focusTarget.yawRad = k.yawRad;
   if (typeof k.pitchRad === 'number') pov.focusTarget.pitchRad = k.pitchRad;
   if (typeof k.isFlying === 'boolean') pov.focusTarget.isFlying = k.isFlying;
+  if (typeof k.isInsideHall === 'boolean') pov.focusTarget.isInsideHall = k.isInsideHall;
+  if (typeof k.isWallBackedPerch === 'boolean') pov.focusTarget.isWallBackedPerch = k.isWallBackedPerch;
+  if (typeof k.macroScale === 'boolean') pov.focusTarget.macroScale = k.macroScale;
   if (typeof k.eyeOffsetY === 'number') pov.focusTarget.eyeOffsetY = k.eyeOffsetY;
   if (typeof k.eyeForwardM === 'number') pov.focusTarget.eyeForwardM = k.eyeForwardM;
 }

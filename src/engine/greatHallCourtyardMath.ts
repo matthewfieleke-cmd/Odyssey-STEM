@@ -320,9 +320,14 @@ export function isOutsideGreatHall(x: number, z: number): boolean {
 export function computeOutdoorAtmosphereBlend01(
   x: number,
   z: number,
-  doorOpen01: number
+  doorOpen01: number,
+  y = 0
 ): number {
-  if (Math.abs(x) > CATHEDRAL_EXTERIOR_HALF_X + 0.25 || z < CATHEDRAL_EXTERIOR_NORTH_Z - 0.2) {
+  if (
+    y > 18.2 ||
+    Math.abs(x) > CATHEDRAL_EXTERIOR_HALF_X + 0.05 ||
+    z < CATHEDRAL_EXTERIOR_NORTH_Z - 0.15
+  ) {
     return 1;
   }
   const openClamped = clampNum(doorOpen01, 0, 1);

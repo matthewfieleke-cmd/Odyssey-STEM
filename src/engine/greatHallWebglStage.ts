@@ -4264,6 +4264,10 @@ export function mountGreatHallWebglStage(
     m.receiveShadow = !isSoftwareVisuals;
     m.castShadow = !isSoftwareVisuals && !fireTv.isFireTv;
   }
+  // Never frustum-cull exterior cathedral roofs or masonry during steep aerial bird banking!
+  for (const m of [extAshlarMesh, extTrimMesh, extPinnacleFallbackMesh, extSlateMesh, extIronMesh, extBrassMesh]) {
+    m.frustumCulled = false;
+  }
   exteriorWorldGroup.add(
     extAshlarMesh,
     extTrimMesh,
@@ -6457,8 +6461,13 @@ export function mountGreatHallWebglStage(
 
     camera.position.set(activeCameraPose.camX, activeCameraPose.camY, activeCameraPose.camZ);
     camera.lookAt(activeCameraPose.lookX, activeCameraPose.lookY, activeCameraPose.lookZ);
-    if (Math.abs(camera.fov - activeCameraPose.fovDeg) > 0.05) {
+    const targetCamNear =
+      activePov.focusTarget?.macroScale && activePov.focusBlend01 > 0.08 ? 0.008 : 0.18;
+    const fovChanged = Math.abs(camera.fov - activeCameraPose.fovDeg) > 0.05;
+    const nearChanged = Math.abs(camera.near - targetCamNear) > 0.002;
+    if (fovChanged || nearChanged) {
       camera.fov = activeCameraPose.fovDeg;
+      camera.near = targetCamNear;
       camera.updateProjectionMatrix();
     }
 
@@ -6633,14 +6642,23 @@ export function mountGreatHallWebglStage(
     // Smooth Late-Afternoon Golden-Hour Atmosphere Cross-Fade (`0` inside Hall -> `1` in sunlit courtyard!)
     // When following a Robin or Peacock inside the Great Hall, sample atmosphere from the focused animal's
     // live position so flying in through the open oak door smoothly transitions to candlelit cathedral warmth!
+    // Conversely, any focused OUTDOOR wildlife (including birds soaring over the slate roof or perched on
+    // aisle merlons at `|x| = 12.35m`) ALWAYS keeps full `1.0` outdoor sunlight & visible cathedral roof!
     const useFocusedAnimalAtmos = Boolean(focusedWildlifeKin && activePov.focusBlend01 > 0.35);
-    const atmosSampleX = useFocusedAnimalAtmos ? focusedWildlifeKin!.x : navState.wizardX;
-    const atmosSampleZ = useFocusedAnimalAtmos ? focusedWildlifeKin!.z : navState.wizardZ;
-    const outdoorBlend01 = computeOutdoorAtmosphereBlend01(
-      atmosSampleX,
-      atmosSampleZ,
-      entranceDoorOpen01
+    const focusedAnimalOutdoors = Boolean(
+      useFocusedAnimalAtmos && focusedWildlifeKin && !focusedWildlifeKin.isInsideHall
     );
+    const atmosSampleX = useFocusedAnimalAtmos ? focusedWildlifeKin!.x : navState.wizardX;
+    const atmosSampleY = useFocusedAnimalAtmos ? focusedWildlifeKin!.y : navState.wizardY;
+    const atmosSampleZ = useFocusedAnimalAtmos ? focusedWildlifeKin!.z : navState.wizardZ;
+    const outdoorBlend01 = focusedAnimalOutdoors
+      ? 1
+      : computeOutdoorAtmosphereBlend01(
+          atmosSampleX,
+          atmosSampleZ,
+          entranceDoorOpen01,
+          atmosSampleY
+        );
     // Fade Odysseus's indoor cool-portal teal fill completely to 0 outdoors (prevents cyan spill onto nearby trees!)
     // Keep `.visible` invariant so Three.js never recompiles shaders while crossing the doorway.
     const indoorAvatarFill01 = Math.max(0, 1 - outdoorBlend01);
@@ -6649,9 +6667,13 @@ export function mountGreatHallWebglStage(
 
     const cameraInsideHall =
       Boolean(focusedWildlifeKin?.isInsideHall) ||
-      (activeCameraPose.camZ < 3.55 && Math.abs(activeCameraPose.camX) < 12.1);
+      (!focusedAnimalOutdoors &&
+        activeCameraPose.camY < 17.8 &&
+        activeCameraPose.camZ < 3.55 &&
+        Math.abs(activeCameraPose.camX) < 12.1);
 
     const showExteriorWorld =
+      focusedAnimalOutdoors ||
       outdoorBlend01 > 0.008 ||
       entranceDoorOpen01 > 0.008 ||
       navState.floorLevel === 'courtyard';
@@ -7313,6 +7335,9 @@ export function mountGreatHallWebglStage(
           yawRad: kin?.yawRad,
           pitchRad: kin?.pitchRad,
           isFlying: kin?.isFlying,
+          isInsideHall: kin?.isInsideHall,
+          isWallBackedPerch: kin?.isWallBackedPerch,
+          macroScale: kin?.macroScale,
           eyeOffsetY: kin?.eyeOffsetY,
           eyeForwardM: kin?.eyeForwardM,
           idealDistM: w.idealDistM,

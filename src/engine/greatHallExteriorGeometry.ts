@@ -1013,16 +1013,51 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       }
     }
 
-    // B. Sloped Weathered Slate Lean-To Aisle Roof tucked strictly INSIDE the Limestone Parapet (`|x| = 7.62..12.00m`,
-    //    `z = -35.20..-1.30m`) so dark blue slate NEVER pokes through or Z-fights the cream stone parapet or South Tower!
+    // B. Authentic Low-Pitched Double-Slope Gothic Lead-Slate Aisle Roof tucked strictly INSIDE the
+    //    Limestone Parapet (`|x| = 7.62..12.02m`, `z = -35.20..-1.30m`):
+    //      • Center lead ridge (`|x| = 9.82m, top y = 13.52m`) cleanly clears the interior 2nd-level gallery
+    //        barrel vault (`13.34m` crown) with zero poke-through!
+    //      • Outer slope sheds rain to eaves (`|x| = 12.02m, top y = 13.06m`) behind the stone parapet.
+    //      • Inner slope descends to a lead-flashed valley gutter (`|x| = 7.62m, top y = 13.20m`) strictly
+    //        `0.22m` BELOW the clerestory stained-glass lancets (`baseY = 13.42m`), so all 3 stained-glass
+    //        windows per bay glow 100% unobstructed from sill to pointed apex even from the aisle merlons!
     {
-      const slopeW = 4.46;
       const slopeLen = 33.90;
-      const aisleRoof = applyMetricBoxUvs(new THREE.BoxGeometry(slopeW, 0.22, slopeLen), SLATE_TILES_PER_METER);
-      const tilt = Math.atan2(1.06, 4.78); // ~12.5° gentle cathedral lead-slate aisle roof pitch
-      aisleRoof.rotateZ(sgn === 1 ? -tilt : tilt);
-      aisleRoof.translate(sgn * 9.82, 13.92, -18.25);
-      slateParts.push(aisleRoof);
+      const halfSpanW = 2.26;
+      const roofThick = 0.16;
+      const ridgeY = 13.44; // top face at ridge ≈ 13.52m
+      const outerTilt = Math.atan2(0.46, 2.20); // ~11.8° down toward outer parapet eaves (top y ≈ 13.06m)
+      const innerTilt = Math.atan2(0.32, 2.20); // ~8.3° down toward inner clerestory gutter (top y ≈ 13.20m)
+
+      const outerSlope = applyMetricBoxUvs(
+        new THREE.BoxGeometry(halfSpanW, roofThick, slopeLen),
+        SLATE_TILES_PER_METER
+      );
+      outerSlope.rotateZ(sgn === 1 ? -outerTilt : outerTilt);
+      outerSlope.translate(sgn * 10.92, ridgeY - 0.23, -18.25);
+      slateParts.push(outerSlope);
+
+      const innerSlope = applyMetricBoxUvs(
+        new THREE.BoxGeometry(halfSpanW, roofThick, slopeLen),
+        SLATE_TILES_PER_METER
+      );
+      innerSlope.rotateZ(sgn === 1 ? innerTilt : -innerTilt);
+      innerSlope.translate(sgn * 8.72, ridgeY - 0.16, -18.25);
+      slateParts.push(innerSlope);
+
+      // Subtle weathered lead ridge roll crowning the center spine (`|x| = 9.82m, y = 13.52m`)
+      const aisleRidgeRoll = applyMetricCylinderUvs(
+        new THREE.CylinderGeometry(0.08, 0.09, slopeLen, 6),
+        SLATE_TILES_PER_METER
+      );
+      aisleRidgeRoll.rotateX(Math.PI * 0.5);
+      aisleRidgeRoll.translate(sgn * 9.82, ridgeY + 0.06, -18.25);
+      slateParts.push(aisleRidgeRoll);
+
+      // Carved limestone clerestory sill drip-mould strictly below `baseY = 13.42m` (`y = 13.20..13.38m`)
+      const sillInX = sgn === 1 ? NAVE_X - 0.06 : -(NAVE_X + 0.22);
+      const sillOutX = sgn === 1 ? NAVE_X + 0.22 : -(NAVE_X - 0.06);
+      pushBox(trimParts, sillInX, sillOutX, 13.20, 13.38, -35.20, -1.30);
 
       // Carved Gothic Aisle Eaves Parapet, Moulded Cornice, Corbels & Merlons (`|x| = 12.06..12.60m`),
       // cleanly segmented strictly BETWEEN every flying-buttress pier (`pz ± 0.52m`) and stopping before the South Tower (`-1.30m`)!

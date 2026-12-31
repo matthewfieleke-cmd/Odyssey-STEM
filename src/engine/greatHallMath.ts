@@ -1761,6 +1761,7 @@ export function applyGreatHallLookDelta(
   state.targetGazeYaw += effYaw;
   if (Math.abs(effYaw) > 1e-4 || Math.abs(effPitch) > 1e-4) {
     state.manualLookIdleSec = 0;
+    pov.perchLookoutAligned = true;
   }
   if (Math.abs(effPitch) > 1e-6) {
     state.pitchDrivenByCursor = false;
@@ -1820,7 +1821,7 @@ export function applyGreatHallCameraPanDelta(
     state.gazeYaw,
     state.gazePitch,
     state.wizardX,
-    (state.wizardY ?? 0) + 1.5,
+    (state.wizardY ?? 0) + 1.55,
     state.wizardZ,
     panScaleM
   );
@@ -1828,7 +1829,8 @@ export function applyGreatHallCameraPanDelta(
 
 /**
  * Engages Tap-to-Focus inspection on a courtyard wildlife actor or architectural landmark,
- * aligning gaze smoothly toward the subject (or facing a wall-mounted portrait cleanly head-on).
+ * aligning gaze smoothly toward the subject (or looking outward over the scenic vista when
+ * focusing a bird perched on a cathedral wall ledge!).
  */
 export function engageGreatHallCameraFocus(
   state: GreatHallNavigationState,
@@ -1847,6 +1849,7 @@ export function engageGreatHallCameraFocus(
   state.cursorSteerY = null;
   state.pitchDrivenByCursor = false;
   state.manualLookIdleSec = 0;
+  pov.perchLookoutAligned = false;
 
   engageCameraFocusTarget(pov, target);
 
@@ -1859,6 +1862,16 @@ export function engageGreatHallCameraFocus(
     // Camera stands along `+wallNormal` looking toward `-wallNormal` (`fwd = (-sin(yaw), -cos(yaw)) = (-nx, -nz)`)
     desiredYaw = Math.atan2(wallNormal.x, wallNormal.z);
     desiredPitch = -0.04;
+  } else if (
+    target.category === 'wildlife' &&
+    target.isWallBackedPerch &&
+    !target.isFlying &&
+    typeof target.yawRad === 'number'
+  ) {
+    // Bird perched on a cathedral wall ledge / interior overlook -> immediately show what the bird sees looking OUT!
+    desiredYaw = target.yawRad;
+    desiredPitch = target.isInsideHall ? -0.06 : -0.10;
+    pov.perchLookoutAligned = true;
   } else {
     const camPos = options?.currentCamPos;
     const fromX = camPos ? camPos.x : state.wizardX;
@@ -1870,10 +1883,12 @@ export function engageGreatHallCameraFocus(
     if (horizDist > 0.15) {
       desiredYaw = Math.atan2(-toTargetX, -toTargetZ);
       const dy = target.y - fromY;
-      // Gently frame looking slightly down at ground/bench wildlife, or slightly up at tree-branch squirrels
+      // Gently frame looking slightly down at ground/bench wildlife, or slightly up at tree-branch squirrels & macro bees
       const rawPitch = Math.atan2(dy, Math.max(0.8, horizDist));
       desiredPitch = clampHall(rawPitch, -0.42, 0.58);
-      if (target.category === 'wildlife' && target.y < 1.35) {
+      if (target.macroScale) {
+        desiredPitch = clampHall(desiredPitch, -0.12, 0.24);
+      } else if (target.category === 'wildlife' && target.y < 1.35) {
         desiredPitch = clampHall(Math.min(desiredPitch, -0.12), -0.34, 0.15);
       }
     }
@@ -1950,6 +1965,106 @@ export function resolveAimedArchway(
   }
 
   return best;
+}
+
+/**
+ * Accurate tiered 3D solid volume test for the Great Hall cathedral exterior (with `0.18m` camera wall pad):
+ *   1. Main Nave & Clerestory block (`|x| <= 7.82`, `z in [-35.58, +4.34]`, `y <= 16.55`) with open-door cutout.
+ *   2. Pitched 48° Slate Nave Roof prism tapering from `|x| = 7.88` at `y = 16.4` to `0.36` at ridge `y = 24.65`.
+ *   3. East & West Lower Side Aisles strictly up to the lowered aisle roof (`|x| <= 12.32`, `y <= 13.72`) —
+ *      keeping the entire open terrace above `y = 13.72m` (around aisle merlons!) 100% unobstructed for 360° orbit!
+ *   4. Twin South Belfry Towers (`|x| in [7.25, 12.38]`, `z in [-1.45, +4.65]`, `y <= 25.80`).
+ */
+export function isPointInsideExteriorCathedralSolid(
+  x: number,
+  y: number,
+  z: number,
+  doorOpen01: number
+): boolean {
+  if (y < 0 || y > 25.80) return false;
+  if (z < -35.58 || z > 4.65) return false;
+  const absX = Math.abs(x);
+  if (absX > 12.38) return false;
+
+  // Open oak entrance doorway passage (`|x| < 2.15, z > 1.0, y < 4.9`) when door is open!
+  if (
+    doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01 &&
+    absX < 2.15 &&
+    z > 1.0 &&
+    y < 4.9
+  ) {
+    return false;
+  }
+
+  // 1. Twin South Belfry Towers (`|x| in [7.25, 12.38]`, `z in [-1.45, +4.65]`, `y <= 25.80`)
+  if (absX >= 7.25 && absX <= 12.38 && z >= -1.45 && z <= 4.65 && y <= 25.80) {
+    return true;
+  }
+  // 2. Main Nave lower + clerestory block (`|x| <= 7.82`, `z in [-35.58, +4.28]`, `y <= 16.55`)
+  if (absX <= 7.82 && z >= -35.58 && z <= 4.28 && y <= 16.55) {
+    return true;
+  }
+  // 3. Pitched 48° Slate Nave Roof prism (`y in [16.40, 24.65]`)
+  if (z >= -35.58 && z <= 4.28 && y > 16.40 && y <= 24.65) {
+    const roofFrac = clampHall((y - 16.40) / (24.65 - 16.40), 0, 1);
+    const halfW = 7.88 * (1 - roofFrac) + 0.36;
+    if (absX <= halfW) return true;
+  }
+  // 4. Lower East & West Side Aisles strictly below lowered aisle roof (`y <= 13.72m`)
+  if (absX <= 12.32 && z >= -35.48 && z <= -1.20 && y <= 13.72) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Smooth spring-arm raycast (`tHit in [0..1]`) from `(pivotX, pivotY, pivotZ)` toward
+ * `(rawX, rawY, rawZ)` against the exact tiered exterior cathedral silhouette — eliminates
+ * jarring face-to-face AABB teleporting during aerial bird flights & perched ledge orbits!
+ */
+export function computeExteriorCathedralCameraSpringArmT(
+  pivotX: number,
+  pivotY: number,
+  pivotZ: number,
+  rawX: number,
+  rawY: number,
+  rawZ: number,
+  doorOpen01: number
+): number {
+  const dx = rawX - pivotX;
+  const dy = rawY - pivotY;
+  const dz = rawZ - pivotZ;
+  const steps = 16;
+  let lastClearT = 0;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const sx = pivotX + dx * t;
+    const sy = pivotY + dy * t;
+    const sz = pivotZ + dz * t;
+    if (isPointInsideExteriorCathedralSolid(sx, sy, sz, doorOpen01)) {
+      // Refine exact contact point via 6 binary-search iterations for silky-smooth wall pullback
+      let lo = lastClearT;
+      let hi = t;
+      for (let b = 0; b < 6; b++) {
+        const mid = (lo + hi) * 0.5;
+        if (
+          isPointInsideExteriorCathedralSolid(
+            pivotX + dx * mid,
+            pivotY + dy * mid,
+            pivotZ + dz * mid,
+            doorOpen01
+          )
+        ) {
+          hi = mid;
+        } else {
+          lo = mid;
+        }
+      }
+      return lo;
+    }
+    lastClearT = t;
+  }
+  return 1;
 }
 
 /**
@@ -2486,9 +2601,11 @@ export function stepGreatHallState(
     }
   }
 
-  // Panoramic flying-bird chase framing: when following a soaring robin hands-off (`>= 0.70s`), softly
-  // trail behind its tail feathers with a subtle downward abbey vista angle while ALWAYS yielding instantly
-  // to any manual 360° user orbit drag!
+  // Panoramic wildlife framing:
+  //   • Airborne robin: silky chase behind tail feathers with gentle abbey vista pitch.
+  //   • Macro bumblebee: calm dreamy drift pitched slightly upward so nearby flower petals tower overhead!
+  //   • Landed wall-ledge robin: one-shot smooth swing outward to match `yawRad` so you see what the bird
+  //     sees looking OUT from the building — immediately latching off on arrival or on ANY manual 360° drag!
   if (
     pov.focusTarget &&
     pov.focusTarget.category === 'wildlife' &&
@@ -2496,13 +2613,38 @@ export function stepGreatHallState(
     dt > 1e-5
   ) {
     const idleSec = state.manualLookIdleSec ?? 0;
-    if (pov.focusTarget.isFlying && idleSec >= 0.70) {
-      state.targetGazeYaw = dampAngle(state.targetGazeYaw, pov.focusTarget.yawRad, 2.6, dt);
-      state.gazeYaw = dampAngle(state.gazeYaw, state.targetGazeYaw, 8.8, dt);
-      const birdPitch = pov.focusTarget.pitchRad ?? 0;
-      const desiredChasePitch = clampHall(birdPitch * 0.45 - 0.14, -0.46, 0.24);
-      state.targetGazePitch = dampHall(state.targetGazePitch, desiredChasePitch, 1.8, dt);
-      state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 7.5, dt);
+    if (pov.focusTarget.isFlying) {
+      pov.perchLookoutAligned = false;
+      if (idleSec >= 0.70) {
+        if (pov.focusTarget.macroScale) {
+          state.targetGazeYaw = dampAngle(state.targetGazeYaw, pov.focusTarget.yawRad, 2.0, dt);
+          state.gazeYaw = dampAngle(state.gazeYaw, state.targetGazeYaw, 6.8, dt);
+          const beePitch = pov.focusTarget.pitchRad ?? 0;
+          const desiredBeePitch = clampHall(beePitch * 0.45 + 0.06, -0.22, 0.28);
+          state.targetGazePitch = dampHall(state.targetGazePitch, desiredBeePitch, 1.5, dt);
+          state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 6.2, dt);
+        } else {
+          state.targetGazeYaw = dampAngle(state.targetGazeYaw, pov.focusTarget.yawRad, 2.1, dt);
+          state.gazeYaw = dampAngle(state.gazeYaw, state.targetGazeYaw, 7.2, dt);
+          const birdPitch = pov.focusTarget.pitchRad ?? 0;
+          const desiredChasePitch = clampHall(birdPitch * 0.35 - 0.12, -0.40, 0.20);
+          state.targetGazePitch = dampHall(state.targetGazePitch, desiredChasePitch, 1.6, dt);
+          state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 6.5, dt);
+        }
+      }
+    } else if (pov.focusTarget.isWallBackedPerch && !pov.perchLookoutAligned && idleSec >= 0.28) {
+      // Smoothly turn around once upon landing on a building ledge so you see the scenic view OUTWARD!
+      state.targetGazeYaw = dampAngle(state.targetGazeYaw, pov.focusTarget.yawRad, 3.4, dt);
+      state.gazeYaw = dampAngle(state.gazeYaw, state.targetGazeYaw, 8.2, dt);
+      const desiredVistaPitch = pov.focusTarget.isInsideHall ? -0.06 : -0.10;
+      state.targetGazePitch = dampHall(state.targetGazePitch, desiredVistaPitch, 2.8, dt);
+      state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 7.2, dt);
+      if (
+        Math.abs(shortestAngleDelta(state.targetGazeYaw, pov.focusTarget.yawRad)) < 0.05 &&
+        Math.abs(state.targetGazePitch - desiredVistaPitch) < 0.05
+      ) {
+        pov.perchLookoutAligned = true;
+      }
     } else if (pov.focusFirstPerson01 >= 0.5 && idleSec >= 1.15) {
       // Gentle forward heading drift in ground Animal First-Person (squirrel climbing / peacock walking)
       state.targetGazeYaw = dampAngle(state.targetGazeYaw, pov.focusTarget.yawRad, 1.4, dt);
@@ -2875,71 +3017,79 @@ export function stepGreatHallState(
     };
   }
 
-  // ── Tap-to-Focus Inspection Orbit & Seamless Animal First-Person ────────────────────────────
+  // ── Tap-to-Focus Inspection Orbit, Wall-Ledge Lookout & Seamless Animal First-Person ─────────
   const focusBlendSmooth = smoothstepHall01(pov.focusBlend01);
   const animalFpSmooth = smoothstepHall01(pov.focusFirstPerson01);
+  const isMacroTarget = Boolean(pov.focusTarget?.macroScale);
   let hiddenWildlifeId: string | null = null;
 
   if (focusBlendSmooth > 1e-4) {
     const fx = pov.smoothedFocusX;
     const fy = pov.smoothedFocusY;
     const fz = pov.smoothedFocusZ;
-    const d = Math.max(0.32, pov.focusOrbitDist);
+    const d = Math.max(isMacroTarget ? 0.042 : 0.32, pov.focusOrbitDist);
+    const minCamFloorY = isMacroTarget ? 0.055 : 0.18;
     const fPitch = clampHall(state.gazePitch, -1.08, 1.15);
     const fCosP = Math.cos(fPitch);
     const fSinP = Math.sin(fPitch);
 
     const rawFocusCamX = fx + Math.sin(state.gazeYaw) * fCosP * d;
-    const rawFocusCamY = Math.max(0.18, fy - fSinP * d);
+    const rawFocusCamY = Math.max(minCamFloorY, fy - fSinP * d);
     const rawFocusCamZ = fz + Math.cos(state.gazeYaw) * fCosP * d;
 
+    const explicitInsideHall = pov.focusTarget?.isInsideHall;
     const focusIsCourtyard =
-      fz > 3.65 ||
-      Math.abs(fx) > 12.1 ||
-      (onCourtyard && fz > -46.0 && Math.abs(fx) > 7.5);
+      typeof explicitInsideHall === 'boolean'
+        ? !explicitInsideHall
+        : fz > 3.65 ||
+          fz < -35.5 ||
+          fy > 17.8 ||
+          Math.abs(fx) > 12.1 ||
+          (onCourtyard && fz > -46.0 && Math.abs(fx) > 7.5);
     const focusIsStairwell =
       !focusIsCourtyard && Math.abs(fx) >= 7.45 && Math.abs(fx) <= 12.05 && fz <= 3.7 && fy > 1.3;
     const focusIsInteriorBird =
       !focusIsCourtyard &&
       !focusIsStairwell &&
       pov.focusTarget?.category === 'wildlife' &&
-      (Boolean(pov.focusTarget?.isFlying) || fy > 1.85);
+      (explicitInsideHall === true || Boolean(pov.focusTarget?.isFlying) || fy > 1.85);
     const focusIsAirborneSky =
-      focusIsCourtyard && (Boolean(pov.focusTarget?.isFlying) || fy > 4.2);
+      focusIsCourtyard && (isMacroTarget || Boolean(pov.focusTarget?.isFlying) || fy > 4.2);
 
     let fCamX = rawFocusCamX;
     let fCamY = rawFocusCamY;
     let fCamZ = rawFocusCamZ;
 
     if (focusIsAirborneSky) {
-      // Open Abbey sky clearance: keep camera strictly 2–3 ft from flying birds without snagging on
-      // ground-level walkways/benches, while cleanly allowing open-doorway entry & skirting cathedral walls!
-      fCamX = clampHall(rawFocusCamX, -23.5, 23.5);
-      fCamZ = clampHall(rawFocusCamZ, -48.5, 42.5);
-      fCamY = Math.max(0.32, rawFocusCamY);
-      const inOpenBirdDoorway =
-        doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01 &&
-        Math.abs(fCamX) < 2.25 &&
-        fCamZ > 1.0 &&
-        fCamZ < 6.2 &&
-        fCamY < 4.9;
-      if (!inOpenBirdDoorway && fCamY < 24.6 && Math.abs(fCamX) < 12.65 && fCamZ > -35.8 && fCamZ < 5.35) {
-        const dL = fCamX - -12.65;
-        const dR = 12.65 - fCamX;
-        const dN = fCamZ - -35.8;
-        const dS = 5.35 - fCamZ;
-        const m = Math.min(dL, dR, dN, dS);
-        if (m === dL) fCamX = -12.65;
-        else if (m === dR) fCamX = 12.65;
-        else if (m === dN) fCamZ = -35.8;
-        else fCamZ = 5.35;
-      }
-      if (fCamY < 5.4) {
+      // Accurate tiered 3D cathedral silhouette spring-arm: smooth pullback without discontinuous AABB snaps,
+      // full 360° open air above aisle roofs (`y > 13.72m`), and free flight inside flower beds for macro bees!
+      const clampedX = clampHall(rawFocusCamX, -23.5, 23.5);
+      const clampedZ = clampHall(rawFocusCamZ, -48.5, 42.5);
+      const clampedY = Math.max(isMacroTarget ? 0.055 : 0.32, rawFocusCamY);
+      const cathArmT = computeExteriorCathedralCameraSpringArmT(
+        fx,
+        fy,
+        fz,
+        clampedX,
+        clampedY,
+        clampedZ,
+        doorOpen01
+      );
+      fCamX = fx + (clampedX - fx) * cathArmT;
+      fCamY = Math.max(isMacroTarget ? 0.055 : 0.32, fy + (clampedY - fy) * cathArmT);
+      fCamZ = fz + (clampedZ - fz) * cathArmT;
+
+      if (fCamY < 5.4 && !isMacroTarget) {
         const safeAir = applyCourtyardFountainCamera3DGuard(fCamX, fCamY, fCamZ);
         const safeTree = applyCourtyardTreeTrunkCameraGuard(safeAir.x, safeAir.y, safeAir.z);
         fCamX = safeTree.x;
         fCamY = safeTree.y;
         fCamZ = safeTree.z;
+      } else if (isMacroTarget) {
+        const safeAir = applyCourtyardFountainCamera3DGuard(fCamX, fCamY, fCamZ);
+        fCamX = safeAir.x;
+        fCamY = Math.max(0.055, safeAir.y);
+        fCamZ = safeAir.z;
       }
     } else if (focusIsInteriorBird) {
       // Sweeping vaulted Great Hall nave chase camera for the Robin's sequential 5-stop cathedral tour!
@@ -3002,13 +3152,55 @@ export function stepGreatHallState(
     let fLookY = fy;
     let fLookZ = fz;
 
-    // Seamless Animal First-Person ("Be the Bird / Squirrel / Peacock") when pinching past `minDistM`
+    // Seamless Perched Wall-Ledge Lookout: when looking OUTWARD from a building ledge where solid stone
+    // sits directly behind the bird (compressing the orbit arm `< 0.44m`), smoothly step right onto the
+    // open-air side of the perch looking out along `(gazeYaw, gazePitch)` so you see what the bird sees!
+    let wallLookout01 = 0;
+    if (
+      !isMacroTarget &&
+      pov.focusTarget?.category === 'wildlife' &&
+      !pov.focusTarget.isFlying &&
+      pov.focusTarget.isWallBackedPerch
+    ) {
+      const effectiveOrbitDist = Math.hypot(fCamX - fx, fCamY - fy, fCamZ - fz);
+      wallLookout01 = smoothstepHall01((0.46 - effectiveOrbitDist) / 0.26);
+      if (wallLookout01 > 1e-4) {
+        const perchYaw = pov.focusTarget.yawRad ?? state.gazeYaw;
+        const outFwdX = -Math.sin(perchYaw);
+        const outFwdZ = -Math.cos(perchYaw);
+        const openClearM = focusIsInteriorBird ? 0.22 : 0.16;
+        let lCamX = fx + outFwdX * openClearM;
+        const lCamY = Math.max(0.24, fy + 0.08);
+        let lCamZ = fz + outFwdZ * openClearM;
+        if (focusIsInteriorBird) {
+          lCamX = clampHall(lCamX, -7.2, 7.2);
+          lCamZ = clampHall(lCamZ, -34.25, 3.15);
+        }
+        const lRay = 18.0;
+        const lLookX = lCamX - Math.sin(state.gazeYaw) * fCosP * lRay;
+        const lLookY = lCamY + fSinP * lRay;
+        const lLookZ = lCamZ - Math.cos(state.gazeYaw) * fCosP * lRay;
+
+        fCamX = lerpHall(fCamX, lCamX, wallLookout01);
+        fCamY = lerpHall(fCamY, lCamY, wallLookout01);
+        fCamZ = lerpHall(fCamZ, lCamZ, wallLookout01);
+        fLookX = lerpHall(fLookX, lLookX, wallLookout01);
+        fLookY = lerpHall(fLookY, lLookY, wallLookout01);
+        fLookZ = lerpHall(fLookZ, lLookZ, wallLookout01);
+
+        if (focusBlendSmooth > 0.5 && wallLookout01 >= 0.45) {
+          hiddenWildlifeId = pov.focusTarget.id;
+        }
+      }
+    }
+
+    // Seamless Animal First-Person ("Be the Bird / Squirrel / Peacock / Bumblebee") when pinching past `minDistM`
     if (animalFpSmooth > 1e-4 && pov.focusTarget?.category === 'wildlife') {
       const animYaw = pov.focusTarget.yawRad ?? state.gazeYaw;
       const eyeOffY = pov.focusTarget.eyeOffsetY ?? 0.06;
       const eyeFwd = pov.focusTarget.eyeForwardM ?? 0.10;
       const aEyeX = fx - Math.sin(animYaw) * eyeFwd;
-      const aEyeY = Math.max(0.14, fy + eyeOffY);
+      const aEyeY = Math.max(isMacroTarget ? 0.055 : 0.14, fy + eyeOffY);
       const aEyeZ = fz - Math.cos(animYaw) * eyeFwd;
       const aRay = 16.0;
       const aLookX = aEyeX - Math.sin(state.gazeYaw) * fCosP * aRay;
@@ -3043,7 +3235,10 @@ export function stepGreatHallState(
   const glideFovKick = crossingBloom01 * 4.5;
   const normalFovDeg = povProfile.fovDeg + speedFovKick + glideFovKick;
   const focusOpticalFactor = Math.pow(2.5, clampHall(pov.focusOptical01, 0, 1));
-  const focusFovDeg = Math.max(14, baseFov / focusOpticalFactor);
+  // Miniature macro wide-angle FOV (`~60°` desktop / up to `68°` portrait) in Bee Perspective so nearby
+  // flower petals, stems, and meadow blades feel colossal around the tiny 3cm bumblebee!
+  const focusBaseFov = isMacroTarget ? Math.min(68, Math.max(baseFov + 14, 60)) : baseFov;
+  const focusFovDeg = Math.max(14, focusBaseFov / focusOpticalFactor);
   const fovDeg = lerpHall(normalFovDeg, focusFovDeg, focusBlendSmooth);
 
   const cameraPovHud = getCameraPovHudSnapshot(pov, povProfile);

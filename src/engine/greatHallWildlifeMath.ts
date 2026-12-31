@@ -609,8 +609,10 @@ export const TREE_PIT_MULCH_TOP_Y = 0.122;
 export const OAK_TREE_WORLD_BASE_Y = 0.06;
 /** Local Y height where `OakTree.glb`'s gnarled trunk enters the primary crown bough fork. */
 export const OAK_TRUNK_FORK_LOCAL_Y = 2.85;
-/** Tiny 8mm outward claw-pad contact bias along the true bark surface normal (eliminates old 27cm floating gap!). */
-export const SQUIRREL_BARK_PAD_CLEARANCE_M = 0.008;
+/** Tight 2mm outward claw-pad contact bias along the true bark surface normal (crisp paw contact, zero hover gap). */
+export const SQUIRREL_BARK_PAD_CLEARANCE_M = 0.002;
+/** Exact `Squirrel.glb` local +Z midpoint of `Sq_HeelL/R` (+0.082) & `Sq_ToeL/R` (+0.045) behind `Sq_Root (0,0,0)`. */
+export const SQUIRREL_HIND_FOOT_LOCAL_Z = 0.0635;
 
 /** Exact bark-mesh sample `[localX, localY, localZ, normalX, normalY, normalZ]` on `OakTree.glb`. */
 export type OakBarkGeodesicSample = readonly [number, number, number, number, number, number];
@@ -657,7 +659,7 @@ function makeSlotSpec(
  * Every sample lies to 0.000mm on the real bark surface with its true outward unit surface normal.
  */
 export const OAK_TREE_BRANCH_SLOTS: readonly OakBranchSlotSpec[] = [
-  // Slot 0 (NE Bough, minLeafDist = 0.45m, 4.07m continuous bare-bark climb -> sunlit perch at y=3.90m world)
+  // Slot 0 (NE Bough, minLeafDist = 0.51m, gentle 17.6° sunlit crown perch at y=3.93m world)
   makeSlotSpec(0, 0.633, [
     [0.5454, 0.1499, 0.4002, 0.891, 0.370, 0.264],
     [0.4321, 0.4598, 0.3580, 0.898, 0.271, 0.348],
@@ -674,8 +676,9 @@ export const OAK_TREE_BRANCH_SLOTS: readonly OakBranchSlotSpec[] = [
     [0.5076, 3.3547, 0.2815, -0.634, 0.736, -0.235],
     [0.6547, 3.5699, 0.3859, -0.602, 0.717, -0.351],
     [0.8371, 3.8440, 0.5227, -0.445, 0.804, -0.394],
+    [0.9634, 3.8708, 0.6814, 0.136, 0.953, -0.269],
   ]),
-  // Slot 1 (NW Bough, minLeafDist = 0.92m, 3.64m continuous bare-bark climb -> sunlit perch at y=3.52m world)
+  // Slot 1 (NW Bough, minLeafDist = 0.85m, open 32.7° sunlit crown perch at y=3.61m world)
   makeSlotSpec(1, 2.4595, [
     [-0.4444, 0.1499, 0.3609, -0.906, 0.408, 0.111],
     [-0.3077, 0.4598, 0.2810, -0.919, 0.361, 0.155],
@@ -692,6 +695,7 @@ export const OAK_TREE_BRANCH_SLOTS: readonly OakBranchSlotSpec[] = [
     [-0.3283, 3.0282, -0.0053, -0.697, 0.654, -0.295],
     [-0.4033, 3.2081, 0.0947, 0.046, 0.884, -0.466],
     [-0.6023, 3.4557, 0.3011, 0.371, 0.803, -0.467],
+    [-0.7195, 3.5460, 0.3791, 0.439, 0.841, -0.316],
   ]),
   // Slot 2 (SW Bough, minLeafDist = 0.41m, 3.76m continuous bare-bark climb -> sunlit perch at y=3.59m world)
   makeSlotSpec(2, -2.4665, [
@@ -710,7 +714,7 @@ export const OAK_TREE_BRANCH_SLOTS: readonly OakBranchSlotSpec[] = [
     [-0.5631, 3.3277, -0.2842, 0.540, 0.830, 0.140],
     [-0.7690, 3.5258, -0.3901, 0.522, 0.828, 0.207],
   ]),
-  // Slot 3 (SE Bough, minLeafDist = 0.52m, 3.91m continuous bare-bark climb -> sunlit perch at y=3.75m world)
+  // Slot 3 (SE Bough, minLeafDist = 0.72m, stops on wide 32.4° bare-bark bough saddle instead of steep 49° limb!)
   makeSlotSpec(3, -0.7556, [
     [0.4547, 0.1499, -0.4284, 0.971, 0.195, -0.136],
     [0.4066, 0.4598, -0.3460, 0.902, 0.134, -0.410],
@@ -726,7 +730,6 @@ export const OAK_TREE_BRANCH_SLOTS: readonly OakBranchSlotSpec[] = [
     [0.3551, 2.8556, -0.0053, 0.821, 0.518, 0.239],
     [0.3571, 3.2061, -0.1465, -0.067, 0.844, 0.532],
     [0.4954, 3.4787, -0.3749, -0.565, 0.707, 0.426],
-    [0.6753, 3.6925, -0.4926, -0.658, 0.655, 0.372],
   ]),
 ] as const;
 
@@ -1667,9 +1670,14 @@ export function stepSquirrelState(
       true,
       levelUpright01
     );
-    sq.x = g.x;
-    sq.y = g.y;
-    sq.z = g.z;
+    // Smoothly advance root forward into hind-foot perch seating as the squirrel rises upright
+    const footBackM = SQUIRREL_HIND_FOOT_LOCAL_Z * sq.scale * levelUpright01;
+    const fwdX = -Math.sin(g.yawRad);
+    const fwdZ = -Math.cos(g.yawRad);
+    const seatIn = 0.009 * levelUpright01;
+    sq.x = g.x + fwdX * Math.cos(g.pitchRad) * footBackM - g.nx * seatIn;
+    sq.y = g.y + Math.sin(g.pitchRad) * footBackM - g.ny * seatIn;
+    sq.z = g.z + fwdZ * Math.cos(g.pitchRad) * footBackM - g.nz * seatIn;
     sq.qx = g.qx;
     sq.qy = g.qy;
     sq.qz = g.qz;
@@ -1683,7 +1691,6 @@ export function stepSquirrelState(
     if (sq.branchProgress01 >= 1.0 - 1e-4) {
       sq.branchProgress01 = 1.0;
       sq.hasSurfaceQuat = false;
-      sq.pitchRad = 0;
       if (sq.carryingAcorn) {
         setMode('perched-branch', 'ForageNibble', 4.8);
       } else {
@@ -1693,7 +1700,7 @@ export function stepSquirrelState(
     return;
   }
 
-  // 3. Perched naturally upright on sunlit bare-bark oak bough (`minLeafDist >= 0.41m`, paws planted on bark!)
+  // 3. Perched naturally upright on sunlit bare-bark oak bough (`minLeafDist >= 0.41m`, hind feet centered on bark!)
   if (sq.state === 'perched-branch') {
     const perch = sampleOakGeodesicWorld(
       sq.treeX,
@@ -1704,23 +1711,33 @@ export function stepSquirrelState(
       true,
       1.0
     );
-    sq.x = perch.x;
-    sq.y = perch.y;
-    sq.z = perch.z;
-    sq.climbTargetY = perch.y;
-    sq.hasSurfaceQuat = false;
-    sq.pitchRad = 0;
     const branchAxisYaw = perch.yawRad;
     const desiredLookYaw =
       distToOd < 10.5
         ? branchAxisYaw +
           clampNum(
-            wrapAngleRad(yawFacing(sq.x, sq.z, odysseus.x, odysseus.z) - branchAxisYaw),
-            -0.75,
-            0.75
+            wrapAngleRad(yawFacing(perch.x, perch.z, odysseus.x, odysseus.z) - branchAxisYaw),
+            -0.62,
+            0.62
           )
         : branchAxisYaw;
     sq.yawRad = dampAngle(sq.yawRad, desiredLookYaw, 3.6, dt);
+
+    // Seat the REAL `Sq_Heel`/`Sq_Toe` hind-foot midpoint (`+0.0635m * scale` behind `Sq_Root`) directly
+    // onto the oak bark crown with gentle local-bark-slope conforming pitch so BOTH toes & heels grip bark!
+    const fwdX = -Math.sin(sq.yawRad);
+    const fwdZ = -Math.cos(sq.yawRad);
+    const localSlope = -(perch.nx * fwdX + perch.nz * fwdZ) / Math.max(0.35, perch.ny);
+    const perchPitch = clampNum(Math.atan(localSlope) * 0.62, -0.32, 0.32);
+    const footBackM = SQUIRREL_HIND_FOOT_LOCAL_Z * sq.scale;
+    const cP = Math.cos(perchPitch);
+    const sP = Math.sin(perchPitch);
+    sq.x = perch.x + fwdX * cP * footBackM - perch.nx * 0.009;
+    sq.y = perch.y + sP * footBackM - perch.ny * 0.009;
+    sq.z = perch.z + fwdZ * cP * footBackM - perch.nz * 0.009;
+    sq.climbTargetY = perch.y;
+    sq.hasSurfaceQuat = false;
+    sq.pitchRad = perchPitch;
 
     if (sq.clip === 'ForageNibble' && sq.clipTimeSec >= 3.2) {
       sq.carryingAcorn = false;
@@ -1763,9 +1780,13 @@ export function stepSquirrelState(
       false,
       levelUpright01
     );
-    sq.x = g.x;
-    sq.y = g.y;
-    sq.z = g.z;
+    const footBackM = SQUIRREL_HIND_FOOT_LOCAL_Z * sq.scale * levelUpright01;
+    const fwdX = -Math.sin(g.yawRad);
+    const fwdZ = -Math.cos(g.yawRad);
+    const seatIn = 0.009 * levelUpright01;
+    sq.x = g.x + fwdX * Math.cos(g.pitchRad) * footBackM - g.nx * seatIn;
+    sq.y = g.y + Math.sin(g.pitchRad) * footBackM - g.ny * seatIn;
+    sq.z = g.z + fwdZ * Math.cos(g.pitchRad) * footBackM - g.nz * seatIn;
     sq.qx = g.qx;
     sq.qy = g.qy;
     sq.qz = g.qz;
@@ -2373,43 +2394,49 @@ export interface SongbirdAgentState {
   isInsideCathedral: boolean;
   /** Active sequential interior tour stop (`0..4` into `CATHEDRAL_INTERIOR_PERCHES`), or `-1` outdoors. */
   interiorTourStep: number;
+  /** Number of interior stops visited during the current interior tour (`0..5`) so every bird does all 5 stops. */
+  interiorStopsVisited: number;
+  /** Total completed interior cathedral tours so fair round-robin scheduling guarantees EVERY bird visits inside. */
+  interiorToursCompleted: number;
   /** Tracks open-doorway transit so birds ONLY enter/leave when the oak door is open. */
   doorFlightStage: 'entering' | 'exiting' | null;
   /** Cooldown (seconds) before starting another 5-stop interior cathedral tour. */
   interiorTourCooldownSec: number;
+  /** True while perched against a cathedral stone wall/ledge so the lookout camera frames the outward vista. */
+  isWallBackedPerch: boolean;
 }
 
-/** Curated scenic abbey mid-flight viewpoints (100% strictly outside cathedral masonry & stone fountain spire!). */
+/** Curated scenic abbey mid-flight viewpoints (generous open-air standoff strictly outside cathedral walls & spire!). */
 const SCENIC_FLIGHT_CORRIDORS: readonly (readonly SongbirdWaypoint3D[])[] = [
   // 0: Grand South Rose Window & Twin Cathedral Towers Panorama
   [
-    { x: -8.2, y: 9.2, z: 10.8 },
-    { x: 0.0, y: 12.2, z: 10.4 },
-    { x: 8.2, y: 9.0, z: 11.4 },
+    { x: -10.5, y: 10.0, z: 12.6 },
+    { x: 0.0, y: 13.0, z: 12.2 },
+    { x: 10.5, y: 9.8, z: 13.0 },
   ],
   // 1: Shimmering Stone Fountain Spire Spiral (sweeping around upper water jets framing the cathedral)
   [
-    { x: -6.0, y: 5.2, z: 17.0 },
-    { x: 0.0, y: 6.4, z: 26.6 },
-    { x: 6.0, y: 5.0, z: 17.2 },
+    { x: -6.8, y: 5.6, z: 17.4 },
+    { x: 0.0, y: 6.8, z: 27.0 },
+    { x: 6.8, y: 5.4, z: 17.6 },
   ],
-  // 2: West Flying Buttresses & Cotswold Valley Panorama
+  // 2: West Flying Buttresses & Cotswold Valley Panorama (wide open sky clear of buttress pinnacles)
   [
-    { x: -17.2, y: 8.6, z: 22.0 },
-    { x: -17.8, y: 10.4, z: -8.0 },
-    { x: -17.2, y: 8.2, z: -36.5 },
+    { x: -18.6, y: 9.2, z: 21.5 },
+    { x: -19.0, y: 11.2, z: -8.0 },
+    { x: -18.6, y: 8.8, z: -38.5 },
   ],
   // 3: East Flying Buttresses & Oak Woodland Glide
   [
-    { x: 17.2, y: 8.6, z: 22.0 },
-    { x: 17.8, y: 10.4, z: -8.0 },
-    { x: 17.2, y: 8.2, z: -36.5 },
+    { x: 18.6, y: 9.2, z: 21.5 },
+    { x: 19.0, y: 11.2, z: -8.0 },
+    { x: 18.6, y: 8.8, z: -38.5 },
   ],
   // 4: Low Golden-Hour English Parterre Rose & Lavender Skim
   [
-    { x: -11.4, y: 3.2, z: 13.5 },
-    { x: -9.2, y: 3.5, z: 25.8 },
-    { x: 9.2, y: 3.4, z: 25.5 },
+    { x: -11.4, y: 3.4, z: 13.5 },
+    { x: -9.2, y: 3.8, z: 26.2 },
+    { x: 9.2, y: 3.6, z: 25.8 },
   ],
 ];
 
@@ -2468,12 +2495,12 @@ export function routeExteriorFlightWaypoints(
     return [b];
   }
 
-  // Four clean perimeter corridor corners completely outside buttresses & walls
+  // Four wide open-air perimeter corridor corners strictly clear of cathedral walls, buttresses & chase camera!
   const ring: readonly { x: number; z: number }[] = [
-    { x: -17.6, z: 8.6 },   // 0: SW corner
-    { x: 17.6, z: 8.6 },    // 1: SE corner
-    { x: 17.6, z: -39.2 },  // 2: NE corner
-    { x: -17.6, z: -39.2 }, // 3: NW corner
+    { x: -18.8, z: 10.2 },   // 0: SW corner
+    { x: 18.8, z: 10.2 },    // 1: SE corner
+    { x: 18.8, z: -40.4 },   // 2: NE corner
+    { x: -18.8, z: -40.4 },  // 3: NW corner
   ];
 
   // Pick shortest non-intersecting clockwise or counter-clockwise 1- or 2-corner skirt around cathedral
@@ -2587,16 +2614,20 @@ function evalCatmullRomWaypoint(
       (2 * v0 - 5 * v1 + 4 * v2 - v3) * u2 +
       (-v0 + 3 * v1 - 3 * v2 + v3) * u3);
 
+  // Allow smooth continuous touchdown all the way to `y = 0.0` on grass/garden-soil legs (eliminates 7-inch hover-drop!)
+  const segFloorY = Math.min(0.18, p1.y, p2.y);
+  const rawY = interp(p0.y, p1.y, p2.y, p3.y);
+
   return {
     x: interp(p0.x, p1.x, p2.x, p3.x),
-    y: Math.max(0.18, interp(p0.y, p1.y, p2.y, p3.y)),
+    y: Math.max(segFloorY, rawY),
     z: interp(p0.z, p1.z, p2.z, p3.z),
   };
 }
 
 export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
   const out: SongbirdAgentState[] = [];
-  // Distinct non-overlapping starting perches spanning ALL 4 sides: Fountain, Bench, Rose Ledge, East Wall, North Apse, West Soil
+  // 8 distinct non-overlapping starting perches spanning ALL 4 sides of the cathedral & gardens!
   const findIdx = (id: string, fallback: number): number => {
     const idx = SONGBIRD_PERCHES.findIndex((p) => p.id === id);
     return idx >= 0 ? idx : fallback % SONGBIRD_PERCHES.length;
@@ -2608,6 +2639,8 @@ export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
     findIdx('wall-east-flank', 19),
     findIdx('cath-apse-sill', 15),
     findIdx('soil-west-flank', 28),
+    findIdx('cath-west-merlon', 12),
+    findIdx('bench-perch-fountain-se', 7),
   ];
   for (let i = 0; i < count; i++) {
     const pIdx = startIndices[i % startIndices.length];
@@ -2649,8 +2682,12 @@ export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
       scenicTourCounter: i,
       isInsideCathedral: false,
       interiorTourStep: -1,
+      interiorStopsVisited: 0,
+      interiorToursCompleted: 0,
       doorFlightStage: null,
-      interiorTourCooldownSec: i === 0 ? 0 : 12 + i * 8,
+      // Staggered short initial cooldowns so every bird gets a turn inside the open Great Hall!
+      interiorTourCooldownSec: i === 0 ? 0 : i === 1 ? 6 : 10 + i * 4,
+      isWallBackedPerch: perch.kind === 'cathedral-exterior',
     });
   }
   return out;
@@ -2769,7 +2806,9 @@ export function stepSongbirdState(
     b.perchIdx = nextIdx;
     b.isInsideCathedral = false;
     b.interiorTourStep = -1;
+    b.interiorStopsVisited = 0;
     b.doorFlightStage = null;
+    b.isWallBackedPerch = false;
     b.wormVisible01 = 0;
     b.listenTiltRad = 0;
 
@@ -2777,28 +2816,36 @@ export function stepSongbirdState(
     const isStartCathedral = curPerch?.kind === 'cathedral-exterior';
     const isDestCathedral = dest.kind === 'cathedral-exterior';
 
-    // Pull smoothly OUTWARD away from cathedral stone walls on takeoff AND approach!
+    // Pull smoothly OUTWARD well clear of cathedral stone walls (`3.8m`) on takeoff AND approach so
+    // airborne chase views stay sweeping and cinematic instead of scraping close-up masonry!
     const climbPt: SongbirdWaypoint3D = isStartCathedral
-      ? computeOutwardStandoff(curPerch, 2.8, 1.8)
+      ? computeOutwardStandoff(curPerch, 3.8, 2.0)
       : {
-          x: b.x + (dest.x - b.x) * 0.12,
+          x: b.x + (dest.x - b.x) * 0.14,
           y: Math.max(b.y + 2.4, 3.6) + altSep * 0.35,
-          z: b.z + (dest.z - b.z) * 0.12,
+          z: b.z + (dest.z - b.z) * 0.14,
         };
+    // Shallow gentle glide-in onto grass/garden-soil patches (`y = 0.72m`) prevents steep dives or sudden drops!
     const approachPt: SongbirdWaypoint3D = isDestCathedral
-      ? computeOutwardStandoff(dest, 2.6, 1.6)
-      : {
-          x: dest.x - Math.sin(dest.yawRad) * 1.45,
-          y: Math.max(dest.y + 1.8, 2.3),
-          z: dest.z - Math.cos(dest.yawRad) * 1.45,
-        };
+      ? computeOutwardStandoff(dest, 3.6, 1.8)
+      : dest.kind === 'garden-soil'
+        ? {
+            x: dest.x - Math.sin(dest.yawRad) * 2.1,
+            y: 0.72,
+            z: dest.z - Math.cos(dest.yawRad) * 2.1,
+          }
+        : {
+            x: dest.x - Math.sin(dest.yawRad) * 1.65,
+            y: Math.max(dest.y + 1.5, 2.1),
+            z: dest.z - Math.cos(dest.yawRad) * 1.65,
+          };
 
     const rawChain: SongbirdWaypoint3D[] = [{ x: b.x, y: b.y + (skipTakeoff ? 0 : 0.32), z: b.z }, climbPt];
     const useScenicTour = !skipTakeoff && (forceScenicTour || b.scenicTourCounter % 2 === 0);
     const tourIdx = (b.scenicTourCounter + birdIndex) % SCENIC_FLIGHT_CORRIDORS.length;
     b.scenicTourCounter += 1;
 
-    const cruiseAltY = Math.max(climbPt.y, approachPt.y, 6.2) + altSep;
+    const cruiseAltY = Math.max(climbPt.y, approachPt.y, 6.4) + altSep;
     if (useScenicTour) {
       const corridor = SCENIC_FLIGHT_CORRIDORS[tourIdx];
       const dFirst = Math.hypot(corridor[0].x - climbPt.x, corridor[0].z - climbPt.z);
@@ -2819,45 +2866,73 @@ export function stepSongbirdState(
       rawChain.push(...routeExteriorFlightWaypoints(climbPt, approachPt, cruiseAltY));
     }
     rawChain.push({ x: dest.x, y: dest.y, z: dest.z });
-    commitWaypointsAndTakeoff(rawChain, 3.05, skipTakeoff);
+    commitWaypointsAndTakeoff(rawChain, 2.95, skipTakeoff);
   };
 
-  /** Launches robin IN through the OPEN oak entrance door to Stop 0 of the 5-stop Cathedral Tour! */
+  /** Picks an unoccupied interior stop (preferring `preferredStep`) so concurrent indoor robins never overlap! */
+  const pickUnoccupiedInteriorStep = (preferredStep: number): number => {
+    const total = CATHEDRAL_INTERIOR_PERCHES.length;
+    const occupied = new Set<number>();
+    if (allBirds) {
+      for (let i = 0; i < allBirds.length; i++) {
+        const o = allBirds[i];
+        if (o.id !== b.id && (o.isInsideCathedral || o.doorFlightStage === 'entering') && o.interiorTourStep >= 0) {
+          occupied.add(o.interiorTourStep % total);
+        }
+      }
+    }
+    for (let off = 0; off < total; off++) {
+      const cand = (preferredStep + off) % total;
+      if (!occupied.has(cand)) return cand;
+    }
+    return preferredStep % total;
+  };
+
+  /** Launches robin IN through the OPEN oak entrance door to begin its 5-stop Cathedral Interior Tour! */
   const launchIntoCathedralTour = () => {
     const curPerch = SONGBIRD_PERCHES[b.perchIdx];
-    const stop0 = CATHEDRAL_INTERIOR_PERCHES[0];
-    b.interiorTourStep = 0;
+    const startStep = pickUnoccupiedInteriorStep(0);
+    const firstStop = CATHEDRAL_INTERIOR_PERCHES[startStep];
+    b.interiorTourStep = startStep;
+    b.interiorStopsVisited = 0;
     b.doorFlightStage = 'entering';
+    b.isWallBackedPerch = false;
     b.wormVisible01 = 0;
     b.listenTiltRad = 0;
 
     const startPt: SongbirdWaypoint3D = { x: b.x, y: b.y + 0.32, z: b.z };
     const climbPt: SongbirdWaypoint3D =
       curPerch?.kind === 'cathedral-exterior'
-        ? computeOutwardStandoff(curPerch, 2.8, 1.5)
+        ? computeOutwardStandoff(curPerch, 3.8, 1.8)
         : { x: b.x, y: Math.max(b.y + 2.2, 3.4), z: b.z };
-    const outerAlign: SongbirdWaypoint3D = { x: passBounds.centerX, y: 2.65, z: 8.4 };
+    const outerAlign: SongbirdWaypoint3D = { x: passBounds.centerX, y: 2.65, z: 9.2 };
 
     const pts: SongbirdWaypoint3D[] = [startPt, climbPt];
     pts.push(...routeExteriorFlightWaypoints(climbPt, outerAlign, 6.4));
-    // Glide cleanly straight through the open oak doorway (`z = 5.2 -> 3.60 -> 1.35`), then sweep up into the nave!
+    // Glide cleanly straight through the open oak doorway (`z = 5.25 -> 3.60 -> 1.30`), then sweep up into the nave!
     pts.push(
       { x: passBounds.centerX, y: 2.44, z: 5.25 },
       { x: passBounds.centerX, y: 2.38, z: 3.60 },
       { x: passBounds.centerX, y: 2.58, z: 1.30 },
-      { x: 0.0, y: 6.2, z: -3.4 },
-      { x: 0.0, y: 10.6, z: -1.4 },
-      { x: stop0.x, y: stop0.y, z: stop0.z }
+      { x: 0.0, y: 6.4, z: -4.2 },
+      {
+        x: clampNum(firstStop.x - Math.sin(firstStop.yawRad) * 1.6, -6.0, 6.0),
+        y: clampNum(firstStop.y + 1.2, 3.2, 15.6),
+        z: clampNum(firstStop.z - Math.cos(firstStop.yawRad) * 1.6, -33.0, 0.8),
+      },
+      { x: firstStop.x, y: firstStop.y, z: firstStop.z }
     );
     commitWaypointsAndTakeoff(pts, 2.85, false);
   };
 
-  /** Launches robin cleanly between sequential interior cathedral stops (`0 -> 1 -> 2 -> 3 -> 4`, or loop `4 -> 0`). */
-  const launchToInteriorStop = (nextStep: number, skipTakeoff = false) => {
+  /** Launches robin cleanly between sequential interior cathedral stops (`0 -> 1 -> 2 -> 3 -> 4`). */
+  const launchToInteriorStop = (nextStepRaw: number, skipTakeoff = false) => {
+    const nextStep = pickUnoccupiedInteriorStep(nextStepRaw);
     const dest = CATHEDRAL_INTERIOR_PERCHES[nextStep];
     b.interiorTourStep = nextStep;
     b.isInsideCathedral = true;
     b.doorFlightStage = null;
+    b.isWallBackedPerch = false;
     b.wormVisible01 = 0;
     b.listenTiltRad = 0;
 
@@ -2896,16 +2971,19 @@ export function stepSongbirdState(
     const dest = SONGBIRD_PERCHES[outIdx];
     b.perchIdx = outIdx;
     b.doorFlightStage = 'exiting';
-    b.interiorTourCooldownSec = 36 + birdIndex * 10;
+    b.isWallBackedPerch = false;
+    b.interiorToursCompleted += 1;
+    b.interiorStopsVisited = 0;
+    b.interiorTourCooldownSec = 28 + (birdIndex % 4) * 6;
     b.wormVisible01 = 0;
     b.listenTiltRad = 0;
 
     const approachOut: SongbirdWaypoint3D = {
-      x: dest.x - Math.sin(dest.yawRad) * 1.5,
-      y: Math.max(dest.y + 1.8, 2.4),
-      z: dest.z - Math.cos(dest.yawRad) * 1.5,
+      x: dest.x - Math.sin(dest.yawRad) * 1.65,
+      y: dest.kind === 'garden-soil' ? 0.72 : Math.max(dest.y + 1.6, 2.2),
+      z: dest.z - Math.cos(dest.yawRad) * 1.65,
     };
-    const outerClear: SongbirdWaypoint3D = { x: passBounds.centerX, y: 3.6, z: 9.0 };
+    const outerClear: SongbirdWaypoint3D = { x: passBounds.centerX, y: 3.6, z: 9.6 };
     const pts: SongbirdWaypoint3D[] = [
       { x: b.x, y: b.y + 0.30, z: b.z },
       { x: -1.4, y: 8.6, z: -9.8 },
@@ -2913,13 +2991,14 @@ export function stepSongbirdState(
       { x: passBounds.centerX, y: 2.42, z: 3.60 },
       { x: passBounds.centerX, y: 2.60, z: 5.55 },
       outerClear,
-      ...routeExteriorFlightWaypoints(outerClear, approachOut, 6.0),
+      ...routeExteriorFlightWaypoints(outerClear, approachOut, 6.2),
       { x: dest.x, y: dest.y, z: dest.z },
     ];
     commitWaypointsAndTakeoff(pts, 2.95, false);
   };
 
   if (b.state === 'takeoff') {
+    b.isWallBackedPerch = false;
     b.y += 0.68 * dt;
     b.pitchRad = 0.24;
     b.listenTiltRad = 0;
@@ -2936,6 +3015,7 @@ export function stepSongbirdState(
   }
 
   if (b.state === 'fly') {
+    b.isWallBackedPerch = false;
     // STRICT DOOR-OPEN SAFETY ABORT: if the player shuts the oak door while a bird is approaching it, abort cleanly!
     if (b.doorFlightStage === 'entering' && !doorOpen && b.z > 4.05) {
       const safeOut = pickExclusiveSongbirdPerchIdx(b, birdIndex, allBirds, 'fountain');
@@ -2943,6 +3023,7 @@ export function stepSongbirdState(
       return;
     }
     if (b.doorFlightStage === 'exiting' && !doorOpen && b.z < 3.15) {
+      b.interiorToursCompleted = Math.max(0, b.interiorToursCompleted - 1);
       launchToInteriorStop(0, true);
       return;
     }
@@ -3003,9 +3084,10 @@ export function stepSongbirdState(
     if (hSpeed > 1e-4) {
       const targetYaw = Math.atan2(-vx, -vz);
       const yawDelta = wrapAngleRad(targetYaw - b.yawRad);
-      b.yawRad = dampAngle(b.yawRad, targetYaw, 8.2, dt);
-      b.bankRad = clampNum(-yawDelta * 1.45, -0.44, 0.44);
-      b.pitchRad = clampNum(Math.atan2(vy, hSpeed), -0.42, 0.42);
+      // Silky gliding turn damping (`5.2` vs old jerky `8.2`) keeps airborne chase framing rock-steady!
+      b.yawRad = dampAngle(b.yawRad, targetYaw, 5.2, dt);
+      b.bankRad = clampNum(-yawDelta * 1.25, -0.40, 0.40);
+      b.pitchRad = clampNum(Math.atan2(vy, hSpeed), -0.38, 0.38);
     }
     const vertVel = dt > 1e-4 ? vy / dt : 0;
     const glideWindow = rawT > 0.14 && rawT < 0.84 && vertVel <= 0.22;
@@ -3036,6 +3118,7 @@ export function stepSongbirdState(
     b.isInsideCathedral && b.interiorTourStep >= 0
       ? CATHEDRAL_INTERIOR_PERCHES[b.interiorTourStep % CATHEDRAL_INTERIOR_PERCHES.length]
       : SONGBIRD_PERCHES[b.perchIdx];
+  b.isWallBackedPerch = b.isInsideCathedral || activePerch.kind === 'cathedral-exterior';
 
   if (b.state === 'land') {
     b.x = activePerch.x;
@@ -3048,6 +3131,7 @@ export function stepSongbirdState(
     if (b.stateTimerSec >= 0.50) {
       b.stopsCompleted += 1;
       if (b.isInsideCathedral) {
+        b.interiorStopsVisited += 1;
         // Generous tranquil 11.5–13.0 s view at each of the 5 interior cathedral overlooks!
         setMode('perched-idle', 'PerchedIdle', 11.5 + (b.interiorTourStep % 2) * 1.5);
       } else if (activePerch.kind === 'garden-soil') {
@@ -3071,15 +3155,16 @@ export function stepSongbirdState(
       return;
     }
     if (b.stateTimerSec >= b.stateDurationSec) {
-      if (b.interiorTourStep < CATHEDRAL_INTERIOR_PERCHES.length - 1) {
-        // Proceed sequentially: Stop 0 -> 1 -> 2 -> 3 -> 4
-        launchToInteriorStop(b.interiorTourStep + 1);
+      if (b.interiorStopsVisited < CATHEDRAL_INTERIOR_PERCHES.length) {
+        // Proceed sequentially through all 5 scenic interior cathedral overlooks!
+        launchToInteriorStop((b.interiorTourStep + 1) % CATHEDRAL_INTERIOR_PERCHES.length);
       } else if (doorOpen) {
         // Completed all 5 stops AND oak door is OPEN -> fly gracefully back out to the sunlit courtyard!
         launchExitCathedralTour();
       } else {
-        // Door is CLOSED -> NEVER clip through closed doors; peacefully resume the indoor tour at Stop 0!
-        launchToInteriorStop(0);
+        // Door is CLOSED -> NEVER clip through closed doors; peacefully continue touring indoors
+        // while keeping `interiorStopsVisited >= 5` so the robin exits promptly once the door reopens!
+        launchToInteriorStop((b.interiorTourStep + 1) % CATHEDRAL_INTERIOR_PERCHES.length);
       }
     }
     return;
@@ -3162,18 +3247,27 @@ export function stepSongbirdState(
   }
 
   if (b.stateTimerSec >= b.stateDurationSec) {
-    // STRICTLY DOOR-OPEN GATED: if oak door is open and no sibling is inside, begin the 5-stop Cathedral Interior Tour!
-    const anotherBirdInside = Boolean(
-      allBirds?.some(
-        (other) => other.id !== b.id && (other.isInsideCathedral || other.doorFlightStage === 'entering')
-      )
-    );
+    // STRICTLY DOOR-OPEN GATED & FAIR ROUND-ROBIN: up to 2 robins tour indoors concurrently,
+    // strictly prioritizing birds with the fewest completed interior tours so EVERY bird visits inside!
+    let birdsInsideCount = 0;
+    let minToursCompleted = b.interiorToursCompleted;
+    if (allBirds) {
+      for (let i = 0; i < allBirds.length; i++) {
+        const other = allBirds[i];
+        if (other.isInsideCathedral || other.doorFlightStage === 'entering') {
+          birdsInsideCount += 1;
+        }
+        if (other.interiorToursCompleted < minToursCompleted) {
+          minToursCompleted = other.interiorToursCompleted;
+        }
+      }
+    }
     if (
       doorOpen &&
-      !anotherBirdInside &&
+      birdsInsideCount < 2 &&
       b.interiorTourCooldownSec <= 0 &&
       b.stopsCompleted >= 1 &&
-      (birdIndex === 0 || (b.stopsCompleted + birdIndex) % 3 === 0)
+      b.interiorToursCompleted <= minToursCompleted
     ) {
       launchIntoCathedralTour();
       return;
@@ -3707,7 +3801,8 @@ export interface BeeFlowerTarget {
 
 export const COURTYARD_BEE_FLOWER_TARGETS: readonly BeeFlowerTarget[] = (() => {
   const out: BeeFlowerTarget[] = [];
-  // 1. Rich floral bloom drifts across ALL 4 Botanical Parterre Beds (`y = 0.62..0.96m`)
+  // 1. Rich floral bloom canopy across ALL 4 Botanical Parterre Beds (`y = 0.40..0.72m` right AMONG
+  //    delphinium spires, roses, lavender & foxgloves so flowers tower over a tiny 3cm bee!)
   const bedRegions = ['nw-bed', 'ne-bed', 'sw-bed', 'se-bed'] as const;
   for (let b = 0; b < COURTYARD_PARTERRE_BEDS.length; b++) {
     const bed = COURTYARD_PARTERRE_BEDS[b];
@@ -3715,11 +3810,11 @@ export const COURTYARD_BEE_FLOWER_TARGETS: readonly BeeFlowerTarget[] = (() => {
     const w = bed.maxX - bed.minX;
     const d = bed.maxZ - bed.minZ;
     const offsets: readonly (readonly [number, number, number])[] = [
-      [0.24, 0.25, 0.76],
-      [0.74, 0.28, 0.88],
-      [0.50, 0.52, 0.94],
-      [0.26, 0.76, 0.72],
-      [0.76, 0.74, 0.84],
+      [0.24, 0.25, 0.48],
+      [0.74, 0.28, 0.62],
+      [0.50, 0.52, 0.72],
+      [0.26, 0.76, 0.44],
+      [0.76, 0.74, 0.56],
     ];
     for (let k = 0; k < offsets.length; k++) {
       out.push({
@@ -3730,7 +3825,7 @@ export const COURTYARD_BEE_FLOWER_TARGETS: readonly BeeFlowerTarget[] = (() => {
       });
     }
   }
-  // 2. All-4-sides flowering meadow clusters (dandelion, chamomile, calendula, nasturtium — skipping low clover)
+  // 2. All-4-sides flowering meadow clusters right at petal level (`0.16..0.28m`) among blades of grass!
   for (let i = 0; i < COURTYARD_RABBIT_MEADOW_CLUSTERS.length; i++) {
     const c = COURTYARD_RABBIT_MEADOW_CLUSTERS[i];
     if (c.kind === 'clover') continue;
@@ -3742,7 +3837,7 @@ export const COURTYARD_BEE_FLOWER_TARGETS: readonly BeeFlowerTarget[] = (() => {
           : c.zone === 'north-apse-meadow' || c.z < -38
             ? 'north-apse'
             : 'front-meadow';
-    const bloomY = c.kind === 'calendula' ? 0.44 : c.kind === 'nasturtium' ? 0.36 : 0.30;
+    const bloomY = c.kind === 'calendula' ? 0.27 : c.kind === 'nasturtium' ? 0.21 : 0.17;
     out.push({ x: c.x, y: bloomY, z: c.z, region });
   }
   return out;
@@ -3797,22 +3892,23 @@ export function createCourtyardBees(count: number): CourtyardBeeState[] {
       id: `bee-${i + 1}`,
       region,
       x: f.x,
-      y: f.y + 0.08,
+      y: f.y + 0.03,
       z: f.z,
       yawRad: (i * 1.9) % (Math.PI * 2),
       pitchRad: 0,
       state: i % 2 === 0 ? 'hover-nectar' : 'dart-flight',
-      stateTimerSec: (i * 0.37) % 1.4,
-      stateDurationSec: i % 2 === 0 ? 2.2 + (i % 4) * 0.45 : 1.6 + (i % 3) * 0.35,
+      stateTimerSec: (i * 0.71) % 2.4,
+      stateDurationSec: i % 2 === 0 ? 4.8 + (i % 4) * 0.9 : 3.2 + (i % 3) * 0.7,
       targetIdx: tIdx,
       startX: f.x + 0.45 * Math.cos(i),
-      startY: f.y + 0.22,
+      startY: f.y + 0.14,
       startZ: f.z + 0.45 * Math.sin(i),
       phaseRad: i * 1.37,
-      // Subtle visual lift (~1.38x of 25mm life-size) so fuzzy golden bands & translucent wings delight up close!
-      scale: 1.32 + (i % 4) * 0.06,
+      // Near-life-size (~1.18x of 25mm = ~30mm) so nearby flower petals & stems tower magnificently over the bee!
+      scale: 1.15 + (i % 4) * 0.035,
     });
   }
+  stepCourtyardBees(out, 0);
   return out;
 }
 
@@ -3827,21 +3923,22 @@ export function stepCourtyardBees(
   for (let i = 0; i < bees.length; i++) {
     const bee = bees[i];
     bee.stateTimerSec += dt;
-    bee.phaseRad += dt * 4.4;
+    // Calm, lazy buff-tailed bumblebee drift (~2.8x gentler than before!)
+    bee.phaseRad += dt * 1.45;
     const dest = targets[bee.targetIdx % targets.length];
 
     if (bee.state === 'hover-nectar') {
-      // Delicate pollinating figure-8 nectar hover right over blossoms!
+      // Unhurried, gentle figure-8 nectar hover right beside looming petals!
       const p = bee.phaseRad;
-      const hx = dest.x + Math.sin(p * 0.9) * 0.12;
-      const hz = dest.z + Math.sin(p * 1.8) * 0.09;
-      const hy = dest.y + 0.08 + Math.sin(p * 2.3) * 0.032;
+      const hx = dest.x + Math.sin(p * 0.85) * 0.058;
+      const hz = dest.z + Math.sin(p * 1.7) * 0.044;
+      const hy = dest.y + 0.03 + Math.sin(p * 1.9) * 0.018;
       const vx = hx - bee.x;
       const vz = hz - bee.z;
       if (Math.hypot(vx, vz) > 1e-4) {
-        bee.yawRad = dampAngle(bee.yawRad, Math.atan2(-vx, -vz), 7.5, dt);
+        bee.yawRad = dampAngle(bee.yawRad, Math.atan2(-vx, -vz), 3.4, dt);
       }
-      bee.pitchRad = -0.14 + Math.sin(p * 1.4) * 0.08; // Gentle nose-down nectar taste tilt
+      bee.pitchRad = -0.10 + Math.sin(p * 1.2) * 0.05; // Gentle nose-down nectar taste tilt
       bee.x = hx;
       bee.y = hy;
       bee.z = hz;
@@ -3867,28 +3964,29 @@ export function stepCourtyardBees(
         const hopDist = Math.hypot(nextT.x - bee.x, nextT.z - bee.z);
         bee.state = 'dart-flight';
         bee.stateTimerSec = 0;
-        bee.stateDurationSec = clampNum(hopDist / 1.95, 1.05, 3.2);
+        // Relaxed, scenic bumblebee drift (`~0.64 m/s`, `2.6..6.2s` between flowers!)
+        bee.stateDurationSec = clampNum(hopDist / 0.64, 2.6, 6.2);
       }
     } else {
-      // Smooth zippy pollinating arc from bloom A to bloom B with airy mid-hop bobbing!
+      // Smooth, dreamy pollinating arc weaving gently between towering blossoms & stems!
       const rawT = clampNum(bee.stateTimerSec / Math.max(0.4, bee.stateDurationSec), 0, 1);
       const easeT = rawT * rawT * (3 - 2 * rawT);
-      const arcLift = Math.sin(rawT * Math.PI) * 0.42;
-      const sway = Math.sin(rawT * Math.PI * 2 + bee.phaseRad * 0.35) * 0.14;
+      const arcLift = Math.sin(rawT * Math.PI) * 0.24;
+      const sway = Math.sin(rawT * Math.PI * 2 + bee.phaseRad * 0.25) * 0.09;
       const dx = dest.x - bee.startX;
       const dz = dest.z - bee.startZ;
       const invLen = 1 / Math.max(0.05, Math.hypot(dx, dz));
       const nx = bee.startX + dx * easeT - dz * invLen * sway;
       const nz = bee.startZ + dz * easeT + dx * invLen * sway;
-      const ny = bee.startY + (dest.y + 0.08 - bee.startY) * easeT + arcLift;
+      const ny = bee.startY + (dest.y + 0.03 - bee.startY) * easeT + arcLift;
 
       const vx = nx - bee.x;
       const vy = ny - bee.y;
       const vz = nz - bee.z;
       const hSpd = Math.hypot(vx, vz);
       if (hSpd > 1e-4) {
-        bee.yawRad = dampAngle(bee.yawRad, Math.atan2(-vx, -vz), 11.0, dt);
-        bee.pitchRad = clampNum(Math.atan2(vy, hSpd) * 0.65, -0.35, 0.35);
+        bee.yawRad = dampAngle(bee.yawRad, Math.atan2(-vx, -vz), 4.6, dt);
+        bee.pitchRad = clampNum(Math.atan2(vy, hSpd) * 0.55, -0.30, 0.30);
       }
       bee.x = nx;
       bee.y = ny;
@@ -3897,7 +3995,7 @@ export function stepCourtyardBees(
       if (rawT >= 1) {
         bee.state = 'hover-nectar';
         bee.stateTimerSec = 0;
-        bee.stateDurationSec = 1.9 + ((i + bee.targetIdx) % 4) * 0.48;
+        bee.stateDurationSec = 4.6 + ((i + bee.targetIdx) % 4) * 0.85;
       }
     }
   }

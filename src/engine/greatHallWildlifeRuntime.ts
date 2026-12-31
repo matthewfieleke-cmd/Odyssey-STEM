@@ -97,6 +97,10 @@ export interface WildlifeTargetKinematics {
   readonly isFlying: boolean;
   /** True when the focused Peacock or interior-touring Robin is currently inside the Great Hall nave. */
   readonly isInsideHall?: boolean;
+  /** True while a robin is perched on a cathedral wall ledge or interior balustrade overlooking a vista. */
+  readonly isWallBackedPerch?: boolean;
+  /** True for miniature bumblebees so the camera switches to true tiny-scale macro perspective! */
+  readonly macroScale?: boolean;
   /** Eye height above the target's anchor center when in Animal First-Person. */
   readonly eyeOffsetY: number;
   /** Forward offset along animal heading so Animal First-Person sits cleanly at the eyes/beak. */
@@ -660,9 +664,10 @@ export function createCourtyardWildlifeRuntime(
     if (!beeBodyMesh && !beeWingsMesh) return;
     for (let i = 0; i < beeStates.length; i++) {
       const bee = beeStates[i];
+      const isHiddenForFp = hiddenTargetId === `wildlife:bee:${bee.id}`;
       beeDummy.position.set(bee.x, bee.y, bee.z);
       beeDummy.rotation.set(bee.pitchRad, bee.yawRad, 0);
-      beeDummy.scale.setScalar(bee.scale);
+      beeDummy.scale.setScalar(isHiddenForFp ? 0.0001 : bee.scale);
       beeDummy.updateMatrix();
       beeBodyMesh?.setMatrixAt(i, beeDummy.matrix);
       beeWingsMesh?.setMatrixAt(i, beeDummy.matrix);
@@ -1488,6 +1493,24 @@ uniform float uBeeWingTime;`
           maxDistM: 5.5,
         });
       }
+      // Pollinating Buff-Tailed Bumblebees: generous pick radius (`0.34m`) for easy tapping,
+      // true miniature macro orbit (`9.5cm` away -> flower petals tower overhead!) & First-Person "Be the Bee"!
+      if (beeBodyMesh || beeWingsMesh) {
+        for (let i = 0; i < beeStates.length; i++) {
+          const bee = beeStates[i];
+          out.push({
+            id: `wildlife:bee:${bee.id}`,
+            label: 'Buff-Tailed Bumblebee',
+            x: bee.x,
+            y: bee.y,
+            z: bee.z,
+            pickRadiusM: 0.34,
+            idealDistM: 0.095,
+            minDistM: 0.045,
+            maxDistM: 0.90,
+          });
+        }
+      }
     }
     // Robins are focusable outdoors AND while touring inside the Great Hall!
     for (let i = 0; i < songbirdActors.length; i++) {
@@ -1525,6 +1548,8 @@ uniform float uBeeWingTime;`
         pitchRad: 0,
         isFlying: false,
         isInsideHall: inside,
+        isWallBackedPerch: false,
+        macroScale: false,
         eyeOffsetY: 0.24,
         eyeForwardM: 0.22,
       };
@@ -1544,6 +1569,8 @@ uniform float uBeeWingTime;`
             pitchRad: b.pitchRad,
             isFlying: b.state === 'fly' || b.state === 'takeoff',
             isInsideHall: b.isInsideCathedral,
+            isWallBackedPerch: b.isWallBackedPerch,
+            macroScale: false,
             eyeOffsetY: 0.05,
             eyeForwardM: 0.08,
           };
@@ -1552,6 +1579,29 @@ uniform float uBeeWingTime;`
       return null;
     }
     if (!lastOutdoorVisible) return null;
+    if (id.startsWith('wildlife:bee:')) {
+      if (!beeBodyMesh && !beeWingsMesh) return null;
+      const beeId = id.slice('wildlife:bee:'.length);
+      for (let i = 0; i < beeStates.length; i++) {
+        if (beeStates[i].id === beeId) {
+          const bee = beeStates[i];
+          return {
+            x: bee.x,
+            y: bee.y,
+            z: bee.z,
+            yawRad: bee.yawRad,
+            pitchRad: bee.pitchRad,
+            isFlying: true,
+            isInsideHall: false,
+            isWallBackedPerch: false,
+            macroScale: true,
+            eyeOffsetY: 0.008,
+            eyeForwardM: 0.016,
+          };
+        }
+      }
+      return null;
+    }
     if (id.startsWith('wildlife:squirrel:')) {
       const sqId = id.slice('wildlife:squirrel:'.length);
       for (let i = 0; i < squirrelActors.length; i++) {
@@ -1565,6 +1615,8 @@ uniform float uBeeWingTime;`
             pitchRad: sq.pitchRad,
             isFlying: false,
             isInsideHall: false,
+            isWallBackedPerch: false,
+            macroScale: false,
             eyeOffsetY: 0.08,
             eyeForwardM: 0.12,
           };
@@ -1585,6 +1637,8 @@ uniform float uBeeWingTime;`
             pitchRad: 0,
             isFlying: false,
             isInsideHall: false,
+            isWallBackedPerch: false,
+            macroScale: false,
             eyeOffsetY: 0.08,
             eyeForwardM: 0.14,
           };

@@ -49,6 +49,7 @@ import {
   SQUIRREL_ACORN_PICKUP_LOCAL_X,
   SQUIRREL_ACORN_PICKUP_LOCAL_Z,
   SQUIRREL_BARK_PAD_CLEARANCE_M,
+  SQUIRREL_HIND_FOOT_LOCAL_Z,
   SQUIRREL_PICKUP_HIDE_AT_SEC,
   TREE_PIT_KERB_HEIGHT_M,
   computeRabbitFeedStandPoint,
@@ -73,11 +74,16 @@ import {
 import {
   HALL_MAX_Z,
   HALL_PIER_Z_POSITIONS,
+  applyGreatHallLookDelta,
   clampToGreatHallWalkable,
+  computeExteriorCathedralCameraSpringArmT,
   createGreatHallNavigationState,
+  engageGreatHallCameraFocus,
+  isPointInsideExteriorCathedralSolid,
   stepGreatHallState,
 } from './greatHallMath';
 import {
+  CLERESTORY_LANCET_SPECS,
   createCarvedBackEntranceWallGeometry,
   createCarvedNorthApseWallGeometry,
   createGreatHallOakEntranceDoorGeometries,
@@ -1534,6 +1540,248 @@ test('Pollinating Bumblebee swarm spans all 4 sides and Bumblebee.glb & Cotswold
     assert.ok(cotswoldMeshNames.has(required), `CotswoldCountryside.glb must include ${required}`);
   }
 });
+
+test('Lowered double-slope aisle roof clears ALL clerestory stained-glass lancets while staying above the interior gallery vault', () => {
+  const clerestoryBaseY = Math.min(...CLERESTORY_LANCET_SPECS.map((s) => s.baseY)); // 13.42m
+  const ext = createGreatHallExteriorGeometries(false);
+  const pos = ext.slateRoofGeo.attributes.position;
+  let maxInnerAisleSlateY = -Infinity;
+  let maxAisleRidgeY = -Infinity;
+
+  for (let i = 0; i < pos.count; i++) {
+    const absX = Math.abs(pos.getX(i));
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    // Focus strictly on the side-aisle roof zone (`z < -1.3`, `y < 15.8`)
+    if (z < -1.3 && y > 12.0 && y < 15.8) {
+      if (absX >= 7.55 && absX <= 8.20 && y > maxInnerAisleSlateY) {
+        maxInnerAisleSlateY = y;
+      }
+      if (absX >= 9.30 && absX <= 10.35 && y > maxAisleRidgeY) {
+        maxAisleRidgeY = y;
+      }
+    }
+  }
+  ext.dispose();
+
+  assert.ok(
+    maxInnerAisleSlateY > 12.8 && maxInnerAisleSlateY <= clerestoryBaseY - 0.08,
+    `Inner aisle slate roof (${maxInnerAisleSlateY.toFixed(2)}m) must sit strictly below clerestory stained glass (${clerestoryBaseY}m)`
+  );
+  assert.ok(
+    maxAisleRidgeY >= 13.40 && maxAisleRidgeY <= 13.62,
+    `Aisle slate roof ridge (${maxAisleRidgeY.toFixed(2)}m) must clear the 13.34m interior vault without obstructing merlon sightlines`
+  );
+});
+
+test('Songbirds touch down smoothly onto grass with ZERO 7-inch hover-drop, and ALL 8 birds fairly visit the open cathedral interior', () => {
+  // 1. Grass landing continuity: fly a robin onto `soil-west-flank` (`y = 0.0`) and verify the last flight
+  //    frame before `land` descends smoothly below 0.06m (zero jarring 0.18m drop!).
+  const birds = createCourtyardSongbirds(8);
+  assert.equal(birds.length, 8, 'Expected 8 distinct courtyard songbirds');
+  const startPerches = new Set(birds.map((b) => b.perchIdx));
+  assert.equal(startPerches.size, 8, 'All 8 songbirds must start on distinct non-overlapping perches');
+
+  const grassPerchIdx = SONGBIRD_PERCHES.findIndex((p) => p.kind === 'garden-soil');
+  assert.ok(grassPerchIdx >= 0);
+  const bGrass = createCourtyardSongbirds(1)[0];
+  bGrass.perchIdx = grassPerchIdx;
+  bGrass.x = 0;
+  bGrass.y = 4.0;
+  bGrass.z = 16;
+  bGrass.state = 'fly';
+  bGrass.flightWaypoints = [
+    { x: 0, y: 4.0, z: 16 },
+    { x: -16.5, y: 0.72, z: -7.6 },
+    { x: SONGBIRD_PERCHES[grassPerchIdx].x, y: 0.0, z: SONGBIRD_PERCHES[grassPerchIdx].z },
+  ];
+  bGrass.flightDurationSec = 4.0;
+  bGrass.flightElapsedSec = 0;
+  const closedOd = { x: 0, y: 0, z: 24, speedMps: 0, seatedBenchId: null, doorOpen01: 0, doorLeaf: 'left' as const };
+
+  let lastFlyY = bGrass.y;
+  let maxDropAtLand = 0;
+  for (let tick = 0; tick < 120; tick++) {
+    const prevState: string = bGrass.state;
+    const prevY = bGrass.y;
+    stepSongbirdState(bGrass, 0.05, closedOd, 0, [bGrass]);
+    const nextState: string = bGrass.state;
+    if (nextState === 'fly') {
+      lastFlyY = bGrass.y;
+    }
+    if (prevState === 'fly' && nextState === 'land') {
+      maxDropAtLand = Math.abs(prevY - bGrass.y);
+      break;
+    }
+  }
+  assert.ok(
+    lastFlyY <= 0.06 && maxDropAtLand <= 0.06,
+    `Grass landing must descend continuously to y=0 (lastFlyY=${lastFlyY.toFixed(3)}m, drop=${maxDropAtLand.toFixed(3)}m)`
+  );
+
+  // 2. Fair round-robin interior cathedral tours: with oak door OPEN, ALL 8 robins enter the cathedral
+  //    at some point, and concurrent indoor birds never overlap on the same interior perch!
+  const openOd = { x: 0, y: 0, z: 20, speedMps: 0, seatedBenchId: null, doorOpen01: 1, doorLeaf: 'left' as const };
+  const everInside = new Set<string>();
+  let maxSimultaneousInside = 0;
+  for (let tick = 0; tick < 12000; tick++) {
+    let curInside = 0;
+    const occupiedIndoorStops = new Set<number>();
+    for (let i = 0; i < birds.length; i++) {
+      stepSongbirdState(birds[i], 0.08, openOd, i, birds);
+      if (birds[i].isInsideCathedral) {
+        everInside.add(birds[i].id);
+        curInside += 1;
+        if (birds[i].state === 'perched-idle' && birds[i].interiorTourStep >= 0) {
+          assert.equal(
+            occupiedIndoorStops.has(birds[i].interiorTourStep),
+            false,
+            `Two indoor robins must never overlap on interior stop ${birds[i].interiorTourStep}`
+          );
+          occupiedIndoorStops.add(birds[i].interiorTourStep);
+        }
+      }
+    }
+    if (curInside > maxSimultaneousInside) maxSimultaneousInside = curInside;
+    if (everInside.size === birds.length && maxSimultaneousInside >= 2) break;
+  }
+  assert.equal(
+    everInside.size,
+    birds.length,
+    `ALL ${birds.length} robins must visit the open cathedral interior (visited: ${everInside.size})`
+  );
+  assert.ok(maxSimultaneousInside >= 2 && maxSimultaneousInside <= 2, `Expected up to 2 robins touring indoors concurrently, got ${maxSimultaneousInside}`);
+});
+
+test('Tiered exterior cathedral silhouette spring-arm, wall-ledge outward bird lookout, and roof outdoor blend work cleanly', () => {
+  // 1. Open air above the lowered aisle roof (`y = 14.4m, |x| = 10.2m`) is NOT solid stone -> full 360° merlon orbit!
+  assert.equal(isPointInsideExteriorCathedralSolid(-10.2, 14.4, -17.8, 0), false);
+  assert.equal(isPointInsideExteriorCathedralSolid(-10.2, 12.2, -17.8, 0), true);
+  // Roof flights & aisle merlons stay 100% outdoor sunlit (`outdoorBlend01 = 1`) so slate roof shingles never vanish!
+  assert.equal(computeOutdoorAtmosphereBlend01(-12.35, -17.8, 0, 14.34), 1);
+  assert.equal(computeOutdoorAtmosphereBlend01(0, -15.0, 0, 20.5), 1);
+
+  // 2. Smooth spring-arm pulls gently right up to the South cathedral wall behind `cath-westwork-gallery`
+  const tWall = computeExteriorCathedralCameraSpringArmT(-4.95, 8.69, 4.34, -4.95, 8.69, 3.58, 0);
+  assert.ok(tWall < 0.25, `Ray into South wall behind cath-westwork-gallery must pull back cleanly (t=${tWall})`);
+  const tOpen = computeExteriorCathedralCameraSpringArmT(-4.95, 8.69, 4.34, -4.95, 8.69, 5.10, 0);
+  assert.equal(tOpen, 1, 'Ray into open South courtyard air must remain 100% unobstructed');
+
+  // 3. Focusing a robin perched on `cath-westwork-gallery` immediately swings camera OUTWARD to see what the bird sees!
+  const nav = createGreatHallNavigationState();
+  nav.floorLevel = 'courtyard';
+  nav.wizardX = -4.0;
+  nav.wizardZ = 14.0;
+  const ledgePerch = SONGBIRD_PERCHES.find((p) => p.id === 'cath-westwork-gallery')!;
+  engageGreatHallCameraFocus(nav, {
+    id: 'wildlife:songbird:robin-1',
+    label: 'European Robin',
+    category: 'wildlife',
+    x: ledgePerch.x,
+    y: ledgePerch.y + 0.11,
+    z: ledgePerch.z,
+    yawRad: ledgePerch.yawRad, // Math.PI -> facing South (+Z) over courtyard!
+    pitchRad: 0,
+    isFlying: false,
+    isInsideHall: false,
+    isWallBackedPerch: true,
+    idealDistM: 0.76,
+    minDistM: 0.42,
+    maxDistM: 4.2,
+  });
+  let res = stepGreatHallState(nav, 0.016, { isPortraitMobile: false });
+  for (let i = 0; i < 90; i++) {
+    res = stepGreatHallState(nav, 0.03, { isPortraitMobile: false });
+  }
+  // Camera must sit cleanly on the open South side (`camZ >= 4.45`) looking South (`lookZ > camZ + 5`) over the courtyard!
+  assert.ok(
+    res.camera.camZ >= 4.42 && res.camera.lookZ > res.camera.camZ + 5.0,
+    `Wall-ledge bird lookout must look OUT South over courtyard (camZ=${res.camera.camZ.toFixed(2)}, lookZ=${res.camera.lookZ.toFixed(2)})`
+  );
+  assert.equal(res.hiddenWildlifeId, 'wildlife:songbird:robin-1', 'Bird back feathers hide cleanly during wall-ledge lookout');
+
+  // Dragging 180° around to face the bird's front re-reveals the bird cleanly in open air!
+  applyGreatHallLookDelta(nav, Math.PI, 0);
+  for (let i = 0; i < 60; i++) {
+    res = stepGreatHallState(nav, 0.03, { isPortraitMobile: false });
+  }
+  assert.equal(res.hiddenWildlifeId, null, 'Orbiting back to face the robin must re-reveal the bird cleanly');
+  assert.ok(res.camera.camZ > ledgePerch.z + 0.45, 'Front orbit camera must stand in open air in front of the ledge');
+});
+
+test('Squirrel perched hind-foot midpoint seats directly onto OakTree.glb bark crown & miniature macro Bee Perspective adjusts scale & FOV', () => {
+  // 1. Squirrel upright perched root advances forward by SQUIRREL_HIND_FOOT_LOCAL_Z * scale so real hind feet land on bark!
+  const sq = createCourtyardSquirrels(1)[0];
+  sq.state = 'perched-branch';
+  sq.branchProgress01 = 1.0;
+  sq.stateTimerSec = 0.2;
+  sq.stateDurationSec = 5.0;
+  const calmOd = { x: 0, y: 0, z: 24, speedMps: 0, seatedBenchId: null };
+  stepSquirrelState(sq, 0.05, calmOd, [sq]);
+  const barkCrown = sampleOakGeodesicWorld(sq.treeX, sq.treeZ, sq.homeTreeSeed, sq.branchSlotIdx, 1.0, true, 1.0);
+  const fwdX = -Math.sin(sq.yawRad);
+  const fwdZ = -Math.cos(sq.yawRad);
+  const footBackM = SQUIRREL_HIND_FOOT_LOCAL_Z * sq.scale;
+  const hindFootX = sq.x - fwdX * Math.cos(sq.pitchRad) * footBackM;
+  const hindFootY = sq.y - Math.sin(sq.pitchRad) * footBackM;
+  const hindFootZ = sq.z - fwdZ * Math.cos(sq.pitchRad) * footBackM;
+  const footErr = Math.hypot(hindFootX - barkCrown.x, hindFootY - barkCrown.y, hindFootZ - barkCrown.z);
+  assert.ok(
+    footErr <= 0.02,
+    `Perched squirrel Sq_Heel/Sq_Toe midpoint must seat directly onto oak bark crown (err=${(footErr * 1000).toFixed(1)}mm)`
+  );
+
+  // 2. Slower bees + true miniature macro Bee Perspective (wide >= 60deg FOV, ~9.5cm orbit inside blooms!)
+  const bees = createCourtyardBees(8);
+  const prevPos = bees.map((b) => ({ x: b.x, y: b.y, z: b.z }));
+  stepCourtyardBees(bees, 0.05);
+  for (let i = 0; i < bees.length; i++) {
+    const spd = Math.hypot(bees[i].x - prevPos[i].x, bees[i].y - prevPos[i].y, bees[i].z - prevPos[i].z) / 0.05;
+    assert.ok(spd <= 1.25, `Bumblebee ${bees[i].id} speed must be calm and unhurried (got ${spd.toFixed(2)} m/s)`);
+  }
+
+  const nav = createGreatHallNavigationState();
+  nav.floorLevel = 'courtyard';
+  nav.wizardX = 0;
+  nav.wizardZ = 18;
+  const bee = bees[0];
+  engageGreatHallCameraFocus(nav, {
+    id: `wildlife:bee:${bee.id}`,
+    label: 'Buff-Tailed Bumblebee',
+    category: 'wildlife',
+    x: bee.x,
+    y: bee.y,
+    z: bee.z,
+    yawRad: bee.yawRad,
+    pitchRad: bee.pitchRad,
+    isFlying: true,
+    isInsideHall: false,
+    macroScale: true,
+    eyeOffsetY: 0.008,
+    eyeForwardM: 0.016,
+    idealDistM: 0.095,
+    minDistM: 0.045,
+    maxDistM: 0.90,
+  });
+  let beeRes = stepGreatHallState(nav, 0.016, { isPortraitMobile: false });
+  for (let i = 0; i < 90; i++) {
+    beeRes = stepGreatHallState(nav, 0.03, { isPortraitMobile: false });
+  }
+  const camToBeeDist = Math.hypot(
+    beeRes.camera.camX - bee.x,
+    beeRes.camera.camY - bee.y,
+    beeRes.camera.camZ - bee.z
+  );
+  assert.ok(
+    camToBeeDist >= 0.05 && camToBeeDist <= 0.14,
+    `Macro Bee Perspective orbit must sit ~9.5cm from tiny bee so blossoms tower overhead (dist=${camToBeeDist.toFixed(3)}m)`
+  );
+  assert.ok(
+    beeRes.camera.fovDeg >= 58,
+    `Macro Bee Perspective must widen FOV (~60deg) for dramatic miniature scale contrast (fov=${beeRes.camera.fovDeg.toFixed(1)})`
+  );
+});
+
 
 
 

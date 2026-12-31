@@ -468,6 +468,7 @@ test('4-tier Graphics Quality engine selects optimal VRAM-safe tiers per device,
   assert.equal(macDesktop.shadowMapSize, 2048);
   assert.equal(macDesktop.squirrelCount, 6);
   assert.equal(macDesktop.rabbitCount, 6);
+  assert.equal(macDesktop.songbirdCount, 8);
   assert.equal(macDesktop.beeCount, 24);
   assert.equal(macDesktop.isConstrainedVram, false);
 
@@ -477,6 +478,7 @@ test('4-tier Graphics Quality engine selects optimal VRAM-safe tiers per device,
     maxTouchPoints: 5,
   });
   assert.equal(iphoneAuto.tier, 'balanced');
+  assert.equal(iphoneAuto.songbirdCount, 6);
   assert.equal(iphoneAuto.enableAntialias, false);
   assert.equal(iphoneAuto.useHeroCourtyardGlbs, true);
   assert.equal(iphoneAuto.heroGlbColorCap, 1024);
@@ -491,6 +493,7 @@ test('4-tier Graphics Quality engine selects optimal VRAM-safe tiers per device,
     maxTouchPoints: 5,
   });
   assert.equal(ipadAuto.tier, 'high');
+  assert.equal(ipadAuto.songbirdCount, 7);
   assert.equal(ipadAuto.enableAntialias, true);
   assert.equal(ipadAuto.shadowMapSize, 1024);
 
