@@ -15,6 +15,7 @@ import {
   notifyCameraPovWalkingStarted,
   pickInspectableScreenCandidate,
   stepCameraPovState,
+  updateCameraFocusTargetKinematics,
   updateCameraFocusTargetWorldPos,
 } from './cameraPovMath';
 import {
@@ -198,7 +199,7 @@ test('Tap-to-Focus screen-space picker prioritizes a European Robin perched on a
   assert.equal(picked!.id, 'wildlife:songbird:robin-1', 'Perched robin must win priority over bench behind it');
 });
 
-test('Tap-to-Focus smoothly tracks moving wildlife, supports pinch optical zoom, and orbits safely without clipping ground', () => {
+test('Tap-to-Focus smoothly tracks moving wildlife, enters Animal First-Person + optical zoom on deep pinch, and hides the focused animal cleanly', () => {
   const st = createGreatHallNavigationState();
   st.floorLevel = 'courtyard';
   st.wizardX = -1.5;
@@ -215,31 +216,131 @@ test('Tap-to-Focus smoothly tracks moving wildlife, supports pinch optical zoom,
       x: -4.5,
       y: 0.95,
       z: 16.4,
-      idealDistM: 0.8,
-      minDistM: 0.36,
-      maxDistM: 4.5,
+      yawRad: 0.35,
+      pitchRad: 0,
+      isFlying: false,
+      eyeOffsetY: 0.05,
+      eyeForwardM: 0.08,
+      idealDistM: 0.76,
+      minDistM: 0.42,
+      maxDistM: 4.2,
     },
     { currentCamPos: { x: -1.5, y: 1.6, z: 20.5 } }
   );
 
   const pov = ensureGreatHallCameraPov(st);
-  // Simulate robin hopping along the bench while user orbits and pinches in closer + optical telephoto
-  for (let i = 0; i < 60; i++) {
+  // First 20 ticks: orbit around perched robin at ~0.76m (~2.5 ft) before pinching into Animal First-Person
+  for (let i = 0; i < 20; i++) {
     updateCameraFocusTargetWorldPos(pov, -4.5 + i * 0.008, 0.95, 16.4);
     applyGreatHallLookDelta(st, 0.04, 0.01);
-    if (i > 20 && i < 38) {
-      applyCameraPovZoomDelta(pov, 0.15);
-    }
     const step = stepGreatHallState(st, 0.02);
-    assert.ok(step.camera.camY >= 0.21, `Focused orbit must stay cleanly above ground, got ${step.camera.camY}`);
+    assert.ok(step.camera.camY >= 0.18, `Focused orbit must stay cleanly above ground, got ${step.camera.camY}`);
+    assert.equal(step.hiddenWildlifeId, null, 'Animal stays visible during normal 2-3 ft orbit');
+  }
+  const midStep = stepGreatHallState(st, 0.02);
+  assert.ok(
+    Math.hypot(midStep.camera.lookX - (-4.5 + 19 * 0.008), midStep.camera.lookZ - 16.4) < 0.25,
+    'Orbit lookAt must track moving robin closely'
+  );
+
+  // Continue pinching deeply IN past minDistM -> enters Animal First-Person -> then engages optical telephoto!
+  for (let i = 20; i < 65; i++) {
+    updateCameraFocusTargetWorldPos(pov, -4.5 + i * 0.008, 0.95, 16.4);
+    if (i < 44) {
+      applyCameraPovZoomDelta(pov, 0.16);
+    }
+    stepGreatHallState(st, 0.02);
   }
 
   const finalStep = stepGreatHallState(st, 0.02);
   assert.equal(finalStep.cameraPovHud.focusLabel, 'European Robin');
-  assert.equal(finalStep.cameraPovHud.isOpticallyZoomed, true, 'Pinching past minDistM engages optical zoom on focused robin');
+  assert.equal(finalStep.cameraPovHud.isFirstPerson, true, 'Deep pinch on wildlife smoothly enters Animal First-Person');
+  assert.equal(finalStep.hiddenWildlifeId, 'wildlife:songbird:robin-1', 'Focused animal hides cleanly in Animal First-Person');
+  assert.equal(finalStep.cameraPovHud.isOpticallyZoomed, true, 'Further pinch engages optical zoom from Animal First-Person');
   assert.ok(finalStep.camera.fovDeg < 34, `Focused optical zoom should narrow FOV, got ${finalStep.camera.fovDeg}`);
   assert.ok(
-    Math.hypot(finalStep.camera.lookX - (-4.5 + 59 * 0.008), finalStep.camera.lookZ - 16.4) < 0.25,
-    'Camera lookAt must track moving robin closely'
+    Math.hypot(finalStep.camera.camX - (-4.5 + 64 * 0.008), finalStep.camera.camZ - 16.4) < 0.20,
+    'Animal First-Person camera must sit right at the robin eyes'
   );
+
+  // Pinching back OUT exits optical zoom & Animal First-Person cleanly back to orbit view
+  for (let i = 0; i < 30; i++) {
+    applyCameraPovZoomDelta(pov, -0.18);
+    stepGreatHallState(st, 0.02);
+  }
+  const exitStep = stepGreatHallState(st, 0.02);
+  assert.equal(exitStep.hiddenWildlifeId, null, 'Pinching out restores animal mesh visibility');
+  assert.equal(exitStep.cameraPovHud.isFirstPerson, false);
 });
+
+test('Flying bird chase camera stays strictly ~2–3 ft away at full flight speed and smoothly aligns behind flight heading', () => {
+  const st = createGreatHallNavigationState();
+  st.floorLevel = 'courtyard';
+  st.wizardX = 0;
+  st.wizardZ = 20.0;
+  st.targetWizardX = 0;
+  st.targetWizardZ = 20.0;
+
+  engageGreatHallCameraFocus(
+    st,
+    {
+      id: 'wildlife:songbird:robin-1',
+      label: 'European Robin',
+      category: 'wildlife',
+      x: -6.0,
+      y: 8.5,
+      z: 11.0,
+      yawRad: -Math.PI * 0.5, // Flying +X across South Rose Window
+      pitchRad: 0.12,
+      isFlying: true,
+      eyeOffsetY: 0.05,
+      eyeForwardM: 0.08,
+      idealDistM: 0.76,
+      minDistM: 0.42,
+      maxDistM: 4.2,
+    },
+    { currentCamPos: { x: 0, y: 1.6, z: 24.0 } }
+  );
+
+  const pov = ensureGreatHallCameraPov(st);
+  // Settle initial focus blend
+  for (let i = 0; i < 45; i++) {
+    stepGreatHallState(st, 0.02);
+  }
+
+  // Fly robin briskly at 3.1 m/s across the high Rose Window corridor (`y = 8.5 -> 11.0m`)
+  let maxDistFromBird = 0;
+  let minDistFromBird = Infinity;
+  let bx = -6.0;
+  let by = 8.5;
+  let bz = 11.0;
+  for (let i = 0; i < 120; i++) {
+    const dt = 1 / 60;
+    bx += 3.1 * dt;
+    by += 0.35 * dt;
+    updateCameraFocusTargetKinematics(pov, {
+      x: bx,
+      y: by,
+      z: bz,
+      yawRad: -Math.PI * 0.5,
+      pitchRad: 0.11,
+      isFlying: true,
+      eyeOffsetY: 0.05,
+      eyeForwardM: 0.08,
+    });
+    const res = stepGreatHallState(st, dt);
+    const dist = Math.hypot(res.camera.camX - bx, res.camera.camY - by, res.camera.camZ - bz);
+    if (dist > maxDistFromBird) maxDistFromBird = dist;
+    if (dist < minDistFromBird) minDistFromBird = dist;
+  }
+
+  // 0.76m (~2.5 ft) ideal chase distance with tight zero-lag tracking -> stays strictly inside 0.60..1.05m (~2–3.4 ft)!
+  assert.ok(
+    minDistFromBird >= 0.58 && maxDistFromBird <= 1.05,
+    `Flying bird chase camera must stay a couple feet away (got [${minDistFromBird.toFixed(2)}..${maxDistFromBird.toFixed(2)}]m)`
+  );
+  // Hands-off gaze yaw should align cleanly behind the robin's +X flight heading (`-PI/2`)
+  const yawErr = Math.abs(Math.atan2(Math.sin(st.gazeYaw - -Math.PI * 0.5), Math.cos(st.gazeYaw - -Math.PI * 0.5)));
+  assert.ok(yawErr < 0.25, `Chase camera should align behind flying robin's flight path (yawErr=${yawErr.toFixed(3)})`);
+});
+

@@ -31,6 +31,16 @@ export interface CameraFocusTarget {
   y: number;
   /** Live world center Z (updated every frame for moving wildlife). */
   z: number;
+  /** Optional live heading yaw (radians; 0 = -Z) for scenic flight chase & Animal First-Person. */
+  yawRad?: number;
+  /** Optional live pitch (radians; positive = nose up) for flying birds & climbing squirrels. */
+  pitchRad?: number;
+  /** True while actively airborne so chase tracking stays strictly 2–3 ft away with zero lag. */
+  isFlying?: boolean;
+  /** Vertical eye height offset above target center in Animal First-Person. */
+  eyeOffsetY?: number;
+  /** Forward offset along animal heading in Animal First-Person. */
+  eyeForwardM?: number;
   /** Tailored default orbit distance around this target (meters). */
   readonly idealDistM: number;
   /** Closest comfortable orbit distance around this target (meters). */
@@ -64,6 +74,9 @@ export interface CameraPovState {
   targetFocusOrbitDist: number;
   /** Smoothly damped orbit distance around `focusTarget` (meters). */
   focusOrbitDist: number;
+  /** Smooth `[0..1]` transition into Animal First-Person when pinching past `minDistM` on wildlife. */
+  targetFocusFirstPerson01: number;
+  focusFirstPerson01: number;
   /** Additional optical telephoto zoom `[0..1]` (`1x .. 2.5x`) when pinching even closer inside Tap-to-Focus. */
   targetFocusOptical01: number;
   focusOptical01: number;
@@ -137,6 +150,8 @@ export function createCameraPovState(): CameraPovState {
     focusBlend01: 0,
     targetFocusOrbitDist: 2.0,
     focusOrbitDist: 2.0,
+    targetFocusFirstPerson01: 0,
+    focusFirstPerson01: 0,
     targetFocusOptical01: 0,
     focusOptical01: 0,
   };
@@ -251,18 +266,33 @@ export function applyCameraPovZoomDelta(pov: CameraPovState, zoomDelta: number):
 
   if (pov.focusTarget) {
     const t = pov.focusTarget;
+    const supportsAnimalFp = t.category === 'wildlife';
     if (zoomDelta > 0) {
-      // First pull orbit distance toward `minDistM`, then engage optical telephoto up to 2.5x
+      // 1. Pull orbit distance toward `minDistM`
       if (pov.targetFocusOrbitDist > t.minDistM + 0.01) {
         const factor = Math.exp(-zoomDelta * 1.15);
         pov.targetFocusOrbitDist = Math.max(t.minDistM, pov.targetFocusOrbitDist * factor);
+      } else if (supportsAnimalFp && pov.targetFocusFirstPerson01 < 0.995) {
+        // 2. For wildlife, pinching past `minDistM` smoothly enters Animal First-Person ("Be the Bird/Squirrel")!
+        pov.targetFocusFirstPerson01 = clampPov(
+          pov.targetFocusFirstPerson01 + zoomDelta * 2.15,
+          0,
+          1
+        );
       } else {
+        // 3. Continuing to zoom IN engages up to `2.5x` optical telephoto!
         pov.targetFocusOptical01 = clampPov(pov.targetFocusOptical01 + zoomDelta * 0.95, 0, 1);
       }
     } else {
-      // Zooming out: release optical telephoto first, then pull orbit distance out toward `maxDistM`
+      // Zooming out: release optical telephoto -> exit Animal First-Person -> pull orbit out toward `maxDistM`
       if (pov.targetFocusOptical01 > 0.005) {
         pov.targetFocusOptical01 = clampPov(pov.targetFocusOptical01 + zoomDelta * 0.95, 0, 1);
+      } else if (supportsAnimalFp && pov.targetFocusFirstPerson01 > 0.005) {
+        pov.targetFocusFirstPerson01 = clampPov(
+          pov.targetFocusFirstPerson01 + zoomDelta * 2.15,
+          0,
+          1
+        );
       } else {
         const factor = Math.exp(-zoomDelta * 1.15);
         pov.targetFocusOrbitDist = Math.min(t.maxDistM, pov.targetFocusOrbitDist * factor);
@@ -307,6 +337,8 @@ export function applyCameraPovPanDelta(
     pov.panZ = pov.panTargetZ;
     pov.focusTarget = null;
     pov.focusBlend01 = 0;
+    pov.targetFocusFirstPerson01 = 0;
+    pov.focusFirstPerson01 = 0;
     pov.targetFocusOptical01 = 0;
     pov.focusOptical01 = 0;
   }
@@ -365,6 +397,8 @@ export function engageCameraFocusTarget(
     if (pov.focusBlend01 < 0.05) {
       pov.focusOrbitDist = target.idealDistM;
     }
+    pov.targetFocusFirstPerson01 = 0;
+    pov.focusFirstPerson01 = 0;
     pov.targetFocusOptical01 = 0;
     pov.focusOptical01 = 0;
   }
@@ -386,6 +420,34 @@ export function updateCameraFocusTargetWorldPos(
 }
 
 /**
+ * Updates a focused wildlife actor's full live 3D kinematics (position, heading, pitch, flight state,
+ * and Animal First-Person eye offsets) so flying birds track with zero lag and seamless perspective!
+ */
+export function updateCameraFocusTargetKinematics(
+  pov: CameraPovState,
+  k: {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly yawRad?: number;
+    readonly pitchRad?: number;
+    readonly isFlying?: boolean;
+    readonly eyeOffsetY?: number;
+    readonly eyeForwardM?: number;
+  }
+): void {
+  if (!pov.focusTarget) return;
+  pov.focusTarget.x = k.x;
+  pov.focusTarget.y = k.y;
+  pov.focusTarget.z = k.z;
+  if (typeof k.yawRad === 'number') pov.focusTarget.yawRad = k.yawRad;
+  if (typeof k.pitchRad === 'number') pov.focusTarget.pitchRad = k.pitchRad;
+  if (typeof k.isFlying === 'boolean') pov.focusTarget.isFlying = k.isFlying;
+  if (typeof k.eyeOffsetY === 'number') pov.focusTarget.eyeOffsetY = k.eyeOffsetY;
+  if (typeof k.eyeForwardM === 'number') pov.focusTarget.eyeForwardM = k.eyeForwardM;
+}
+
+/**
  * Releases Tap-to-Focus and/or Free Pan so the camera glides smoothly back onto Odysseus,
  * preserving the user's chosen walking POV distance (and optionally resetting optical telephoto).
  */
@@ -397,6 +459,7 @@ export function recenterCameraOnOdysseus(
   pov.panTargetX = 0;
   pov.panTargetY = 0;
   pov.panTargetZ = 0;
+  pov.targetFocusFirstPerson01 = 0;
   pov.targetFocusOptical01 = 0;
   if (options?.resetZoomToDefault) {
     pov.targetZoomLevel = CAMERA_POV_DEFAULT_ZOOM;
@@ -441,18 +504,40 @@ export function stepCameraPovState(pov: CameraPovState, dtSec: number): void {
   }
 
   if (pov.focusTarget) {
-    pov.smoothedFocusX = dampPov(pov.smoothedFocusX, pov.focusTarget.x, 8.5, dt);
-    pov.smoothedFocusY = dampPov(pov.smoothedFocusY, pov.focusTarget.y, 8.5, dt);
-    pov.smoothedFocusZ = dampPov(pov.smoothedFocusZ, pov.focusTarget.z, 8.5, dt);
+    // Tight zero-lag tracking for flying birds & Animal First-Person so the lens stays strictly ~2–3 ft away!
+    const inAnimalFp = pov.focusFirstPerson01 >= 0.82 && pov.targetFocusFirstPerson01 >= 0.82;
+    if (inAnimalFp && pov.focusBlend01 >= 0.96) {
+      pov.smoothedFocusX = pov.focusTarget.x;
+      pov.smoothedFocusY = pov.focusTarget.y;
+      pov.smoothedFocusZ = pov.focusTarget.z;
+    } else {
+      const trackLambda =
+        pov.focusFirstPerson01 > 0.25 || pov.targetFocusFirstPerson01 > 0.25
+          ? 54.0
+          : pov.focusTarget.isFlying
+            ? 38.0
+            : pov.focusTarget.category === 'wildlife'
+              ? 22.0
+              : 9.5;
+      pov.smoothedFocusX = dampPov(pov.smoothedFocusX, pov.focusTarget.x, trackLambda, dt);
+      pov.smoothedFocusY = dampPov(pov.smoothedFocusY, pov.focusTarget.y, trackLambda, dt);
+      pov.smoothedFocusZ = dampPov(pov.smoothedFocusZ, pov.focusTarget.z, trackLambda, dt);
+    }
     pov.focusBlend01 = dampPov(pov.focusBlend01, 1, 7.8, dt);
     if (pov.focusBlend01 > 0.996) pov.focusBlend01 = 1;
     pov.focusOrbitDist = dampPov(pov.focusOrbitDist, pov.targetFocusOrbitDist, 10.5, dt);
+    pov.focusFirstPerson01 = dampPov(pov.focusFirstPerson01, pov.targetFocusFirstPerson01, 9.8, dt);
+    if (Math.abs(pov.focusFirstPerson01 - pov.targetFocusFirstPerson01) < 0.003) {
+      pov.focusFirstPerson01 = pov.targetFocusFirstPerson01;
+    }
     pov.focusOptical01 = dampPov(pov.focusOptical01, pov.targetFocusOptical01, 10.5, dt);
   } else if (pov.focusBlend01 > 0) {
     pov.focusBlend01 = dampPov(pov.focusBlend01, 0, 7.2, dt);
+    pov.focusFirstPerson01 = dampPov(pov.focusFirstPerson01, 0, 11.0, dt);
     pov.focusOptical01 = dampPov(pov.focusOptical01, 0, 10.5, dt);
     if (pov.focusBlend01 < 0.004) {
       pov.focusBlend01 = 0;
+      pov.focusFirstPerson01 = 0;
       pov.focusOptical01 = 0;
     }
   }
@@ -473,6 +558,7 @@ export function isCameraPovSettling(pov: CameraPovState): boolean {
   if (Math.abs(pov.focusBlend01 - targetBlend) > 0.005) return true;
   if (pov.focusTarget) {
     if (Math.abs(pov.focusOrbitDist - pov.targetFocusOrbitDist) > 0.008) return true;
+    if (Math.abs(pov.focusFirstPerson01 - pov.targetFocusFirstPerson01) > 0.004) return true;
     if (Math.abs(pov.focusOptical01 - pov.targetFocusOptical01) > 0.004) return true;
     if (
       Math.hypot(
@@ -508,7 +594,9 @@ export function getCameraPovHudSnapshot(
     isPanned,
     isOpticallyZoomed: opticalZoomFactor >= 1.15,
     opticalZoomFactor,
-    isFirstPerson: !pov.focusTarget && activeProfile.firstPerson01 >= 0.85,
+    isFirstPerson:
+      (!pov.focusTarget && activeProfile.firstPerson01 >= 0.85) ||
+      (Boolean(pov.focusTarget) && pov.focusFirstPerson01 >= 0.72),
   };
 }
 

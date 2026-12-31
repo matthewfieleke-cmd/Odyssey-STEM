@@ -2279,13 +2279,19 @@ function createCrossedCardGeometry(width = 1, height = 1, anchorBottom = true): 
 }
 
 /**
- * True 3D individual curved English lawn grass-blade clump (ZERO crossed alpha-card X-stars!):
- * Scatters 22 slender, arched, tapered 3-triangle grass blades organically across a 0.50m turf patch
- * with a natural shaded-root -> meadow-emerald -> golden-sunlit-tip vertex color gradient!
+ * High-realism 3D English meadow lawn clump (ZERO crossed alpha-card X-stars!):
+ * Scatters slender 5–9 mm, 3-segment gracefully arching grass blades with layered fine-turf,
+ * tall meadow fescue, subtle golden-straw dry thatch, velvety upward-blended normals, and
+ * occasional miniature wild white lawn daisies — all merged into ONE single instanced geometry!
  */
-function createSculpted3DGrassClumpGeometry(bladeCount = 22, patchRadiusM = 0.27): THREE.BufferGeometry {
+function createSculpted3DGrassClumpGeometry(
+  bladeCount = 42,
+  patchRadiusM = 0.29,
+  includeDaisies = true
+): THREE.BufferGeometry {
   const rand = seededRand(8419);
   const positions: number[] = [];
+  const normals: number[] = [];
   const uvs: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
@@ -2294,73 +2300,164 @@ function createSculpted3DGrassClumpGeometry(bladeCount = 22, patchRadiusM = 0.27
   let vBase = 0;
 
   for (let i = 0; i < bladeCount; i++) {
-    const r = Math.sqrt((i + 0.4) / bladeCount) * patchRadiusM;
-    const theta = i * goldenAngle + (rand() - 0.5) * 0.45;
+    // Organic cluster distribution (denser core tapering softly into overlapping neighbor clumps)
+    const r = Math.sqrt((i + 0.35) / bladeCount) * patchRadiusM;
+    const theta = i * goldenAngle + (rand() - 0.5) * 0.58;
     const bx = Math.cos(theta) * r;
     const bz = Math.sin(theta) * r;
 
     const leanYaw = rand() * Math.PI * 2;
     const lx = Math.cos(leanYaw);
     const lz = Math.sin(leanYaw);
-    // Perpendicular blade width vector
     const px = -lz;
     const pz = lx;
+    // Slight natural lateral S-twist so adjacent blades never look mechanically flat
+    const twistDir = (rand() - 0.5) * 0.016;
 
-    const h = 0.075 + rand() * 0.092; // Varied natural lawn blade height (7.5–16.7 cm)
-    const halfW = 0.014 + rand() * 0.008;
-    const arch = 0.032 + rand() * 0.048; // Natural outward parabolic droop so top-down views look lush!
+    const kindRoll = rand();
+    const isDryThatch = kindRoll > 0.90;
+    const isTallFescue = !isDryThatch && kindRoll > 0.62;
 
-    const midY = h * 0.52;
-    const midOff = arch * 0.34;
-    const tipOff = arch;
-    const midHalfW = halfW * 0.64;
+    // Slender botanical widths (5.0–9.2 mm base tapering to needle tip!)
+    const h = isDryThatch
+      ? 0.045 + rand() * 0.055
+      : isTallFescue
+        ? 0.095 + rand() * 0.068
+        : 0.048 + rand() * 0.052;
+    const halfW = isTallFescue
+      ? 0.0029 + rand() * 0.0017
+      : 0.0024 + rand() * 0.0016;
+    const arch = h * (0.28 + rand() * 0.42);
 
-    // 5 vertices: 0=baseL, 1=baseR, 2=midL, 3=midR, 4=tip
+    // 3-segment smooth parabolic droop (t = 0.0, 0.36, 0.72, 1.0 -> 7 verts, 5 tris)
+    const y1 = h * 0.38;
+    const y2 = h * 0.74;
+    const y3 = h * (0.94 - Math.min(0.14, (arch / Math.max(0.04, h)) * 0.16));
+    const o1 = arch * 0.16;
+    const o2 = arch * 0.54;
+    const o3 = arch;
+    const w1 = halfW * 0.78;
+    const w2 = halfW * 0.44;
+
+    // 7 vertices: (0,1)=base, (2,3)=seg1, (4,5)=seg2, 6=sharp tip
     positions.push(
       bx - px * halfW, 0.0, bz - pz * halfW,
       bx + px * halfW, 0.0, bz + pz * halfW,
-      bx + lx * midOff - px * midHalfW, midY, bz + lz * midOff - pz * midHalfW,
-      bx + lx * midOff + px * midHalfW, midY, bz + lz * midOff + pz * midHalfW,
-      bx + lx * tipOff, h, bz + lz * tipOff
+      bx + lx * o1 - px * w1 + px * twistDir * 0.35, y1, bz + lz * o1 - pz * w1 + pz * twistDir * 0.35,
+      bx + lx * o1 + px * w1 + px * twistDir * 0.35, y1, bz + lz * o1 + pz * w1 + pz * twistDir * 0.35,
+      bx + lx * o2 - px * w2 + px * twistDir * 0.8, y2, bz + lz * o2 - pz * w2 + pz * twistDir * 0.8,
+      bx + lx * o2 + px * w2 + px * twistDir * 0.8, y2, bz + lz * o2 + pz * w2 + pz * twistDir * 0.8,
+      bx + lx * o3 + px * twistDir, y3, bz + lz * o3 + pz * twistDir
     );
-    uvs.push(0, 0, 1, 0, 0, 0.52, 1, 0.52, 0.5, 1.0);
 
-    // Subtle per-blade tone variation (linear-friendly lush Cotswold meadow greens)
-    const toneShift = (rand() - 0.5) * 0.06;
-    const r0 = Math.max(0.04, 0.085 + toneShift * 0.4);
-    const g0 = Math.max(0.08, 0.165 + toneShift * 0.6);
-    const b0 = Math.max(0.02, 0.045 + toneShift * 0.2);
+    // Velvety upward-blended normals eliminate harsh dark double-sided shadow facets up close!
+    const pushNorm = (tilt: number) => {
+      const nx = lx * tilt;
+      const ny = 0.92;
+      const nz = lz * tilt;
+      const inv = 1 / Math.hypot(nx, ny, nz);
+      normals.push(nx * inv, ny * inv, nz * inv);
+    };
+    pushNorm(0.10);
+    pushNorm(0.10);
+    pushNorm(0.22);
+    pushNorm(0.22);
+    pushNorm(0.36);
+    pushNorm(0.36);
+    pushNorm(0.46);
 
-    const r1 = Math.max(0.06, 0.165 + toneShift);
-    const g1 = Math.max(0.12, 0.315 + toneShift);
-    const b1 = Math.max(0.03, 0.072 + toneShift * 0.4);
+    uvs.push(0, 0, 1, 0, 0, 0.38, 1, 0.38, 0, 0.74, 1, 0.74, 0.5, 1.0);
 
-    const r2 = Math.min(0.62, 0.32 + toneShift * 1.4);
-    const g2 = Math.min(0.72, 0.46 + toneShift * 1.2);
-    const b2 = Math.max(0.04, 0.10 + toneShift * 0.5);
+    // Authentic Cotswold meadow palette: shaded mossy root -> rich olive-emerald mid -> sunlit tip + dry thatch
+    const tone = (rand() - 0.5) * 0.055;
+    let r0: number, g0: number, b0: number;
+    let r1: number, g1: number, b1: number;
+    let r2: number, g2: number, b2: number;
+    let r3: number, g3: number, b3: number;
+    if (isDryThatch) {
+      r0 = 0.14 + tone * 0.4; g0 = 0.12 + tone * 0.3; b0 = 0.045;
+      r1 = 0.28 + tone * 0.6; g1 = 0.23 + tone * 0.5; b1 = 0.075;
+      r2 = 0.42 + tone * 0.8; g2 = 0.34 + tone * 0.6; b2 = 0.105;
+      r3 = 0.50 + tone * 0.8; g3 = 0.41 + tone * 0.6; b3 = 0.13;
+    } else {
+      const lush = isTallFescue ? 0.025 : 0.0;
+      r0 = Math.max(0.03, 0.068 + tone * 0.35);
+      g0 = Math.max(0.06, 0.138 + tone * 0.55);
+      b0 = Math.max(0.015, 0.036 + tone * 0.2);
+
+      r1 = Math.max(0.05, 0.125 + tone * 0.75 + lush * 0.4);
+      g1 = Math.max(0.10, 0.255 + tone * 0.95 + lush);
+      b1 = Math.max(0.025, 0.058 + tone * 0.35);
+
+      r2 = Math.max(0.08, 0.215 + tone * 1.05 + lush * 0.8);
+      g2 = Math.max(0.16, 0.365 + tone * 1.1 + lush);
+      b2 = Math.max(0.035, 0.076 + tone * 0.4);
+
+      r3 = Math.min(0.62, 0.31 + tone * 1.3 + lush);
+      g3 = Math.min(0.70, 0.455 + tone * 1.15 + lush);
+      b3 = Math.max(0.04, 0.095 + tone * 0.45);
+    }
 
     colors.push(
       r0, g0, b0,
       r0, g0, b0,
       r1, g1, b1,
       r1, g1, b1,
-      r2, g2, b2
+      r2, g2, b2,
+      r2, g2, b2,
+      r3, g3, b3
     );
 
     indices.push(
       vBase, vBase + 1, vBase + 3,
       vBase, vBase + 3, vBase + 2,
-      vBase + 2, vBase + 3, vBase + 4
+      vBase + 2, vBase + 3, vBase + 5,
+      vBase + 2, vBase + 5, vBase + 4,
+      vBase + 4, vBase + 5, vBase + 6
     );
-    vBase += 5;
+    vBase += 7;
+  }
+
+  // Tuck 1 subtle miniature English lawn daisy (cream-white 5-petal star + golden disc) into the clump for close-up magic!
+  if (includeDaisies) {
+    const dx = (rand() - 0.5) * patchRadiusM * 0.72;
+    const dz = (rand() - 0.5) * patchRadiusM * 0.72;
+    const dy = 0.068 + rand() * 0.032;
+    const petalR = 0.0082;
+    const centerIdx = vBase;
+    // Golden daisy center
+    positions.push(dx, dy + 0.0018, dz);
+    normals.push(0, 1, 0);
+    uvs.push(0.5, 0.9);
+    colors.push(0.78, 0.60, 0.08);
+    vBase += 1;
+
+    const petals = 6;
+    for (let p = 0; p < petals; p++) {
+      const a0 = (p / petals) * Math.PI * 2;
+      const a1 = ((p + 0.45) / petals) * Math.PI * 2;
+      const a2 = ((p + 0.90) / petals) * Math.PI * 2;
+      const pIdx = vBase;
+      positions.push(
+        dx + Math.cos(a0) * petalR * 0.35, dy, dz + Math.sin(a0) * petalR * 0.35,
+        dx + Math.cos(a1) * petalR, dy + 0.001, dz + Math.sin(a1) * petalR,
+        dx + Math.cos(a2) * petalR * 0.35, dy, dz + Math.sin(a2) * petalR * 0.35
+      );
+      normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+      uvs.push(0.5, 0.95, 0.5, 1.0, 0.5, 0.95);
+      // Warm cream-white daisy petals
+      colors.push(0.86, 0.84, 0.76, 0.95, 0.93, 0.88, 0.86, 0.84, 0.76);
+      indices.push(centerIdx, pIdx, pIdx + 1, centerIdx, pIdx + 1, pIdx + 2);
+      vBase += 3;
+    }
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
   return geo;
 }
 
@@ -3989,11 +4086,11 @@ diffuseColor.rgb *= grvTint;`
 
     const pushLawnTuft = (lx: number, lz: number, scaleBias = 1.0, outerTerrain = false) => {
       if (!isOnOpenCourtyardLawn(lx, lz)) return;
-      const baseY = outerTerrain ? getOuterCountrysideY(lx, lz) - 0.015 : -0.025;
+      const baseY = outerTerrain ? getOuterCountrysideY(lx, lz) - 0.012 : -0.014;
       dummy.position.set(lx, baseY, lz);
-      dummy.rotation.set(0, randFlora() * Math.PI, 0);
-      const scW = (0.78 + randFlora() * 0.54) * scaleBias;
-      const scH = (0.78 + randFlora() * 0.62) * scaleBias;
+      dummy.rotation.set(0, randFlora() * Math.PI * 2, 0);
+      const scW = (0.86 + randFlora() * 0.42) * scaleBias;
+      const scH = (0.82 + randFlora() * 0.48) * scaleBias;
       dummy.scale.set(scW, scH, scW);
       dummy.updateMatrix();
       lawnGrassMatrices.push(dummy.matrix.clone());
@@ -4017,10 +4114,10 @@ diffuseColor.rgb *= grvTint;`
       }
     };
 
-    // High-visibility hero lawn panels (East/West cathedral flank bays & South Tower flanking lawns)
-    const heroStep = lowPoly ? 1.10 : isMobile ? 0.56 : 0.44;
+    // High-visibility hero lawn panels (dense overlapping slender meadow carpet for close-up wildlife views!)
+    const heroStep = lowPoly ? 1.05 : isMobile ? 0.48 : 0.36;
     // Outer abbey perimeter strips & South gate corner lawns
-    const outerStep = lowPoly ? 1.50 : isMobile ? 0.72 : 0.56;
+    const outerStep = lowPoly ? 1.45 : isMobile ? 0.62 : 0.46;
     for (const sgn of [-1, 1] as const) {
       // 1. East & West Cathedral Flank Meadow Bays (`|x| = 12.38..14.56m`, `z = -34.8..+8.9m`)
       scatterLawnGrid(
@@ -4125,37 +4222,70 @@ diffuseColor.rgb *= grvTint;`
 
   const tuftCardGeo = trackGeo(createCrossedCardGeometry(0.95, 0.90, true));
   const fernCardGeo = trackGeo(createCrossedCardGeometry(1.05, 0.62, true));
-  const lawnBladeGeo = trackGeo(createSculpted3DGrassClumpGeometry(lowPoly ? 12 : isMobile ? 18 : 22, 0.30));
+  const lawnBladeGeo = trackGeo(
+    createSculpted3DGrassClumpGeometry(lowPoly ? 16 : isMobile ? 28 : 42, 0.31, !lowPoly)
+  );
   const lawnBladeMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
       side: THREE.DoubleSide,
-      roughness: 0.78,
+      roughness: 0.74,
       metalness: 0.0,
     })
   );
   if (!lowPoly) {
     lawnBladeMat.onBeforeCompile = (shader) => {
       shader.uniforms.uWindTime = windUniforms.uWindTime;
-      shader.vertexShader = `uniform float uWindTime;\n` + shader.vertexShader;
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform float uWindTime;
+varying float vBladeTip01;
+varying vec3 vBladeWorldPos;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
         #else
           vec3 instOrigin = vec3(0.0);
         #endif
-        float tipW = clamp(position.y / 0.16, 0.0, 1.0);
-        tipW = tipW * tipW;
-        float wave = sin(uWindTime * 1.85 + instOrigin.x * 0.55 + instOrigin.z * 0.48 + position.x * 4.2);
-        float gust = cos(uWindTime * 1.15 - instOrigin.z * 0.38 + position.z * 3.6);
-        transformed.x += (wave * 0.022 + gust * 0.010) * tipW;
-        transformed.z += (gust * 0.016 - wave * 0.008) * tipW;`
-      );
+        float tipRaw = clamp(position.y / 0.145, 0.0, 1.0);
+        vBladeTip01 = tipRaw;
+        float tipW = tipRaw * tipRaw;
+        float bladePhase = position.x * 11.5 - position.z * 9.8;
+        float wave = sin(uWindTime * 1.85 + instOrigin.x * 0.55 + instOrigin.z * 0.48 + bladePhase);
+        float gust = cos(uWindTime * 1.15 - instOrigin.z * 0.38 + bladePhase * 0.7);
+        transformed.x += (wave * 0.014 + gust * 0.007) * tipW;
+        transformed.z += (gust * 0.011 - wave * 0.006) * tipW;
+        #ifdef USE_INSTANCING
+          vBladeWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #else
+          vBladeWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #endif`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying float vBladeTip01;
+varying vec3 vBladeWorldPos;`
+        )
+        .replace(
+          '#include <tonemapping_fragment>',
+          `// Grounded turf root AO + warm late-afternoon backlit translucent blade tip glow
+        float rootAo = mix(0.66, 1.0, smoothstep(0.0, 0.34, vBladeTip01));
+        vec3 sunDir = normalize(vec3(-0.62, 0.44, 0.65));
+        vec3 viewDir = normalize(cameraPosition - vBladeWorldPos);
+        float backLit = pow(clamp(dot(-viewDir, sunDir) * 0.5 + 0.5, 0.0, 1.0), 2.3);
+        gl_FragColor.rgb = gl_FragColor.rgb * rootAo + vec3(0.14, 0.18, 0.028) * backLit * vBladeTip01 * vBladeTip01;
+        #include <tonemapping_fragment>`
+        );
     };
-    lawnBladeMat.customProgramCacheKey = () => 'courtyard-3d-grass-blade-v1';
+    lawnBladeMat.customProgramCacheKey = () => 'courtyard-3d-grass-blade-v2';
   }
   const ivyClimbGeo = trackGeo(new THREE.PlaneGeometry(1.85, 2.45));
   ivyClimbGeo.translate(0, 1.225, 0); // Strictly grounded at `y = 0`!

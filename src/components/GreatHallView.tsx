@@ -230,12 +230,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   entranceDoorUiRef.current = entranceDoorUi;
   const [inCourtyard, setInCourtyard] = useState(false);
   const inCourtyardRef = useRef(false);
-  const [povChip, setPovChip] = useState<{
-    focusLabel: string | null;
-    isPanned: boolean;
-    zoomBadge: string | null;
-  } | null>(null);
-  const povChipKeyRef = useRef<string>('');
+  const povActiveRef = useRef<boolean>(false);
   const returnWalkStartedRef = useRef(false);
   const returnDissolveStartedRef = useRef(false);
   const returnSkipHoverPinnedRef = useRef(false);
@@ -1174,26 +1169,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
       const povHud = tel.cameraPovHud;
       if (povHud) {
-        const showChip =
+        povActiveRef.current =
           Boolean(povHud.focusLabel) || povHud.isPanned || povHud.isOpticallyZoomed;
-        const zoomBadge = povHud.isOpticallyZoomed
-          ? `${povHud.opticalZoomFactor.toFixed(1)}×`
-          : null;
-        const nextKey = showChip
-          ? `${povHud.focusLabel ?? ''}|${povHud.isPanned ? 1 : 0}|${zoomBadge ?? ''}`
-          : '';
-        if (nextKey !== povChipKeyRef.current) {
-          povChipKeyRef.current = nextKey;
-          setPovChip(
-            showChip
-              ? {
-                  focusLabel: povHud.focusLabel,
-                  isPanned: povHud.isPanned,
-                  zoomBadge,
-                }
-              : null
-          );
-        }
       }
     };
 
@@ -1881,9 +1858,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         wakeHud();
-        const activeChip = povChipKeyRef.current !== '';
-        stageHandleRef.current?.recenterCamera({ resetZoomToDefault: !activeChip });
-      } else if (e.key === 'Escape' && povChipKeyRef.current !== '') {
+        stageHandleRef.current?.recenterCamera({ resetZoomToDefault: !povActiveRef.current });
+      } else if (e.key === 'Escape' && povActiveRef.current) {
         e.preventDefault();
         stageHandleRef.current?.recenterCamera({ easeTelephotoToFirstPerson: true });
       } else if ((e.key === 'e' || e.key === 'E') && entranceDoorUiRef.current.near) {
@@ -2338,53 +2314,6 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             />
           </div>
         </header>
-      )}
-
-      {/* Minimal Transient Inspection Chip — ONLY visible when focused on a tapped target, free-panned, or optically zoomed */}
-      {showInteractiveHud && hudVisible && !avatarCoverVisible && povChip && (
-        <div
-          data-hall-hud="true"
-          data-testid="hall-pov-inspect-chip"
-          className={`pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4 ${
-            isMobileLandscape ? 'top-11' : 'top-14 sm:top-16'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() =>
-              stageHandleRef.current?.recenterCamera({
-                easeTelephotoToFirstPerson: true,
-              })
-            }
-            className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#F3C979]/35 bg-[#110D0A]/86 px-3.5 py-1.5 text-xs font-medium text-[#FBF6EA] shadow-[0_10px_24px_rgba(0,0,0,0.62)] transition-colors hover:border-[#F3C979]/65 hover:bg-[#1B140E]/92 focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none"
-          >
-            {povChip.focusLabel && (
-              <span className="font-display font-semibold tracking-wide text-[#FBF6EA]">
-                {povChip.focusLabel}
-              </span>
-            )}
-            {!povChip.focusLabel && povChip.isPanned && (
-              <span className="font-display font-semibold tracking-wide text-[#FBF6EA]">
-                Free View
-              </span>
-            )}
-            {povChip.zoomBadge && (
-              <span className="font-mono text-[11px] font-semibold text-[#F3C979] tabular-nums">
-                {povChip.zoomBadge}
-              </span>
-            )}
-            <span aria-hidden="true" className="text-[#8C8273]">
-              ·
-            </span>
-            <span className="text-[#E2C792]">
-              {povChip.focusLabel
-                ? 'Back to Odysseus'
-                : povChip.isPanned
-                  ? 'Recenter'
-                  : 'Reset'}
-            </span>
-          </button>
-        </div>
       )}
 
       {/* Opt-in Development-Only Great Hall GLB Character Test Controls (Zero Production Footprint) */}

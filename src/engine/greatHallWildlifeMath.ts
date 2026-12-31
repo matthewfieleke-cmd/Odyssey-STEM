@@ -396,7 +396,30 @@ export function stepPeacockState(
 }
 
 // ── 2. Active Eurasian Red Squirrel AI (`Squirrel.glb`) ──────────────────────────────────────
-export type SquirrelClipName = 'Idle' | 'HopRun' | 'ForageNibble' | 'AlertLook' | 'Climb';
+export type SquirrelClipName =
+  | 'Idle'
+  | 'HopRun'
+  | 'ForageNibble'
+  | 'AlertLook'
+  | 'Climb'
+  | 'CarryHopRun'
+  | 'CarryClimb'
+  | 'PickUpAcorn';
+
+export interface CourtyardAcornState {
+  readonly id: string;
+  readonly treeId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yawRad: number;
+  /** True while resting on the grass/mulch waiting for a squirrel to find and scoop up. */
+  available: boolean;
+  /** Squirrel ID currently bounding toward this acorn (`null` if unclaimed). */
+  claimedById: string | null;
+  /** Countdown (seconds) after being collected before a fresh oak acorn drops here. */
+  respawnTimerSec: number;
+}
 
 export interface SquirrelAgentState {
   id: string;
@@ -409,7 +432,7 @@ export interface SquirrelAgentState {
   y: number;
   z: number;
   yawRad: number;
-  /** Pitch in radians (`0` on ground/flat branch, `+0.46π` climbing up trunk, branch slope on boughs, `-0.46π` descending trunk). */
+  /** Pitch in radians (`0` on ground/flat branch, exact bark-slope pitch on trunk & boughs). */
   pitchRad: number;
   /** Visual scale multiplier (`~1.50..1.66`) so Eurasian Red Squirrels read crisply on mobile & desktop. */
   scale: number;
@@ -418,6 +441,7 @@ export interface SquirrelAgentState {
   state:
     | 'idle'
     | 'hop-run'
+    | 'pickup-acorn'
     | 'forage-nibble'
     | 'alert-look'
     | 'climb-up'
@@ -441,6 +465,10 @@ export interface SquirrelAgentState {
   climbSideAngleRad: number;
   /** Counts ground forage loops so squirrels also occasionally visit sunlit branches organically. */
   forageCyclesSinceClimb: number;
+  /** True while holding a real collected acorn in paws or jaws (carried up to oak branches or nibbled on grass). */
+  carryingAcorn: boolean;
+  /** World acorn ID currently being sought or scooped up. */
+  targetAcornId: string | null;
 }
 
 export const SQUIRREL_RUN_SPEED_MPS = 1.78;
@@ -455,12 +483,14 @@ export const TREE_PIT_MULCH_TOP_Y = 0.122;
 export const OAK_TREE_WORLD_BASE_Y = 0.06;
 /** Local Y height where `OakTree.glb`'s gnarled trunk enters the primary crown bough fork. */
 export const OAK_TRUNK_FORK_LOCAL_Y = 2.85;
+/** Radial pad clearance outside outer oak bark ridges so all 4 paws grip the bark with zero torso/head clipping. */
+export const SQUIRREL_BARK_PAD_CLEARANCE_M = 0.044;
 
 export interface OakBranchSlotSpec {
   readonly slotIdx: 0 | 1 | 2 | 3;
   /** Local azimuth `atan2(z, x)` on `OakTree.glb` along which the squirrel climbs vertically up the trunk. */
   readonly trunkAngleLocalRad: number;
-  /** Raycast-verified `[localY, barkRadiusM]` samples along `trunkAngleLocalRad` so paws hug the real bark contour! */
+  /** Exact `±14°` max-ridge raycasted `[localY, barkRadiusM]` contour on `OakTree.glb` every 0.25m. */
   readonly trunkProfile: readonly (readonly [number, number])[];
   /** Raycast-verified `[localX, localY, localZ]` top-of-bark spline points (`fork -> mid -> sunlit perch shelf`). */
   readonly branchWaypoints: readonly (readonly [number, number, number])[];
@@ -468,77 +498,101 @@ export interface OakBranchSlotSpec {
 
 /**
  * Exact raycast-verified primary oak bough slots on `OakTree.glb` (`scale = 1.0`, `y = +0.06m`,
- * `rotY = (tree.seed * 1.37) % (2*PI)`). Every waypoint sits within `<= 1.3cm` of real `OakBark`
- * upper-surface triangles, and opposite slot pairs (`0 <-> 2`, `1 <-> 3`) sit `~170°` apart on
- * the trunk and `2.39..2.70m` apart in the canopy so two squirrels on the same oak NEVER overlap!
+ * `rotY = (tree.seed * 1.37) % (2*PI)`). Every `trunkProfile` point captures the true maximum
+ * bark ridge radius across the squirrel's full `±14°` shoulder width so paws, chest, and head
+ * stay 100% flush OUTSIDE the gnarled oak bark from root flare all the way to the crown fork!
  */
 export const OAK_TREE_BRANCH_SLOTS: readonly OakBranchSlotSpec[] = [
   {
     slotIdx: 0,
     trunkAngleLocalRad: (36 * Math.PI) / 180,
     trunkProfile: [
-      [0.15, 0.65],
-      [0.6, 0.51],
-      [1.2, 0.42],
-      [1.8, 0.32],
-      [2.4, 0.35],
-      [2.85, 0.55],
+      [0.0, 0.759],
+      [0.25, 0.636],
+      [0.5, 0.55],
+      [0.75, 0.51],
+      [1.0, 0.461],
+      [1.25, 0.432],
+      [1.5, 0.446],
+      [1.75, 0.478],
+      [2.0, 0.504],
+      [2.25, 0.521],
+      [2.5, 0.542],
+      [2.85, 0.602],
     ],
     branchWaypoints: [
-      [0.466, 3.316, 0.291],
-      [0.806, 3.799, 0.503],
-      [1.092, 3.873, 0.794],
+      [0.466, 3.346, 0.291],
+      [0.806, 3.829, 0.503],
+      [1.092, 3.903, 0.794],
     ],
   },
   {
     slotIdx: 1,
     trunkAngleLocalRad: (150 * Math.PI) / 180,
     trunkProfile: [
-      [0.15, 0.48],
-      [0.6, 0.34],
-      [1.2, 0.32],
-      [1.8, 0.36],
-      [2.4, 0.4],
-      [2.85, 0.55],
+      [0.0, 0.708],
+      [0.25, 0.593],
+      [0.5, 0.533],
+      [0.75, 0.534],
+      [1.0, 0.539],
+      [1.25, 0.497],
+      [1.5, 0.467],
+      [1.75, 0.43],
+      [2.0, 0.414],
+      [2.25, 0.485],
+      [2.5, 0.506],
+      [2.85, 0.642],
     ],
     branchWaypoints: [
-      [-0.476, 3.356, 0.275],
-      [-0.823, 3.711, 0.475],
-      [-1.12, 3.925, 0.573],
+      [-0.476, 3.386, 0.275],
+      [-0.823, 3.741, 0.475],
+      [-1.12, 3.955, 0.573],
     ],
   },
   {
     slotIdx: 2,
     trunkAngleLocalRad: (208 * Math.PI) / 180,
     trunkProfile: [
-      [0.15, 0.52],
-      [0.6, 0.41],
-      [1.2, 0.4],
-      [1.8, 0.42],
-      [2.4, 0.52],
-      [2.85, 0.55],
+      [0.0, 0.753],
+      [0.25, 0.642],
+      [0.5, 0.55],
+      [0.75, 0.55],
+      [1.0, 0.531],
+      [1.25, 0.418],
+      [1.5, 0.439],
+      [1.75, 0.476],
+      [2.0, 0.503],
+      [2.25, 0.521],
+      [2.5, 0.544],
+      [2.85, 0.602],
     ],
     branchWaypoints: [
-      [-0.466, 3.269, -0.291],
-      [-0.839, 3.566, -0.446],
-      [-1.145, 3.715, -0.715],
+      [-0.466, 3.299, -0.291],
+      [-0.839, 3.596, -0.446],
+      [-1.145, 3.745, -0.715],
     ],
   },
   {
     slotIdx: 3,
     trunkAngleLocalRad: (320 * Math.PI) / 180,
     trunkProfile: [
-      [0.15, 0.57],
-      [0.6, 0.52],
-      [1.2, 0.5],
-      [1.8, 0.42],
-      [2.4, 0.5],
-      [2.85, 0.55],
+      [0.0, 0.824],
+      [0.25, 0.608],
+      [0.5, 0.54],
+      [0.75, 0.535],
+      [1.0, 0.525],
+      [1.25, 0.5],
+      [1.5, 0.466],
+      [1.75, 0.439],
+      [2.0, 0.425],
+      [2.25, 0.479],
+      [2.5, 0.513],
+      [2.85, 0.638],
     ],
     branchWaypoints: [
-      [0.451, 3.402, -0.315],
-      [0.778, 3.829, -0.545],
-      [0.813, 4.121, -0.813],
+      [0.451, 3.432, -0.315],
+      [0.778, 3.859, -0.545],
+      [0.813, 4.151, -0.813],
     ],
   },
 ] as const;
@@ -581,24 +635,104 @@ function sampleSlotTrunkRadiusLocal(slot: OakBranchSlotSpec, localY: number): nu
   return prof[prof.length - 1][1];
 }
 
-/** Computes exact world-space bark point on a squirrel's assigned fixed vertical trunk track at `worldY`. */
+/**
+ * Computes exact world-space outer bark point & local outward bark slope (`dr/dy`) on a squirrel's
+ * assigned fixed vertical trunk track at `worldY`. Uses the full-body vertical envelope across
+ * `[localY, localY + bodySpanY]` + `SQUIRREL_BARK_PAD_CLEARANCE_M` so neither paws nor chest/head
+ * ever penetrate outward-flaring oak bark ridges!
+ */
 export function sampleOakTrunkBarkWorld(
   treeX: number,
   treeZ: number,
   treeSeed: number,
   slotIdx: number,
-  worldY: number
-): { x: number; y: number; z: number; worldAngleRad: number } {
+  worldY: number,
+  climbingUp = true
+): { x: number; y: number; z: number; worldAngleRad: number; barkSlopeRad: number; radiusM: number } {
   const slot = OAK_TREE_BRANCH_SLOTS[((slotIdx % 4) + 4) % 4];
-  const localY = clampNum(worldY - OAK_TREE_WORLD_BASE_Y, 0.06, OAK_TRUNK_FORK_LOCAL_Y);
-  const r = sampleSlotTrunkRadiusLocal(slot, localY);
+  const localY = clampNum(worldY - OAK_TREE_WORLD_BASE_Y, 0.0, OAK_TRUNK_FORK_LOCAL_Y);
+  const span = 0.28;
+  const yOther = climbingUp
+    ? clampNum(localY + span, 0.0, OAK_TRUNK_FORK_LOCAL_Y)
+    : clampNum(localY - span, 0.0, OAK_TRUNK_FORK_LOCAL_Y);
+  const yMid = (localY + yOther) * 0.5;
+  const rBase = sampleSlotTrunkRadiusLocal(slot, localY);
+  const rMid = sampleSlotTrunkRadiusLocal(slot, yMid);
+  const rOther = sampleSlotTrunkRadiusLocal(slot, yOther);
+
+  // Envelope radius keeps chest & head strictly outside convex bark swells/flares
+  const r = Math.max(rBase, rMid, (rBase + rOther) * 0.5 + 0.015) + SQUIRREL_BARK_PAD_CLEARANCE_M;
+  const dy = Math.max(0.06, Math.abs(yOther - localY));
+  // Positive `barkSlopeRad` = bark flares OUTWARD in the direction the squirrel is climbing
+  const barkSlopeRad = clampNum(Math.atan2(rOther - rBase, dy), -0.45, 0.52);
+
   const lx = Math.cos(slot.trunkAngleLocalRad) * r;
   const lz = Math.sin(slot.trunkAngleLocalRad) * r;
   const wp = oakLocalToWorld(treeX, treeZ, treeSeed, lx, localY, lz);
   return {
     ...wp,
     worldAngleRad: Math.atan2(wp.z - treeZ, wp.x - treeX),
+    barkSlopeRad,
+    radiusM: r,
   };
+}
+
+/**
+ * Generates realistic scattered fallen oak acorns resting on open lawn/gravel outside the circular
+ * stone tree rings of the courtyard oaks so squirrels can actively find, scoop up, nibble, and
+ * carry real acorns up into the sunlit oak branches!
+ */
+export function createCourtyardAcorns(): CourtyardAcornState[] {
+  const oaks = COURTYARD_TREES.filter((t) => t.kind === 'oak');
+  const out: CourtyardAcornState[] = [];
+  const offsets: readonly (readonly [number, number])[] = [
+    [1.85, 0.45],
+    [1.72, -1.25],
+    [-1.78, 0.95],
+    [0.55, -2.05],
+  ];
+
+  for (let oi = 0; oi < oaks.length; oi++) {
+    const oak = oaks[oi];
+    for (let k = 0; k < offsets.length; k++) {
+      // Bias acorn scatter cleanly toward the courtyard interior side of each oak tree
+      const signX = oak.x < 0 ? 1 : -1;
+      const signZ = oak.z > 20 ? -1 : 1;
+      const ax = clampNum(
+        oak.x + offsets[k][0] * signX,
+        -(COURTYARD_WALL_HALF_X - 1.75),
+        COURTYARD_WALL_HALF_X - 1.75
+      );
+      const az = clampNum(
+        oak.z + offsets[k][1] * signZ,
+        COURTYARD_NORTH_WALL_Z + 1.85,
+        COURTYARD_SOUTH_WALL_Z - 1.85
+      );
+      // Skip if inside any tree pit kerb or parterre garden bed
+      if (Math.hypot(ax - oak.x, az - oak.z) < 1.55) continue;
+      let blocked = false;
+      for (let b = 0; b < COURTYARD_PARTERRE_BEDS.length; b++) {
+        const bed = COURTYARD_PARTERRE_BEDS[b];
+        if (ax >= bed.minX - 0.55 && ax <= bed.maxX + 0.55 && az >= bed.minZ - 0.55 && az <= bed.maxZ + 0.55) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+      out.push({
+        id: `acorn-${oak.id}-${k}`,
+        treeId: oak.id,
+        x: Number(ax.toFixed(3)),
+        y: 0.016,
+        z: Number(az.toFixed(3)),
+        yawRad: (oi * 2.1 + k * 1.43) % (Math.PI * 2),
+        available: true,
+        claimedById: null,
+        respawnTimerSec: 0,
+      });
+    }
+  }
+  return out;
 }
 
 /**
@@ -1018,16 +1152,37 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
       climbTargetY: perchPt.y,
       climbSideAngleRad: basePt.worldAngleRad,
       forageCyclesSinceClimb: i % 3,
+      carryingAcorn: i % 2 === 0,
+      targetAcornId: null,
     });
   }
   return out;
+}
+
+export function stepCourtyardAcorns(
+  acorns: readonly CourtyardAcornState[],
+  dtSec: number
+): void {
+  const dt = clampNum(dtSec, 0, 0.12);
+  for (let i = 0; i < acorns.length; i++) {
+    const a = acorns[i];
+    if (!a.available) {
+      a.respawnTimerSec -= dt;
+      if (a.respawnTimerSec <= 0) {
+        a.available = true;
+        a.claimedById = null;
+        a.respawnTimerSec = 0;
+      }
+    }
+  }
 }
 
 export function stepSquirrelState(
   sq: SquirrelAgentState,
   dtSec: number,
   odysseus: WildlifeOdysseusContext,
-  allSquirrels?: readonly SquirrelAgentState[]
+  allSquirrels?: readonly SquirrelAgentState[],
+  acorns?: readonly CourtyardAcornState[]
 ): void {
   const dt = clampNum(dtSec, 0, 0.12);
   sq.stateTimerSec += dt;
@@ -1049,9 +1204,41 @@ export function stepSquirrelState(
     sq.stateDurationSec = durationSec;
   };
 
-  const trunkTopWorldY = OAK_TREE_WORLD_BASE_Y + OAK_TRUNK_FORK_LOCAL_Y;
+  const releaseClaimedAcorn = () => {
+    if (!sq.targetAcornId || !acorns) {
+      sq.targetAcornId = null;
+      return;
+    }
+    const found = acorns.find((a) => a.id === sq.targetAcornId);
+    if (found && found.claimedById === sq.id) {
+      found.claimedById = null;
+    }
+    sq.targetAcornId = null;
+  };
 
-  // 1. Strictly vertical climb up the assigned bough's fixed bark line (ZERO unnatural horizontal trunk rotation!)
+  const pickNearbyAvailableAcorn = (): CourtyardAcornState | null => {
+    if (!acorns || acorns.length === 0) return null;
+    let best: CourtyardAcornState | null = null;
+    let bestD = 12.5;
+    for (let i = 0; i < acorns.length; i++) {
+      const a = acorns[i];
+      if (!a.available) continue;
+      if (a.claimedById && a.claimedById !== sq.id) continue;
+      const d = Math.hypot(a.x - sq.x, a.z - sq.z);
+      const treeBonus = a.treeId === sq.homeTreeId ? -2.2 : 0;
+      if (d + treeBonus < bestD) {
+        bestD = d + treeBonus;
+        best = a;
+      }
+    }
+    return best;
+  };
+
+  const trunkTopWorldY = OAK_TREE_WORLD_BASE_Y + OAK_TRUNK_FORK_LOCAL_Y;
+  const activeRunClip: SquirrelClipName = sq.carryingAcorn ? 'CarryHopRun' : 'HopRun';
+  const activeClimbClip: SquirrelClipName = sq.carryingAcorn ? 'CarryClimb' : 'Climb';
+
+  // 1. Strictly vertical bark-flush climb up the assigned oak bough track (tracks true bark flare slope!)
   if (sq.state === 'climb-up') {
     sq.y = Math.min(trunkTopWorldY, sq.y + SQUIRREL_CLIMB_SPEED_MPS * dt);
     const barkPt = sampleOakTrunkBarkWorld(
@@ -1059,18 +1246,24 @@ export function stepSquirrelState(
       sq.treeZ,
       sq.homeTreeSeed,
       sq.branchSlotIdx,
-      sq.y
+      sq.y,
+      true
     );
     sq.x = barkPt.x;
     sq.z = barkPt.z;
     sq.climbSideAngleRad = barkPt.worldAngleRad;
-    // Locked strictly inward toward trunk center with nose pitched straight up (`+0.46π`)
     sq.yawRad = yawFacing(sq.x, sq.z, sq.treeX, sq.treeZ);
-    sq.pitchRad = Math.PI * 0.46;
+    // Exact bark-normal slope pitch: tilts smoothly OUTWARD along bough swells so chest & head NEVER clip bark!
+    const targetUpPitch = clampNum(Math.PI * 0.5 + barkPt.barkSlopeRad, Math.PI * 0.39, Math.PI * 0.68);
+    sq.pitchRad =
+      sq.stateTimerSec <= dt + 1e-4
+        ? targetUpPitch
+        : sq.pitchRad + (targetUpPitch - sq.pitchRad) * (1 - Math.exp(-14.0 * dt));
+    sq.clip = activeClimbClip;
     if (sq.y >= trunkTopWorldY - 0.02) {
       sq.y = trunkTopWorldY;
       sq.branchProgress01 = 0;
-      setMode('climb-branch-out', 'Climb', 4.0);
+      setMode('climb-branch-out', activeClimbClip, 4.0);
     }
     return;
   }
@@ -1097,11 +1290,11 @@ export function stepSquirrelState(
     sq.y = next.y;
     sq.z = next.z;
     sq.climbTargetY = next.y;
+    sq.clip = activeClimbClip;
 
     const targetYaw = Math.atan2(-next.tangentX, -next.tangentZ);
     const horizLen = Math.max(1e-4, Math.hypot(next.tangentX, next.tangentZ));
     const slopePitch = clampNum(Math.atan2(next.tangentY, horizLen), -0.35, 0.85);
-    // Smoothly settle from sloping branch angle down to level (`0`) as paws reach the sunlit perch shelf
     const levelOutT = clampNum((sq.branchProgress01 - 0.72) / 0.28, 0, 1);
     const targetPitch = slopePitch * (1 - levelOutT);
     sq.yawRad = dampAngle(sq.yawRad, targetYaw, 11.0, dt);
@@ -1110,7 +1303,12 @@ export function stepSquirrelState(
     if (sq.branchProgress01 >= 1 - 1e-4) {
       sq.branchProgress01 = 1;
       sq.pitchRad = 0;
-      setMode('perched-branch', 'AlertLook', 5.2);
+      // If the squirrel carried a real oak acorn up the tree, feast on it right on the sunlit branch!
+      if (sq.carryingAcorn) {
+        setMode('perched-branch', 'ForageNibble', 6.4);
+      } else {
+        setMode('perched-branch', 'AlertLook', 5.2);
+      }
     }
     return;
   }
@@ -1123,19 +1321,24 @@ export function stepSquirrelState(
     sq.z = perch.z;
     sq.climbTargetY = perch.y;
     sq.pitchRad = 0;
-    // Keep body & paws naturally aligned along the sculpted oak limb (gentle ±40° look toward Odysseus!)
     const branchAxisYaw = Math.atan2(-perch.tangentX, -perch.tangentZ);
     const desiredLookYaw =
       distToOd < 10.5
         ? branchAxisYaw + clampNum(wrapAngleRad(yawFacing(sq.x, sq.z, odysseus.x, odysseus.z) - branchAxisYaw), -0.7, 0.7)
         : branchAxisYaw;
     sq.yawRad = dampAngle(sq.yawRad, desiredLookYaw, 3.2, dt);
-    // Switch cleanly from one-shot AlertLook into relaxed Idle tail-flick while waiting on the branch
-    if (sq.clip === 'AlertLook' && sq.clipTimeSec >= 2.2) {
+
+    // Finish nibbling carried branch acorn -> crisp AlertLook -> relaxed Idle before descending
+    if (sq.clip === 'ForageNibble' && sq.clipTimeSec >= 3.8) {
+      sq.carryingAcorn = false;
+      sq.clip = 'AlertLook';
+      sq.clipTimeSec = 0;
+    } else if (sq.clip === 'AlertLook' && sq.clipTimeSec >= 2.0) {
       sq.clip = 'Idle';
       sq.clipTimeSec = 0;
     }
     if (sq.stateTimerSec >= sq.stateDurationSec && distToOd > 4.0) {
+      sq.carryingAcorn = false;
       sq.branchProgress01 = 1;
       setMode('climb-branch-in', 'Climb', 4.0);
     }
@@ -1164,7 +1367,6 @@ export function stepSquirrelState(
     sq.y = next.y;
     sq.z = next.z;
 
-    // Facing inward (`-tangent`) back toward the trunk fork with natural slight downward pitch along the limb
     const targetYaw = Math.atan2(next.tangentX, next.tangentZ);
     const horizLen = Math.max(1e-4, Math.hypot(next.tangentX, next.tangentZ));
     const downSlopePitch = clampNum(Math.atan2(-next.tangentY, horizLen), -0.85, 0.25);
@@ -1179,19 +1381,20 @@ export function stepSquirrelState(
         sq.treeZ,
         sq.homeTreeSeed,
         sq.branchSlotIdx,
-        trunkTopWorldY
+        trunkTopWorldY,
+        false
       );
       sq.x = barkTop.x;
       sq.z = barkTop.z;
       sq.climbSideAngleRad = barkTop.worldAngleRad;
       sq.yawRad = yawFacing(sq.treeX, sq.treeZ, sq.x, sq.z);
-      sq.pitchRad = -Math.PI * 0.46;
+      sq.pitchRad = clampNum(-Math.PI * 0.5 + barkTop.barkSlopeRad, -Math.PI * 0.68, -Math.PI * 0.34);
       setMode('climb-down', 'Climb', 5.0);
     }
     return;
   }
 
-  // 5. Strictly vertical head-down descent along the fixed trunk track (belly/paws flush on bark, ZERO horizontal spin!)
+  // 5. Strictly vertical head-down descent along the fixed trunk track (follows root flare cleanly!)
   if (sq.state === 'climb-down') {
     sq.y = Math.max(TREE_PIT_MULCH_TOP_Y, sq.y - SQUIRREL_CLIMB_SPEED_MPS * dt);
     const barkPt = sampleOakTrunkBarkWorld(
@@ -1199,14 +1402,15 @@ export function stepSquirrelState(
       sq.treeZ,
       sq.homeTreeSeed,
       sq.branchSlotIdx,
-      sq.y
+      sq.y,
+      false
     );
     sq.x = barkPt.x;
     sq.z = barkPt.z;
     sq.climbSideAngleRad = barkPt.worldAngleRad;
-    // Outward yaw + negative pitch puts nose straight down and belly/paws flush against the vertical bark
     sq.yawRad = yawFacing(sq.treeX, sq.treeZ, sq.x, sq.z);
-    sq.pitchRad = -Math.PI * 0.46;
+    const targetDownPitch = clampNum(-Math.PI * 0.5 + barkPt.barkSlopeRad, -Math.PI * 0.68, -Math.PI * 0.34);
+    sq.pitchRad = sq.pitchRad + (targetDownPitch - sq.pitchRad) * (1 - Math.exp(-14.0 * dt));
     if (sq.y <= TREE_PIT_MULCH_TOP_Y + 0.02) {
       sq.y = TREE_PIT_MULCH_TOP_Y;
       sq.pitchRad = 0;
@@ -1228,13 +1432,15 @@ export function stepSquirrelState(
   const beginDashToExclusiveBranch = (): boolean => {
     const slot = pickAvailableOakBranchSlot(sq, allSquirrels);
     if (slot === null) return false;
+    releaseClaimedAcorn();
     sq.branchSlotIdx = slot;
     const basePt = sampleOakTrunkBarkWorld(
       sq.treeX,
       sq.treeZ,
       sq.homeTreeSeed,
       slot,
-      TREE_PIT_MULCH_TOP_Y
+      TREE_PIT_MULCH_TOP_Y,
+      true
     );
     const perchPt = sampleOakBranchWorld(sq.treeX, sq.treeZ, sq.homeTreeSeed, slot, 1.0);
     sq.climbSideAngleRad = basePt.worldAngleRad;
@@ -1242,7 +1448,7 @@ export function stepSquirrelState(
     const approachR = Math.hypot(basePt.x - sq.treeX, basePt.z - sq.treeZ) + 0.03;
     sq.targetX = sq.treeX + Math.cos(basePt.worldAngleRad) * approachR;
     sq.targetZ = sq.treeZ + Math.sin(basePt.worldAngleRad) * approachR;
-    setMode('hop-run', 'HopRun', 8.5);
+    setMode('hop-run', sq.carryingAcorn ? 'CarryHopRun' : 'HopRun', 8.5);
     return true;
   };
 
@@ -1251,6 +1457,34 @@ export function stepSquirrelState(
     if (beginDashToExclusiveBranch()) {
       return;
     }
+  }
+
+  // Brief realistic nose-down scoop-up of a fallen oak acorn from the grass before nibbling or hauling it up the oak!
+  if (sq.state === 'pickup-acorn') {
+    sq.y = 0;
+    if (sq.stateTimerSec >= 0.42 && !sq.carryingAcorn) {
+      if (sq.targetAcornId && acorns) {
+        const ac = acorns.find((a) => a.id === sq.targetAcornId);
+        if (ac && ac.available) {
+          ac.available = false;
+          ac.claimedById = null;
+          ac.respawnTimerSec = 28 + ((sq.homeTreeSeed + sq.spotIdx * 7) % 15);
+        }
+      }
+      sq.targetAcornId = null;
+      sq.carryingAcorn = true;
+    }
+    if (sq.stateTimerSec >= sq.stateDurationSec) {
+      // Carry half of collected acorns straight up into the sunlit oak branches to feast aloft!
+      const carryUpTree =
+        (sq.forageCyclesSinceClimb % 2 === 1) &&
+        distToHomeNow < 12.0 &&
+        beginDashToExclusiveBranch();
+      if (!carryUpTree) {
+        setMode('forage-nibble', 'ForageNibble', 3.6);
+      }
+    }
+    return;
   }
 
   if (sq.state === 'alert-look') {
@@ -1263,10 +1497,20 @@ export function stepSquirrelState(
         sq.forageCyclesSinceClimb = 0;
         return;
       }
+      // Look for a real fallen oak acorn on the grass/mulch first!
+      const nextAcorn = !sq.carryingAcorn ? pickNearbyAvailableAcorn() : null;
+      if (nextAcorn) {
+        nextAcorn.claimedById = sq.id;
+        sq.targetAcornId = nextAcorn.id;
+        sq.targetX = nextAcorn.x;
+        sq.targetZ = nextAcorn.z;
+        setMode('hop-run', 'HopRun', 8.5);
+        return;
+      }
       sq.spotIdx = (sq.spotIdx + 1) % sq.forageSpots.length;
       sq.targetX = sq.forageSpots[sq.spotIdx].x;
       sq.targetZ = sq.forageSpots[sq.spotIdx].z;
-      setMode('hop-run', 'HopRun', 7.5);
+      setMode('hop-run', activeRunClip, 7.5);
     }
     return;
   }
@@ -1275,6 +1519,7 @@ export function stepSquirrelState(
     sq.y = 0;
     if (sq.stateTimerSec >= sq.stateDurationSec) {
       if (sq.state === 'forage-nibble') {
+        sq.carryingAcorn = false;
         setMode('alert-look', 'AlertLook', 1.6);
       } else {
         setMode('forage-nibble', 'ForageNibble', 3.4);
@@ -1284,6 +1529,7 @@ export function stepSquirrelState(
   }
 
   // 'hop-run' bounding gallop across courtyard turf & gravel while cleanly skirting around all garden beds & tree rings!
+  sq.clip = activeRunClip;
   const dx = sq.targetX - sq.x;
   const dz = sq.targetZ - sq.z;
   const dist = Math.hypot(dx, dz);
@@ -1292,7 +1538,6 @@ export function stepSquirrelState(
 
   if (dist < 0.24 || sq.stateTimerSec >= sq.stateDurationSec) {
     if (headingToTree && distToHomeNow < 1.25) {
-      // Double-check our reserved branch slot is still exclusive right before starting the vertical climb
       const slotStillFree =
         !allSquirrels ||
         !allSquirrels.some(
@@ -1310,14 +1555,19 @@ export function stepSquirrelState(
         if (beginDashToExclusiveBranch()) return;
       }
       sq.y = Math.max(TREE_PIT_MULCH_TOP_Y, sq.y);
-      setMode('climb-up', 'Climb', 5.0);
+      setMode('climb-up', activeClimbClip, 5.0);
     } else if (distToHomeNow < homeTreeClearR) {
-      // Never settle on top of or inside the stone tree-pit kerb: continue leaping out to safe forage spot!
+      releaseClaimedAcorn();
       sq.spotIdx = 0;
       sq.targetX = sq.forageSpots[0].x;
       sq.targetZ = sq.forageSpots[0].z;
-      setMode('hop-run', 'HopRun', 6.5);
+      setMode('hop-run', activeRunClip, 6.5);
+    } else if (sq.targetAcornId && dist < 0.34) {
+      // Arrived right beside a real fallen oak acorn -> sniff & scoop it cleanly off the ground!
+      sq.y = 0;
+      setMode('pickup-acorn', 'PickUpAcorn', 0.95);
     } else {
+      releaseClaimedAcorn();
       sq.y = 0;
       setMode('forage-nibble', 'ForageNibble', 3.4);
     }
@@ -1329,8 +1579,7 @@ export function stepSquirrelState(
   let moveDirX = dx / dist;
   let moveDirZ = dz / dist;
 
-  // When running to a branch slot on the FAR side of the home oak trunk (e.g. second squirrel claiming
-  // the opposite bough!), skirt cleanly around the trunk base on the mulch bed instead of cutting through wood!
+  // When running to a branch slot on the FAR side of the home oak trunk, skirt cleanly around the trunk base!
   if (headingToTree && distToHomeNow < homeTreeClearR + 0.35) {
     const curAng = Math.atan2(sq.z - sq.treeZ, sq.x - sq.treeX);
     const angToSlot = wrapAngleRad(sq.climbSideAngleRad - curAng);
@@ -1338,7 +1587,7 @@ export function stepSquirrelState(
       const orbitSign = angToSlot >= 0 ? 1 : -1;
       const tangX = -Math.sin(curAng) * orbitSign;
       const tangZ = Math.cos(curAng) * orbitSign;
-      const desiredOrbitR = 0.86;
+      const desiredOrbitR = 0.94;
       const radialCorr = clampNum((desiredOrbitR - distToHomeNow) * 1.4, -0.6, 0.6);
       const combX = tangX + Math.cos(curAng) * radialCorr;
       const combZ = tangZ + Math.sin(curAng) * radialCorr;
@@ -1358,9 +1607,10 @@ export function stepSquirrelState(
       sq.treeZ,
       sq.homeTreeSeed,
       sq.branchSlotIdx,
-      TREE_PIT_MULCH_TOP_Y
+      TREE_PIT_MULCH_TOP_Y,
+      true
     );
-    const minTrunkR = Math.max(0.56, Math.hypot(basePtNow.x - sq.treeX, basePtNow.z - sq.treeZ) - 0.02);
+    const minTrunkR = Math.max(0.76, Math.hypot(basePtNow.x - sq.treeX, basePtNow.z - sq.treeZ) - 0.01);
     const tx = rawNextX - sq.treeX;
     const tz = rawNextZ - sq.treeZ;
     const td = Math.hypot(tx, tz);
@@ -1408,7 +1658,8 @@ export function stepSquirrelState(
       sq.treeZ,
       sq.homeTreeSeed,
       sq.branchSlotIdx,
-      TREE_PIT_MULCH_TOP_Y
+      TREE_PIT_MULCH_TOP_Y,
+      true
     );
     const innerR = Math.hypot(basePt.x - sq.treeX, basePt.z - sq.treeZ);
     const u = clampNum((nextDistHome - innerR) / Math.max(0.15, homeTreeClearR - innerR), 0, 1);
@@ -1421,7 +1672,17 @@ export function stepSquirrelState(
 }
 
 // ── 3. Active European Robin Songbird AI (`Songbird.glb`) ────────────────────────────────────
-export type SongbirdClipName = 'PerchedIdle' | 'Hop' | 'Peck' | 'TakeOff' | 'Fly' | 'Land';
+export type SongbirdClipName =
+  | 'PerchedIdle'
+  | 'Hop'
+  | 'Peck'
+  | 'TakeOff'
+  | 'Fly'
+  | 'Land'
+  | 'GlideSoar'
+  | 'ListenTilt'
+  | 'TugWorm'
+  | 'EatWorm';
 
 export interface SongbirdPerchPoint {
   readonly id: string;
@@ -1429,7 +1690,7 @@ export interface SongbirdPerchPoint {
   readonly y: number;
   readonly z: number;
   readonly yawRad: number;
-  readonly kind: 'fountain' | 'bench' | 'wall' | 'tree' | 'kerb';
+  readonly kind: 'fountain' | 'bench' | 'wall' | 'tree' | 'kerb' | 'garden-soil';
   readonly benchId?: string;
 }
 
@@ -1463,7 +1724,7 @@ export const SONGBIRD_PERCHES: readonly SongbirdPerchPoint[] = (() => {
       benchId: b.id,
     });
   }
-  // Abbey boundary wall coping perches (`y = 3.74m`)
+  // Abbey boundary wall coping & south vista gate perches (`y = 3.74..5.30m`)
   list.push(
     { id: 'wall-west-1', x: -(COURTYARD_WALL_HALF_X + 0.1), y: 3.74, z: 14.5, yawRad: -Math.PI * 0.5, kind: 'wall' },
     { id: 'wall-east-1', x: COURTYARD_WALL_HALF_X + 0.1, y: 3.74, z: 25.5, yawRad: Math.PI * 0.5, kind: 'wall' },
@@ -1471,15 +1732,30 @@ export const SONGBIRD_PERCHES: readonly SongbirdPerchPoint[] = (() => {
     { id: 'wall-south-gate-w', x: -3.66, y: 5.30, z: COURTYARD_SOUTH_WALL_Z + 0.28, yawRad: 0, kind: 'wall' },
     { id: 'wall-south-gate-e', x: 3.66, y: 5.30, z: COURTYARD_SOUTH_WALL_Z + 0.28, yawRad: 0, kind: 'wall' }
   );
-  // Parterre limestone kerb foraging perches (`y = 0.24m`)
+  // Parterre limestone kerb lookout perches (`y = 0.24m`)
   list.push(
     { id: 'kerb-nw', x: -6.52, y: 0.24, z: 12.6, yawRad: -Math.PI * 0.5, kind: 'kerb' },
     { id: 'kerb-ne', x: 6.52, y: 0.24, z: 13.4, yawRad: Math.PI * 0.5, kind: 'kerb' },
     { id: 'kerb-sw', x: -6.52, y: 0.24, z: 27.2, yawRad: -Math.PI * 0.5, kind: 'kerb' },
     { id: 'kerb-se', x: 6.52, y: 0.24, z: 26.8, yawRad: Math.PI * 0.5, kind: 'kerb' }
   );
+  // 6 sunlit damp garden-soil worm-foraging patches nestled beside the English flower parterres & meadow verges!
+  list.push(
+    { id: 'soil-nw', x: -5.92, y: 0.015, z: 11.4, yawRad: -Math.PI * 0.38, kind: 'garden-soil' },
+    { id: 'soil-ne', x: 5.92, y: 0.015, z: 12.1, yawRad: Math.PI * 0.42, kind: 'garden-soil' },
+    { id: 'soil-sw', x: -5.92, y: 0.015, z: 27.8, yawRad: -Math.PI * 0.62, kind: 'garden-soil' },
+    { id: 'soil-se', x: 5.92, y: 0.015, z: 28.2, yawRad: Math.PI * 0.58, kind: 'garden-soil' },
+    { id: 'soil-west-lawn', x: -15.85, y: 0.015, z: 18.2, yawRad: -Math.PI * 0.45, kind: 'garden-soil' },
+    { id: 'soil-east-lawn', x: 15.85, y: 0.015, z: 21.8, yawRad: Math.PI * 0.48, kind: 'garden-soil' }
+  );
   return list;
 })();
+
+export interface SongbirdWaypoint3D {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
 
 export interface SongbirdAgentState {
   id: string;
@@ -1489,12 +1765,24 @@ export interface SongbirdAgentState {
   yawRad: number;
   bankRad: number;
   pitchRad: number;
+  /** Subtle head-cock roll / ear-to-ground listen tilt (radians) during garden worm hunting. */
+  listenTiltRad: number;
   clip: SongbirdClipName;
   clipTimeSec: number;
-  state: 'perched-idle' | 'peck' | 'takeoff' | 'fly' | 'land';
+  state:
+    | 'perched-idle'
+    | 'peck'
+    | 'forage-listen'
+    | 'tug-worm'
+    | 'eat-worm'
+    | 'takeoff'
+    | 'fly'
+    | 'land';
   stateTimerSec: number;
   stateDurationSec: number;
   perchIdx: number;
+  /** Smooth multi-waypoint Catmull-Rom scenic flight path (Rose Window, Fountain Jets, Oak Canopy, Gardens). */
+  flightWaypoints: SongbirdWaypoint3D[];
   flightStartX: number;
   flightStartY: number;
   flightStartZ: number;
@@ -1506,11 +1794,85 @@ export interface SongbirdAgentState {
   flightEndZ: number;
   flightDurationSec: number;
   flightElapsedSec: number;
+  /** Counts completed stops so every robin naturally mixes scenic tours, benches, fountain, and worm hunting. */
+  stopsCompleted: number;
+  /** Visible progress `[0..1]` of the wriggling earthworm being tugged from soil and eaten (`0` hidden). */
+  wormVisible01: number;
+  /** Deterministic tour selector rotating across Rose Window, Fountain Spire, Buttresses, and Parterre Skim. */
+  scenicTourCounter: number;
+}
+
+/** Curated scenic abbey mid-flight viewpoints (100% outside solid cathedral masonry & stone fountain spire!). */
+const SCENIC_FLIGHT_CORRIDORS: readonly (readonly SongbirdWaypoint3D[])[] = [
+  // 0: Grand South Rose Window & Twin Cathedral Towers Panorama
+  [
+    { x: -7.8, y: 8.6, z: 10.6 },
+    { x: 0.0, y: 11.4, z: 10.2 },
+    { x: 7.8, y: 8.4, z: 11.2 },
+  ],
+  // 1: Shimmering Stone Fountain Spire Spiral (sweeping around upper water jets framing the cathedral!)
+  [
+    { x: -5.8, y: 5.0, z: 17.0 },
+    { x: 0.0, y: 6.2, z: 26.2 },
+    { x: 5.8, y: 4.8, z: 17.2 },
+  ],
+  // 2: West Flying Buttresses & Mature Oak Crown Glide
+  [
+    { x: -16.4, y: 7.6, z: 26.5 },
+    { x: -16.6, y: 8.8, z: 12.0 },
+    { x: -12.0, y: 6.4, z: 8.8 },
+  ],
+  // 3: East Flying Buttresses & Sunlit Cloister Wall Glide
+  [
+    { x: 16.4, y: 7.6, z: 26.5 },
+    { x: 16.6, y: 8.8, z: 12.0 },
+    { x: 12.0, y: 6.4, z: 8.8 },
+  ],
+  // 4: Low Golden-Hour English Parterre Rose & Lavender Skim
+  [
+    { x: -10.8, y: 3.1, z: 13.5 },
+    { x: -8.6, y: 3.4, z: 25.8 },
+    { x: 8.6, y: 3.3, z: 25.5 },
+  ],
+];
+
+function evalCatmullRomWaypoint(
+  pts: readonly SongbirdWaypoint3D[],
+  t01: number
+): { x: number; y: number; z: number } {
+  const n = pts.length;
+  if (n === 0) return { x: 0, y: 2, z: 20 };
+  if (n === 1) return pts[0];
+  const segCount = n - 1;
+  const scaled = clampNum(t01, 0, 1) * segCount;
+  const idx = Math.min(segCount - 1, Math.floor(scaled));
+  const u = scaled - idx;
+
+  const p0 = pts[Math.max(0, idx - 1)];
+  const p1 = pts[idx];
+  const p2 = pts[Math.min(n - 1, idx + 1)];
+  const p3 = pts[Math.min(n - 1, idx + 2)];
+
+  const u2 = u * u;
+  const u3 = u2 * u;
+  const interp = (v0: number, v1: number, v2: number, v3: number) =>
+    0.5 *
+    (2 * v1 +
+      (-v0 + v2) * u +
+      (2 * v0 - 5 * v1 + 4 * v2 - v3) * u2 +
+      (-v0 + 3 * v1 - 3 * v2 + v3) * u3);
+
+  return {
+    x: interp(p0.x, p1.x, p2.x, p3.x),
+    y: Math.max(0.18, interp(p0.y, p1.y, p2.y, p3.y)),
+    z: interp(p0.z, p1.z, p2.z, p3.z),
+  };
 }
 
 export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
   const out: SongbirdAgentState[] = [];
-  const startIndices = [0, 2, 4, 10, 14, 16];
+  // Distinct non-overlapping starting perches spanning Fountain, Bench, Wall, Kerb, and Garden Soil
+  const startIndices = [0, 4, 19, 10, 15, 22];
   for (let i = 0; i < count; i++) {
     const pIdx = startIndices[i % startIndices.length] % SONGBIRD_PERCHES.length;
     const perch = SONGBIRD_PERCHES[pIdx];
@@ -1522,12 +1884,18 @@ export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
       yawRad: perch.yawRad,
       bankRad: 0,
       pitchRad: 0,
+      listenTiltRad: 0,
       clip: 'PerchedIdle',
       clipTimeSec: i * 0.65,
-      state: 'perched-idle',
+      state: perch.kind === 'garden-soil' ? 'forage-listen' : 'perched-idle',
       stateTimerSec: 0,
-      stateDurationSec: 5.0 + (i % 4) * 1.8,
+      stateDurationSec: perch.kind === 'garden-soil' ? 1.6 : 4.2 + (i % 4) * 1.4,
       perchIdx: pIdx,
+      flightWaypoints: [
+        { x: perch.x, y: perch.y, z: perch.z },
+        { x: perch.x, y: perch.y + 3.0, z: perch.z },
+        { x: perch.x, y: perch.y, z: perch.z },
+      ],
       flightStartX: perch.x,
       flightStartY: perch.y,
       flightStartZ: perch.z,
@@ -1537,18 +1905,63 @@ export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
       flightEndX: perch.x,
       flightEndY: perch.y,
       flightEndZ: perch.z,
-      flightDurationSec: 2.8,
+      flightDurationSec: 4.5,
       flightElapsedSec: 0,
+      stopsCompleted: i % 2,
+      wormVisible01: 0,
+      scenicTourCounter: i,
     });
   }
   return out;
+}
+
+function pickExclusiveSongbirdPerchIdx(
+  b: SongbirdAgentState,
+  birdIndex: number,
+  allBirds: readonly SongbirdAgentState[] | undefined,
+  preferKind?: SongbirdPerchPoint['kind']
+): number {
+  const occupied = new Set<number>();
+  if (allBirds) {
+    for (let i = 0; i < allBirds.length; i++) {
+      if (allBirds[i].id !== b.id) {
+        occupied.add(allBirds[i].perchIdx);
+      }
+    }
+  }
+
+  const total = SONGBIRD_PERCHES.length;
+  const startStep = (b.perchIdx + 3 + birdIndex * 2 + b.stopsCompleted) % total;
+
+  // Pass 1: try to satisfy preferred category (e.g., 'garden-soil' for worm hunting or elevated lookout!)
+  if (preferKind) {
+    for (let offset = 0; offset < total; offset++) {
+      const idx = (startStep + offset) % total;
+      if (idx === b.perchIdx || occupied.has(idx)) continue;
+      if (SONGBIRD_PERCHES[idx].kind === preferKind) return idx;
+    }
+  }
+
+  // Pass 2: pick any unoccupied perch at a pleasant scenic distance (`>= 6m` away when possible)
+  let fallbackIdx = -1;
+  for (let offset = 0; offset < total; offset++) {
+    const idx = (startStep + offset) % total;
+    if (idx === b.perchIdx || occupied.has(idx)) continue;
+    if (fallbackIdx < 0) fallbackIdx = idx;
+    const cand = SONGBIRD_PERCHES[idx];
+    if (Math.hypot(cand.x - b.x, cand.z - b.z) >= 6.5) {
+      return idx;
+    }
+  }
+  return fallbackIdx >= 0 ? fallbackIdx : (b.perchIdx + 1) % total;
 }
 
 export function stepSongbirdState(
   b: SongbirdAgentState,
   dtSec: number,
   odysseus: WildlifeOdysseusContext,
-  birdIndex: number
+  birdIndex: number,
+  allBirds?: readonly SongbirdAgentState[]
 ): void {
   const dt = clampNum(dtSec, 0, 0.12);
   b.stateTimerSec += dt;
@@ -1566,32 +1979,92 @@ export function stepSongbirdState(
     b.stateDurationSec = durationSec;
   };
 
-  const launchToPerch = (nextIdx: number) => {
+  const launchToPerch = (nextIdx: number, forceScenicTour = false) => {
     const dest = SONGBIRD_PERCHES[nextIdx];
     b.perchIdx = nextIdx;
+    b.wormVisible01 = 0;
+    b.listenTiltRad = 0;
     b.flightStartX = b.x;
     b.flightStartY = b.y;
     b.flightStartZ = b.z;
     b.flightEndX = dest.x;
     b.flightEndY = dest.y;
     b.flightEndZ = dest.z;
+
     const horizDist = Math.hypot(dest.x - b.x, dest.z - b.z);
-    // Graceful high arc clearing comfortably above Odysseus's hat so birds never zoom right past the camera!
-    const arcLift = clampNum(2.6 + horizDist * 0.18, 2.8, 6.4);
-    b.flightCtrlX = (b.x + dest.x) * 0.5 + (birdIndex % 2 === 0 ? 1.8 : -1.8);
-    b.flightCtrlY = Math.max(b.y, dest.y) + arcLift;
-    b.flightCtrlZ = (b.z + dest.z) * 0.5;
-    // Gentle, unhurried ~2.55 m/s garden songbird flutter (never darting past up close!)
-    b.flightDurationSec = clampNum(horizDist / 2.55, 1.95, 5.8);
+    // Build a smooth multi-point Catmull-Rom scenic journey:
+    // Lift gracefully -> sweep through a grand Abbey vista corridor -> gentle curved landing flare!
+    const useScenicTour = forceScenicTour || b.scenicTourCounter % 2 === 0;
+    const tourIdx = (b.scenicTourCounter + birdIndex) % SCENIC_FLIGHT_CORRIDORS.length;
+    b.scenicTourCounter += 1;
+
+    const climbPt: SongbirdWaypoint3D = {
+      x: b.x + (dest.x - b.x) * 0.15,
+      y: Math.max(b.y + 2.4, 3.4),
+      z: b.z + (dest.z - b.z) * 0.15,
+    };
+    const approachPt: SongbirdWaypoint3D = {
+      x: dest.x - Math.sin(dest.yawRad) * 1.4,
+      y: Math.max(dest.y + 1.8, 2.2),
+      z: dest.z - Math.cos(dest.yawRad) * 1.4,
+    };
+
+    const pts: SongbirdWaypoint3D[] = [{ x: b.x, y: b.y + 0.32, z: b.z }, climbPt];
+    if (useScenicTour) {
+      const corridor = SCENIC_FLIGHT_CORRIDORS[tourIdx];
+      // Offset altitude slightly per birdIndex so simultaneous touring birds fly on cleanly separated airways!
+      const altSep = (birdIndex % 3) * 0.85;
+      // Pick orientation of corridor closest to starting position for silky zero-whiplash curve
+      const dFirst = Math.hypot(corridor[0].x - b.x, corridor[0].z - b.z);
+      const dLast = Math.hypot(
+        corridor[corridor.length - 1].x - b.x,
+        corridor[corridor.length - 1].z - b.z
+      );
+      const ordered = dLast < dFirst ? [...corridor].reverse() : corridor;
+      for (let i = 0; i < ordered.length; i++) {
+        pts.push({
+          x: ordered[i].x,
+          y: ordered[i].y + altSep,
+          z: ordered[i].z,
+        });
+      }
+    } else {
+      const arcLift = clampNum(3.0 + horizDist * 0.18, 3.2, 6.8) + (birdIndex % 3) * 0.7;
+      pts.push({
+        x: (b.x + dest.x) * 0.5 + (birdIndex % 2 === 0 ? 3.2 : -3.2),
+        y: Math.max(b.y, dest.y) + arcLift,
+        z: (b.z + dest.z) * 0.5,
+      });
+    }
+    pts.push(approachPt, { x: dest.x, y: dest.y, z: dest.z });
+    b.flightWaypoints = pts;
+
+    // Estimate true polyline arc length so cruising speed feels natural and unhurried (~3.1 m/s scenic glide!)
+    let pathLenM = 0;
+    for (let i = 1; i < pts.length; i++) {
+      pathLenM += Math.hypot(
+        pts[i].x - pts[i - 1].x,
+        pts[i].y - pts[i - 1].y,
+        pts[i].z - pts[i - 1].z
+      );
+    }
+    b.flightCtrlX = pts[Math.floor(pts.length * 0.5)].x;
+    b.flightCtrlY = pts[Math.floor(pts.length * 0.5)].y;
+    b.flightCtrlZ = pts[Math.floor(pts.length * 0.5)].z;
+    b.flightDurationSec = clampNum(pathLenM / 3.05, 2.8, 14.5);
     b.flightElapsedSec = 0;
-    b.yawRad = yawFacing(b.x, b.z, dest.x, dest.z);
-    setMode('takeoff', 'TakeOff', 0.52);
+    b.yawRad = yawFacing(b.x, b.z, pts[1].x, pts[1].z);
+    setMode('takeoff', 'TakeOff', 0.48);
   };
 
   if (b.state === 'takeoff') {
-    b.y += 0.62 * dt;
+    b.y += 0.68 * dt;
     b.pitchRad = 0.24;
-    if (b.stateTimerSec >= 0.52) {
+    b.listenTiltRad = 0;
+    if (b.stateTimerSec >= 0.48) {
+      if (b.flightWaypoints.length > 0) {
+        b.flightWaypoints[0] = { x: b.x, y: b.y, z: b.z };
+      }
       b.flightStartX = b.x;
       b.flightStartY = b.y;
       b.flightStartZ = b.z;
@@ -1602,14 +2075,34 @@ export function stepSongbirdState(
 
   if (b.state === 'fly') {
     b.flightElapsedSec += dt;
-    const rawT = clampNum(b.flightElapsedSec / Math.max(0.4, b.flightDurationSec), 0, 1);
-    // Soft ease-in/ease-out deceleration so birds lift gently, cruise smoothly, and flare softly into Land
+    const rawT = clampNum(b.flightElapsedSec / Math.max(0.5, b.flightDurationSec), 0, 1);
+    // Smooth S-curve acceleration at takeoff & landing flare with steady panoramic cruise through the middle
     const smoothT = rawT * rawT * (3 - 2 * rawT);
-    const t = rawT * 0.28 + smoothT * 0.72;
-    const u = 1 - t;
-    const nx = u * u * b.flightStartX + 2 * u * t * b.flightCtrlX + t * t * b.flightEndX;
-    const ny = u * u * b.flightStartY + 2 * u * t * b.flightCtrlY + t * t * b.flightEndY;
-    const nz = u * u * b.flightStartZ + 2 * u * t * b.flightCtrlZ + t * t * b.flightEndZ;
+    const t = rawT * 0.55 + smoothT * 0.45;
+    const sampled = evalCatmullRomWaypoint(b.flightWaypoints, t);
+    let nx = sampled.x;
+    let ny = sampled.y;
+    let nz = sampled.z;
+
+    // Active 3D mid-air anti-overlap separation so flying robins NEVER pass through each other!
+    if (allBirds && rawT > 0.05 && rawT < 0.94) {
+      for (let i = 0; i < allBirds.length; i++) {
+        const other = allBirds[i];
+        if (other.id === b.id || other.state !== 'fly') continue;
+        const dx = nx - other.x;
+        const dy = ny - other.y;
+        const dz = nz - other.z;
+        const d3 = Math.hypot(dx, dy, dz);
+        const minAirSep = 1.45;
+        if (d3 < minAirSep && d3 > 1e-4) {
+          const push = (minAirSep - d3) * 0.65;
+          nx += (dx / d3) * push;
+          ny = Math.max(1.2, ny + ((dy >= 0 ? 1 : -1) * Math.max(0.35, Math.abs(dy) / d3)) * push);
+          nz += (dz / d3) * push;
+        }
+      }
+    }
+
     const vx = nx - b.x;
     const vy = ny - b.y;
     const vz = nz - b.z;
@@ -1617,17 +2110,22 @@ export function stepSongbirdState(
     if (hSpeed > 1e-4) {
       const targetYaw = Math.atan2(-vx, -vz);
       const yawDelta = wrapAngleRad(targetYaw - b.yawRad);
-      b.yawRad = dampAngle(b.yawRad, targetYaw, 8.5, dt);
-      b.bankRad = clampNum(-yawDelta * 1.15, -0.36, 0.36);
-      b.pitchRad = clampNum(Math.atan2(vy, hSpeed), -0.36, 0.36);
+      b.yawRad = dampAngle(b.yawRad, targetYaw, 8.2, dt);
+      b.bankRad = clampNum(-yawDelta * 1.45, -0.44, 0.44);
+      b.pitchRad = clampNum(Math.atan2(vy, hSpeed), -0.42, 0.42);
     }
+    // Alternate effortless GlideSoar on gentle descending/cruising arcs with active Fly wingbeats when climbing!
+    const vertVel = dt > 1e-4 ? vy / dt : 0;
+    const canGlide = rawT > 0.16 && rawT < 0.84 && vertVel <= 0.18 && Math.sin(b.flightElapsedSec * 1.45) > 0.15;
+    b.clip = canGlide ? 'GlideSoar' : 'Fly';
+
     b.x = nx;
     b.y = ny;
     b.z = nz;
     if (rawT >= 1) {
       b.bankRad = 0;
       b.pitchRad = 0;
-      setMode('land', 'Land', 0.56);
+      setMode('land', 'Land', 0.52);
     }
     return;
   }
@@ -1640,28 +2138,84 @@ export function stepSongbirdState(
     b.yawRad = dampAngle(b.yawRad, dest.yawRad, 7, dt);
     b.bankRad = 0;
     b.pitchRad = 0;
-    if (b.stateTimerSec >= 0.56) {
-      setMode('perched-idle', 'PerchedIdle', 5.2 + (birdIndex % 3) * 1.8);
+    b.listenTiltRad = 0;
+    if (b.stateTimerSec >= 0.52) {
+      b.stopsCompleted += 1;
+      if (dest.kind === 'garden-soil') {
+        // Landed on damp garden earth -> tilt head intently listening for an earthworm!
+        setMode('forage-listen', 'ListenTilt', 1.65);
+      } else {
+        setMode('perched-idle', 'PerchedIdle', 4.6 + (birdIndex % 3) * 1.5);
+      }
     }
     return;
   }
 
-  // Perched or pecking on fountain rim / bench / wall / kerb
+  // Ground / perch behaviors
   const curPerch = SONGBIRD_PERCHES[b.perchIdx];
   const distToOd = Math.hypot(odysseus.x - b.x, odysseus.z - b.z);
   const onSeatedBench =
     Boolean(odysseus.seatedBenchId) && curPerch.benchId === odysseus.seatedBenchId;
-  const spooked = !onSeatedBench && !odysseus.seatedBenchId && distToOd < 2.25 && odysseus.speedMps > 0.65;
+  const spooked =
+    !onSeatedBench && !odysseus.seatedBenchId && distToOd < 2.25 && odysseus.speedMps > 0.65;
 
   if (spooked) {
-    const nextIdx = (b.perchIdx + 3 + birdIndex) % SONGBIRD_PERCHES.length;
-    launchToPerch(nextIdx);
+    const nextIdx = pickExclusiveSongbirdPerchIdx(b, birdIndex, allBirds);
+    launchToPerch(nextIdx, true);
+    return;
+  }
+
+  // ── Garden Earthworm Foraging Journey (`forage-listen` -> `tug-worm` -> `eat-worm`) ─────────
+  if (b.state === 'forage-listen') {
+    // Classic robin head-cock listening to the damp garden earth before striking!
+    b.listenTiltRad = Math.sin(b.stateTimerSec * 3.8) * 0.28;
+    b.pitchRad = -0.14;
+    b.wormVisible01 = 0;
+    if (b.stateTimerSec >= b.stateDurationSec) {
+      b.listenTiltRad = 0;
+      setMode('tug-worm', 'TugWorm', 2.25);
+    }
+    return;
+  }
+
+  if (b.state === 'tug-worm') {
+    // Lunge down to the soil & tug out a wriggling earthworm in two lively pulls!
+    const u = clampNum(b.stateTimerSec / Math.max(0.2, b.stateDurationSec), 0, 1);
+    b.pitchRad = u < 0.35 ? -0.42 * (u / 0.35) : -0.42 * (1 - (u - 0.35) / 0.65) + 0.08 * Math.sin(u * Math.PI * 4);
+    b.wormVisible01 = clampNum((u - 0.22) / 0.52, 0, 1);
+    b.listenTiltRad = 0;
+    if (b.stateTimerSec >= b.stateDurationSec) {
+      b.pitchRad = 0;
+      b.wormVisible01 = 1;
+      setMode('eat-worm', 'EatWorm', 2.05);
+    }
+    return;
+  }
+
+  if (b.state === 'eat-worm') {
+    // Lift head, toss & swallow the wriggling earthworm cleanly before soaring back into the sky!
+    const u = clampNum(b.stateTimerSec / Math.max(0.2, b.stateDurationSec), 0, 1);
+    b.pitchRad = 0.22 * Math.sin(u * Math.PI * 3.0) * (1 - u);
+    b.wormVisible01 = clampNum(1 - u / 0.78, 0, 1);
+    b.listenTiltRad = 0;
+    if (b.stateTimerSec >= b.stateDurationSec) {
+      b.pitchRad = 0;
+      b.wormVisible01 = 0;
+      // After eating a worm in the garden, launch on a grand scenic tour back up over the abbey!
+      const nextIdx = pickExclusiveSongbirdPerchIdx(
+        b,
+        birdIndex,
+        allBirds,
+        birdIndex % 2 === 0 ? 'fountain' : 'bench'
+      );
+      launchToPerch(nextIdx, true);
+    }
     return;
   }
 
   if (b.state === 'peck') {
     if (b.stateTimerSec >= 1.7) {
-      setMode('perched-idle', 'PerchedIdle', 4.6);
+      setMode('perched-idle', 'PerchedIdle', 4.2);
     }
     return;
   }
@@ -1676,8 +2230,11 @@ export function stepSongbirdState(
     const benchPerchIdx = SONGBIRD_PERCHES.findIndex(
       (p) => p.benchId === odysseus.seatedBenchId
     );
-    if (benchPerchIdx >= 0) {
-      launchToPerch(benchPerchIdx);
+    const benchOccupied =
+      benchPerchIdx >= 0 &&
+      Boolean(allBirds?.some((other) => other.id !== b.id && other.perchIdx === benchPerchIdx));
+    if (benchPerchIdx >= 0 && !benchOccupied) {
+      launchToPerch(benchPerchIdx, false);
       return;
     }
   }
@@ -1686,7 +2243,14 @@ export function stepSongbirdState(
     if ((curPerch.kind === 'fountain' || curPerch.kind === 'kerb') && Math.floor(b.clipTimeSec + birdIndex) % 2 === 0) {
       setMode('peck', 'Peck', 1.7);
     } else {
-      const nextIdx = (b.perchIdx + 2 + (birdIndex % 3)) % SONGBIRD_PERCHES.length;
+      // Every 2nd stop, swoop down to an unoccupied damp garden-soil border to hunt an earthworm!
+      const wantsWormHunt = curPerch.kind !== 'garden-soil' && (b.stopsCompleted + birdIndex) % 2 === 1;
+      const nextIdx = pickExclusiveSongbirdPerchIdx(
+        b,
+        birdIndex,
+        allBirds,
+        wantsWormHunt ? 'garden-soil' : undefined
+      );
       launchToPerch(nextIdx);
     }
   }

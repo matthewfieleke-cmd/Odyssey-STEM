@@ -34,11 +34,18 @@ import {
   findNearestCourtyardBench,
 } from './greatHallCourtyardMath';
 import {
+  OAK_TREE_BRANCH_SLOTS,
+  OAK_TREE_WORLD_BASE_Y,
+  SONGBIRD_PERCHES,
+  SQUIRREL_BARK_PAD_CLEARANCE_M,
   TREE_PIT_KERB_HEIGHT_M,
+  createCourtyardAcorns,
   createCourtyardSongbirds,
   createCourtyardSquirrels,
   createInitialPeacockState,
   getTreePitKerbOuterRadiusM,
+  sampleOakTrunkBarkWorld,
+  stepCourtyardAcorns,
   stepPeacockState,
   stepSongbirdState,
   stepSquirrelState,
@@ -915,7 +922,7 @@ test('Exterior camera guards block all 14 flying-buttress piers, stairwell lance
         Math.abs(swA.yawRad - lockedClimbDownYaw) < 1e-6,
         `Descending squirrel must NEVER rotate horizontally on trunk (delta=${Math.abs(swA.yawRad - lockedClimbDownYaw)})`
       );
-      assert.ok(swA.pitchRad < -1.2, 'Descending squirrel must pitch head-down');
+      assert.ok(swA.pitchRad < -1.0, 'Descending squirrel must pitch head-down following trunk & root flare');
       const outwardDot =
         -Math.sin(swA.yawRad) * (swA.x - swA.treeX) + -Math.cos(swA.yawRad) * (swA.z - swA.treeZ);
       assert.ok(outwardDot > 0, 'Descending head-down squirrel yaw must face outward so belly & paws hug the bark');
@@ -967,4 +974,101 @@ test('Exterior camera guards block all 14 flying-buttress piers, stairwell lance
     `Two squirrels perched in the same oak must sit far apart on separate boughs (sep = ${perchSep.toFixed(2)}m)`
   );
 });
+
+test('Oak bark-flush climbing tracks outward bough flares, squirrels gather & carry fallen oak acorns aloft, and robins fly exclusive non-overlapping scenic abbey tours with garden worm foraging', () => {
+  // 1. Bark-flush trunk profile clears outer OakTree.glb bark ridge across all 4 slots & tilts outward on upper bough flares
+  for (const slot of OAK_TREE_BRANCH_SLOTS) {
+    for (const [localY, maxBarkR] of slot.trunkProfile) {
+      const sample = sampleOakTrunkBarkWorld(0, 0, 1, slot.slotIdx, OAK_TREE_WORLD_BASE_Y + localY, true);
+      assert.ok(
+        sample.radiusM >= maxBarkR + SQUIRREL_BARK_PAD_CLEARANCE_M - 1e-4,
+        `Slot ${slot.slotIdx} at y=${localY}m must clear outer oak bark (${sample.radiusM.toFixed(3)}m vs ${maxBarkR.toFixed(3)}m)`
+      );
+    }
+    // Upper trunk bough flare (`localY = 2.25m`) must report positive outward barkSlopeRad so head/chest tilt cleanly outside bark!
+    const upperFlare = sampleOakTrunkBarkWorld(0, 0, 1, slot.slotIdx, OAK_TREE_WORLD_BASE_Y + 2.25, true);
+    assert.ok(
+      upperFlare.barkSlopeRad > 0.05,
+      `Slot ${slot.slotIdx} upper bough flare must tilt outward (got slope=${upperFlare.barkSlopeRad.toFixed(3)}rad)`
+    );
+  }
+
+  // 2. Real fallen oak acorns scatter outside stone rings & parterres; squirrels scoop, carry aloft (`CarryHopRun`/`CarryClimb`), and respawn acorns!
+  const acorns = createCourtyardAcorns();
+  assert.ok(acorns.length >= 12, `Expected plentiful fallen oak acorns across courtyard oaks, got ${acorns.length}`);
+  const squirrels = createCourtyardSquirrels(4);
+  const calmOd = { x: 0, y: 0, z: 20, speedMps: 0, seatedBenchId: null };
+  let sawPickup = false;
+  let sawCarryRunOrClimb = false;
+  let sawAcornConsumed = false;
+  for (let tick = 0; tick < 900; tick++) {
+    stepCourtyardAcorns(acorns, 0.05);
+    for (const sq of squirrels) {
+      stepSquirrelState(sq, 0.05, calmOd, squirrels, acorns);
+      if (sq.state === 'pickup-acorn') sawPickup = true;
+      if (sq.clip === 'CarryHopRun' || sq.clip === 'CarryClimb') sawCarryRunOrClimb = true;
+    }
+    if (acorns.some((a) => !a.available)) sawAcornConsumed = true;
+    if (sawPickup && sawCarryRunOrClimb && sawAcornConsumed) break;
+  }
+  assert.equal(sawPickup, true, 'Squirrels must find and scoop up real fallen oak acorns from the lawn');
+  assert.equal(sawAcornConsumed, true, 'Collected world acorn must hide cleanly until respawn');
+  assert.equal(sawCarryRunOrClimb, true, 'Squirrels must visibly carry collected acorns in jaws across grass or up oaks');
+
+  // 3. European Robins occupy exclusive perches, soar on scenic high Abbey tours (>6m) with ZERO mid-air overlap,
+  //    and land on garden-soil patches to listen, tug, and eat wriggling earthworms!
+  assert.ok(
+    SONGBIRD_PERCHES.filter((p) => p.kind === 'garden-soil').length >= 6,
+    'Expected dedicated garden-soil worm-foraging patches beside English parterres'
+  );
+  const birds = createCourtyardSongbirds(6);
+  // Verify distinct starting perches
+  assert.equal(new Set(birds.map((b) => b.perchIdx)).size, 6, 'All 6 robins must start on distinct non-overlapping perches');
+
+  let maxScenicAltitudeM = 0;
+  let sawGlideSoar = false;
+  let sawWormListen = false;
+  let sawWormTug = false;
+  let sawWormEat = false;
+  let minMidAirSepM = Infinity;
+
+  for (let tick = 0; tick < 1200; tick++) {
+    for (let i = 0; i < birds.length; i++) {
+      stepSongbirdState(birds[i], 0.05, calmOd, i, birds);
+      const b = birds[i];
+      if (b.state === 'fly' && b.y > maxScenicAltitudeM) maxScenicAltitudeM = b.y;
+      if (b.clip === 'GlideSoar') sawGlideSoar = true;
+      if (b.state === 'forage-listen') sawWormListen = true;
+      if (b.state === 'tug-worm' && b.wormVisible01 > 0.5) sawWormTug = true;
+      if (b.state === 'eat-worm') sawWormEat = true;
+    }
+    // Check perch exclusivity and mid-air anti-overlap separation across all 6 robins!
+    const perchIds = new Set(birds.map((b) => b.perchIdx));
+    assert.equal(perchIds.size, birds.length, `No two robins may ever share the same target perch (tick ${tick})`);
+
+    for (let i = 0; i < birds.length; i++) {
+      if (birds[i].state !== 'fly') continue;
+      for (let j = i + 1; j < birds.length; j++) {
+        if (birds[j].state !== 'fly') continue;
+        const d3 = Math.hypot(
+          birds[i].x - birds[j].x,
+          birds[i].y - birds[j].y,
+          birds[i].z - birds[j].z
+        );
+        if (d3 < minMidAirSepM) minMidAirSepM = d3;
+      }
+    }
+  }
+
+  assert.ok(maxScenicAltitudeM >= 6.5, `Scenic abbey tours must soar past Rose Window & spires (max y=${maxScenicAltitudeM.toFixed(2)}m)`);
+  assert.equal(sawGlideSoar, true, 'Soaring robins must mix smooth GlideSoar arcs with active wingbeats');
+  assert.equal(sawWormListen, true, 'Robins must land on garden soil and tilt head listening for worms');
+  assert.equal(sawWormTug, true, 'Robins must tug visible earthworms out of garden soil');
+  assert.equal(sawWormEat, true, 'Robins must eat the earthworm before soaring back over the Abbey');
+  assert.ok(
+    minMidAirSepM >= 1.15,
+    `Flying robins must maintain clean 3D mid-air separation (min pairwise sep = ${minMidAirSepM.toFixed(2)}m)`
+  );
+});
+
 

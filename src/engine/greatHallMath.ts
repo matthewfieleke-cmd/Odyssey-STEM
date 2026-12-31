@@ -1346,6 +1346,8 @@ export interface GreatHallStepResult {
   completedEntrySubjectId: SubjectId | null;
   /** True when First-Person eye placement requires hiding Odysseus's 3D mesh so the lens never clips inside his head/hood. */
   hideAvatarForFirstPerson: boolean;
+  /** Wildlife target ID whose 3D mesh should be hidden while inside Animal First-Person (`null` otherwise). */
+  hiddenWildlifeId: string | null;
   /** Live optical telephoto magnification factor (`1.0 .. 4.0`, used to keep distant wildlife animating at 60 Hz when zoomed in). */
   opticalZoomFactor: number;
   /** Minimal transient HUD state (focus target label / panned state / optical zoom badge). */
@@ -2455,9 +2457,14 @@ export function stepGreatHallState(
   const onCourtyard = level === 'courtyard';
   const onStairFlights = level === 'stairs-lower' || level === 'stairs-upper';
 
-  // Track time since last manual look input so gentle stairwell follow-camera never fights the player
+  const pov = ensureGreatHallCameraPov(state);
+  stepCameraPovState(pov, dt);
+
+  // Track time since last manual look input so gentle stairwell & flying-bird follow-camera never fights the player
   const cursorActivelyTurning =
-    state.cursorSteerX !== null && Math.abs(state.cursorSteerX) > 0.12;
+    pov.focusTarget === null &&
+    state.cursorSteerX !== null &&
+    Math.abs(state.cursorSteerX) > 0.12;
   state.manualLookIdleSec = cursorActivelyTurning
     ? 0
     : Math.min(99, (state.manualLookIdleSec ?? 99) + dt);
@@ -2475,6 +2482,30 @@ export function stepGreatHallState(
     if (Math.abs(yawDiff) < 2.25) {
       state.targetGazeYaw = dampAngle(state.targetGazeYaw, state.wizardBodyYaw, 2.2, dt);
       state.gazeYaw = dampAngle(state.gazeYaw, state.targetGazeYaw, 9.5, dt);
+    }
+  }
+
+  // Panoramic flying-bird chase framing: when following a soaring robin hands-off (`>= 0.70s`), softly
+  // trail behind its tail feathers with a subtle downward abbey vista angle while ALWAYS yielding instantly
+  // to any manual 360° user orbit drag!
+  if (
+    pov.focusTarget &&
+    pov.focusTarget.category === 'wildlife' &&
+    typeof pov.focusTarget.yawRad === 'number' &&
+    dt > 1e-5
+  ) {
+    const idleSec = state.manualLookIdleSec ?? 0;
+    if (pov.focusTarget.isFlying && idleSec >= 0.70) {
+      state.targetGazeYaw = dampAngle(state.targetGazeYaw, pov.focusTarget.yawRad, 2.6, dt);
+      state.gazeYaw = dampAngle(state.gazeYaw, state.targetGazeYaw, 8.8, dt);
+      const birdPitch = pov.focusTarget.pitchRad ?? 0;
+      const desiredChasePitch = clampHall(birdPitch * 0.45 - 0.14, -0.46, 0.24);
+      state.targetGazePitch = dampHall(state.targetGazePitch, desiredChasePitch, 1.8, dt);
+      state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 7.5, dt);
+    } else if (pov.focusFirstPerson01 >= 0.5 && idleSec >= 1.15) {
+      // Gentle forward heading drift in ground Animal First-Person (squirrel climbing / peacock walking)
+      state.targetGazeYaw = dampAngle(state.targetGazeYaw, pov.focusTarget.yawRad, 1.4, dt);
+      state.gazeYaw = dampAngle(state.gazeYaw, state.targetGazeYaw, 7.5, dt);
     }
   }
 
@@ -2521,8 +2552,6 @@ export function stepGreatHallState(
   } else {
     state.camFollowDistSmoothed = dampHall(state.camFollowDistSmoothed, targetFollowDist, 4.5, dt);
   }
-  const pov = ensureGreatHallCameraPov(state);
-  stepCameraPovState(pov, dt);
 
   const baseFov = isPortrait ? 66 : 46;
   const povProfile = evaluateCameraPovProfile(
@@ -2844,8 +2873,11 @@ export function stepGreatHallState(
     };
   }
 
-  // ── Tap-to-Focus Inspection Orbit (Wildlife, Benches, Fountain, Statues & Portraits) ────────
+  // ── Tap-to-Focus Inspection Orbit & Seamless Animal First-Person ────────────────────────────
   const focusBlendSmooth = smoothstepHall01(pov.focusBlend01);
+  const animalFpSmooth = smoothstepHall01(pov.focusFirstPerson01);
+  let hiddenWildlifeId: string | null = null;
+
   if (focusBlendSmooth > 1e-4) {
     const fx = pov.smoothedFocusX;
     const fy = pov.smoothedFocusY;
@@ -2856,18 +2888,46 @@ export function stepGreatHallState(
     const fSinP = Math.sin(fPitch);
 
     const rawFocusCamX = fx + Math.sin(state.gazeYaw) * fCosP * d;
-    const rawFocusCamY = Math.max(0.22, fy - fSinP * d);
+    const rawFocusCamY = Math.max(0.18, fy - fSinP * d);
     const rawFocusCamZ = fz + Math.cos(state.gazeYaw) * fCosP * d;
 
-    const focusIsCourtyard = fz > 3.65 || Math.abs(fx) > 12.1 || (onCourtyard && fz > -46.0 && Math.abs(fx) > 7.5);
+    const focusIsCourtyard =
+      fz > 3.65 ||
+      Math.abs(fx) > 12.1 ||
+      (onCourtyard && fz > -46.0 && Math.abs(fx) > 7.5);
     const focusIsStairwell =
       !focusIsCourtyard && Math.abs(fx) >= 7.45 && Math.abs(fx) <= 12.05 && fz <= 3.7 && fy > 1.3;
+    const focusIsAirborneSky =
+      focusIsCourtyard && (Boolean(pov.focusTarget?.isFlying) || fy > 4.2);
 
     let fCamX = rawFocusCamX;
     let fCamY = rawFocusCamY;
     let fCamZ = rawFocusCamZ;
 
-    if (focusIsStairwell) {
+    if (focusIsAirborneSky) {
+      // Open Abbey sky clearance: keep camera strictly 2–3 ft from flying birds without snagging on
+      // ground-level walkways/benches, while gently skirting solid cathedral masonry & stone fountain spire!
+      fCamX = clampHall(rawFocusCamX, -23.5, 23.5);
+      fCamZ = clampHall(rawFocusCamZ, -48.5, 42.5);
+      fCamY = Math.max(0.32, rawFocusCamY);
+      if (fCamY < 19.8 && Math.abs(fCamX) < 12.65 && fCamZ > -35.8 && fCamZ < 5.35) {
+        const dL = fCamX - -12.65;
+        const dR = 12.65 - fCamX;
+        const dN = fCamZ - -35.8;
+        const dS = 5.35 - fCamZ;
+        const m = Math.min(dL, dR, dN, dS);
+        if (m === dL) fCamX = -12.65;
+        else if (m === dR) fCamX = 12.65;
+        else if (m === dN) fCamZ = -35.8;
+        else fCamZ = 5.35;
+      }
+      if (fCamY < 5.4) {
+        const safeAir = applyCourtyardFountainCamera3DGuard(fCamX, fCamY, fCamZ);
+        fCamX = safeAir.x;
+        fCamY = safeAir.y;
+        fCamZ = safeAir.z;
+      }
+    } else if (focusIsStairwell) {
       const fSide: -1 | 1 = fx < 0 ? -1 : 1;
       const uMin = 7.82;
       const uMax = 11.58;
@@ -2903,7 +2963,7 @@ export function stepGreatHallState(
         fArm.outerBounds.minZ,
         fArm.outerBounds.maxZ
       );
-      fCamY = Math.max(0.22, fy + (rawFocusCamY - fy) * Math.max(0.55, fScale));
+      fCamY = Math.max(0.18, fy + (rawFocusCamY - fy) * Math.max(0.55, fScale));
       if (focusIsCourtyard || fArm.inDoorPortalCorridor) {
         const safeFocus = applyCourtyardFountainCamera3DGuard(fCamX, fCamY, fCamZ);
         fCamX = safeFocus.x;
@@ -2912,13 +2972,42 @@ export function stepGreatHallState(
       }
     }
 
+    let fLookX = fx;
+    let fLookY = fy;
+    let fLookZ = fz;
+
+    // Seamless Animal First-Person ("Be the Bird / Squirrel / Peacock") when pinching past `minDistM`
+    if (animalFpSmooth > 1e-4 && pov.focusTarget?.category === 'wildlife') {
+      const animYaw = pov.focusTarget.yawRad ?? state.gazeYaw;
+      const eyeOffY = pov.focusTarget.eyeOffsetY ?? 0.06;
+      const eyeFwd = pov.focusTarget.eyeForwardM ?? 0.10;
+      const aEyeX = fx - Math.sin(animYaw) * eyeFwd;
+      const aEyeY = Math.max(0.14, fy + eyeOffY);
+      const aEyeZ = fz - Math.cos(animYaw) * eyeFwd;
+      const aRay = 16.0;
+      const aLookX = aEyeX - Math.sin(state.gazeYaw) * fCosP * aRay;
+      const aLookY = aEyeY + fSinP * aRay;
+      const aLookZ = aEyeZ - Math.cos(state.gazeYaw) * fCosP * aRay;
+
+      fCamX = lerpHall(fCamX, aEyeX, animalFpSmooth);
+      fCamY = lerpHall(fCamY, aEyeY, animalFpSmooth);
+      fCamZ = lerpHall(fCamZ, aEyeZ, animalFpSmooth);
+      fLookX = lerpHall(fLookX, aLookX, animalFpSmooth);
+      fLookY = lerpHall(fLookY, aLookY, animalFpSmooth);
+      fLookZ = lerpHall(fLookZ, aLookZ, animalFpSmooth);
+
+      if (focusBlendSmooth > 0.5 && animalFpSmooth >= 0.35) {
+        hiddenWildlifeId = pov.focusTarget.id;
+      }
+    }
+
     sphericalCam = {
       camX: lerpHall(sphericalCam.camX, fCamX, focusBlendSmooth),
       camY: lerpHall(sphericalCam.camY, fCamY, focusBlendSmooth),
       camZ: lerpHall(sphericalCam.camZ, fCamZ, focusBlendSmooth),
-      lookX: lerpHall(sphericalCam.lookX, fx, focusBlendSmooth),
-      lookY: lerpHall(sphericalCam.lookY, fy, focusBlendSmooth),
-      lookZ: lerpHall(sphericalCam.lookZ, fz, focusBlendSmooth),
+      lookX: lerpHall(sphericalCam.lookX, fLookX, focusBlendSmooth),
+      lookY: lerpHall(sphericalCam.lookY, fLookY, focusBlendSmooth),
+      lookZ: lerpHall(sphericalCam.lookZ, fLookZ, focusBlendSmooth),
     };
   }
 
@@ -2966,6 +3055,7 @@ export function stepGreatHallState(
     crossingBloom01,
     completedEntrySubjectId,
     hideAvatarForFirstPerson,
+    hiddenWildlifeId,
     opticalZoomFactor,
     cameraPovHud,
   };

@@ -119,7 +119,7 @@ import {
   isCameraPovSettling,
   notifyCameraPovWalkingStarted,
   pickInspectableScreenCandidate,
-  updateCameraFocusTargetWorldPos,
+  updateCameraFocusTargetKinematics,
   type CameraFocusTarget,
   type CameraPovHudSnapshot,
   type InspectableScreenCandidate,
@@ -6083,7 +6083,8 @@ export function mountGreatHallWebglStage(
     }
 
     // Sync seated eye level, temporary First-Person pull-back during scripted oak door opening,
-    // and live world tracking whenever Tap-to-Focus is inspecting a moving robin, squirrel, or peacock.
+    // and step courtyard wildlife BEFORE camera solving so 2–3 ft bird chase & Animal First-Person
+    // lock onto exact current-frame positions with zero 1-frame lag!
     navState.isSeatedOnBench =
       benchSitState !== null &&
       (benchSitState.phase === 'sit-idle' || benchSitState.phase === 'sit-down');
@@ -6092,16 +6093,53 @@ export function mountGreatHallWebglStage(
       simDtSec > 1e-5
         ? dampHall(navState.suppressFirstPerson01 ?? 0, targetSuppressFp, 6.5, simDtSec)
         : targetSuppressFp;
+
+    const preOutdoorBlend01 = computeOutdoorAtmosphereBlend01(
+      navState.wizardX,
+      navState.wizardZ,
+      entranceDoorOpen01
+    );
+    const preShowExterior =
+      preOutdoorBlend01 > 0.008 ||
+      entranceDoorOpen01 > 0.008 ||
+      navState.floorLevel === 'courtyard';
+    wildlifeRuntime.setOutdoorVisible(preShowExterior);
     const activePov = ensureGreatHallCameraPov(navState);
+    if (preShowExterior || wildlifeRuntime.isPeacockInsideHall()) {
+      const prevFwdX = -Math.sin(navState.gazeYaw);
+      const prevFwdZ = -Math.cos(navState.gazeYaw);
+      const prevOptZoom = activePov.focusTarget
+        ? Math.pow(2.5, Math.max(0, Math.min(1, activePov.focusOptical01)))
+        : activePov.zoomLevel > 1
+          ? Math.pow(4.0, Math.max(0, Math.min(1, activePov.zoomLevel - 1)))
+          : 1;
+      wildlifeRuntime.update(
+        simDtSec,
+        {
+          x: navState.wizardX,
+          y: navState.wizardY,
+          z: navState.wizardZ,
+          speedMps: navState.walkSpeedMps,
+          seatedBenchId: activeSeatedBenchId,
+          doorOpen01: entranceDoorOpen01,
+          doorLeaf: activeEntranceDoorLeaf,
+        },
+        reduced,
+        {
+          camX: camera.position.x,
+          camY: camera.position.y,
+          camZ: camera.position.z,
+          fwdX: prevFwdX,
+          fwdZ: prevFwdZ,
+          opticalZoomFactor: prevOptZoom,
+        }
+      );
+    }
+
     if (activePov.focusTarget && activePov.focusTarget.id.startsWith('wildlife:')) {
-      const liveWildlifePos = wildlifeRuntime.getTargetPositionById(activePov.focusTarget.id);
-      if (liveWildlifePos) {
-        updateCameraFocusTargetWorldPos(
-          activePov,
-          liveWildlifePos.x,
-          liveWildlifePos.y,
-          liveWildlifePos.z
-        );
+      const liveKin = wildlifeRuntime.getTargetKinematicsById(activePov.focusTarget.id);
+      if (liveKin) {
+        updateCameraFocusTargetKinematics(activePov, liveKin);
       } else {
         recenterGreatHallCamera(navState);
       }
@@ -6602,6 +6640,7 @@ export function mountGreatHallWebglStage(
     exteriorWorldGroup.visible = showExteriorWorld;
     courtyardAssembly.skyDomeMesh.visible = showExteriorWorld;
     wildlifeRuntime.setOutdoorVisible(showExteriorWorld);
+    wildlifeRuntime.setHiddenTargetId(res.hiddenWildlifeId);
 
     // Interior <-> Exterior Zone Streaming + Draw-Call Culling:
     //   • Hides interior candles, statues, portraits & 8 interior PointLights when outside with doors shut
@@ -6650,34 +6689,6 @@ export function mountGreatHallWebglStage(
       courtyardAssembly.update(navState.timeSec, _camPosScratch, reduced);
       courtyardTreesRuntime.update(navState.timeSec, reduced);
       courtyardSculpturesRuntime.update(navState.timeSec, reduced);
-    }
-
-    // Keep wildlife stepping whenever the courtyard is visible OR the curious Peacock is visiting inside the Great Hall!
-    if (showExteriorWorld || wildlifeRuntime.isPeacockInsideHall()) {
-      const lookDx = activeCameraPose.lookX - activeCameraPose.camX;
-      const lookDz = activeCameraPose.lookZ - activeCameraPose.camZ;
-      const lookLen = Math.hypot(lookDx, lookDz) || 1;
-      wildlifeRuntime.update(
-        simDtSec,
-        {
-          x: navState.wizardX,
-          y: navState.wizardY,
-          z: navState.wizardZ,
-          speedMps: navState.walkSpeedMps,
-          seatedBenchId: activeSeatedBenchId,
-          doorOpen01: entranceDoorOpen01,
-          doorLeaf: activeEntranceDoorLeaf,
-        },
-        reduced,
-        {
-          camX: activeCameraPose.camX,
-          camY: activeCameraPose.camY,
-          camZ: activeCameraPose.camZ,
-          fwdX: lookDx / lookLen,
-          fwdZ: lookDz / lookLen,
-          opticalZoomFactor: res.opticalZoomFactor,
-        }
-      );
     }
 
     if (Math.abs(outdoorBlend01 - lastOutdoorBlend01) > 1e-3) {
@@ -7264,6 +7275,7 @@ export function mountGreatHallWebglStage(
     const wildlifeTargets = wildlifeRuntime.getInspectableTargets();
     for (let i = 0; i < wildlifeTargets.length; i++) {
       const w = wildlifeTargets[i];
+      const kin = wildlifeRuntime.getTargetKinematicsById(w.id);
       entries.push({
         target: {
           id: w.id,
@@ -7272,6 +7284,11 @@ export function mountGreatHallWebglStage(
           x: w.x,
           y: w.y,
           z: w.z,
+          yawRad: kin?.yawRad,
+          pitchRad: kin?.pitchRad,
+          isFlying: kin?.isFlying,
+          eyeOffsetY: kin?.eyeOffsetY,
+          eyeForwardM: kin?.eyeForwardM,
           idealDistM: w.idealDistM,
           minDistM: w.minDistM,
           maxDistM: w.maxDistM,
