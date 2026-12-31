@@ -372,6 +372,13 @@ export interface GreatHallWebglStageOptions {
   onDoorSound?: (opening: boolean) => void;
 }
 
+export type ExplorerCheatWarpTarget =
+  | 'scoreboard'
+  | 'south-gate'
+  | 'valley-fork'
+  | 'stone-bridge'
+  | 'brook-cottage';
+
 export interface GreatHallWebglStageHandle {
   applyScrollThrust: (
     thrustUnits: number,
@@ -417,6 +424,8 @@ export interface GreatHallWebglStageHandle {
   startSouthGateUnlock: () => boolean;
   /** Cleanly skips/settles any running AcceptKey presentation or South Gate unlock sequence. */
   skipActiveKeyChoreography: () => void;
+  /** Instant tester warp to key Great Hall, Courtyard, and Phase 2 Abbey Valley landmarks. */
+  warpToLocation: (target: ExplorerCheatWarpTarget) => void;
   /** Starts Odysseus walking slowly and continuously forward down the center aisle until the player takes over. */
   beginReturnMomentumWalk: (distanceM?: number) => void;
   /** Cancels continuous post-return auto-walk immediately so the player takes over control. */
@@ -8827,6 +8836,55 @@ export function mountGreatHallWebglStage(
     },
     skipActiveKeyChoreography() {
       skipActiveKeyChoreographyInternal();
+    },
+    warpToLocation(target: ExplorerCheatWarpTarget) {
+      finishLive3DReturnIfActive(false);
+      cancelReturnAutoWalk();
+      doorChoreography = null;
+      benchSitState = null;
+      activeSeatedBenchId = null;
+      if (keyPresentationChoreo) finishKeyPresentation(true);
+      if (southGateChoreo) cancelSouthGateUnlock(false);
+      devGlbRuntime?.cancelReviewAction();
+      v4TouchRoute.end(true);
+      v4Travel.reset();
+      v4Mode = 'stop';
+      v4GoalTarget = null;
+      recenterGreatHallCamera(navState, { resetZoomToDefault: true });
+
+      const presets: Record<
+        ExplorerCheatWarpTarget,
+        { floor: 'main' | 'courtyard' | 'valley'; x: number; z: number; yaw: number; pitch: number }
+      > = {
+        scoreboard: { floor: 'main', x: 4.3, z: 1.65, yaw: Math.PI, pitch: 0.04 },
+        'south-gate': { floor: 'courtyard', x: 0.0, z: 35.8, yaw: Math.PI, pitch: -0.04 },
+        'valley-fork': { floor: 'valley', x: 0.6, z: 41.2, yaw: Math.PI - 0.36, pitch: -0.04 },
+        'stone-bridge': { floor: 'valley', x: 6.7, z: 72.6, yaw: Math.PI + 0.12, pitch: -0.04 },
+        'brook-cottage': { floor: 'valley', x: -18.3, z: 67.4, yaw: 0.34, pitch: -0.04 },
+      };
+      const p = presets[target];
+      navState.floorLevel = p.floor;
+      navState.stairSide = 0;
+      navState.wizardX = p.x;
+      navState.wizardZ = p.z;
+      navState.targetWizardX = p.x;
+      navState.targetWizardZ = p.z;
+      navState.wizardY = p.floor === 'valley' ? sampleAbbeyValleySurface(p.x, p.z).y : 0;
+      navState.walkSpeedMps = 0;
+      navState.gazeYaw = p.yaw;
+      navState.targetGazeYaw = p.yaw;
+      navState.wizardBodyYaw = p.yaw;
+      navState.gazePitch = p.pitch;
+      navState.targetGazePitch = p.pitch;
+      if (p.floor === 'courtyard' || p.floor === 'valley') {
+        courtyardTreesRuntime.startLoading();
+        courtyardSculpturesRuntime.startLoading();
+        courtyardLawnRuntime.startLoading();
+        abbeyValleyRuntime.startLoading();
+      }
+      devGlbRuntime?.markPositionReset();
+      ensureMotionLoop();
+      requestRender();
     },
     beginReturnMomentumWalk(distanceM?: number) {
       engageReturnMomentumWalk(distanceM);

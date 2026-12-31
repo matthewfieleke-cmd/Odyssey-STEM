@@ -123,12 +123,23 @@ function OdysseyGameApp({
 
   const [progress, setProgress] = useState<UserProgress>(() => {
     const base = reconcileSouthGateKeyState(loadProgressFromStorage(), getSubjectSubtopics).progress;
-    if (
-      import.meta.env.DEV &&
-      typeof window !== 'undefined' &&
-      (window.location.search || '').includes('devValleyOpen=1')
-    ) {
-      return { ...base, keyEarned: true, keyPresentationPending: false, southGateOpen: true };
+    if (typeof window !== 'undefined') {
+      const searchStr = window.location.search || '';
+      const hashStr = window.location.hash || '';
+      const hashQueryIdx = hashStr.indexOf('?');
+      const params = new URLSearchParams(searchStr);
+      const hashParams =
+        hashQueryIdx >= 0 ? new URLSearchParams(hashStr.slice(hashQueryIdx + 1)) : null;
+      const cheatParam = (params.get('cheat') ?? hashParams?.get('cheat') ?? '').toLowerCase();
+      if (cheatParam === 'key') {
+        return { ...base, keyEarned: true, keyPresentationPending: true, southGateOpen: false };
+      }
+      if (cheatParam === 'valley' || (import.meta.env.DEV && searchStr.includes('devValleyOpen=1'))) {
+        return { ...base, keyEarned: true, keyPresentationPending: false, southGateOpen: true };
+      }
+      if (cheatParam === 'reset') {
+        return { ...base, keyEarned: false, keyPresentationPending: false, southGateOpen: false };
+      }
     }
     return base;
   });
@@ -246,6 +257,22 @@ function OdysseyGameApp({
     }
     return ok;
   }, [persistProgressNow]);
+
+  const handleApplySouthGateCheat = useCallback(
+    (mode: 'grant-key' | 'open-gate' | 'reset-gate') => {
+      const cur = progressRef.current;
+      const next: UserProgress =
+        mode === 'grant-key'
+          ? { ...cur, keyEarned: true, keyPresentationPending: true, southGateOpen: false }
+          : mode === 'open-gate'
+            ? { ...cur, keyEarned: true, keyPresentationPending: false, southGateOpen: true }
+            : { ...cur, keyEarned: false, keyPresentationPending: false, southGateOpen: false };
+      persistProgressNow(next);
+      progressRef.current = next;
+      setProgress(next);
+    },
+    [persistProgressNow]
+  );
 
   const handleToggleSound = useCallback(() => {
     setSoundMuted((prev) => {
@@ -689,6 +716,7 @@ function OdysseyGameApp({
         }
         onAcknowledgeKeyPresentation={handleAcknowledgeKeyPresentation}
         onCommitSouthGateOpen={handleCommitSouthGateOpen}
+        onApplySouthGateCheat={handleApplySouthGateCheat}
         soundMuted={soundMuted}
         onToggleSound={handleToggleSound}
       />

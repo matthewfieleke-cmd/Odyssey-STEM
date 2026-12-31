@@ -4,10 +4,12 @@ import {
   BookOpen,
   ChevronDown,
   ChevronUp,
+  Compass,
   DoorOpen,
   KeyRound,
   Play,
   SkipForward,
+  X,
 } from 'lucide-react';
 import { GreatHallScoreboardModal } from './GreatHallScoreboardModal';
 import { getSubjectById } from '../data/subjects';
@@ -40,6 +42,7 @@ import {
 } from '../engine/odieReturnToHall';
 import {
   mountGreatHallWebglStage,
+  type ExplorerCheatWarpTarget,
   type GreatHallFrameTelemetry,
   type GreatHallWebglStageHandle,
 } from '../engine/greatHallWebglStage';
@@ -107,6 +110,7 @@ export interface GreatHallViewProps {
   onOpenLessonFromBoard?: (subjectId: SubjectId, subtopicId: string, lessonId: string) => void;
   onAcknowledgeKeyPresentation?: () => boolean;
   onCommitSouthGateOpen?: () => boolean;
+  onApplySouthGateCheat?: (mode: 'grant-key' | 'open-gate' | 'reset-gate') => void;
   soundMuted: boolean;
   onToggleSound: () => void;
 }
@@ -235,12 +239,17 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   onOpenLessonFromBoard,
   onAcknowledgeKeyPresentation,
   onCommitSouthGateOpen,
+  onApplySouthGateCheat,
   soundMuted,
   onToggleSound,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const stageHandleRef = useRef<GreatHallWebglStageHandle | null>(null);
+  const [cheatVaultOpen, setCheatVaultOpen] = useState(false);
+  const cheatVaultOpenRef = useRef(false);
+  cheatVaultOpenRef.current = cheatVaultOpen;
+  const brandTapTimestampsRef = useRef<number[]>([]);
   const portalButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const portalLabelWrapRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const thresholdFadeRef = useRef<HTMLDivElement | null>(null);
@@ -1461,6 +1470,46 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     setScoreboardModalOpen(true);
   }, []);
 
+  const handleCheatAction = useCallback(
+    (mode: 'grant-key' | 'open-gate' | 'reset-gate') => {
+      unlockHallSoundscape();
+      if (mode === 'reset-gate' && stageHandleRef.current?.getState().floorLevel === 'valley') {
+        stageHandleRef.current.warpToLocation('south-gate');
+      }
+      onApplySouthGateCheat?.(mode);
+      if (mode === 'grant-key') {
+        setCheatVaultOpen(false);
+      }
+    },
+    [onApplySouthGateCheat, unlockHallSoundscape]
+  );
+
+  const handleCheatWarp = useCallback(
+    (target: ExplorerCheatWarpTarget) => {
+      unlockHallSoundscape();
+      if (
+        (target === 'valley-fork' || target === 'stone-bridge' || target === 'brook-cottage') &&
+        progress.southGateOpen !== true
+      ) {
+        onApplySouthGateCheat?.('open-gate');
+      }
+      stageHandleRef.current?.warpToLocation(target);
+      setCheatVaultOpen(false);
+    },
+    [onApplySouthGateCheat, progress.southGateOpen, unlockHallSoundscape]
+  );
+
+  const handleOdysseyWordmarkClick = useCallback(() => {
+    const now = performance.now();
+    const recent = brandTapTimestampsRef.current.filter((t) => now - t <= 2500);
+    recent.push(now);
+    brandTapTimestampsRef.current = recent;
+    if (recent.length >= 5) {
+      brandTapTimestampsRef.current = [];
+      setCheatVaultOpen((prev) => !prev);
+    }
+  }, []);
+
   const handleEnterSubject = useCallback(
     (subjectId: SubjectId) => {
       if (entryDispatchedRef.current || avatarCoverVisibleRef.current) return;
@@ -2076,6 +2125,13 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         e.preventDefault();
         wakeHud();
         stageHandleRef.current?.recenterCamera({ resetZoomToDefault: !povActiveRef.current });
+      } else if (e.shiftKey && (e.key === 'K' || e.key === 'k')) {
+        e.preventDefault();
+        wakeHud();
+        setCheatVaultOpen((prev) => !prev);
+      } else if (e.key === 'Escape' && cheatVaultOpenRef.current) {
+        e.preventDefault();
+        setCheatVaultOpen(false);
       } else if (e.key === 'Escape' && povActiveRef.current) {
         e.preventDefault();
         stageHandleRef.current?.recenterCamera({ easeTelephotoToFirstPerson: true });
@@ -2504,13 +2560,17 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             isMobileLandscape ? 'py-1' : ''
           }`}
         >
-          {/* Zone 1: Single-element Brand Wordmark */}
+          {/* Zone 1: Single-element Brand Wordmark (5 rapid taps/clicks toggles Explorer Cheat Vault) */}
           <a
             href="#/"
             tabIndex={hudVisible ? 0 : -1}
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.preventDefault();
-              handleJumpToBay(0);
+              handleOdysseyWordmarkClick();
+              if (brandTapTimestampsRef.current.length <= 1 && !inCourtyardRef.current) {
+                handleJumpToBay(0);
+              }
             }}
             className={`${hudVisible ? 'pointer-events-auto' : 'pointer-events-none'} py-1.5 font-display text-base font-bold tracking-tight whitespace-nowrap text-[#FBF6EA] drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] shrink-0 sm:py-2 sm:text-lg focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none`}
           >
@@ -2560,6 +2620,103 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             />
           </div>
         </header>
+      )}
+
+      {/* Secret Explorer Cheat Vault (5 rapid taps on "Odyssey" logo or Shift+K) */}
+      {showInteractiveHud && cheatVaultOpen && (
+        <aside
+          data-testid="explorer-cheat-vault"
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          className="pointer-events-auto absolute top-14 left-3 z-50 w-[min(320px,calc(100vw-24px))] rounded-2xl border border-[#F3C979]/40 bg-[#130E0A]/94 p-3.5 text-[#FBF6EA] shadow-[0_18px_44px_rgba(0,0,0,0.82)] backdrop-blur-md"
+        >
+          <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-[#F3C979]" aria-hidden="true" />
+              <span className="font-display text-xs font-bold tracking-wide text-[#F3C979]">
+                Explorer Test Vault
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCheatVaultOpen(false)}
+              aria-label="Close Explorer Test Vault"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#C8BFAE] transition-colors hover:bg-white/10 hover:text-[#FBF6EA]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="mb-2.5 flex items-center justify-between rounded-lg bg-white/5 px-2.5 py-1.5 text-[11px] text-[#D6CEC0]">
+            <span>
+              Key: <strong className="text-[#F3C979]">{progress.keyEarned ? 'Carried' : 'Locked'}</strong>
+            </span>
+            <span>
+              South Gate:{' '}
+              <strong className={progress.southGateOpen ? 'text-emerald-300' : 'text-amber-300'}>
+                {progress.southGateOpen ? 'Open' : 'Locked'}
+              </strong>
+            </span>
+          </div>
+
+          <div className="mb-3 grid grid-cols-1 gap-1.5">
+            <button
+              type="button"
+              data-testid="cheat-grant-key"
+              onClick={() => handleCheatAction('grant-key')}
+              className="flex min-h-[34px] items-center justify-between rounded-xl border border-[#F3C979]/45 bg-[#7B521D]/90 px-3 text-left text-xs font-semibold text-[#FFF8E8] transition-colors hover:bg-[#936324] active:scale-[0.99]"
+            >
+              <span>Grant South Gate Key (Play Scene)</span>
+              <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#F9DF9F]" aria-hidden="true" />
+            </button>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                data-testid="cheat-open-gate"
+                onClick={() => handleCheatAction('open-gate')}
+                className="min-h-[34px] rounded-xl border border-emerald-400/35 bg-[#124B42] px-2.5 text-xs font-semibold text-[#F2FFF9] transition-colors hover:bg-[#196357] active:scale-[0.99]"
+              >
+                Open South Gate
+              </button>
+              <button
+                type="button"
+                data-testid="cheat-reset-gate"
+                onClick={() => handleCheatAction('reset-gate')}
+                className="min-h-[34px] rounded-xl border border-white/15 bg-white/8 px-2.5 text-xs font-medium text-[#E5DEC9] transition-colors hover:bg-white/14 active:scale-[0.99]"
+              >
+                Re-Lock Gate
+              </button>
+            </div>
+          </div>
+
+          <div className="mb-1.5 flex items-center gap-1.5 text-[10.5px] font-semibold tracking-wider text-[#B8AFA0] uppercase">
+            <Compass className="h-3 w-3 text-[#F3C979]" aria-hidden="true" />
+            <span>Quick Warp</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                ['scoreboard', 'Progress Ledger'],
+                ['south-gate', 'South Gate'],
+                ['valley-fork', 'Valley Signpost'],
+                ['stone-bridge', 'Stone Bridge'],
+                ['brook-cottage', 'Brook Cottage'],
+              ] as const
+            ).map(([spotId, label]) => (
+              <button
+                key={spotId}
+                type="button"
+                data-testid={`cheat-warp-${spotId}`}
+                onClick={() => handleCheatWarp(spotId)}
+                className={`min-h-[32px] rounded-lg border border-white/12 bg-white/6 px-2.5 text-xs font-medium text-[#F5EFE0] transition-colors hover:border-[#F3C979]/50 hover:bg-white/12 active:scale-[0.98] ${
+                  spotId === 'brook-cottage' ? 'col-span-2' : ''
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </aside>
       )}
 
       {/* Opt-in Development-Only Great Hall GLB Character Test Controls (Zero Production Footprint) */}
