@@ -266,7 +266,7 @@ export interface FootstepAcousticProfile {
 
 /**
  * Pure acoustic cross-fade between the vaulted Gothic Great Hall (`outdoorFactor01 = 0`) and the
- * open-air Abbey Courtyard (`outdoorFactor01 = 1`, zero cathedral echo and smooth non-staccato steps).
+ * open-air Abbey Courtyard (`outdoorFactor01 = 1`, zero cathedral echo with a warm, grounded boot thump).
  */
 export function computeFootstepAcousticProfile(
   outdoorFactor01: number,
@@ -278,19 +278,19 @@ export function computeFootstepAcousticProfile(
   const indoorEcho01 = out >= 0.72 ? 0 : Math.pow(1 - out / 0.72, 1.35);
   return {
     reverbSendGain: indoorEcho01 > 0.005 ? (0.74 + sprint * 0.08) * indoorEcho01 : 0,
-    dryBusGain: 0.95 - out * 0.07,
-    heelFreqScale: 1 - out * 0.28,
-    heelGainScale: 1 - out * 0.56,
-    heelAttackSec: 0.003 + out * 0.009,
-    heelDecaySec: 0.032 + out * 0.038,
-    heelQ: 2.4 - out * 1.35,
-    thudAttackSec: 0.008 + out * 0.009,
-    thudDecaySec: 0.095 + out * 0.032,
-    thudGainScale: 1 - out * 0.16,
-    gritAttackSec: 0.014 + out * 0.026,
-    gritDecaySec: 0.135 + out * 0.09,
-    gritGainScale: 1 + out * 0.28,
-    gritQ: 1.4 - out * 0.55,
+    dryBusGain: 0.95 - out * 0.04,
+    heelFreqScale: 1 - out * 0.50,
+    heelGainScale: 1 - out * 0.65,
+    heelAttackSec: 0.003 + out * 0.003,
+    heelDecaySec: 0.032 + out * 0.012,
+    heelQ: 2.4 - out * 1.25,
+    thudAttackSec: 0.008 - out * 0.002,
+    thudDecaySec: 0.095 + out * 0.022,
+    thudGainScale: 1 + out * 0.52,
+    gritAttackSec: 0.014 - out * 0.002,
+    gritDecaySec: 0.135 - out * 0.048,
+    gritGainScale: 1 - out * 0.58,
+    gritQ: 1.4 - out * 0.35,
   };
 }
 
@@ -448,23 +448,27 @@ export class GreatHallSoundscapeController {
       clickSrc.stop(now + acoustics.heelDecaySec + 0.014);
     }
 
-    // Layer 2: Weighted boot sole & flagstone body (`108 Hz -> 48 Hz`, softer onset & fuller roll outdoors)
+    // Layer 2: Weighted boot sole & ground thump (`108 Hz -> 48 Hz` hall / warm grounded `118 Hz -> 42 Hz` thump outdoors)
     {
       const thud = ctx.createOscillator();
       thud.type = 'triangle';
-      const baseHz = ((side === 'left' ? 106 : 114) + sprint * 8) * jitter;
-      thud.frequency.setValueAtTime(baseHz, now + 0.005);
-      thud.frequency.exponentialRampToValueAtTime(46, now + acoustics.thudDecaySec * 0.92);
+      const isDryOutdoor = acoustics.reverbSendGain <= 0.005;
+      const baseHz = ((side === 'left' ? 106 : 114) + (isDryOutdoor ? 8 : 0) + sprint * 8) * jitter;
+      thud.frequency.setValueAtTime(baseHz, now + 0.003);
+      thud.frequency.exponentialRampToValueAtTime(
+        isDryOutdoor ? 42 : 48,
+        now + acoustics.thudDecaySec * 0.9
+      );
 
       const thudLp = ctx.createBiquadFilter();
       thudLp.type = 'lowpass';
-      thudLp.frequency.setValueAtTime(acoustics.reverbSendGain > 0 ? 295 : 210, now);
+      thudLp.frequency.setValueAtTime(isDryOutdoor ? 245 : 295, now);
 
       const thudEnv = ctx.createGain();
-      thudEnv.gain.setValueAtTime(0.0001, now + 0.004);
+      thudEnv.gain.setValueAtTime(0.0001, now + 0.002);
       thudEnv.gain.linearRampToValueAtTime(
         0.18 * acoustics.thudGainScale * vel,
-        now + 0.004 + acoustics.thudAttackSec
+        now + 0.002 + acoustics.thudAttackSec
       );
       thudEnv.gain.exponentialRampToValueAtTime(0.0001, now + acoustics.thudDecaySec);
 
@@ -472,27 +476,28 @@ export class GreatHallSoundscapeController {
       thudLp.connect(thudEnv);
       thudEnv.connect(dryBus);
       if (reverbSend) thudEnv.connect(reverbSend);
-      thud.start(now + 0.004);
+      thud.start(now + 0.002);
       thud.stop(now + acoustics.thudDecaySec + 0.01);
     }
 
-    // Layer 3: Natural heel-to-toe sole roll & surface brush (smooth & unhurried outdoors instead of staccato ticks!)
+    // Layer 3: Subtle stone sole settle (prominent indoors / restrained warm low-mid settle outdoors so thump leads cleanly!)
     {
       const gritSrc = ctx.createBufferSource();
       gritSrc.buffer = pink;
       const gritBp = ctx.createBiquadFilter();
       gritBp.type = 'bandpass';
       gritBp.Q.value = acoustics.gritQ;
-      const gritStartHz = (side === 'left' ? 680 : 750) * (acoustics.reverbSendGain > 0 ? 1 : 0.78) * jitter;
-      const gritEndHz = (acoustics.reverbSendGain > 0 ? 380 : 250) + sprint * 110;
-      gritBp.frequency.setValueAtTime(gritStartHz, now + 0.01);
+      const isDryOutdoor = acoustics.reverbSendGain <= 0.005;
+      const gritStartHz = (side === 'left' ? 680 : 750) * (isDryOutdoor ? 0.56 : 1) * jitter;
+      const gritEndHz = (isDryOutdoor ? 185 : 380) + sprint * 90;
+      gritBp.frequency.setValueAtTime(gritStartHz, now + 0.008);
       gritBp.frequency.exponentialRampToValueAtTime(gritEndHz, now + acoustics.gritDecaySec);
 
       const gritEnv = ctx.createGain();
-      gritEnv.gain.setValueAtTime(0.0001, now + 0.01);
+      gritEnv.gain.setValueAtTime(0.0001, now + 0.008);
       gritEnv.gain.linearRampToValueAtTime(
         (0.12 + sprint * 0.045) * acoustics.gritGainScale * vel,
-        now + 0.01 + acoustics.gritAttackSec
+        now + 0.008 + acoustics.gritAttackSec
       );
       gritEnv.gain.exponentialRampToValueAtTime(0.0001, now + acoustics.gritDecaySec);
 
@@ -500,7 +505,7 @@ export class GreatHallSoundscapeController {
       gritBp.connect(gritEnv);
       gritEnv.connect(dryBus);
       if (reverbSend) gritEnv.connect(reverbSend);
-      gritSrc.start(now + 0.01, side === 'left' ? 0.42 : 1.18, acoustics.gritDecaySec + 0.015);
+      gritSrc.start(now + 0.008, side === 'left' ? 0.42 : 1.18, acoustics.gritDecaySec + 0.015);
       gritSrc.stop(now + acoustics.gritDecaySec + 0.02);
     }
   }
