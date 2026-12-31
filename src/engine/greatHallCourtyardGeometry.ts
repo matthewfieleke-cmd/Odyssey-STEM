@@ -12,6 +12,7 @@
  */
 
 import * as THREE from 'three';
+import { disposeTextureAndImage } from './glbTextureBudget';
 import {
   STONE_TILES_PER_METER,
   applyMetricBoxUvs,
@@ -55,6 +56,11 @@ export interface GreatHallCourtyardStageAssembly {
   setProceduralFlowersVisible: (visible: boolean) => void;
   setProceduralIvyVisible: (visible: boolean) => void;
   setProceduralShrubsVisible: (visible: boolean) => void;
+  disposeProceduralTrees: () => void;
+  disposeProceduralHedges: () => void;
+  disposeProceduralFlowers: () => void;
+  disposeProceduralIvy: () => void;
+  disposeProceduralShrubs: () => void;
   update: (timeSec: number, cameraWorldPos: THREE.Vector3, reducedMotion: boolean) => void;
   dispose: () => void;
 }
@@ -2431,12 +2437,21 @@ function createHollowOctagonalRingGeometry(
  */
 export function createGreatHallCourtyardStageAssembly(
   sharedMats: CourtyardSharedMaterials,
-  opts: { lowPoly: boolean; isMobile: boolean; maxAnisotropy: number }
+  opts: {
+    lowPoly: boolean;
+    isMobile: boolean;
+    maxAnisotropy: number;
+    proceduralTexSize?: number;
+    flagstoneTexSize?: number;
+  }
 ): GreatHallCourtyardStageAssembly {
   const { lowPoly, isMobile, maxAnisotropy } = opts;
+  const procTexSize = opts.proceduralTexSize ?? (lowPoly ? 256 : isMobile ? 256 : 512);
+  const flagTexSize = opts.flagstoneTexSize ?? (lowPoly ? 256 : isMobile ? 512 : 1024);
   const rootGroup = new THREE.Group();
   rootGroup.name = 'GreatHallCourtyardAndGardens';
   const disposables: Array<{ dispose: () => void }> = [];
+  const trackedTextures = new Set<THREE.Texture>();
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     disposables.push(g);
@@ -2447,7 +2462,7 @@ export function createGreatHallCourtyardStageAssembly(
     return m;
   };
   const trackTex = <T extends THREE.Texture | null>(t: T): T => {
-    if (t) disposables.push(t);
+    if (t) trackedTextures.add(t);
     return t;
   };
 
@@ -2655,25 +2670,22 @@ export function createGreatHallCourtyardStageAssembly(
   // ── B. Ground Surfaces: Meadow Turf, Weathered Cotswold Flagstones, Crisp Pea Gravel & Rolling Countryside ─
   // NOTE: Vertex UVs are scaled directly in world meters (`pushGroundSlab` / `pushBox`), so all
   // procedural ground maps keep `repeat = (1, 1)` to preserve razor-sharp grass blades, pebbles & mortar joints!
-  const lawnTex = trackTex(createEnglishMeadowLawnTexture(lowPoly ? 256 : 512, maxAnisotropy));
-  const gravelTextures = createCotswoldGravelTextures(lowPoly ? 256 : 512, maxAnisotropy);
+  const lawnTex = trackTex(createEnglishMeadowLawnTexture(procTexSize, maxAnisotropy));
+  const gravelTextures = createCotswoldGravelTextures(procTexSize, maxAnisotropy);
   if (gravelTextures) {
     trackTex(gravelTextures.map);
     trackTex(gravelTextures.bumpMap);
     trackTex(gravelTextures.roughnessMap);
   }
-  const soilTex = trackTex(createGardenSoilTexture(lowPoly ? 256 : 512, maxAnisotropy));
-  const boxwoodHedgeTex = trackTex(createBoxwoodHedgeTexture(lowPoly ? 256 : 512, maxAnisotropy));
-  const flagstoneTextures = createCourtyardFlagstoneTextures(
-    lowPoly ? 256 : isMobile ? 512 : 1024,
-    maxAnisotropy
-  );
+  const soilTex = trackTex(createGardenSoilTexture(procTexSize, maxAnisotropy));
+  const boxwoodHedgeTex = trackTex(createBoxwoodHedgeTexture(Math.min(256, procTexSize), maxAnisotropy));
+  const flagstoneTextures = createCourtyardFlagstoneTextures(flagTexSize, maxAnisotropy);
   if (flagstoneTextures) {
     trackTex(flagstoneTextures.map);
     trackTex(flagstoneTextures.bumpMap);
     trackTex(flagstoneTextures.roughnessMap);
   }
-  const barkTex = trackTex(createAgedOakBarkTexture(lowPoly ? 128 : 256, maxAnisotropy));
+  const barkTex = trackTex(createAgedOakBarkTexture(lowPoly || isMobile ? 128 : 256, maxAnisotropy));
 
   const meadowMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -3739,8 +3751,8 @@ diffuseColor.rgb *= grvTint;`
   }
   addMerged(barkParts, barkMat, true, proceduralTreesGroup);
 
-  const treeTexSize = lowPoly ? 128 : 256;
-  const heroFlowerTexSize = lowPoly ? 256 : 512;
+  const treeTexSize = lowPoly || isMobile ? 128 : 256;
+  const heroFlowerTexSize = lowPoly || isMobile ? 128 : 256;
   const oakLeafTex = trackTex(createBotanicalCardTexture('oak', treeTexSize));
   const cypressLeafTex = trackTex(createBotanicalCardTexture('cypress', treeTexSize));
   const boxwoodLeafTex = trackTex(createBotanicalCardTexture('boxwood', treeTexSize));
@@ -3750,7 +3762,6 @@ diffuseColor.rgb *= grvTint;`
   const roseTex = trackTex(createBotanicalCardTexture('rose', heroFlowerTexSize));
   const foxgloveTex = trackTex(createBotanicalCardTexture('foxglove', heroFlowerTexSize));
   const fernTex = trackTex(createBotanicalCardTexture('fern', heroFlowerTexSize));
-  const grassTex = trackTex(createBotanicalCardTexture('grass', treeTexSize));
 
   const addInstancedCards = (
     geo: THREE.BufferGeometry,
@@ -4177,7 +4188,6 @@ diffuseColor.rgb *= grvTint;`
     false,
     proceduralFlowersGroup
   );
-  void grassTex;
   void grassMatrices;
   addInstancedCards(lawnBladeGeo, lawnBladeMat, lawnGrassMatrices);
   addInstancedCards(
@@ -4194,6 +4204,66 @@ diffuseColor.rgb *= grvTint;`
     false,
     proceduralIvyGroup
   );
+
+  let hedgesFallbackDisposed = false;
+  let shrubsFallbackDisposed = false;
+  const maybeDisposeSharedHedgeCore = () => {
+    if (!hedgesFallbackDisposed || !shrubsFallbackDisposed) return;
+    try {
+      hedgeCoreMat.dispose();
+    } catch {
+      // Ignore
+    }
+    if (boxwoodHedgeTex) {
+      trackedTextures.delete(boxwoodHedgeTex);
+      disposeTextureAndImage(boxwoodHedgeTex);
+    }
+  };
+
+  const disposeFallbackGroup = (
+    targetGroup: THREE.Group,
+    exclusiveTextures: ReadonlyArray<THREE.Texture | null>
+  ) => {
+    targetGroup.visible = false;
+    if (targetGroup.parent) {
+      targetGroup.parent.remove(targetGroup);
+    }
+    const localMats = new Set<THREE.Material>();
+    targetGroup.traverse((obj) => {
+      if (obj instanceof THREE.InstancedMesh) {
+        try {
+          obj.dispose();
+        } catch {
+          // Ignore
+        }
+      } else if (obj instanceof THREE.Mesh) {
+        try {
+          obj.geometry?.dispose();
+        } catch {
+          // Ignore
+        }
+      }
+      if (obj instanceof THREE.Mesh) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m && m !== hedgeCoreMat) localMats.add(m);
+        }
+      }
+    });
+    targetGroup.clear();
+    localMats.forEach((m) => {
+      try {
+        m.dispose();
+      } catch {
+        // Ignore
+      }
+    });
+    for (const tex of exclusiveTextures) {
+      if (!tex) continue;
+      trackedTextures.delete(tex);
+      disposeTextureAndImage(tex);
+    }
+  };
 
   // ── F. Drifting Sunlit Late-Afternoon Golden Pollen Motes ─────────────────────────────────
   const moteCount = lowPoly ? 60 : isMobile ? 120 : 200;
@@ -4263,6 +4333,25 @@ diffuseColor.rgb *= grvTint;`
     setProceduralShrubsVisible: (visible: boolean) => {
       proceduralShrubsGroup.visible = visible;
     },
+    disposeProceduralTrees: () => {
+      disposeFallbackGroup(proceduralTreesGroup, [oakLeafTex, cypressLeafTex, barkTex]);
+    },
+    disposeProceduralHedges: () => {
+      hedgesFallbackDisposed = true;
+      disposeFallbackGroup(proceduralHedgesGroup, [boxwoodLeafTex]);
+      maybeDisposeSharedHedgeCore();
+    },
+    disposeProceduralFlowers: () => {
+      disposeFallbackGroup(proceduralFlowersGroup, [lavenderTex, roseTex, foxgloveTex, fernTex]);
+    },
+    disposeProceduralIvy: () => {
+      disposeFallbackGroup(proceduralIvyGroup, [ivyClimbTex, ivyDrapeTex]);
+    },
+    disposeProceduralShrubs: () => {
+      shrubsFallbackDisposed = true;
+      disposeFallbackGroup(proceduralShrubsGroup, []);
+      maybeDisposeSharedHedgeCore();
+    },
     update: (timeSec: number, cameraWorldPos: THREE.Vector3, reducedMotion: boolean) => {
       skyDome.mesh.position.copy(cameraWorldPos);
       const t = reducedMotion ? 0 : timeSec;
@@ -4272,7 +4361,15 @@ diffuseColor.rgb *= grvTint;`
       moteUniforms.uTime.value = t;
     },
     dispose: () => {
-      for (const d of disposables) d.dispose();
+      trackedTextures.forEach((tex) => disposeTextureAndImage(tex));
+      trackedTextures.clear();
+      for (const d of disposables) {
+        try {
+          d.dispose();
+        } catch {
+          // Ignore already-disposed fallback resource
+        }
+      }
     },
   };
 }

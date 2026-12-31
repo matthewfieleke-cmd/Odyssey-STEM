@@ -439,4 +439,537 @@ export function getPortraitGlbTier(): PortraitGlbTier {
   });
 }
 
+// ── Unified 4-Tier Graphics Quality System (`Auto / Ultra / High / Balanced / Lite`) ──────────
+
+export type GraphicsQualityTier = 'ultra' | 'high' | 'balanced' | 'lite';
+export type GraphicsQualitySetting = 'auto' | GraphicsQualityTier;
+
+export const GRAPHICS_QUALITY_TIERS: readonly GraphicsQualityTier[] = Object.freeze([
+  'ultra',
+  'high',
+  'balanced',
+  'lite',
+]);
+
+export const GRAPHICS_QUALITY_SETTINGS: readonly GraphicsQualitySetting[] = Object.freeze([
+  'auto',
+  'ultra',
+  'high',
+  'balanced',
+  'lite',
+]);
+
+export const GRAPHICS_QUALITY_STORAGE_KEY = 'odyssey.graphicsQuality';
+export const WEBGL_CONTEXT_LOSS_STEPDOWN_KEY = 'odyssey.webglContextLossCount';
+
+export interface GraphicsQualityTierSpec {
+  readonly tier: GraphicsQualityTier;
+  readonly label: string;
+  readonly shortSummary: string;
+  readonly maxPixelRatio: number;
+  readonly dynamicDprFloor: number;
+  readonly enableAntialias: boolean;
+  readonly enableRealtimeShadows: boolean;
+  readonly shadowMapSize: number;
+  /** Number of rendered frames between courtyard sun shadow-map refreshes (`1` every frame, `0` disabled). */
+  readonly shadowUpdateStride: number;
+  readonly maxAnisotropy: number;
+  /** Whether sculpted Draco courtyard flora/tree/pinnacle GLBs are loaded (`false` on Lite for minimal RAM). */
+  readonly useHeroCourtyardGlbs: boolean;
+  /** Max texture edge for Odysseus, Statues, and Hero Peacock primary color/emissive maps. */
+  readonly heroGlbColorCap: number;
+  /** Max texture edge for Odysseus, Statues, and Hero Peacock normal/roughness/ORM maps (`0` strips them). */
+  readonly heroGlbDetailCap: number;
+  /** Max texture edge for Courtyard Trees, Ivy, Hedges, Flowers, Shrubs & Pinnacles primary color maps. */
+  readonly floraGlbColorCap: number;
+  /** Max texture edge for Courtyard Trees & Sculptures normal/roughness/ORM maps (`0` strips them). */
+  readonly floraGlbDetailCap: number;
+  /** Max texture edge for Squirrels & Songbirds primary color maps. */
+  readonly smallWildlifeColorCap: number;
+  /** Max texture edge for Squirrels & Songbirds normal/roughness/ORM maps (`0` strips them). */
+  readonly smallWildlifeDetailCap: number;
+  readonly portraitTier: PortraitGlbTier;
+  /** Max edge cap applied to loaded portrait textures (`1024` on Balanced cuts Portraits_Lite from 21MB -> 5.3MB). */
+  readonly portraitTexCap: number;
+  readonly squirrelCount: number;
+  readonly songbirdCount: number;
+  readonly courtyardProceduralTexSize: number;
+  readonly courtyardFlagstoneTexSize: number;
+  /** Stride for distant outer Cotswold grove trees (`1` = all 22, `2` = ~14, `3` = ~10). */
+  readonly courtyardOuterTreeStride: number;
+  readonly medallionColorSize: number;
+  readonly medallionDetailSize: number;
+  readonly wornStairTexSize: number;
+  readonly midLandingWearSize: number;
+  readonly scholarAtlasSize: number;
+  readonly roseWindowSize: number;
+  readonly portalVistaScale: number;
+  readonly stoneGradeSize: number;
+  readonly useIblEnvironment: boolean;
+}
+
+export interface GraphicsQualityProfile extends GraphicsQualityTierSpec {
+  readonly setting: GraphicsQualitySetting;
+  readonly autoTier: GraphicsQualityTier;
+  /** True when the active tier is below `ultra` (enables conservative memory management). */
+  readonly isConstrainedVram: boolean;
+  /** True when a prior WebGL context loss stepped `'auto'` down from its hardware default. */
+  readonly steppedDownAfterContextLoss: boolean;
+}
+
+export const GRAPHICS_QUALITY_PRESETS: Readonly<Record<GraphicsQualityTier, GraphicsQualityTierSpec>> =
+  Object.freeze({
+    ultra: Object.freeze({
+      tier: 'ultra',
+      label: 'Ultra',
+      shortSummary: 'Full 2K PBR, 2048px shadows & full wildlife (Desktop)',
+      maxPixelRatio: 2.0,
+      dynamicDprFloor: 1.25,
+      enableAntialias: true,
+      enableRealtimeShadows: true,
+      shadowMapSize: 2048,
+      shadowUpdateStride: 1,
+      maxAnisotropy: 16,
+      useHeroCourtyardGlbs: true,
+      heroGlbColorCap: 2048,
+      heroGlbDetailCap: 2048,
+      floraGlbColorCap: 2048,
+      floraGlbDetailCap: 2048,
+      smallWildlifeColorCap: 2048,
+      smallWildlifeDetailCap: 2048,
+      portraitTier: 'detail',
+      portraitTexCap: 2048,
+      squirrelCount: 8,
+      songbirdCount: 6,
+      courtyardProceduralTexSize: 512,
+      courtyardFlagstoneTexSize: 1024,
+      courtyardOuterTreeStride: 1,
+      medallionColorSize: 2048,
+      medallionDetailSize: 1024,
+      wornStairTexSize: 1024,
+      midLandingWearSize: 512,
+      scholarAtlasSize: 2048,
+      roseWindowSize: 1024,
+      portalVistaScale: 1.0,
+      stoneGradeSize: 768,
+      useIblEnvironment: true,
+    }),
+    high: Object.freeze({
+      tier: 'high',
+      label: 'High',
+      shortSummary: '1024px hero PBR, MSAA & shadows (iPad / Flagship Phone)',
+      maxPixelRatio: 1.5,
+      dynamicDprFloor: 1.0,
+      enableAntialias: true,
+      enableRealtimeShadows: true,
+      shadowMapSize: 1024,
+      shadowUpdateStride: 2,
+      maxAnisotropy: 4,
+      useHeroCourtyardGlbs: true,
+      heroGlbColorCap: 1024,
+      heroGlbDetailCap: 512,
+      floraGlbColorCap: 1024,
+      floraGlbDetailCap: 512,
+      smallWildlifeColorCap: 512,
+      smallWildlifeDetailCap: 256,
+      portraitTier: 'lite',
+      portraitTexCap: 2048,
+      squirrelCount: 6,
+      songbirdCount: 4,
+      courtyardProceduralTexSize: 512,
+      courtyardFlagstoneTexSize: 512,
+      courtyardOuterTreeStride: 1,
+      medallionColorSize: 1024,
+      medallionDetailSize: 512,
+      wornStairTexSize: 512,
+      midLandingWearSize: 256,
+      scholarAtlasSize: 1024,
+      roseWindowSize: 512,
+      portalVistaScale: 0.72,
+      stoneGradeSize: 512,
+      useIblEnvironment: true,
+    }),
+    balanced: Object.freeze({
+      tier: 'balanced',
+      label: 'Balanced',
+      shortSummary: 'Crisp mobile PBR with crash-safe VRAM caps (Phones)',
+      maxPixelRatio: 1.25,
+      dynamicDprFloor: 0.95,
+      enableAntialias: false,
+      enableRealtimeShadows: true,
+      shadowMapSize: 512,
+      shadowUpdateStride: 3,
+      maxAnisotropy: 2,
+      useHeroCourtyardGlbs: true,
+      heroGlbColorCap: 1024,
+      heroGlbDetailCap: 256,
+      floraGlbColorCap: 512,
+      floraGlbDetailCap: 256,
+      smallWildlifeColorCap: 512,
+      smallWildlifeDetailCap: 256,
+      portraitTier: 'lite',
+      portraitTexCap: 1024,
+      squirrelCount: 5,
+      songbirdCount: 4,
+      courtyardProceduralTexSize: 256,
+      courtyardFlagstoneTexSize: 512,
+      courtyardOuterTreeStride: 2,
+      medallionColorSize: 1024,
+      medallionDetailSize: 512,
+      wornStairTexSize: 512,
+      midLandingWearSize: 256,
+      scholarAtlasSize: 1024,
+      roseWindowSize: 512,
+      portalVistaScale: 0.6,
+      stoneGradeSize: 512,
+      useIblEnvironment: true,
+    }),
+    lite: Object.freeze({
+      tier: 'lite',
+      label: 'Lite',
+      shortSummary: 'Ultra-low RAM & fastest FPS (Older Phones / Fire TV)',
+      maxPixelRatio: 1.0,
+      dynamicDprFloor: 0.85,
+      enableAntialias: false,
+      enableRealtimeShadows: false,
+      shadowMapSize: 512,
+      shadowUpdateStride: 0,
+      maxAnisotropy: 1,
+      useHeroCourtyardGlbs: false,
+      heroGlbColorCap: 512,
+      heroGlbDetailCap: 0,
+      floraGlbColorCap: 512,
+      floraGlbDetailCap: 0,
+      smallWildlifeColorCap: 256,
+      smallWildlifeDetailCap: 0,
+      portraitTier: 'distance',
+      portraitTexCap: 1024,
+      squirrelCount: 3,
+      songbirdCount: 3,
+      courtyardProceduralTexSize: 256,
+      courtyardFlagstoneTexSize: 256,
+      courtyardOuterTreeStride: 3,
+      medallionColorSize: 512,
+      medallionDetailSize: 256,
+      wornStairTexSize: 256,
+      midLandingWearSize: 128,
+      scholarAtlasSize: 512,
+      roseWindowSize: 256,
+      portalVistaScale: 0.48,
+      stoneGradeSize: 256,
+      useIblEnvironment: false,
+    }),
+  });
+
+export interface GraphicsQualityDetectInput {
+  userAgent: string;
+  maxTouchPoints?: number;
+  deviceMemoryGb?: number;
+  hardwareConcurrency?: number;
+  screenMinDimPx?: number;
+  search?: string;
+  hash?: string;
+  savedSetting?: GraphicsQualitySetting;
+  contextLossCount?: number;
+  fireTvProfile?: FireTvProfile;
+}
+
+export function isGraphicsQualitySetting(value: unknown): value is GraphicsQualitySetting {
+  return (
+    value === 'auto' ||
+    value === 'ultra' ||
+    value === 'high' ||
+    value === 'balanced' ||
+    value === 'lite'
+  );
+}
+
+function stepDownTier(tier: GraphicsQualityTier, steps: number): GraphicsQualityTier {
+  const idx = GRAPHICS_QUALITY_TIERS.indexOf(tier);
+  if (idx < 0) return 'balanced';
+  return GRAPHICS_QUALITY_TIERS[Math.min(GRAPHICS_QUALITY_TIERS.length - 1, idx + Math.max(0, steps))];
+}
+
+function readQualityQueryOverride(search = '', hash = ''): GraphicsQualitySetting | null {
+  const combined = `${search}&${hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : ''}`;
+  const match = combined.match(/(?:^|[?&])quality=(auto|ultra|high|balanced|lite)(?:&|$)/i);
+  if (match) {
+    return match[1].toLowerCase() as GraphicsQualitySetting;
+  }
+  if (/(?:^|[?&])hq=1(?:&|$)/i.test(combined)) {
+    return 'ultra';
+  }
+  return null;
+}
+
+/**
+ * Pure hardware classifier picking the safest maximum-beauty graphics tier for each device:
+ *   • Fire TV / Android TV -> `lite`
+ *   • Desktop / Mac / Windows -> `ultra`
+ *   • iPad / High-RAM Android Tablet or 8 GB+ Flagship Android -> `high`
+ *   • iPhone / Mid-Range Android Phone (4–6 GB RAM) -> `balanced` (~175 MB peak VRAM vs 450 MB iOS Jetsam cap!)
+ *   • Low-RAM Phone (<= 3 GB) -> `lite`
+ */
+export function resolveAutoGraphicsQualityTier(input: GraphicsQualityDetectInput): GraphicsQualityTier {
+  const fireTv =
+    input.fireTvProfile ??
+    resolveFireTvProfile({
+      userAgent: input.userAgent,
+      search: input.search,
+      hash: input.hash,
+    });
+  if (fireTv.isFireTv) {
+    return 'lite';
+  }
+
+  const ua = input.userAgent || '';
+  const isIpadDesktopUa = /Macintosh/i.test(ua) && (input.maxTouchPoints ?? 0) > 1;
+  const isTablet = isIpadDesktopUa || TABLET_UA_RE.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua));
+  const isPhone = !isTablet && (PHONE_UA_RE.test(ua) || MOBILE_HANDHELD_UA_RE.test(ua));
+
+  if (!isTablet && !isPhone) {
+    // Desktop / Laptop (step down gently only if very low reported RAM <= 4 GB)
+    if (typeof input.deviceMemoryGb === 'number' && input.deviceMemoryGb > 0 && input.deviceMemoryGb <= 4) {
+      return 'high';
+    }
+    return 'ultra';
+  }
+
+  // Constrained Android RAM check (Chrome exposes navigator.deviceMemory in GB)
+  if (typeof input.deviceMemoryGb === 'number' && input.deviceMemoryGb > 0) {
+    if (input.deviceMemoryGb <= 3) return 'lite';
+    if (input.deviceMemoryGb >= 8) return 'high';
+    return 'balanced';
+  }
+
+  // iPadOS typically ships with larger Safari WebContent memory ceilings than iPhones
+  if (isTablet) {
+    return 'high';
+  }
+
+  // iPhones & unidentified mobile phones default to `balanced`: keeps ALL sculpted 3D GLBs & real-time shadows
+  // while cutting steady-state VRAM below ~185 MB so iOS Safari Jetsam never crashes the tab!
+  return 'balanced';
+}
+
+export function resolveGraphicsQualityProfile(
+  input: GraphicsQualityDetectInput
+): GraphicsQualityProfile {
+  const autoBase = resolveAutoGraphicsQualityTier(input);
+  const lossCount = Math.max(0, Math.floor(input.contextLossCount ?? 0));
+  const queryOverride = readQualityQueryOverride(input.search, input.hash);
+  const effectiveSetting: GraphicsQualitySetting =
+    queryOverride ??
+    (isGraphicsQualitySetting(input.savedSetting) ? input.savedSetting : 'auto');
+
+  let resolvedTier: GraphicsQualityTier;
+  let steppedDownAfterContextLoss = false;
+  if (effectiveSetting === 'auto') {
+    resolvedTier = lossCount > 0 ? stepDownTier(autoBase, lossCount) : autoBase;
+    steppedDownAfterContextLoss = resolvedTier !== autoBase;
+  } else {
+    resolvedTier = effectiveSetting;
+  }
+
+  const preset = GRAPHICS_QUALITY_PRESETS[resolvedTier];
+  return {
+    ...preset,
+    setting: effectiveSetting,
+    autoTier: autoBase,
+    isConstrainedVram: resolvedTier !== 'ultra',
+    steppedDownAfterContextLoss,
+  };
+}
+
+export function getSavedGraphicsQualitySetting(): GraphicsQualitySetting {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    const raw = window.localStorage?.getItem(GRAPHICS_QUALITY_STORAGE_KEY);
+    if (isGraphicsQualitySetting(raw)) return raw;
+  } catch {
+    // Ignore restricted storage environments
+  }
+  return 'auto';
+}
+
+export function getWebglContextLossStepDownCount(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = window.sessionStorage?.getItem(WEBGL_CONTEXT_LOSS_STEPDOWN_KEY);
+    const parsed = raw ? Number.parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? Math.min(3, parsed) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function recordWebglContextLossStepDown(): number {
+  if (typeof window === 'undefined') return 0;
+  const next = Math.min(3, getWebglContextLossStepDownCount() + 1);
+  try {
+    window.sessionStorage?.setItem(WEBGL_CONTEXT_LOSS_STEPDOWN_KEY, String(next));
+  } catch {
+    // Ignore
+  }
+  cachedGraphicsProfile = null;
+  cachedGraphicsKey = null;
+  return next;
+}
+
+export function clearWebglContextLossStepDown(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage?.removeItem(WEBGL_CONTEXT_LOSS_STEPDOWN_KEY);
+  } catch {
+    // Ignore
+  }
+  cachedGraphicsProfile = null;
+  cachedGraphicsKey = null;
+}
+
+export function setSavedGraphicsQualitySetting(setting: GraphicsQualitySetting): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (setting === 'auto') {
+      window.localStorage?.removeItem(GRAPHICS_QUALITY_STORAGE_KEY);
+    } else {
+      window.localStorage?.setItem(GRAPHICS_QUALITY_STORAGE_KEY, setting);
+    }
+  } catch {
+    // Ignore
+  }
+  // Choosing a quality explicitly resets prior automatic context-loss fallback so user intent is honored.
+  clearWebglContextLossStepDown();
+  cachedGraphicsProfile = null;
+  cachedGraphicsKey = null;
+  cachedMobileBudget = null;
+  cachedMobileKey = null;
+  try {
+    window.dispatchEvent(new CustomEvent('odyssey:graphics-quality-changed', { detail: { setting } }));
+  } catch {
+    // Ignore
+  }
+}
+
+let cachedGraphicsProfile: GraphicsQualityProfile | null = null;
+let cachedGraphicsKey: string | null = null;
+
+export function getGraphicsQualityProfile(): GraphicsQualityProfile {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return resolveGraphicsQualityProfile({ userAgent: '' });
+  }
+  const fireTv = getFireTvProfile();
+  const ua = navigator.userAgent || '';
+  const maxTouchPoints = navigator.maxTouchPoints ?? 0;
+  const navExt = navigator as Navigator & { deviceMemory?: number };
+  const deviceMemoryGb = typeof navExt.deviceMemory === 'number' ? navExt.deviceMemory : undefined;
+  const hardwareConcurrency =
+    typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : undefined;
+  const screenMinDimPx =
+    typeof window.screen !== 'undefined'
+      ? Math.min(window.screen.width || 0, window.screen.height || 0)
+      : undefined;
+  const search = window.location?.search || '';
+  const hash = window.location?.hash || '';
+  const savedSetting = getSavedGraphicsQualitySetting();
+  const contextLossCount = getWebglContextLossStepDownCount();
+  const key = `${fireTv.tier}|${ua}|${maxTouchPoints}|${deviceMemoryGb ?? ''}|${savedSetting}|${contextLossCount}|${search}|${hash}`;
+  if (cachedGraphicsProfile && cachedGraphicsKey === key) {
+    return cachedGraphicsProfile;
+  }
+  cachedGraphicsKey = key;
+  cachedGraphicsProfile = resolveGraphicsQualityProfile({
+    userAgent: ua,
+    maxTouchPoints,
+    deviceMemoryGb,
+    hardwareConcurrency,
+    screenMinDimPx,
+    search,
+    hash,
+    savedSetting,
+    contextLossCount,
+    fireTvProfile: fireTv,
+  });
+  return cachedGraphicsProfile;
+}
+
+// ── Runtime Dynamic Frame-Time DPR Governor ──────────────────────────────────────────────────
+
+export interface DynamicDprGovernorState {
+  baseDpr: number;
+  minDpr: number;
+  currentDpr: number;
+  emaFrameMs: number;
+  warmupSec: number;
+  slowAccumSec: number;
+  fastAccumSec: number;
+}
+
+export function createDynamicDprGovernorState(
+  baseDpr: number,
+  minDpr: number
+): DynamicDprGovernorState {
+  const safeBase = Math.max(0.75, Math.min(2.5, Number.isFinite(baseDpr) ? baseDpr : 1));
+  const safeMin = Math.max(0.75, Math.min(safeBase, Number.isFinite(minDpr) ? minDpr : safeBase));
+  return {
+    baseDpr: safeBase,
+    minDpr: safeMin,
+    currentDpr: safeBase,
+    emaFrameMs: 16.7,
+    warmupSec: 0,
+    slowAccumSec: 0,
+    fastAccumSec: 0,
+  };
+}
+
+/**
+ * Gently adapts WebGL renderer DPR under sustained frame drops (`< 24 FPS` for 3s -> steps DPR down)
+ * and restores crispness when FPS recovers (`> 48 FPS` for 6s -> steps DPR back up), ignoring tab pauses.
+ */
+export function stepDynamicDprGovernor(
+  state: DynamicDprGovernorState,
+  frameDtSec: number
+): { changed: boolean; dpr: number } {
+  if (!Number.isFinite(frameDtSec) || frameDtSec <= 0 || frameDtSec > 0.25) {
+    return { changed: false, dpr: state.currentDpr };
+  }
+  state.warmupSec += frameDtSec;
+  if (state.warmupSec < 2.5) {
+    return { changed: false, dpr: state.currentDpr };
+  }
+
+  const dtMs = frameDtSec * 1000;
+  state.emaFrameMs = state.emaFrameMs * 0.9 + dtMs * 0.1;
+
+  if (state.emaFrameMs > 42.0) {
+    state.slowAccumSec += frameDtSec;
+    state.fastAccumSec = 0;
+    if (state.slowAccumSec >= 3.0 && state.currentDpr > state.minDpr + 0.01) {
+      state.slowAccumSec = 0;
+      state.currentDpr = Math.max(
+        state.minDpr,
+        Math.round((state.currentDpr - 0.15) * 100) / 100
+      );
+      return { changed: true, dpr: state.currentDpr };
+    }
+  } else if (state.emaFrameMs < 20.5) {
+    state.fastAccumSec += frameDtSec;
+    state.slowAccumSec = 0;
+    if (state.fastAccumSec >= 6.0 && state.currentDpr < state.baseDpr - 0.01) {
+      state.fastAccumSec = 0;
+      state.currentDpr = Math.min(
+        state.baseDpr,
+        Math.round((state.currentDpr + 0.1) * 100) / 100
+      );
+      return { changed: true, dpr: state.currentDpr };
+    }
+  } else {
+    state.slowAccumSec = Math.max(0, state.slowAccumSec - frameDtSec * 0.5);
+    state.fastAccumSec = Math.max(0, state.fastAccumSec - frameDtSec * 0.5);
+  }
+
+  return { changed: false, dpr: state.currentDpr };
+}
+
+
 

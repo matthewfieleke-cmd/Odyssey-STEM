@@ -9,9 +9,14 @@
  */
 
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import {
+  applyGlbTextureBudget,
+  createSequentialGlbLoaderQueue,
+  disposeTextureAndImage,
+  type SequentialGlbLoaderQueue,
+} from './glbTextureBudget';
 import {
   createCourtyardSquirrels,
   createCourtyardSongbirds,
@@ -28,9 +33,18 @@ import {
 export interface CourtyardWildlifeRuntimeOptions {
   readonly basePath?: string;
   readonly dracoDecoderPath?: string;
+  readonly glbQueue?: SequentialGlbLoaderQueue;
   readonly isFireTv: boolean;
   readonly isMobile: boolean;
   readonly castShadows: boolean;
+  readonly squirrelCount?: number;
+  readonly songbirdCount?: number;
+  readonly peacockColorCap?: number;
+  readonly peacockDetailCap?: number;
+  readonly smallWildlifeColorCap?: number;
+  readonly smallWildlifeDetailCap?: number;
+  readonly maxAnisotropy?: number;
+  readonly disableMipmaps?: boolean;
   readonly onLoaded?: () => void;
 }
 
@@ -132,8 +146,14 @@ export function createCourtyardWildlifeRuntime(
   group.name = 'CourtyardActiveWildlife';
 
   const basePath = (opts.basePath ?? './assets/models/wildlife/').replace(/\/?$/, '/');
-  const squirrelCount = opts.isFireTv ? 3 : opts.isMobile ? 6 : 8;
-  const songbirdCount = opts.isFireTv ? 3 : opts.isMobile ? 4 : 6;
+  const squirrelCount = opts.squirrelCount ?? (opts.isFireTv ? 3 : opts.isMobile ? 6 : 8);
+  const songbirdCount = opts.songbirdCount ?? (opts.isFireTv ? 3 : opts.isMobile ? 4 : 6);
+  const peacockColorCap = opts.peacockColorCap ?? (opts.isFireTv ? 512 : opts.isMobile ? 1024 : 2048);
+  const peacockDetailCap = opts.peacockDetailCap ?? (opts.isFireTv ? 0 : opts.isMobile ? 256 : 2048);
+  const smallWildlifeColorCap = opts.smallWildlifeColorCap ?? (opts.isFireTv ? 256 : opts.isMobile ? 512 : 2048);
+  const smallWildlifeDetailCap = opts.smallWildlifeDetailCap ?? (opts.isFireTv ? 0 : opts.isMobile ? 256 : 2048);
+  const maxAniso = opts.maxAnisotropy ?? (opts.isFireTv ? 1 : opts.isMobile ? 4 : 16);
+  const disableMipmaps = opts.disableMipmaps ?? opts.isFireTv;
 
   const peacockState: PeacockAgentState = createInitialPeacockState();
   const squirrelStates: SquirrelAgentState[] = createCourtyardSquirrels(squirrelCount);
@@ -147,39 +167,14 @@ export function createCourtyardWildlifeRuntime(
   let loaded = false;
   let disposed = false;
 
-  const draco = new DRACOLoader();
-  draco.setDecoderPath(opts.dracoDecoderPath ?? './draco/');
-  draco.setWorkerLimit(1);
-  const loader = new GLTFLoader();
-  loader.setDRACOLoader(draco);
+  const ownsQueue = !opts.glbQueue;
+  const glbQueue =
+    opts.glbQueue ??
+    createSequentialGlbLoaderQueue({
+      dracoDecoderPath: opts.dracoDecoderPath ?? './draco/',
+      yieldBetweenLoads: true,
+    });
   const loadedGltfs: GLTF[] = [];
-
-  const loadOne = async (file: string): Promise<GLTF | null> => {
-    const url = `${basePath}${file}`;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (disposed) return null;
-      try {
-        const res = await fetch(url, { cache: 'default' });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const buf = await res.arrayBuffer();
-        if (disposed) return null;
-        const gltf = await new Promise<GLTF>((resolve, reject) => {
-          loader.parse(buf, basePath, resolve, reject);
-        });
-        return gltf;
-      } catch (err) {
-        if (attempt === 0 && !disposed) {
-          await new Promise((r) => window.setTimeout(r, 350));
-          continue;
-        }
-        console.warn(`[wildlife] Failed to load ${url}:`, err);
-        return null;
-      }
-    }
-    return null;
-  };
 
   const getLoadedCount = () =>
     (peacockActor ? 1 : 0) + squirrelActors.length + songbirdActors.length;
@@ -189,12 +184,18 @@ export function createCourtyardWildlifeRuntime(
     loadStarted = true;
 
     void (async () => {
-      const peacockGltf = await loadOne('Peacock.glb');
-      const squirrelGltf = await loadOne('Squirrel.glb');
-      const songbirdGltf = await loadOne('Songbird.glb');
+      // Load sequentially through the shared single-worker Draco queue & downscale 2K animal PBR
+      // textures BEFORE first WebGL upload (~250 MB -> ~24 MB on mobile!).
+      const peacockGltf = await glbQueue.load(`${basePath}Peacock.glb`, 12);
       if (disposed) return;
 
       if (peacockGltf) {
+        applyGlbTextureBudget(peacockGltf.scene, {
+          maxColorSize: peacockColorCap,
+          maxDetailSize: peacockDetailCap,
+          maxAnisotropy: maxAniso,
+          disableMipmaps,
+        });
         loadedGltfs.push(peacockGltf);
         enhancePeacockIridescence(peacockGltf.scene, opts.isFireTv);
         const actor = buildActorInstance<PeacockAgentState['clip']>(
@@ -209,9 +210,21 @@ export function createCourtyardWildlifeRuntime(
         switchActorClip(actor, peacockState.clip, 0);
         group.add(actor.root);
         peacockActor = actor;
+        loaded = true;
+        setOutdoorVisible(lastOutdoorVisible);
+        opts.onLoaded?.();
       }
 
+      const squirrelGltf = await glbQueue.load(`${basePath}Squirrel.glb`, 14);
+      if (disposed) return;
+
       if (squirrelGltf) {
+        applyGlbTextureBudget(squirrelGltf.scene, {
+          maxColorSize: smallWildlifeColorCap,
+          maxDetailSize: smallWildlifeDetailCap,
+          maxAnisotropy: maxAniso,
+          disableMipmaps,
+        });
         loadedGltfs.push(squirrelGltf);
         const oneShots = new Set(['AlertLook']);
         for (let i = 0; i < squirrelStates.length; i++) {
@@ -231,9 +244,21 @@ export function createCourtyardWildlifeRuntime(
           group.add(actor.root);
           squirrelActors.push(actor);
         }
+        loaded = true;
+        setOutdoorVisible(lastOutdoorVisible);
+        opts.onLoaded?.();
       }
 
+      const songbirdGltf = await glbQueue.load(`${basePath}Songbird.glb`, 16);
+      if (disposed) return;
+
       if (songbirdGltf) {
+        applyGlbTextureBudget(songbirdGltf.scene, {
+          maxColorSize: smallWildlifeColorCap,
+          maxDetailSize: smallWildlifeDetailCap,
+          maxAnisotropy: maxAniso,
+          disableMipmaps,
+        });
         loadedGltfs.push(songbirdGltf);
         const oneShots = new Set(['Peck', 'TakeOff', 'Land']);
         for (let i = 0; i < songbirdStates.length; i++) {
@@ -341,17 +366,19 @@ export function createCourtyardWildlifeRuntime(
           for (const m of mats) {
             if (!m) continue;
             const std = m as THREE.MeshStandardMaterial;
-            std.map?.dispose();
-            std.normalMap?.dispose();
-            std.roughnessMap?.dispose();
-            std.metalnessMap?.dispose();
+            disposeTextureAndImage(std.map);
+            disposeTextureAndImage(std.normalMap);
+            disposeTextureAndImage(std.roughnessMap);
+            disposeTextureAndImage(std.metalnessMap);
+            disposeTextureAndImage(std.aoMap);
+            disposeTextureAndImage(std.emissiveMap);
             m.dispose();
           }
         }
       });
     }
     loadedGltfs.length = 0;
-    draco.dispose();
+    if (ownsQueue) glbQueue.dispose();
   };
 
   return {

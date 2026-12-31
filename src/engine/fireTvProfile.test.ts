@@ -1,17 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import {
   DESKTOP_DEFAULT_PROFILE,
   DESKTOP_GPU_BUDGET,
   FIRE_TV_4K_MAX_PROFILE,
   FIRE_TV_STANDARD_PROFILE,
+  GRAPHICS_QUALITY_PRESETS,
   MOBILE_HANDHELD_GPU_BUDGET,
   PORTRAIT_TIER_FILES,
   computeFireTvRendererPixelRatio,
+  createDynamicDprGovernorState,
+  resolveAutoGraphicsQualityTier,
   resolveFireTvProfile,
+  resolveGraphicsQualityProfile,
   resolveMobileGpuBudget,
   resolvePortraitGlbTier,
+  stepDynamicDprGovernor,
 } from './fireTvProfile';
+import { applyGlbTextureBudget } from './glbTextureBudget';
 
 test('Desktop Chrome, Safari, and Mobile phones receive untouched full-quality profile', () => {
   const desktopChrome = resolveFireTvProfile({
@@ -446,5 +453,155 @@ test('Portrait GLB tier selection routes Desktop -> Detail, iPad/Tablets -> Mobi
     'Cathedral_Portraits_Optimized.zip should be removed once unpacked'
   );
 });
+
+test('4-tier Graphics Quality engine selects optimal VRAM-safe tiers per device, honors overrides, and steps down on context loss', () => {
+  const macDesktop = resolveGraphicsQualityProfile({
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  });
+  assert.equal(macDesktop.tier, 'ultra');
+  assert.equal(macDesktop.autoTier, 'ultra');
+  assert.equal(macDesktop.heroGlbColorCap, 2048);
+  assert.equal(macDesktop.shadowMapSize, 2048);
+  assert.equal(macDesktop.squirrelCount, 8);
+  assert.equal(macDesktop.isConstrainedVram, false);
+
+  const iphoneAuto = resolveGraphicsQualityProfile({
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1',
+    maxTouchPoints: 5,
+  });
+  assert.equal(iphoneAuto.tier, 'balanced');
+  assert.equal(iphoneAuto.enableAntialias, false);
+  assert.equal(iphoneAuto.useHeroCourtyardGlbs, true);
+  assert.equal(iphoneAuto.heroGlbColorCap, 1024);
+  assert.equal(iphoneAuto.floraGlbColorCap, 512);
+  assert.equal(iphoneAuto.smallWildlifeColorCap, 512);
+  assert.equal(iphoneAuto.portraitTier, 'lite');
+  assert.equal(iphoneAuto.portraitTexCap, 1024);
+
+  const ipadAuto = resolveGraphicsQualityProfile({
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+    maxTouchPoints: 5,
+  });
+  assert.equal(ipadAuto.tier, 'high');
+  assert.equal(ipadAuto.enableAntialias, true);
+  assert.equal(ipadAuto.shadowMapSize, 1024);
+
+  assert.equal(
+    resolveAutoGraphicsQualityTier({
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) Mobile Safari/537.36',
+      deviceMemoryGb: 8,
+    }),
+    'high'
+  );
+  assert.equal(
+    resolveAutoGraphicsQualityTier({
+      userAgent: 'Mozilla/5.0 (Linux; Android 12; Moto G) Mobile Safari/537.36',
+      deviceMemoryGb: 3,
+    }),
+    'lite'
+  );
+  assert.equal(
+    resolveAutoGraphicsQualityTier({
+      userAgent: 'Mozilla/5.0 (Linux; Android 9; AFTKA Build/PS7285) Silk/120.0',
+    }),
+    'lite'
+  );
+
+  // Automatic context-loss step-down protects iPhone / iPad from repeated Jetsam crash loops
+  const iphoneAfterLoss = resolveGraphicsQualityProfile({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) Mobile/15E148 Safari/604.1',
+    maxTouchPoints: 5,
+    contextLossCount: 1,
+  });
+  assert.equal(iphoneAfterLoss.tier, 'lite');
+  assert.equal(iphoneAfterLoss.steppedDownAfterContextLoss, true);
+
+  // User-saved explicit setting and URL ?quality= override work cleanly
+  const iphoneManualHigh = resolveGraphicsQualityProfile({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) Mobile/15E148 Safari/604.1',
+    savedSetting: 'high',
+    contextLossCount: 2,
+  });
+  assert.equal(iphoneManualHigh.tier, 'high');
+  assert.equal(iphoneManualHigh.setting, 'high');
+  assert.equal(iphoneManualHigh.steppedDownAfterContextLoss, false);
+
+  const queryForcedLite = resolveGraphicsQualityProfile({
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0',
+    search: '?quality=lite',
+  });
+  assert.equal(queryForcedLite.tier, 'lite');
+  assert.equal(GRAPHICS_QUALITY_PRESETS.lite.useHeroCourtyardGlbs, false);
+});
+
+test('Dynamic frame-time DPR governor steps down under sustained lag, ignores tab pauses, and recovers smoothly', () => {
+  const gov = createDynamicDprGovernorState(1.5, 0.95);
+  // Warmup (first 2.5s) never adjusts DPR
+  for (let i = 0; i < 40; i++) {
+    const res = stepDynamicDprGovernor(gov, 0.055);
+    assert.equal(res.changed, false);
+  }
+  // Tab-hidden pause (> 250ms) is ignored
+  assert.equal(stepDynamicDprGovernor(gov, 1.5).changed, false);
+
+  // Sustained slow frames (~18 FPS -> 55ms) for > 3s steps DPR down cleanly
+  let steppedDown = false;
+  for (let i = 0; i < 120; i++) {
+    const res = stepDynamicDprGovernor(gov, 0.055);
+    if (res.changed && res.dpr < 1.5) {
+      steppedDown = true;
+      break;
+    }
+  }
+  assert.equal(steppedDown, true);
+  assert.ok(gov.currentDpr >= 0.95 && gov.currentDpr < 1.5);
+
+  // Sustained crisp 60 FPS (16ms) for > 6s gently steps DPR back up
+  const lowered = gov.currentDpr;
+  let steppedUp = false;
+  for (let i = 0; i < 500; i++) {
+    const res = stepDynamicDprGovernor(gov, 0.016);
+    if (res.changed && res.dpr > lowered) {
+      steppedUp = true;
+      break;
+    }
+  }
+  assert.equal(steppedUp, true);
+});
+
+test('applyGlbTextureBudget preserves native textures on Ultra and strips secondary PBR detail maps on Lite', () => {
+  const mat = new THREE.MeshStandardMaterial({
+    map: new THREE.Texture(),
+    normalMap: new THREE.Texture(),
+    roughnessMap: new THREE.Texture(),
+  });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+
+  // Ultra is a non-destructive pass-through
+  applyGlbTextureBudget(mesh, { maxColorSize: 2048, maxDetailSize: 2048, maxAnisotropy: 16 });
+  assert.ok(mat.map);
+  assert.ok(mat.normalMap);
+  assert.ok(mat.roughnessMap);
+
+  // Lite (`maxDetailSize: 0`) strips secondary PBR maps while keeping primary color map intact
+  applyGlbTextureBudget(mesh, {
+    maxColorSize: 512,
+    maxDetailSize: 0,
+    maxAnisotropy: 1,
+    disableMipmaps: true,
+  });
+  assert.ok(mat.map);
+  assert.equal(mat.normalMap, null);
+  assert.equal(mat.roughnessMap, null);
+  assert.equal(mat.map.generateMipmaps, false);
+
+  mat.map.dispose();
+  mat.dispose();
+  mesh.geometry.dispose();
+});
+
 
 

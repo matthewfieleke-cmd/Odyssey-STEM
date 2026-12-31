@@ -148,10 +148,17 @@ import {
 import {
   PORTRAIT_TIER_FILES,
   computeFireTvRendererPixelRatio,
+  createDynamicDprGovernorState,
   getFireTvProfile,
+  getGraphicsQualityProfile,
   getMobileGpuBudget,
   getPortraitGlbTier,
+  stepDynamicDprGovernor,
 } from './fireTvProfile';
+import {
+  applyGlbTextureBudget,
+  createSequentialGlbLoaderQueue,
+} from './glbTextureBudget';
 import {
   createOdie3DRig,
   createVolumetricVortex3DVfx,
@@ -1286,6 +1293,10 @@ export function mountGreatHallWebglStage(
   const isSoftwareVisuals = isSoftwareGl && !forceDesktopHqVisuals;
   const fireTv = getFireTvProfile();
   const mobileGpu = getMobileGpuBudget();
+  const quality = getGraphicsQualityProfile();
+  const useLiteMode = fireTv.isFireTv || quality.tier === 'lite';
+  const useRealtimeShadows = !isSoftwareVisuals && !fireTv.isFireTv && quality.enableRealtimeShadows;
+  const useAntialias = !isSoftwareVisuals && !fireTv.isFireTv && quality.enableAntialias;
 
   let disposed = false;
   let stageLoopReady = false;
@@ -1321,26 +1332,41 @@ export function mountGreatHallWebglStage(
       }
     }
   };
-  const computeStagePixelRatio = (w: number, h: number): number => {
+  const computeBaseStagePixelRatio = (w: number, h: number): number => {
     if (isSoftwareGl) return 1;
     const raw = computeFireTvRendererPixelRatio(w, h, window.devicePixelRatio || 1, fireTv);
-    return !fireTv.isFireTv && mobileGpu.isMobileGpu ? Math.min(raw, mobileGpu.maxPixelRatio) : raw;
+    return fireTv.isFireTv ? raw : Math.min(raw, quality.maxPixelRatio);
   };
 
   const initW = Math.max(320, container.clientWidth || window.innerWidth);
   const initH = Math.max(320, container.clientHeight || window.innerHeight);
+  const dprGovernor = createDynamicDprGovernorState(
+    computeBaseStagePixelRatio(initW, initH),
+    quality.dynamicDprFloor
+  );
+  const computeStagePixelRatio = (w: number, h: number): number => {
+    const base = computeBaseStagePixelRatio(w, h);
+    dprGovernor.baseDpr = base;
+    dprGovernor.minDpr = Math.min(base, quality.dynamicDprFloor);
+    dprGovernor.currentDpr = Math.min(base, Math.max(dprGovernor.minDpr, dprGovernor.currentDpr));
+    return dprGovernor.currentDpr;
+  };
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareVisuals && fireTv.enableAntialias,
+    antialias: useAntialias,
     powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
     alpha: false,
   });
   renderer.setPixelRatio(computeStagePixelRatio(initW, initH));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = fireTv.isFireTv ? 1.12 : 1.06;
-  renderer.shadowMap.enabled = !isSoftwareVisuals && fireTv.enableRealtimeShadows;
+  renderer.toneMappingExposure = useLiteMode ? 1.12 : 1.06;
+  renderer.shadowMap.enabled = useRealtimeShadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Throttle shadow-map redraws on mobile tiers (`shadowUpdateStride > 1`) for 50–67% faster outdoor GPU frames!
+  renderer.shadowMap.autoUpdate = !useRealtimeShadows || quality.shadowUpdateStride <= 1;
+  renderer.shadowMap.needsUpdate = useRealtimeShadows;
+  let shadowFrameCounter = 0;
   renderer.setSize(initW, initH, false);
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
@@ -1363,7 +1389,7 @@ export function mountGreatHallWebglStage(
       envRT.dispose();
       envRT = null;
     }
-    if (!isSoftwareVisuals && !fireTv.isFireTv) {
+    if (!isSoftwareVisuals && !useLiteMode && quality.useIblEnvironment) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const cathedralEnv = createCathedralEnvironmentScene();
       envRT = pmrem.fromScene(cathedralEnv, 0.06);
@@ -1392,7 +1418,7 @@ export function mountGreatHallWebglStage(
     ? 1
     : Math.min(
         renderer.capabilities.getMaxAnisotropy(),
-        fireTv.isFireTv ? fireTv.maxAnisotropy : mobileGpu.maxAnisotropy
+        fireTv.isFireTv ? fireTv.maxAnisotropy : quality.maxAnisotropy
       );
   const texLoader = new THREE.TextureLoader();
 
@@ -1856,7 +1882,7 @@ export function mountGreatHallWebglStage(
     contrast = 0.88
   ): HTMLCanvasElement | null => {
     const out = document.createElement('canvas');
-    const dim = fireTv.isFireTv ? 512 : mobileGpu.stoneGradeSize;
+    const dim = quality.stoneGradeSize;
     out.width = dim;
     out.height = dim;
     const cx = out.getContext('2d');
@@ -2353,8 +2379,8 @@ export function mountGreatHallWebglStage(
 
   // Flush circular Celestial Compass Rose & Gothic Scrollwork floor medallion centered beneath the monument ring
   const MONUMENT_FLOOR_Y = 0.007;
-  const medallionColorSize = fireTv.isFireTv ? 1024 : mobileGpu.medallionColorSize;
-  const medallionDetailSize = fireTv.isFireTv ? 256 : mobileGpu.medallionDetailSize;
+  const medallionColorSize = quality.medallionColorSize;
+  const medallionDetailSize = quality.medallionDetailSize;
   const medallionPbr = createCelestialCompassMedallionTextures(
     medallionColorSize,
     maxAniso,
@@ -2914,7 +2940,7 @@ export function mountGreatHallWebglStage(
       apseImg.src = '';
       return;
     }
-    const leanApse = fireTv.isFireTv || mobileGpu.isMobileGpu;
+    const leanApse = useLiteMode || quality.isConstrainedVram;
     for (const entry of apseLancetMats) {
       const prevTex = entry.mat.map;
       const richTex = track(createApseTripletStainedGlassTexture(entry.idx, maxAniso, apseImg, leanApse));
@@ -3201,7 +3227,7 @@ export function mountGreatHallWebglStage(
         roseImg.src = '';
         return;
       }
-      const dim = fireTv.isFireTv ? 512 : mobileGpu.roseWindowSize;
+      const dim = quality.roseWindowSize;
       const sw = roseImg.naturalWidth || roseImg.width || dim;
       const sh = roseImg.naturalHeight || roseImg.height || dim;
       const padX = Math.round(sw * 0.025);
@@ -3298,7 +3324,7 @@ export function mountGreatHallWebglStage(
         let usedBmp = false;
         if (roseWindowGlassMat instanceof THREE.MeshStandardMaterial) {
           roseWindowGlassMat.emissiveMap = emTex;
-          if (useMicroDetailMaps && !mobileGpu.isMobileGpu) {
+          if (useMicroDetailMaps && !quality.isConstrainedVram) {
             const bmpTex = new THREE.CanvasTexture(bmpCanvas);
             bmpTex.anisotropy = maxAniso;
             track(bmpTex);
@@ -3520,7 +3546,7 @@ export function mountGreatHallWebglStage(
         sImg.src = '';
         return;
       }
-      const atlasDim = fireTv.isFireTv ? 1024 : mobileGpu.scholarAtlasSize;
+      const atlasDim = quality.scholarAtlasSize;
       const c = document.createElement('canvas');
       c.width = atlasDim;
       c.height = atlasDim;
@@ -3695,13 +3721,13 @@ export function mountGreatHallWebglStage(
 
     // Dedicated centuries-worn dressed limestone stair tread PBR material (satin-polished center trough vs matte chiseled edges)
     const wornStairPbr = createWornStairLimestoneTextures(
-      fireTv.isFireTv ? 512 : mobileGpu.wornStairTexSize,
+      quality.wornStairTexSize,
       maxAniso
     );
     let wornStairMat: THREE.Material = upperFlagstoneMat;
     if (wornStairPbr) {
       track(wornStairPbr.colorMap);
-      if (fireTv.isFireTv) {
+      if (useLiteMode) {
         disposeTextureFully(wornStairPbr.roughnessMap);
         disposeTextureFully(wornStairPbr.bumpMap);
       } else {
@@ -3713,8 +3739,8 @@ export function mountGreatHallWebglStage(
           color: 0xd0cbc0,
           fireTvColor: 0xd8d3c8,
           map: wornStairPbr.colorMap,
-          roughnessMap: fireTv.isFireTv ? null : wornStairPbr.roughnessMap,
-          bumpMap: fireTv.isFireTv || !useMicroDetailMaps ? null : wornStairPbr.bumpMap,
+          roughnessMap: useLiteMode ? null : wornStairPbr.roughnessMap,
+          bumpMap: useLiteMode || !useMicroDetailMaps ? null : wornStairPbr.bumpMap,
           bumpScale: 0.058,
           roughness: 1.0,
           metalness: 0.02,
@@ -3742,7 +3768,7 @@ export function mountGreatHallWebglStage(
 
     // Subtle generational U-turn foot-wear patina overlays flush on both Left & Right sunlit Mid-Landings (`y = 4.205m`)
     const midWearPbr = createMidLandingWearOverlayTexture(
-      fireTv.isFireTv ? 256 : mobileGpu.midLandingWearSize,
+      quality.midLandingWearSize,
       maxAniso
     );
     if (midWearPbr) {
@@ -4071,7 +4097,7 @@ export function mountGreatHallWebglStage(
           img.src = '';
           return;
         }
-        const vistaScale = fireTv.isFireTv ? 0.5 : mobileGpu.portalVistaScale;
+        const vistaScale = quality.portalVistaScale;
         const potW = Math.round(PORTAL_VISTA_CANVAS_W * vistaScale);
         const potH = Math.round(PORTAL_VISTA_CANVAS_H * vistaScale);
         const c = document.createElement('canvas');
@@ -4221,21 +4247,35 @@ export function mountGreatHallWebglStage(
       antiqueBrassMat,
     },
     {
-      lowPoly: fireTv.isFireTv,
-      isMobile: mobileGpu.isMobileGpu,
+      lowPoly: useLiteMode,
+      isMobile: quality.isConstrainedVram || mobileGpu.isMobileGpu,
       maxAnisotropy: maxAniso,
+      proceduralTexSize: quality.courtyardProceduralTexSize,
+      flagstoneTexSize: quality.courtyardFlagstoneTexSize,
     }
   );
   exteriorWorldGroup.add(courtyardAssembly.rootGroup);
+  // Single shared Draco WASM worker decoding all 10 courtyard & wildlife GLBs strictly sequentially (1 at a time)
+  // and auto-disposing its WASM heap immediately once loaded — eliminating the +150 MB mobile door-open crash spike!
+  const courtyardGlbQueue = createSequentialGlbLoaderQueue({
+    dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
+    yieldBetweenLoads: true,
+  });
+  const useCourtyardLowPoly = useLiteMode || !quality.useHeroCourtyardGlbs;
   const courtyardTreesRuntime = createGreatHallCourtyardTreesRuntime({
     treesBasePath: hallTextureUrls.treesBasePath ?? './assets/models/trees/',
     dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
-    lowPoly: fireTv.isFireTv,
-    isMobile: mobileGpu.isMobileGpu,
+    glbQueue: courtyardGlbQueue,
+    lowPoly: useCourtyardLowPoly,
+    isMobile: quality.isConstrainedVram || mobileGpu.isMobileGpu,
     maxAnisotropy: maxAniso,
+    colorTexCap: quality.floraGlbColorCap,
+    detailTexCap: quality.floraGlbDetailCap,
+    disableMipmaps: useLiteMode,
+    outerTreeStride: quality.courtyardOuterTreeStride,
     onReady: () => {
       if (disposed) return;
-      courtyardAssembly.setProceduralTreesVisible(false);
+      courtyardAssembly.disposeProceduralTrees();
       requestRender();
     },
   });
@@ -4243,32 +4283,44 @@ export function mountGreatHallWebglStage(
   const courtyardSculpturesRuntime = createGreatHallCourtyardSculpturesRuntime({
     modelsBasePath: hallTextureUrls.courtyardModelsBasePath ?? './assets/models/courtyard/',
     dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
-    lowPoly: fireTv.isFireTv,
-    isMobile: mobileGpu.isMobileGpu,
+    glbQueue: courtyardGlbQueue,
+    lowPoly: useCourtyardLowPoly,
+    isMobile: quality.isConstrainedVram || mobileGpu.isMobileGpu,
     maxAnisotropy: maxAniso,
+    colorTexCap: quality.floraGlbColorCap,
+    detailTexCap: quality.floraGlbDetailCap,
+    disableMipmaps: useLiteMode,
     onIvyReady: () => {
       if (disposed) return;
-      courtyardAssembly.setProceduralIvyVisible(false);
+      courtyardAssembly.disposeProceduralIvy();
       requestRender();
     },
     onHedgesReady: () => {
       if (disposed) return;
-      courtyardAssembly.setProceduralHedgesVisible(false);
+      courtyardAssembly.disposeProceduralHedges();
       requestRender();
     },
     onFlowersReady: () => {
       if (disposed) return;
-      courtyardAssembly.setProceduralFlowersVisible(false);
+      courtyardAssembly.disposeProceduralFlowers();
       requestRender();
     },
     onShrubsReady: () => {
       if (disposed) return;
-      courtyardAssembly.setProceduralShrubsVisible(false);
+      courtyardAssembly.disposeProceduralShrubs();
       requestRender();
     },
     onPinnaclesReady: () => {
       if (disposed) return;
       extPinnacleFallbackMesh.visible = false;
+      if (extPinnacleFallbackMesh.parent) {
+        extPinnacleFallbackMesh.parent.remove(extPinnacleFallbackMesh);
+      }
+      try {
+        extPinnacleFallbackMesh.geometry.dispose();
+      } catch {
+        // Ignore
+      }
       requestRender();
     },
   });
@@ -4276,9 +4328,18 @@ export function mountGreatHallWebglStage(
   const wildlifeRuntime = createCourtyardWildlifeRuntime({
     basePath: hallTextureUrls.wildlifeBasePath ?? './assets/models/wildlife/',
     dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
-    isFireTv: fireTv.isFireTv,
-    isMobile: mobileGpu.isMobileGpu,
-    castShadows: !isSoftwareVisuals && fireTv.enableRealtimeShadows,
+    glbQueue: courtyardGlbQueue,
+    isFireTv: useLiteMode,
+    isMobile: quality.isConstrainedVram || mobileGpu.isMobileGpu,
+    castShadows: useRealtimeShadows && quality.tier !== 'balanced',
+    squirrelCount: quality.squirrelCount,
+    songbirdCount: quality.songbirdCount,
+    peacockColorCap: quality.heroGlbColorCap,
+    peacockDetailCap: quality.heroGlbDetailCap,
+    smallWildlifeColorCap: quality.smallWildlifeColorCap,
+    smallWildlifeDetailCap: quality.smallWildlifeDetailCap,
+    maxAnisotropy: maxAniso,
+    disableMipmaps: useLiteMode,
     onLoaded: () => {
       if (!disposed) requestRender();
     },
@@ -4490,8 +4551,8 @@ export function mountGreatHallWebglStage(
   sunKeyLight.position.set(5.2, 16.8, HALL_START_Z - 4.4);
   sunKeyLight.target.position.set(-0.9, 0, HALL_START_Z + 1.0);
   scene.add(sunKeyLight.target);
-  if (!isSoftwareVisuals && fireTv.enableRealtimeShadows) {
-    const hallShadowMapSize = fireTv.isFireTv ? fireTv.shadowMapSize : mobileGpu.shadowMapSize;
+  if (useRealtimeShadows) {
+    const hallShadowMapSize = quality.shadowMapSize;
     sunKeyLight.castShadow = true;
     sunKeyLight.shadow.mapSize.width = hallShadowMapSize;
     sunKeyLight.shadow.mapSize.height = hallShadowMapSize;
@@ -4664,7 +4725,12 @@ export function mountGreatHallWebglStage(
 
     const loadStairwellPortraits = async () => {
       if (disposed) return;
-      const portraitTier = getPortraitGlbTier();
+      const hasPortraitQueryOverride =
+        typeof window !== 'undefined' &&
+        /(?:^|[?&])portraits=(detail|mobile|lite|distance)(?:&|$)/i.test(
+          `${window.location?.search || ''}&${window.location?.hash || ''}`
+        );
+      const portraitTier = hasPortraitQueryOverride ? getPortraitGlbTier() : quality.portraitTier;
       const baseDir = (hallTextureUrls.portraitsBasePath ?? './assets/models/portraits/').replace(
         /\/+$/,
         ''
@@ -4677,6 +4743,12 @@ export function mountGreatHallWebglStage(
           disposeObjectTree(gltf.scene);
           return;
         }
+        applyGlbTextureBudget(gltf.scene, {
+          maxColorSize: quality.portraitTexCap,
+          maxDetailSize: quality.heroGlbDetailCap,
+          maxAnisotropy: maxAniso,
+          disableMipmaps: useLiteMode,
+        });
         const seenGeo = new Set<THREE.BufferGeometry>();
         const seenMat = new Set<THREE.Material>();
         const seenTex = new Set<THREE.Texture>();
@@ -4786,45 +4858,6 @@ export function mountGreatHallWebglStage(
       const statueLoader = new GLTFLoader();
       statueLoader.setDRACOLoader(statueDraco);
 
-      const downscaleStatueTextureForBudget = (
-        tex: THREE.Texture | null | undefined,
-        maxDim: number,
-        disableMipmaps: boolean
-      ) => {
-        if (!tex || (!fireTv.isFireTv && !mobileGpu.isMobileGpu) || typeof document === 'undefined') return;
-        const img = tex.image as
-          | (HTMLImageElement & { width: number; height: number })
-          | (ImageBitmap & { close?: () => void })
-          | undefined;
-        if (!img || !img.width || !img.height) return;
-        if (img.width <= maxDim && img.height <= maxDim) return;
-        const scale = maxDim / Math.max(img.width, img.height);
-        const cw = Math.max(64, Math.round(img.width * scale));
-        const ch = Math.max(64, Math.round(img.height * scale));
-        const c = document.createElement('canvas');
-        c.width = cw;
-        c.height = ch;
-        const cx = c.getContext('2d');
-        if (cx) {
-          cx.imageSmoothingEnabled = true;
-          cx.imageSmoothingQuality = fireTv.isFireTv ? 'medium' : 'high';
-          cx.drawImage(img as CanvasImageSource, 0, 0, cw, ch);
-        }
-        if ('close' in img && typeof img.close === 'function') {
-          try {
-            img.close();
-          } catch {
-            // Ignore
-          }
-        }
-        tex.image = c;
-        if (disableMipmaps) {
-          tex.generateMipmaps = false;
-          tex.minFilter = THREE.LinearFilter;
-        }
-        tex.needsUpdate = true;
-      };
-
       void (async () => {
         // Load sequentially so mobile/Fire TV never spikes RAM decoding 3 Draco+2K WebP models simultaneously.
         for (const slot of statueSlots) {
@@ -4852,12 +4885,18 @@ export function mountGreatHallWebglStage(
             );
 
             const seenTex = new Set<THREE.Texture>();
-            const statueColorCap = fireTv.isFireTv ? fireTv.maxAvatarColorTexSize : mobileGpu.maxGlbColorTexSize;
-            const statueDetailCap = fireTv.isFireTv ? fireTv.maxAvatarTexSize : mobileGpu.maxGlbDetailTexSize;
+            const statueColorCap = quality.heroGlbColorCap;
+            const statueDetailCap = quality.heroGlbDetailCap;
+            applyGlbTextureBudget(root, {
+              maxColorSize: statueColorCap,
+              maxDetailSize: statueDetailCap,
+              maxAnisotropy: maxAniso,
+              disableMipmaps: useLiteMode,
+            });
             root.traverse((obj) => {
               const mesh = obj as THREE.Mesh;
               if (!mesh.isMesh) return;
-              mesh.castShadow = !isSoftwareVisuals && !fireTv.isFireTv && fireTv.enableRealtimeShadows;
+              mesh.castShadow = useRealtimeShadows && !useLiteMode;
               mesh.receiveShadow = !isSoftwareVisuals;
               if (mesh.geometry) disposables.push(mesh.geometry);
               const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -4867,20 +4906,18 @@ export function mountGreatHallWebglStage(
                 const std = m as THREE.MeshStandardMaterial;
                 if (std.isMeshStandardMaterial) {
                   // Calibrated dielectric IBL for sculpted white marble (crisp drapery relief without highlight blowout)
-                  std.envMapIntensity = fireTv.isFireTv ? 0.95 : 1.05;
-                  const texEntries: Array<[THREE.Texture | null | undefined, number]> = [
-                    [std.map, statueColorCap],
-                    [std.normalMap, statueDetailCap],
-                    [std.roughnessMap, statueDetailCap],
-                    [std.metalnessMap, statueDetailCap],
-                    [std.aoMap, statueDetailCap],
-                  ];
-                  for (const [tex, cap] of texEntries) {
+                  std.envMapIntensity = useLiteMode ? 0.95 : 1.05;
+                  for (const tex of [
+                    std.map,
+                    std.normalMap,
+                    std.roughnessMap,
+                    std.metalnessMap,
+                    std.aoMap,
+                  ]) {
                     if (tex && !seenTex.has(tex)) {
                       seenTex.add(tex);
                       disposables.push(tex);
                       tex.anisotropy = maxAniso;
-                      downscaleStatueTextureForBudget(tex, cap, fireTv.isFireTv);
                     }
                   }
                   std.needsUpdate = true;
@@ -6483,7 +6520,7 @@ export function mountGreatHallWebglStage(
       const baseSun = fireTv.isFireTv ? 1.96 : 1.78;
       sunKeyLight.intensity = baseSun + 0.72 * outdoorBlend01;
 
-      if (!isSoftwareVisuals && fireTv.enableRealtimeShadows) {
+      if (useRealtimeShadows) {
         const halfSpan = outdoorBlend01 > 0.35 ? 16.5 : 4.6;
         const vertSpan = outdoorBlend01 > 0.35 ? 16.5 : 5.6;
         if (Math.abs(sunKeyLight.shadow.camera.right - halfSpan) > 0.1) {
@@ -6493,6 +6530,7 @@ export function mountGreatHallWebglStage(
           sunKeyLight.shadow.camera.bottom = -vertSpan;
           sunKeyLight.shadow.camera.far = outdoorBlend01 > 0.35 ? 72 : 32;
           sunKeyLight.shadow.camera.updateProjectionMatrix();
+          renderer.shadowMap.needsUpdate = true;
         }
       }
       if (!isSoftwareVisuals && !fireTv.isFireTv && envRT) {
@@ -6579,6 +6617,19 @@ export function mountGreatHallWebglStage(
     camera.updateMatrixWorld();
     if (devGlbRuntime) {
       devGlbRuntime.assertNoLegacyWizardDraw(legacyWizardRoots);
+    }
+    if (useRealtimeShadows && quality.shadowUpdateStride > 1) {
+      shadowFrameCounter += 1;
+      const stride = outdoorBlend01 > 0.15 ? quality.shadowUpdateStride : Math.min(2, quality.shadowUpdateStride);
+      if (shadowFrameCounter <= 4 || shadowFrameCounter % stride === 0 || Math.abs(entranceDoorTarget01 - entranceDoorOpen01) > 0.01) {
+        renderer.shadowMap.needsUpdate = true;
+      }
+    }
+    if (!isSoftwareGl && !fireTv.isFireTv) {
+      const gov = stepDynamicDprGovernor(dprGovernor, rawElapsedSec);
+      if (gov.changed) {
+        renderer.setPixelRatio(gov.dpr);
+      }
     }
     renderer.render(scene, camera);
 
@@ -6773,7 +6824,7 @@ export function mountGreatHallWebglStage(
       camera.updateProjectionMatrix();
       rebuildEnvironment();
       markSceneGpuResourcesNeedsUpdate(scene);
-      if (fireTv.enableRealtimeShadows) {
+      if (useRealtimeShadows) {
         renderer.shadowMap.needsUpdate = true;
       }
       if (!isSoftwareGl) {
@@ -7412,6 +7463,7 @@ export function mountGreatHallWebglStage(
       courtyardTreesRuntime.dispose();
       courtyardSculpturesRuntime.dispose();
       wildlifeRuntime.dispose();
+      courtyardGlbQueue.dispose();
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }

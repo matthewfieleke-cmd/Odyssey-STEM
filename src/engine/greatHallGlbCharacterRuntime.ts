@@ -120,7 +120,7 @@ import {
   withTimeout,
   type BundledAssetLoadState,
 } from './odysseusV4Release';
-import { getFireTvProfile, getMobileGpuBudget } from './fireTvProfile';
+import { getFireTvProfile, getGraphicsQualityProfile, getMobileGpuBudget } from './fireTvProfile';
 
 export type CanTestGesturesMap = Record<Gesture, boolean>;
 export type CanTriggerReviewActionsMap = Record<ReviewAction, boolean>;
@@ -728,9 +728,22 @@ function synthesizeFireTvLiteMorphStubs(gltf: GLTF): void {
 function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
   const fireTv = getFireTvProfile();
   const mobileGpu = getMobileGpuBudget();
-  if ((!fireTv.isFireTv && !mobileGpu.isMobileGpu) || typeof document === 'undefined') return;
+  const quality = getGraphicsQualityProfile();
+  const useLiteLambert = fireTv.isFireTv || quality.tier === 'lite';
+  const colorCap = fireTv.isFireTv
+    ? Math.min(fireTv.maxAvatarColorTexSize, quality.heroGlbColorCap)
+    : quality.heroGlbColorCap;
+  const detailCap = useLiteLambert
+    ? 0
+    : Math.min(quality.heroGlbDetailCap, mobileGpu.isMobileGpu ? mobileGpu.maxGlbDetailTexSize : quality.heroGlbDetailCap);
+  if (
+    (!useLiteLambert && !quality.isConstrainedVram && !mobileGpu.isMobileGpu) ||
+    typeof document === 'undefined'
+  ) {
+    return;
+  }
 
-  const isFireTv = fireTv.isFireTv;
+  const isFireTv = useLiteLambert;
   const textureMaxCaps = new Map<THREE.Texture, number>();
   const strippedTextures = new Set<THREE.Texture>();
   const convertedMaterials = new Map<THREE.Material, THREE.Material>();
@@ -748,16 +761,12 @@ function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
         if (val && typeof val === 'object' && (val as THREE.Texture).isTexture) {
           const tex = val as THREE.Texture;
           const isPrimaryColorSlot = slot === 'map' || slot === 'emissiveMap';
-          if (isFireTv && !isPrimaryColorSlot) {
+          if ((isFireTv || detailCap <= 0) && !isPrimaryColorSlot) {
             rec[slot] = null;
             strippedTextures.add(tex);
             continue;
           }
-          const slotCap = isFireTv
-            ? fireTv.maxAvatarColorTexSize
-            : isPrimaryColorSlot
-              ? mobileGpu.maxGlbColorTexSize
-              : mobileGpu.maxGlbDetailTexSize;
+          const slotCap = isPrimaryColorSlot ? colorCap : detailCap;
           const prevCap = textureMaxCaps.get(tex) ?? 0;
           if (slotCap > prevCap) {
             textureMaxCaps.set(tex, slotCap);

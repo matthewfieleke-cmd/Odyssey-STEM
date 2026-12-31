@@ -20,6 +20,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   computeFireTvRendererPixelRatio,
   getFireTvProfile,
+  getGraphicsQualityProfile,
 } from './fireTvProfile';
 import type { SubjectId } from '../types/curriculum';
 import {
@@ -913,23 +914,27 @@ export function mountSubjectChamberWebglStage(
     navState.targetGazePitch = 0.19;
   }
 
+  const quality = getGraphicsQualityProfile();
+  const useLiteMode = fireTv.isFireTv || quality.tier === 'lite';
+  const useAntialias = !isSoftwareVisuals && !fireTv.isFireTv && quality.enableAntialias;
+  const useRealtimeShadows = !isSoftwareVisuals && !fireTv.isFireTv && quality.enableRealtimeShadows;
+
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareVisuals && fireTv.enableAntialias,
+    antialias: useAntialias,
     powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
     alpha: false,
   });
   const initW = Math.max(320, container.clientWidth || window.innerWidth || 1280);
   const initH = Math.max(240, container.clientHeight || window.innerHeight || 800);
-  renderer.setPixelRatio(
-    isSoftwareGl
-      ? 1
-      : computeFireTvRendererPixelRatio(initW, initH, window.devicePixelRatio || 1, fireTv)
-  );
+  const rawDpr = isSoftwareGl
+    ? 1
+    : computeFireTvRendererPixelRatio(initW, initH, window.devicePixelRatio || 1, fireTv);
+  renderer.setPixelRatio(fireTv.isFireTv ? rawDpr : Math.min(rawDpr, quality.maxPixelRatio));
   renderer.setSize(initW, initH, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = fireTv.isFireTv ? 1.14 : 1.16;
-  renderer.shadowMap.enabled = !isSoftwareVisuals && fireTv.enableRealtimeShadows;
+  renderer.toneMappingExposure = useLiteMode ? 1.14 : 1.16;
+  renderer.shadowMap.enabled = useRealtimeShadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
@@ -939,7 +944,10 @@ export function mountSubjectChamberWebglStage(
 
   const maxAniso = isSoftwareVisuals
     ? 1
-    : Math.min(renderer.capabilities.getMaxAnisotropy(), fireTv.maxAnisotropy);
+    : Math.min(
+        renderer.capabilities.getMaxAnisotropy(),
+        fireTv.isFireTv ? fireTv.maxAnisotropy : quality.maxAnisotropy
+      );
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(palette.zenithHex);
@@ -951,7 +959,7 @@ export function mountSubjectChamberWebglStage(
       envRenderTarget.dispose();
       envRenderTarget = null;
     }
-    if (!isSoftwareVisuals && !fireTv.isFireTv) {
+    if (!isSoftwareVisuals && !useLiteMode && quality.useIblEnvironment) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       envRenderTarget = pmrem.fromScene(roomEnv, 0.04);

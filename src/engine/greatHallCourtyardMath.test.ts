@@ -591,6 +591,11 @@ test('Outdoor atmosphere blend, courtyard navigation step, and headless courtyar
     assembly.setProceduralShrubsVisible(true);
     assembly.update(1.5, new THREE.Vector3(0, 2, 15), false);
     assert.equal(assembly.skyDomeMesh.position.z, 15, 'Late-afternoon sky dome must track camera world position');
+    assembly.disposeProceduralTrees();
+    assembly.disposeProceduralHedges();
+    assembly.disposeProceduralFlowers();
+    assembly.disposeProceduralIvy();
+    assembly.disposeProceduralShrubs();
     assembly.dispose();
   }
   stubMat.dispose();

@@ -63,6 +63,7 @@ import {
 import { MobileLandscapePrompt } from './MobileLandscapePrompt';
 import { MobileWalkThumbstick } from './MobileWalkThumbstick';
 import { OdysseusAvatarCover } from './OdysseusAvatarCover';
+import { GraphicsQualityControl } from './GraphicsQualityControl';
 import { FlightSoundToggle } from './OdysseyBrand';
 import type { SpatialRoomItem } from './SpatialRoomStage';
 import type { ReviewAction } from '../engine/odysseusExplorerV4';
@@ -1755,8 +1756,9 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
           </span>
         </div>
 
-        {/* Zone 3: Sound Toggle */}
-        <div className="pointer-events-auto flex shrink-0 items-center">
+        {/* Zone 3: Graphics Quality & Sound Toggle */}
+        <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+          <GraphicsQualityControl className="min-h-[38px] min-w-[38px] rounded-xl bg-[#0D1322]/85 sm:min-h-[40px] sm:min-w-[40px]" />
           <FlightSoundToggle
             muted={soundMuted}
             onToggle={onToggleSound}

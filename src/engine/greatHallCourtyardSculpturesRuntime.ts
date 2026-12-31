@@ -11,8 +11,13 @@
  */
 
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import {
+  applyGlbTextureBudget,
+  createSequentialGlbLoaderQueue,
+  disposeTextureAndImage,
+  type SequentialGlbLoaderQueue,
+} from './glbTextureBudget';
 import {
   COURTYARD_NORTH_WALL_Z,
   COURTYARD_PARTERRE_BEDS,
@@ -27,9 +32,13 @@ import { EXTERIOR_PINNACLE_PLACEMENTS } from './greatHallExteriorGeometry';
 export interface GreatHallCourtyardSculpturesOptions {
   readonly modelsBasePath: string;
   readonly dracoDecoderPath?: string;
+  readonly glbQueue?: SequentialGlbLoaderQueue;
   readonly lowPoly: boolean;
   readonly isMobile: boolean;
   readonly maxAnisotropy: number;
+  readonly colorTexCap?: number;
+  readonly detailTexCap?: number;
+  readonly disableMipmaps?: boolean;
   readonly onIvyReady?: () => void;
   readonly onHedgesReady?: () => void;
   readonly onFlowersReady?: () => void;
@@ -631,12 +640,25 @@ export function createGreatHallCourtyardSculpturesRuntime(
 
   const windTimeUniform = { value: 0 };
   const disposables = new Set<{ dispose: () => void }>();
+  const trackedTextures = new Set<THREE.Texture>();
   let loadStarted = false;
   let disposed = false;
 
+  const colorTexCap = opts.colorTexCap ?? (opts.isMobile ? 512 : 2048);
+  const detailTexCap = opts.detailTexCap ?? (opts.isMobile ? 256 : 2048);
+  const disableMipmaps = opts.disableMipmaps ?? false;
+
+  const ownsQueue = !opts.glbQueue;
+  const glbQueue =
+    opts.glbQueue ??
+    createSequentialGlbLoaderQueue({
+      dracoDecoderPath: opts.dracoDecoderPath ?? './draco/',
+      yieldBetweenLoads: true,
+    });
+
   const trackMaterialTextures = (mat: THREE.MeshStandardMaterial) => {
     for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap]) {
-      if (tex) disposables.add(tex);
+      if (tex) trackedTextures.add(tex);
     }
   };
 
@@ -651,7 +673,7 @@ export function createGreatHallCourtyardSculpturesRuntime(
             for (const tex of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) {
               if (tex && !seenTex.has(tex)) {
                 seenTex.add(tex);
-                tex.dispose();
+                disposeTextureAndImage(tex);
               }
             }
           }
@@ -662,274 +684,276 @@ export function createGreatHallCourtyardSculpturesRuntime(
   };
 
   const startLoading = () => {
-    // Keep Fire TV (`lowPoly`) on its ultra-lean procedural fallback so VRAM & FPS stay rock-solid!
+    // Keep Fire TV / Lite (`lowPoly`) on its ultra-lean procedural fallback so VRAM & FPS stay rock-solid!
     if (loadStarted || disposed || opts.lowPoly) return;
     loadStarted = true;
 
     const basePath = opts.modelsBasePath.endsWith('/') ? opts.modelsBasePath : `${opts.modelsBasePath}/`;
-    const draco = new DRACOLoader();
-    draco.setDecoderPath(opts.dracoDecoderPath ?? './draco/');
-    draco.setWorkerLimit(1);
-    const loader = new GLTFLoader();
-    loader.setDRACOLoader(draco);
-    disposables.add(draco);
-
-    const loadGlb = async (filename: string): Promise<GLTF | null> => {
-      try {
-        const res = await fetch(`${basePath}${filename}`, { cache: 'default' });
-        if (!res.ok) return null;
-        const buf = await res.arrayBuffer();
-        if (disposed) return null;
-        return await new Promise<GLTF>((resolve, reject) => {
-          loader.parse(buf, basePath, resolve, reject);
-        });
-      } catch (err) {
-        console.warn(`[courtyard-sculptures] Failed to load ${filename}:`, err);
-        return null;
-      }
-    };
-
     const castShadows = !opts.isMobile;
     const receiveShadows = true;
 
-    // 1. Over-the-Coping 3D English Wall Ivy (`WallIvy.glb` -> 1 InstancedMesh draw call)
-    void loadGlb('WallIvy.glb').then((gltf) => {
-      if (!gltf) return;
-      if (disposed) {
-        disposeGltfTemplate(gltf, true);
-        return;
-      }
-      const srcMesh = extractFirstMesh(gltf);
-      if (!srcMesh) {
-        disposeGltfTemplate(gltf, true);
-        return;
-      }
-      const geo = cloneBakedGeometry(srcMesh);
-      const mat = configureStandardMaterial(srcMesh.material, {
-        alphaTest: 0.45,
-        doubleSided: true,
-        maxAnisotropy: opts.maxAnisotropy,
-        fallbackColor: 0x2c4b22,
-      });
-      trackMaterialTextures(mat);
-      disposeGltfTemplate(gltf);
-      // Tiny primary sway (0.008m keeps woody stems hugging the stone coping) + lively per-leaf flutter (0.018m)!
-      attachIndependentPlantWindShader(mat, windTimeUniform, 0.008, 0.018, 'wall-ivy-v1');
-      const depthMat = buildMaskedDepthMaterial(mat);
-      const matrices = buildWallIvyMatrices(opts.isMobile);
-      const inst = createInstancedLayer('CourtyardHeroWallIvy', geo, mat, matrices, castShadows, receiveShadows, depthMat);
-      group.add(inst);
-      disposables.add(geo);
-      disposables.add(mat);
-      disposables.add(depthMat);
-      disposables.add(inst);
-      opts.onIvyReady?.();
-    });
+    const budgetOpts = {
+      maxColorSize: colorTexCap,
+      maxDetailSize: detailTexCap,
+      maxAnisotropy: Math.min(8, opts.maxAnisotropy),
+      disableMipmaps,
+    };
 
-    // 2. Organic Hand-Sheared English Boxwood Parterre Hedges (`BoxwoodHedge.glb` -> 1 InstancedMesh draw call)
-    void loadGlb('BoxwoodHedge.glb').then((gltf) => {
-      if (!gltf) return;
-      if (disposed) {
-        disposeGltfTemplate(gltf, true);
-        return;
-      }
-      const srcMesh = extractFirstMesh(gltf);
-      if (!srcMesh) {
-        disposeGltfTemplate(gltf, true);
-        return;
-      }
-      const geo = cloneBakedGeometry(srcMesh);
-      const mat = configureStandardMaterial(srcMesh.material, {
-        alphaTest: 0.45,
-        doubleSided: true,
-        maxAnisotropy: opts.maxAnisotropy,
-        fallbackColor: 0x355926,
-      });
-      trackMaterialTextures(mat);
-      disposeGltfTemplate(gltf);
-      attachIndependentPlantWindShader(mat, windTimeUniform, 0.004, 0.008, 'boxwood-v1');
-      const depthMat = buildMaskedDepthMaterial(mat);
-      const matrices = buildBoxwoodHedgeMatrices();
-      const inst = createInstancedLayer('CourtyardHeroBoxwoodHedges', geo, mat, matrices, castShadows, receiveShadows, depthMat);
-      group.add(inst);
-      disposables.add(geo);
-      disposables.add(mat);
-      disposables.add(depthMat);
-      disposables.add(inst);
-      opts.onHedgesReady?.();
-    });
-
-    // 3. Three True-3D English Botanical Flower Clusters (`EnglishFlowers.glb` -> 3 OPAQUE InstancedMesh draw calls)
-    void loadGlb('EnglishFlowers.glb').then((gltf) => {
-      if (!gltf) return;
-      if (disposed) {
-        disposeGltfTemplate(gltf, true);
-        return;
-      }
-      const roseMesh = extractMeshUnderNode(gltf, 'EnglishRose');
-      const lavMesh = extractMeshUnderNode(gltf, 'EnglishLavender');
-      const foxMesh = extractMeshUnderNode(gltf, 'FoxgloveDelphinium');
-      if (!roseMesh && !lavMesh && !foxMesh) {
-        disposeGltfTemplate(gltf, true);
-        return;
+    // Load all 5 sculpted courtyard GLBs strictly sequentially via ONE shared Draco worker (eliminates the
+    // +150 MB parallel decode spike on iOS Safari and auto-disposes the WASM worker once finished!).
+    void (async () => {
+      // 1. Carved High-Gothic Crocketed Tabernacle Pinnacles (`GothicPinnacle.glb` -> 1 OPAQUE InstancedMesh)
+      {
+        const gltf = await glbQueue.load(`${basePath}GothicPinnacle.glb`, 3);
+        if (disposed) {
+          if (gltf) disposeGltfTemplate(gltf, true);
+          return;
+        }
+        if (gltf) {
+          const srcMesh = extractFirstMesh(gltf);
+          if (!srcMesh) {
+            disposeGltfTemplate(gltf, true);
+          } else {
+            applyGlbTextureBudget(gltf.scene, budgetOpts);
+            const geo = cloneBakedGeometry(srcMesh);
+            const mat = configureStandardMaterial(srcMesh.material, {
+              alphaTest: 0,
+              doubleSided: false,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0xc1b094,
+            });
+            trackMaterialTextures(mat);
+            disposeGltfTemplate(gltf);
+            const matrices = buildGothicPinnacleMatrices();
+            const inst = createInstancedLayer('CathedralHeroGothicPinnacles', geo, mat, matrices, castShadows, receiveShadows);
+            group.add(inst);
+            disposables.add(geo);
+            disposables.add(mat);
+            disposables.add(inst);
+            opts.onPinnaclesReady?.();
+          }
+        }
       }
 
-      const { roses, lavender, foxgloves } = buildEnglishFlowerMatrices(opts.isMobile);
-      const sampleMatSrc = (roseMesh ?? lavMesh ?? foxMesh)!.material;
-      const sharedFlowerMat = configureStandardMaterial(sampleMatSrc, {
-        alphaTest: 0,
-        doubleSided: true,
-        maxAnisotropy: opts.maxAnisotropy,
-        fallbackColor: 0x8b6eb5,
-      });
-      trackMaterialTextures(sharedFlowerMat);
-      attachIndependentPlantWindShader(sharedFlowerMat, windTimeUniform, 0.026, 0.013, 'english-flowers-v1');
-      disposables.add(sharedFlowerMat);
-
-      let mountedAny = false;
-      if (roseMesh && roses.length > 0) {
-        const geo = cloneBakedGeometry(roseMesh);
-        const inst = createInstancedLayer('CourtyardHeroEnglishRoses', geo, sharedFlowerMat, roses, castShadows, receiveShadows);
-        group.add(inst);
-        disposables.add(geo);
-        disposables.add(inst);
-        mountedAny = true;
-      }
-      if (lavMesh && lavender.length > 0) {
-        const geo = cloneBakedGeometry(lavMesh);
-        const inst = createInstancedLayer('CourtyardHeroEnglishLavender', geo, sharedFlowerMat, lavender, castShadows, receiveShadows);
-        group.add(inst);
-        disposables.add(geo);
-        disposables.add(inst);
-        mountedAny = true;
-      }
-      if (foxMesh && foxgloves.length > 0) {
-        const geo = cloneBakedGeometry(foxMesh);
-        const inst = createInstancedLayer('CourtyardHeroFoxgloveDelphinium', geo, sharedFlowerMat, foxgloves, castShadows, receiveShadows);
-        group.add(inst);
-        disposables.add(geo);
-        disposables.add(inst);
-        mountedAny = true;
-      }
-      disposeGltfTemplate(gltf);
-      if (mountedAny) {
-        opts.onFlowersReady?.();
-      }
-    });
-
-    // 4. Carved High-Gothic Crocketed Tabernacle Pinnacles (`GothicPinnacle.glb` -> 1 OPAQUE InstancedMesh draw call)
-    void loadGlb('GothicPinnacle.glb').then((gltf) => {
-      if (!gltf) return;
-      if (disposed) {
-        disposeGltfTemplate(gltf, true);
-        return;
-      }
-      const srcMesh = extractFirstMesh(gltf);
-      if (!srcMesh) {
-        disposeGltfTemplate(gltf, true);
-        return;
-      }
-      const geo = cloneBakedGeometry(srcMesh);
-      const mat = configureStandardMaterial(srcMesh.material, {
-        alphaTest: 0,
-        doubleSided: false,
-        maxAnisotropy: opts.maxAnisotropy,
-        fallbackColor: 0xc1b094,
-      });
-      trackMaterialTextures(mat);
-      disposeGltfTemplate(gltf);
-      const matrices = buildGothicPinnacleMatrices();
-      const inst = createInstancedLayer('CathedralHeroGothicPinnacles', geo, mat, matrices, castShadows, receiveShadows);
-      group.add(inst);
-      disposables.add(geo);
-      disposables.add(mat);
-      disposables.add(inst);
-      opts.onPinnaclesReady?.();
-    });
-
-    // 5. Three Sculpted English Abbey Shrubs & Woodland Ferns (`AbbeyShrubs.glb` -> 3 MASK InstancedMesh draw calls)
-    void loadGlb('AbbeyShrubs.glb').then((gltf) => {
-      if (!gltf) return;
-      if (disposed) {
-        disposeGltfTemplate(gltf, true);
-        return;
-      }
-      const hydMesh = extractMeshUnderNode(gltf, 'EnglishHydrangea');
-      const laurelMesh = extractMeshUnderNode(gltf, 'EnglishLaurel');
-      const fernMesh = extractMeshUnderNode(gltf, 'WoodlandFern');
-      if (!hydMesh && !laurelMesh && !fernMesh) {
-        disposeGltfTemplate(gltf, true);
-        return;
+      // 2. Organic Hand-Sheared English Boxwood Parterre Hedges (`BoxwoodHedge.glb` -> 1 InstancedMesh)
+      {
+        const gltf = await glbQueue.load(`${basePath}BoxwoodHedge.glb`, 4);
+        if (disposed) {
+          if (gltf) disposeGltfTemplate(gltf, true);
+          return;
+        }
+        if (gltf) {
+          const srcMesh = extractFirstMesh(gltf);
+          if (!srcMesh) {
+            disposeGltfTemplate(gltf, true);
+          } else {
+            applyGlbTextureBudget(gltf.scene, budgetOpts);
+            const geo = cloneBakedGeometry(srcMesh);
+            const mat = configureStandardMaterial(srcMesh.material, {
+              alphaTest: 0.45,
+              doubleSided: true,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0x355926,
+            });
+            trackMaterialTextures(mat);
+            disposeGltfTemplate(gltf);
+            attachIndependentPlantWindShader(mat, windTimeUniform, 0.004, 0.008, 'boxwood-v1');
+            const depthMat = buildMaskedDepthMaterial(mat);
+            const matrices = buildBoxwoodHedgeMatrices();
+            const inst = createInstancedLayer('CourtyardHeroBoxwoodHedges', geo, mat, matrices, castShadows, receiveShadows, depthMat);
+            group.add(inst);
+            disposables.add(geo);
+            disposables.add(mat);
+            disposables.add(depthMat);
+            disposables.add(inst);
+            opts.onHedgesReady?.();
+          }
+        }
       }
 
-      const { hydrangeas, laurels, ferns } = buildAbbeyShrubMatrices(opts.isMobile);
-      const sampleMatSrc = (hydMesh ?? laurelMesh ?? fernMesh)!.material;
-      const sharedShrubMat = configureStandardMaterial(sampleMatSrc, {
-        alphaTest: 0.45,
-        doubleSided: true,
-        maxAnisotropy: opts.maxAnisotropy,
-        fallbackColor: 0x355c2b,
-      });
-      trackMaterialTextures(sharedShrubMat);
-      attachIndependentPlantWindShader(sharedShrubMat, windTimeUniform, 0.014, 0.016, 'abbey-shrubs-v1');
-      const depthMat = buildMaskedDepthMaterial(sharedShrubMat);
-      disposables.add(sharedShrubMat);
-      disposables.add(depthMat);
+      // 3. Three True-3D English Botanical Flower Clusters (`EnglishFlowers.glb` -> 3 OPAQUE InstancedMeshes)
+      {
+        const gltf = await glbQueue.load(`${basePath}EnglishFlowers.glb`, 5);
+        if (disposed) {
+          if (gltf) disposeGltfTemplate(gltf, true);
+          return;
+        }
+        if (gltf) {
+          const roseMesh = extractMeshUnderNode(gltf, 'EnglishRose');
+          const lavMesh = extractMeshUnderNode(gltf, 'EnglishLavender');
+          const foxMesh = extractMeshUnderNode(gltf, 'FoxgloveDelphinium');
+          if (!roseMesh && !lavMesh && !foxMesh) {
+            disposeGltfTemplate(gltf, true);
+          } else {
+            applyGlbTextureBudget(gltf.scene, budgetOpts);
+            const { roses, lavender, foxgloves } = buildEnglishFlowerMatrices(opts.isMobile);
+            const sampleMatSrc = (roseMesh ?? lavMesh ?? foxMesh)!.material;
+            const sharedFlowerMat = configureStandardMaterial(sampleMatSrc, {
+              alphaTest: 0,
+              doubleSided: true,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0x8b6eb5,
+            });
+            trackMaterialTextures(sharedFlowerMat);
+            attachIndependentPlantWindShader(sharedFlowerMat, windTimeUniform, 0.026, 0.013, 'english-flowers-v1');
+            disposables.add(sharedFlowerMat);
 
-      let mountedAny = false;
-      if (hydMesh && hydrangeas.length > 0) {
-        const geo = cloneBakedGeometry(hydMesh);
-        const inst = createInstancedLayer(
-          'CourtyardHeroHydrangeas',
-          geo,
-          sharedShrubMat,
-          hydrangeas,
-          castShadows,
-          receiveShadows,
-          depthMat
-        );
-        group.add(inst);
-        disposables.add(geo);
-        disposables.add(inst);
-        mountedAny = true;
+            let mountedAny = false;
+            if (roseMesh && roses.length > 0) {
+              const geo = cloneBakedGeometry(roseMesh);
+              const inst = createInstancedLayer('CourtyardHeroEnglishRoses', geo, sharedFlowerMat, roses, castShadows, receiveShadows);
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+              mountedAny = true;
+            }
+            if (lavMesh && lavender.length > 0) {
+              const geo = cloneBakedGeometry(lavMesh);
+              const inst = createInstancedLayer('CourtyardHeroEnglishLavender', geo, sharedFlowerMat, lavender, castShadows, receiveShadows);
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+              mountedAny = true;
+            }
+            if (foxMesh && foxgloves.length > 0) {
+              const geo = cloneBakedGeometry(foxMesh);
+              const inst = createInstancedLayer('CourtyardHeroFoxgloveDelphinium', geo, sharedFlowerMat, foxgloves, castShadows, receiveShadows);
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+              mountedAny = true;
+            }
+            disposeGltfTemplate(gltf);
+            if (mountedAny) {
+              opts.onFlowersReady?.();
+            }
+          }
+        }
       }
-      if (laurelMesh && laurels.length > 0) {
-        const geo = cloneBakedGeometry(laurelMesh);
-        const inst = createInstancedLayer(
-          'CourtyardHeroLaurels',
-          geo,
-          sharedShrubMat,
-          laurels,
-          castShadows,
-          receiveShadows,
-          depthMat
-        );
-        group.add(inst);
-        disposables.add(geo);
-        disposables.add(inst);
-        mountedAny = true;
+
+      // 4. Three Sculpted English Abbey Shrubs & Woodland Ferns (`AbbeyShrubs.glb` -> 3 MASK InstancedMeshes)
+      {
+        const gltf = await glbQueue.load(`${basePath}AbbeyShrubs.glb`, 6);
+        if (disposed) {
+          if (gltf) disposeGltfTemplate(gltf, true);
+          return;
+        }
+        if (gltf) {
+          const hydMesh = extractMeshUnderNode(gltf, 'EnglishHydrangea');
+          const laurelMesh = extractMeshUnderNode(gltf, 'EnglishLaurel');
+          const fernMesh = extractMeshUnderNode(gltf, 'WoodlandFern');
+          if (!hydMesh && !laurelMesh && !fernMesh) {
+            disposeGltfTemplate(gltf, true);
+          } else {
+            applyGlbTextureBudget(gltf.scene, budgetOpts);
+            const { hydrangeas, laurels, ferns } = buildAbbeyShrubMatrices(opts.isMobile);
+            const sampleMatSrc = (hydMesh ?? laurelMesh ?? fernMesh)!.material;
+            const sharedShrubMat = configureStandardMaterial(sampleMatSrc, {
+              alphaTest: 0.45,
+              doubleSided: true,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0x355c2b,
+            });
+            trackMaterialTextures(sharedShrubMat);
+            attachIndependentPlantWindShader(sharedShrubMat, windTimeUniform, 0.014, 0.016, 'abbey-shrubs-v1');
+            const depthMat = buildMaskedDepthMaterial(sharedShrubMat);
+            disposables.add(sharedShrubMat);
+            disposables.add(depthMat);
+
+            let mountedAny = false;
+            if (hydMesh && hydrangeas.length > 0) {
+              const geo = cloneBakedGeometry(hydMesh);
+              const inst = createInstancedLayer(
+                'CourtyardHeroHydrangeas',
+                geo,
+                sharedShrubMat,
+                hydrangeas,
+                castShadows,
+                receiveShadows,
+                depthMat
+              );
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+              mountedAny = true;
+            }
+            if (laurelMesh && laurels.length > 0) {
+              const geo = cloneBakedGeometry(laurelMesh);
+              const inst = createInstancedLayer(
+                'CourtyardHeroLaurels',
+                geo,
+                sharedShrubMat,
+                laurels,
+                castShadows,
+                receiveShadows,
+                depthMat
+              );
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+              mountedAny = true;
+            }
+            if (fernMesh && ferns.length > 0) {
+              const geo = cloneBakedGeometry(fernMesh);
+              const inst = createInstancedLayer(
+                'CourtyardHeroWoodlandFerns',
+                geo,
+                sharedShrubMat,
+                ferns,
+                castShadows,
+                receiveShadows,
+                depthMat
+              );
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+              mountedAny = true;
+            }
+            disposeGltfTemplate(gltf);
+            if (mountedAny) {
+              opts.onShrubsReady?.();
+            }
+          }
+        }
       }
-      if (fernMesh && ferns.length > 0) {
-        const geo = cloneBakedGeometry(fernMesh);
-        const inst = createInstancedLayer(
-          'CourtyardHeroWoodlandFerns',
-          geo,
-          sharedShrubMat,
-          ferns,
-          castShadows,
-          receiveShadows,
-          depthMat
-        );
-        group.add(inst);
-        disposables.add(geo);
-        disposables.add(inst);
-        mountedAny = true;
+
+      // 5. Over-the-Coping 3D English Wall Ivy (`WallIvy.glb` -> 1 InstancedMesh)
+      {
+        const gltf = await glbQueue.load(`${basePath}WallIvy.glb`, 7);
+        if (disposed) {
+          if (gltf) disposeGltfTemplate(gltf, true);
+          return;
+        }
+        if (gltf) {
+          const srcMesh = extractFirstMesh(gltf);
+          if (!srcMesh) {
+            disposeGltfTemplate(gltf, true);
+          } else {
+            applyGlbTextureBudget(gltf.scene, budgetOpts);
+            const geo = cloneBakedGeometry(srcMesh);
+            const mat = configureStandardMaterial(srcMesh.material, {
+              alphaTest: 0.45,
+              doubleSided: true,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0x2c4b22,
+            });
+            trackMaterialTextures(mat);
+            disposeGltfTemplate(gltf);
+            // Tiny primary sway (0.008m keeps woody stems hugging the stone coping) + lively per-leaf flutter (0.018m)!
+            attachIndependentPlantWindShader(mat, windTimeUniform, 0.008, 0.018, 'wall-ivy-v1');
+            const depthMat = buildMaskedDepthMaterial(mat);
+            const matrices = buildWallIvyMatrices(opts.isMobile);
+            const inst = createInstancedLayer('CourtyardHeroWallIvy', geo, mat, matrices, castShadows, receiveShadows, depthMat);
+            group.add(inst);
+            disposables.add(geo);
+            disposables.add(mat);
+            disposables.add(depthMat);
+            disposables.add(inst);
+            opts.onIvyReady?.();
+          }
+        }
       }
-      disposeGltfTemplate(gltf);
-      if (mountedAny) {
-        opts.onShrubsReady?.();
-      }
-    });
+    })();
   };
 
   return {
@@ -940,6 +964,8 @@ export function createGreatHallCourtyardSculpturesRuntime(
     },
     dispose: () => {
       disposed = true;
+      trackedTextures.forEach((tex) => disposeTextureAndImage(tex));
+      trackedTextures.clear();
       for (const d of disposables) {
         try {
           d.dispose();
@@ -948,6 +974,7 @@ export function createGreatHallCourtyardSculpturesRuntime(
         }
       }
       disposables.clear();
+      if (ownsQueue) glbQueue.dispose();
     },
   };
 }

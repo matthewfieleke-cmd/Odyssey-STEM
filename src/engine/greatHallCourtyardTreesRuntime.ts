@@ -15,8 +15,13 @@
  */
 
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import {
+  applyGlbTextureBudget,
+  createSequentialGlbLoaderQueue,
+  disposeTextureAndImage,
+  type SequentialGlbLoaderQueue,
+} from './glbTextureBudget';
 import { COURTYARD_TREES } from './greatHallCourtyardMath';
 import { getOuterCountrysideY } from './greatHallCourtyardGeometry';
 
@@ -71,9 +76,14 @@ const OUTER_COUNTRYSIDE_TREES: ReadonlyArray<{
 export interface GreatHallCourtyardTreesOptions {
   readonly treesBasePath: string;
   readonly dracoDecoderPath?: string;
+  readonly glbQueue?: SequentialGlbLoaderQueue;
   readonly lowPoly: boolean;
   readonly isMobile: boolean;
   readonly maxAnisotropy: number;
+  readonly colorTexCap?: number;
+  readonly detailTexCap?: number;
+  readonly disableMipmaps?: boolean;
+  readonly outerTreeStride?: number;
   readonly onReady?: () => void;
 }
 
@@ -92,7 +102,20 @@ interface ExtractedTreeParts {
   foliageMat: THREE.MeshStandardMaterial;
 }
 
-function extractTreeParts(gltf: GLTF, maxAnisotropy: number): ExtractedTreeParts | null {
+function extractTreeParts(
+  gltf: GLTF,
+  maxAnisotropy: number,
+  colorTexCap: number,
+  detailTexCap: number,
+  disableMipmaps: boolean
+): ExtractedTreeParts | null {
+  applyGlbTextureBudget(gltf.scene, {
+    maxColorSize: colorTexCap,
+    maxDetailSize: detailTexCap,
+    maxAnisotropy: Math.min(8, maxAnisotropy),
+    disableMipmaps,
+  });
+
   let barkMesh: THREE.Mesh | null = null;
   let foliageMesh: THREE.Mesh | null = null;
 
@@ -208,7 +231,8 @@ function createTreeInstancedPair(
   windTimeUniform: { value: number },
   windAmp: number,
   enableShadows: boolean,
-  disposables: Array<{ dispose: () => void }>
+  disposables: Array<{ dispose: () => void }>,
+  trackedTextures: Set<THREE.Texture>
 ): THREE.Group {
   const pairGroup = new THREE.Group();
   pairGroup.name = `${label}InstancedGroup`;
@@ -232,9 +256,9 @@ function createTreeInstancedPair(
   barkInst.receiveShadow = enableShadows;
   barkInst.frustumCulled = false;
   pairGroup.add(barkInst);
-  disposables.push(parts.barkGeo, parts.barkMat);
-  if (parts.barkMat.map) disposables.push(parts.barkMat.map);
-  if (parts.barkMat.normalMap) disposables.push(parts.barkMat.normalMap);
+  disposables.push(parts.barkGeo, parts.barkMat, barkInst);
+  if (parts.barkMat.map) trackedTextures.add(parts.barkMat.map);
+  if (parts.barkMat.normalMap) trackedTextures.add(parts.barkMat.normalMap);
 
   // 2. Wind-Animated Foliage InstancedMesh with alpha-tested shadow depth material!
   if (parts.foliageGeo.attributes.uv1) {
@@ -258,9 +282,9 @@ function createTreeInstancedPair(
     disposables.push(depthMat);
   }
   pairGroup.add(foliageInst);
-  disposables.push(parts.foliageGeo, parts.foliageMat);
-  if (parts.foliageMat.map) disposables.push(parts.foliageMat.map);
-  if (parts.foliageMat.normalMap) disposables.push(parts.foliageMat.normalMap);
+  disposables.push(parts.foliageGeo, parts.foliageMat, foliageInst);
+  if (parts.foliageMat.map) trackedTextures.add(parts.foliageMat.map);
+  if (parts.foliageMat.normalMap) trackedTextures.add(parts.foliageMat.normalMap);
 
   return pairGroup;
 }
@@ -276,15 +300,30 @@ export function createGreatHallCourtyardTreesRuntime(
   group.name = 'CourtyardHeroTreesGLB';
   const windTimeUniform = { value: 0 };
   const disposables: Array<{ dispose: () => void }> = [];
+  const trackedTextures = new Set<THREE.Texture>();
 
   let started = false;
   let loaded = false;
   let disposed = false;
 
   const basePath = opts.treesBasePath.endsWith('/') ? opts.treesBasePath : `${opts.treesBasePath}/`;
-  const activeOuterTrees = opts.isMobile
-    ? OUTER_COUNTRYSIDE_TREES.filter((_, idx) => idx % 2 === 0 || idx < 6)
-    : OUTER_COUNTRYSIDE_TREES;
+  const stride = Math.max(1, opts.outerTreeStride ?? (opts.isMobile ? 2 : 1));
+  const activeOuterTrees =
+    stride === 1
+      ? OUTER_COUNTRYSIDE_TREES
+      : OUTER_COUNTRYSIDE_TREES.filter((_, idx) => idx % stride === 0 || idx < 4);
+
+  const colorTexCap = opts.colorTexCap ?? (opts.isMobile ? 512 : 2048);
+  const detailTexCap = opts.detailTexCap ?? (opts.isMobile ? 256 : 2048);
+  const disableMipmaps = opts.disableMipmaps ?? false;
+
+  const ownsQueue = !opts.glbQueue;
+  const glbQueue =
+    opts.glbQueue ??
+    createSequentialGlbLoaderQueue({
+      dracoDecoderPath: opts.dracoDecoderPath ?? './draco/',
+      yieldBetweenLoads: true,
+    });
 
   const oakPlacements: TreeInstancePlacement[] = [
     ...COURTYARD_TREES.filter((t) => t.kind === 'oak').map((t) => ({
@@ -323,36 +362,70 @@ export function createGreatHallCourtyardTreesRuntime(
       })),
   ];
 
+  const disposeGltfShell = (gltf: GLTF) => {
+    gltf.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) m.dispose();
+      }
+    });
+  };
+
   const startLoading = () => {
     if (started || disposed || opts.lowPoly) return;
     started = true;
 
-    const draco = new DRACOLoader();
-    draco.setDecoderPath(opts.dracoDecoderPath ?? './draco/');
-    draco.setWorkerLimit(1);
-    const loader = new GLTFLoader();
-    loader.setDRACOLoader(draco);
+    void (async () => {
+      const enableShadows = !opts.lowPoly && !opts.isMobile;
+      let oakOk = false;
+      let cypressOk = false;
 
-    const loadOne = (url: string) =>
-      new Promise<GLTF>((resolve, reject) => {
-        loader.load(url, resolve, undefined, reject);
-      });
-
-    Promise.all([loadOne(`${basePath}OakTree.glb`), loadOne(`${basePath}CypressTree.glb`)])
-      .then(([oakGltf, cypressGltf]) => {
-        if (disposed) {
-          draco.dispose();
-          return;
-        }
-        const enableShadows = !opts.lowPoly && !opts.isMobile;
-        const oakParts = extractTreeParts(oakGltf, opts.maxAnisotropy);
-        const cypressParts = extractTreeParts(cypressGltf, opts.maxAnisotropy);
-
+      // Load Oak then Cypress strictly sequentially via shared single-worker queue (zero parallel decode RAM spike!)
+      const oakGltf = await glbQueue.load(`${basePath}OakTree.glb`, 1);
+      if (disposed) {
+        if (oakGltf) disposeGltfShell(oakGltf);
+        return;
+      }
+      if (oakGltf) {
+        const oakParts = extractTreeParts(
+          oakGltf,
+          opts.maxAnisotropy,
+          colorTexCap,
+          detailTexCap,
+          disableMipmaps
+        );
         if (oakParts && oakPlacements.length > 0) {
           group.add(
-            createTreeInstancedPair('Oak', oakParts, oakPlacements, windTimeUniform, 0.068, enableShadows, disposables)
+            createTreeInstancedPair(
+              'Oak',
+              oakParts,
+              oakPlacements,
+              windTimeUniform,
+              0.068,
+              enableShadows,
+              disposables,
+              trackedTextures
+            )
           );
+          oakOk = true;
         }
+        disposeGltfShell(oakGltf);
+      }
+
+      const cypressGltf = await glbQueue.load(`${basePath}CypressTree.glb`, 2);
+      if (disposed) {
+        if (cypressGltf) disposeGltfShell(cypressGltf);
+        return;
+      }
+      if (cypressGltf) {
+        const cypressParts = extractTreeParts(
+          cypressGltf,
+          opts.maxAnisotropy,
+          colorTexCap,
+          detailTexCap,
+          disableMipmaps
+        );
         if (cypressParts && cypressPlacements.length > 0) {
           group.add(
             createTreeInstancedPair(
@@ -362,32 +435,20 @@ export function createGreatHallCourtyardTreesRuntime(
               windTimeUniform,
               0.046,
               enableShadows,
-              disposables
+              disposables,
+              trackedTextures
             )
           );
+          cypressOk = true;
         }
+        disposeGltfShell(cypressGltf);
+      }
 
-        // Release temporary GLTF source geometries & decoder worker cleanly
-        for (const gltf of [oakGltf, cypressGltf]) {
-          gltf.scene.traverse((obj) => {
-            if (obj instanceof THREE.Mesh) {
-              obj.geometry.dispose();
-              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-              for (const m of mats) m.dispose();
-            }
-          });
-        }
-        draco.dispose();
-
-        if (oakParts && cypressParts) {
-          loaded = true;
-          opts.onReady?.();
-        }
-      })
-      .catch((err) => {
-        draco.dispose();
-        console.warn('[Odyssey] Courtyard hero trees failed to load; keeping procedural trees:', err);
-      });
+      if (oakOk && cypressOk) {
+        loaded = true;
+        opts.onReady?.();
+      }
+    })();
   };
 
   return {
@@ -400,8 +461,11 @@ export function createGreatHallCourtyardTreesRuntime(
     },
     dispose: () => {
       disposed = true;
+      trackedTextures.forEach((tex) => disposeTextureAndImage(tex));
+      trackedTextures.clear();
       for (const d of disposables) d.dispose();
       disposables.length = 0;
+      if (ownsQueue) glbQueue.dispose();
     },
   };
 }

@@ -71,6 +71,7 @@ import type { SubjectId, UserProgress } from '../types/curriculum';
 import { MobileLandscapePrompt } from './MobileLandscapePrompt';
 import { MobileWalkThumbstick } from './MobileWalkThumbstick';
 import { OdysseusAvatarCover } from './OdysseusAvatarCover';
+import { GraphicsQualityControl } from './GraphicsQualityControl';
 import { FlightSoundToggle } from './OdysseyBrand';
 import {
   BUILT_IN_INTRO_POSTER_URL,
@@ -2064,8 +2065,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             </nav>
           )}
 
-          {/* Zone 3: 1 Primary Audio Toggle Action */}
-          <div className={`${hudVisible ? 'pointer-events-auto' : 'pointer-events-none'} flex items-center py-0.5 shrink-0 sm:py-1.5`}>
+          {/* Zone 3: Graphics Quality & Audio Toggle Actions */}
+          <div className={`${hudVisible ? 'pointer-events-auto' : 'pointer-events-none'} flex items-center gap-2 py-0.5 shrink-0 sm:py-1.5`}>
+            <GraphicsQualityControl
+              tabIndex={hudVisible ? 0 : -1}
+              className="min-h-[38px] min-w-[38px] rounded-xl bg-[#110D0A]/88 shadow-[0_8px_20px_rgba(0,0,0,0.6)] sm:min-h-[40px] sm:min-w-[40px]"
+            />
             <FlightSoundToggle
               muted={soundMuted}
               onToggle={onToggleSound}

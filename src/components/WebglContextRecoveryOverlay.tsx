@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { recordWebglContextLossStepDown } from '../engine/fireTvProfile';
 import {
   WEBGL_CONTEXT_STALL_TIMEOUT_MS,
   createInitialContextLossRetryState,
@@ -14,12 +15,27 @@ export function useWebglContextRecovery() {
   const [stageRemountKey, setStageRemountKey] = useState(0);
 
   const handleContextLossChange = useCallback((lost: boolean) => {
+    if (lost) {
+      // Automatically step down Auto graphics tier on crash recovery to prevent mobile Jetsam crash loops!
+      recordWebglContextLossStepDown();
+    }
     setState((prev) => reduceWebglContextLossState(prev, lost ? 'lost' : 'restored'));
   }, []);
 
   const handleManualReload = useCallback(() => {
     setState((prev) => reduceWebglContextLossState(prev, 'manual-reload'));
     setStageRemountKey((k) => k + 1);
+  }, []);
+
+  useEffect(() => {
+    const handleQualityChange = () => {
+      setState(createInitialContextLossRetryState());
+      setStageRemountKey((k) => k + 1);
+    };
+    window.addEventListener('odyssey:graphics-quality-changed', handleQualityChange);
+    return () => {
+      window.removeEventListener('odyssey:graphics-quality-changed', handleQualityChange);
+    };
   }, []);
 
   useEffect(() => {
