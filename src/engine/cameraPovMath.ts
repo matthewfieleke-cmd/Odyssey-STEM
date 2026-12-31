@@ -88,6 +88,8 @@ export interface CameraPovState {
   focusOptical01: number;
   /** Latches true once a landed wall-ledge bird's outward vista alignment completes (or on manual drag). */
   perchLookoutAligned?: boolean;
+  /** Smoothly damped `[0..1]` wall-ledge lookout blend so takeoff arcs gracefully clear of the bird instead of snapping. */
+  wallLookoutBlend01?: number;
 }
 
 export interface CameraPovProfile {
@@ -163,6 +165,7 @@ export function createCameraPovState(): CameraPovState {
     targetFocusOptical01: 0,
     focusOptical01: 0,
     perchLookoutAligned: false,
+    wallLookoutBlend01: 0,
   };
 }
 
@@ -350,6 +353,7 @@ export function applyCameraPovPanDelta(
     pov.focusFirstPerson01 = 0;
     pov.targetFocusOptical01 = 0;
     pov.focusOptical01 = 0;
+    pov.wallLookoutBlend01 = 0;
   }
 
   // Camera right vector (`+X` when `yaw = 0` looking `-Z`): `(cos(yaw), 0, -sin(yaw))`
@@ -410,6 +414,7 @@ export function engageCameraFocusTarget(
     pov.focusFirstPerson01 = 0;
     pov.targetFocusOptical01 = 0;
     pov.focusOptical01 = 0;
+    pov.wallLookoutBlend01 = 0;
   }
 }
 
@@ -476,6 +481,7 @@ export function recenterCameraOnOdysseus(
   pov.panTargetZ = 0;
   pov.targetFocusFirstPerson01 = 0;
   pov.targetFocusOptical01 = 0;
+  pov.wallLookoutBlend01 = 0;
   if (options?.resetZoomToDefault) {
     pov.targetZoomLevel = CAMERA_POV_DEFAULT_ZOOM;
   } else if (options?.easeTelephotoToFirstPerson && pov.targetZoomLevel > CAMERA_POV_FIRST_PERSON) {
@@ -554,6 +560,7 @@ export function stepCameraPovState(pov: CameraPovState, dtSec: number): void {
       pov.focusBlend01 = 0;
       pov.focusFirstPerson01 = 0;
       pov.focusOptical01 = 0;
+      pov.wallLookoutBlend01 = 0;
     }
   }
 }

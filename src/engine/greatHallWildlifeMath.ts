@@ -73,6 +73,7 @@ export const PEACOCK_WAYPOINTS: readonly { readonly x: number; readonly z: numbe
   { x: 0.0, z: 27.6 }, // Grand axial vista south of the Stone Fountain
   { x: 5.0, z: 24.4 }, // South-East Fountain terrace
   { x: 11.4, z: 20.0 }, // Sunny East cross-walk
+  { x: 16.5, z: 20.0 }, // East cross-walk & cloister intersection (strictly clears NE parterre bed!)
   { x: 16.5, z: 10.5 }, // East Cloister Walk heading north past flying buttresses
   { x: 16.5, z: -18.0 }, // Sunlit East Cathedral Flank Cloister
   { x: 16.5, z: -41.0 }, // North-East Orchard corner
@@ -80,6 +81,7 @@ export const PEACOCK_WAYPOINTS: readonly { readonly x: number; readonly z: numbe
   { x: -16.5, z: -41.0 }, // North-West Orchard corner
   { x: -16.5, z: -18.0 }, // Sunlit West Cathedral Flank Cloister
   { x: -16.5, z: 10.5 }, // West Cloister Walk returning south
+  { x: -16.5, z: 20.0 }, // West cross-walk & cloister intersection (strictly clears NW parterre bed!)
   { x: -11.4, z: 20.0 }, // Sunny West cross-walk
   { x: 3.4, z: 13.6 }, // North-East Fountain terrace returning toward porch
 ] as const;
@@ -220,11 +222,14 @@ export function stepPeacockState(
     // (or Odysseus stepped back inside calling the Peacock's curiosity!), strut right inside the Great Hall!
     const nearSouthPorch = p.z >= 5.0 && p.z <= 16.5 && Math.abs(p.x) <= 7.5;
     const odInsideHall = odysseus.z < 3.2 && Math.abs(odysseus.x) < 12.0 && odysseus.z > -35.0;
-    const curiousToEnter = doorOpen && nearSouthPorch && (odInsideHall || p.waypointIdx === 0 || p.waypointIdx === 14);
+    const curiousToEnter =
+      doorOpen &&
+      nearSouthPorch &&
+      (odInsideHall || p.waypointIdx === 0 || p.waypointIdx === PEACOCK_WAYPOINTS.length - 1);
     if (curiousToEnter) {
       p.doorTransitStage = 'to-porch';
       p.targetX = passBounds.centerX;
-      p.targetZ = 5.35;
+      p.targetZ = 5.65;
       setMode('walk', 'Walk', 38.0);
       return;
     }
@@ -358,7 +363,7 @@ export function stepPeacockState(
     doorOpen &&
     (p.doorTransitStage === 'to-vestibule' || p.doorTransitStage === 'out-porch') &&
     p.z >= 1.5 &&
-    p.z <= 5.6;
+    p.z <= 5.85;
 
   // Smooth tangential orbit steering around the Central Stone Fountain (`r < 6.45m`) so the Peacock
   // gracefully curves AROUND the octagonal fountain basin instead of ever facing/marching into it!
@@ -402,6 +407,22 @@ export function stepPeacockState(
         steerZ += (rz * 0.95 + rx * sgn * 1.1) * bw;
       }
     }
+
+    // Soft cathedral exterior wall repulsion (`±14.8m × [-36.4..+5.55m]`) so Peacock curves cleanly around stonework
+    const wallPad = 0.85;
+    if (p.x > -14.8 - wallPad && p.x < 14.8 + wallPad && p.z > -36.4 - wallPad && p.z < 5.55 + wallPad) {
+      const dL = p.x - (-14.8 - wallPad);
+      const dR = (14.8 + wallPad) - p.x;
+      const dN = p.z - (-36.4 - wallPad);
+      const dS = (5.55 + wallPad) - p.z;
+      const m = Math.min(dL, dR, dN, dS);
+      if (m === dL && steerX > 0) steerX = Math.min(steerX, -0.35);
+      else if (m === dR && steerX < 0) steerX = Math.max(steerX, 0.35);
+      else if (m === dN && steerZ > 0) steerZ = Math.min(steerZ, -0.35);
+      else if (m === dS && steerZ < 0 && !(doorOpen && p.doorTransitStage === 'to-porch')) {
+        steerZ = Math.max(steerZ, 0.35);
+      }
+    }
   }
 
   // Polite personal-space steering around Odysseus so the Peacock NEVER walks into his cloak or boots!
@@ -440,13 +461,21 @@ export function stepPeacockState(
   }
 
   // Clamp Peacock safely inside either the Great Hall nave, the open cathedral doorway tunnel, or the 360° Courtyard!
-  if (doorOpen && nz >= 1.55 && nz <= 5.45 && Math.abs(nx - passBounds.centerX) <= 1.25) {
-    // Open cathedral doorway pass-through tunnel
-    nx = clampNum(nx, passBounds.minX + 0.12, passBounds.maxX - 0.12);
+  // STRICT: Even when `doorOpen === true`, ONLY the narrow open door-leaf corridor (`passBounds.minX..maxX`)
+  // passes through the South wall (`z = 1.55..5.60`) — every other inch of cathedral exterior masonry stays SOLID!
+  const inOpenDoorCorridor =
+    doorOpen &&
+    nz >= 1.55 &&
+    nz <= 5.60 &&
+    nx >= passBounds.minX + 0.10 &&
+    nx <= passBounds.maxX - 0.10;
+  if (inOpenDoorCorridor) {
+    nx = clampNum(nx, passBounds.minX + 0.14, passBounds.maxX - 0.14);
   } else if (insideHall) {
     // Inside the candlelit Great Hall (keep well inside the nave aisles and south entrance wall!)
     nx = clampNum(nx, -4.4, 4.4);
-    nz = clampNum(nz, -9.8, doorOpen ? 3.45 : 2.15);
+    const allowNearDoor = doorOpen && nx >= passBounds.minX + 0.10 && nx <= passBounds.maxX - 0.10;
+    nz = clampNum(nz, -9.8, allowNearDoor ? 3.45 : 2.15);
   } else {
     // Outside in the sunlit 360° Courtyard: curve around Central Stone Fountain (`r = 4.45m`), Cathedral & Parterres!
     const fx = nx - COURTYARD_FOUNTAIN.x;
@@ -456,17 +485,22 @@ export function stepPeacockState(
       nx = COURTYARD_FOUNTAIN.x + (fx / fd) * 4.45;
       nz = COURTYARD_FOUNTAIN.z + (fz / fd) * 4.45;
     }
-    // Keep Peacock cleanly outside Great Hall exterior stone walls & flying buttresses when roaming East/West/North!
-    if (nx > -14.8 && nx < 14.8 && nz > -36.4 && nz < (doorOpen ? 3.45 : 5.40)) {
-      const dL = nx - -14.8;
-      const dR = 14.8 - nx;
-      const dN = nz - -36.4;
-      const dS = 5.40 - nz;
+    // Keep Peacock STRICTLY outside Great Hall exterior stone walls, South Belfry Towers, Entrance Porch cheeks
+    // & flying buttresses at ALL times (whether the oak entrance doors are open OR closed!)
+    const CATH_MIN_X = -14.85;
+    const CATH_MAX_X = 14.85;
+    const CATH_MIN_Z = -36.45;
+    const CATH_MAX_Z = 5.55;
+    if (nx > CATH_MIN_X && nx < CATH_MAX_X && nz > CATH_MIN_Z && nz < CATH_MAX_Z) {
+      const dL = nx - CATH_MIN_X;
+      const dR = CATH_MAX_X - nx;
+      const dN = nz - CATH_MIN_Z;
+      const dS = CATH_MAX_Z - nz;
       const m = Math.min(dL, dR, dN, dS);
-      if (m === dL) nx = -14.8;
-      else if (m === dR) nx = 14.8;
-      else if (m === dN) nz = -36.4;
-      else nz = 5.40;
+      if (m === dL) nx = CATH_MIN_X;
+      else if (m === dR) nx = CATH_MAX_X;
+      else if (m === dN) nz = CATH_MIN_Z;
+      else nz = CATH_MAX_Z;
     }
     // Keep Peacock cleanly outside the 4 Boxwood Parterre Flowerbeds
     for (let i = 0; i < COURTYARD_PARTERRE_BEDS.length; i++) {
@@ -2194,6 +2228,8 @@ export interface SongbirdPerchPoint {
     | 'cathedral-exterior'
     | 'cathedral-interior';
   readonly benchId?: string;
+  /** True only when solid stone masonry sits directly behind the bird (auto-frames outward lookout vista). */
+  readonly wallBacked?: boolean;
 }
 
 /**
@@ -2219,68 +2255,79 @@ export const CATHEDRAL_EXTERIOR_BIRD_ROUTE_AABB = {
 /**
  * Sequential 5-stop Interior Cathedral Grand Tour (visited in exact order `0 -> 1 -> 2 -> 3 -> 4`
  * ONLY after flying IN through the open oak entrance door, then flying OUT ONLY when door is open!).
- * Every coordinate sits flush atop verified interior sculpted limestone ledges in `greatHallCathedralGeometry.ts`.
+ * Every coordinate is millimeter-verified against real sculpted architecture, chandeliers, and marble statues
+ * with ZERO finial occlusion, ZERO buried bodies, and ZERO tail wall-clipping!
  */
 export const CATHEDRAL_INTERIOR_PERCHES: readonly SongbirdPerchPoint[] = [
-  // Stop 1: High South Rose Mezzanine Balustrade — sweeping view North down the full candlelit nave!
+  // Stop 1: High South Rose Mezzanine Balustrade (`Y_TOP + 1.06 = 9.460m`, open floor behind -> full 360° orbit!)
   {
     id: 'interior-rose-mezzanine',
     x: 0.0,
-    y: 9.46,
-    z: 0.90,
+    y: 9.462,
+    z: 0.88,
     yawRad: 0.0,
     kind: 'cathedral-interior',
+    wallBacked: false,
   },
-  // Stop 2: East 2nd-Level Triforium Stone Balustrade — diagonal overlook across golden arches & monuments!
+  // Stop 2: Grand Gothic Wrought-Iron & Brass Chandelier Upper Ring (Bay 0 East, `(3.92, 8.95, -11.4)`,
+  // scale `0.78`, `upperR = 0.4524m`, angle `202.5°` — cleanly between candles & crests, 100% open 360° orbit!)
   {
-    id: 'interior-east-triforium',
-    x: 7.38,
-    y: 9.44,
-    z: -11.4,
-    yawRad: Math.PI * 0.55,
+    id: 'interior-chandelier-east',
+    x: 3.502,
+    y: 9.394,
+    z: -11.573,
+    yawRad: Math.PI * 0.42,
     kind: 'cathedral-interior',
+    wallBacked: false,
   },
-  // Stop 3: North Far Apse Sanctuary Altar Ledge — grand perspective beneath the Tri-Lancet stained glass!
+  // Stop 3: Gregor Mendel White-Marble Scholar Statue Crown (exact scaled `Mendel-Marble.glb` crown `y = 3.107m`,
+  // flat within 3.8 mm across 5 cm, freestanding in the heart of the central monument ring -> full 360° orbit!)
+  {
+    id: 'interior-statue-mendel',
+    x: 2.158,
+    y: 3.109,
+    z: -19.774,
+    yawRad: Math.PI * 0.25,
+    kind: 'cathedral-interior',
+    wallBacked: false,
+  },
+  // Stop 4: North Far Apse Sanctuary Altar Ledge (`y = 2.330m`, `z = -34.50` -> 29 cm clear of `-34.79` niche wall!)
   {
     id: 'interior-apse-altar',
     x: 0.0,
-    y: 2.33,
-    z: -34.58,
+    y: 2.332,
+    z: -34.50,
     yawRad: Math.PI,
     kind: 'cathedral-interior',
+    wallBacked: true,
   },
-  // Stop 4: Elevated North Apse Stained-Glass Cornice Sill — bathed in jewel-toned lancet light!
+  // Stop 5: Elevated North Apse Stained-Glass Cornice Sill (`y = 7.760m`, `z = -34.49` -> 31 cm clear of lancet wall!)
   {
     id: 'interior-apse-stained-glass',
-    x: 1.6,
-    y: 7.76,
-    z: -34.56,
+    x: 1.60,
+    y: 7.762,
+    z: -34.49,
     yawRad: Math.PI,
     kind: 'cathedral-interior',
-  },
-  // Stop 5: High West Clerestory Stone Ledge — soaring overlook of vaults, chandeliers & South Rose Window!
-  {
-    id: 'interior-west-clerestory',
-    x: -6.98,
-    y: 13.32,
-    z: -17.8,
-    yawRad: -Math.PI * 0.42,
-    kind: 'cathedral-interior',
+    wallBacked: true,
   },
 ] as const;
 
 export const SONGBIRD_PERCHES: readonly SongbirdPerchPoint[] = (() => {
   const list: SongbirdPerchPoint[] = [];
-  // 4 cardinal Stone Fountain rim drinking spots (`y = 0.78m`)
+  // 4 cardinal Stone Fountain octagonal coping ring drinking spots:
+  // `basinCopingRing` top is exact `0.785m` (`r = 2.51..3.11m` on diagonal faces) -> `r = 2.86m, y = 0.788m`
+  // seats all robin toes cleanly atop the pale limestone with ZERO sunk shins!
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
     list.push({
       id: `fountain-rim-${i}`,
-      x: COURTYARD_FOUNTAIN.x + Math.cos(a) * 3.04,
-      y: COURTYARD_FOUNTAIN.basinRimY + 0.06,
-      z: COURTYARD_FOUNTAIN.z + Math.sin(a) * 3.04,
+      x: COURTYARD_FOUNTAIN.x + Math.cos(a) * 2.86,
+      y: COURTYARD_FOUNTAIN.basinRimY + 0.068,
+      z: COURTYARD_FOUNTAIN.z + Math.sin(a) * 2.86,
       yawRad: Math.atan2(Math.cos(a), Math.sin(a)), // facing inward toward water
       kind: 'fountain',
+      wallBacked: false,
     });
   }
   // Exact flush oak backrest top rail perch on every Courtyard Bench (`y = 0.928m, lz = 0.318m, lx = -0.68m`)
@@ -2298,45 +2345,52 @@ export const SONGBIRD_PERCHES: readonly SongbirdPerchPoint[] = (() => {
       yawRad: b.facingYawRad,
       kind: 'bench',
       benchId: b.id,
+      wallBacked: false,
     });
   }
   // 6 verified Exterior Cathedral Masonry Ledges spanning ALL 4 faces of the Great Hall!
+  // Every wall-backed ledge leaves >= 16–27 cm behind the robin's root (1.6–2.7× the 10 cm tail) so ZERO tails clip stone!
   list.push(
-    { id: 'cath-westwork-gallery', x: -4.95, y: 8.58, z: 4.34, yawRad: Math.PI, kind: 'cathedral-exterior' },
-    { id: 'cath-rose-ledge', x: 2.35, y: 11.40, z: 4.30, yawRad: Math.PI, kind: 'cathedral-exterior' },
-    { id: 'cath-west-merlon', x: -12.35, y: 14.34, z: -17.80, yawRad: Math.PI * 0.5, kind: 'cathedral-exterior' },
-    { id: 'cath-east-merlon', x: 12.35, y: 14.34, z: -17.80, yawRad: -Math.PI * 0.5, kind: 'cathedral-exterior' },
-    { id: 'cath-tower-sw', x: -9.89, y: 25.44, z: 4.30, yawRad: Math.PI, kind: 'cathedral-exterior' },
-    { id: 'cath-apse-sill', x: 0.0, y: 7.80, z: -35.65, yawRad: 0.0, kind: 'cathedral-exterior' }
+    // South Westwork lower stringcourse (`fZ = 4.12m`, ledge `z = 4.08..4.46m`, top `8.58m`) — between lancet pilasters!
+    { id: 'cath-westwork-gallery', x: -5.06, y: 8.583, z: 4.39, yawRad: Math.PI, kind: 'cathedral-exterior', wallBacked: true },
+    // East twin on the broad South stringcourse (completely clear of Rose Window rings & pilasters, 27 cm clear of `fZ`!)
+    { id: 'cath-rose-ledge', x: 5.06, y: 8.583, z: 4.39, yawRad: Math.PI, kind: 'cathedral-exterior', wallBacked: true },
+    // Open-air West & East Aisle Parapet Merlon tops (`|x| = 12.08..12.50m`, top `14.34m`, centered at `±12.29m`)
+    { id: 'cath-west-merlon', x: -12.29, y: 14.343, z: -17.80, yawRad: Math.PI * 0.5, kind: 'cathedral-exterior', wallBacked: false },
+    { id: 'cath-east-merlon', x: 12.29, y: 14.343, z: -17.80, yawRad: -Math.PI * 0.5, kind: 'cathedral-exterior', wallBacked: false },
+    // SW Belfry Tower Mid-Buttress Terrace (`bx = -7.74m`, cap `z = 4.14..4.76m`, upper shaft `z <= 4.52m`, top `16.56m`)
+    { id: 'cath-tower-sw', x: -7.74, y: 16.563, z: 4.68, yawRad: Math.PI, kind: 'cathedral-exterior', wallBacked: true },
+    // North Apse exterior stringcourse (`nZ = -35.41m`, ledge `z = -35.75..-35.37m`, top `7.80m` -> 26 cm clear of wall!)
+    { id: 'cath-apse-sill', x: 0.0, y: 7.803, z: -35.67, yawRad: 0.0, kind: 'cathedral-exterior', wallBacked: true }
   );
-  // Abbey boundary wall coping & south vista gate perches covering ALL 4 sides (`y = 3.74..5.30m`)
+  // Abbey boundary wall flat limestone coping (`W_H + 0.18 = 3.730m`, strictly mid-bay clear of all buttress piers & curved orbs!)
   list.push(
-    { id: 'wall-west-south', x: -(COURTYARD_WALL_HALF_X + 0.1), y: 3.74, z: 14.5, yawRad: -Math.PI * 0.5, kind: 'wall' },
-    { id: 'wall-east-south', x: COURTYARD_WALL_HALF_X + 0.1, y: 3.74, z: 25.5, yawRad: Math.PI * 0.5, kind: 'wall' },
-    { id: 'wall-west-flank', x: -(COURTYARD_WALL_HALF_X + 0.1), y: 3.74, z: -12.5, yawRad: -Math.PI * 0.5, kind: 'wall' },
-    { id: 'wall-east-flank', x: COURTYARD_WALL_HALF_X + 0.1, y: 3.74, z: -12.5, yawRad: Math.PI * 0.5, kind: 'wall' },
-    { id: 'wall-north-w', x: -6.2, y: 3.74, z: COURTYARD_NORTH_WALL_Z - 0.1, yawRad: Math.PI, kind: 'wall' },
-    { id: 'wall-north-e', x: 6.2, y: 3.74, z: COURTYARD_NORTH_WALL_Z - 0.1, yawRad: Math.PI, kind: 'wall' },
-    { id: 'wall-south-gate-w', x: -3.66, y: 5.30, z: COURTYARD_SOUTH_WALL_Z + 0.28, yawRad: 0, kind: 'wall' },
-    { id: 'wall-south-gate-e', x: 3.66, y: 5.30, z: COURTYARD_SOUTH_WALL_Z + 0.28, yawRad: 0, kind: 'wall' }
+    { id: 'wall-west-south', x: -(COURTYARD_WALL_HALF_X + 0.28), y: 3.733, z: 11.0, yawRad: -Math.PI * 0.5, kind: 'wall', wallBacked: false },
+    { id: 'wall-east-south', x: COURTYARD_WALL_HALF_X + 0.28, y: 3.733, z: 25.8, yawRad: Math.PI * 0.5, kind: 'wall', wallBacked: false },
+    { id: 'wall-west-flank', x: -(COURTYARD_WALL_HALF_X + 0.28), y: 3.733, z: -11.2, yawRad: -Math.PI * 0.5, kind: 'wall', wallBacked: false },
+    { id: 'wall-east-flank', x: COURTYARD_WALL_HALF_X + 0.28, y: 3.733, z: -11.2, yawRad: Math.PI * 0.5, kind: 'wall', wallBacked: false },
+    { id: 'wall-north-w', x: -4.2, y: 3.733, z: COURTYARD_NORTH_WALL_Z - 0.28, yawRad: Math.PI, kind: 'wall', wallBacked: false },
+    { id: 'wall-north-e', x: 4.2, y: 3.733, z: COURTYARD_NORTH_WALL_Z - 0.28, yawRad: Math.PI, kind: 'wall', wallBacked: false },
+    { id: 'wall-south-gate-w', x: -6.5, y: 3.733, z: COURTYARD_SOUTH_WALL_Z + 0.28, yawRad: 0, kind: 'wall', wallBacked: false },
+    { id: 'wall-south-gate-e', x: 6.5, y: 3.733, z: COURTYARD_SOUTH_WALL_Z + 0.28, yawRad: 0, kind: 'wall', wallBacked: false }
   );
-  // Widened parterre limestone kerb lookout perches (`±7.71m`, matching widened `±7.60m` parterre inner face!)
+  // Widened parterre limestone kerb lookout perches (`±7.60..±7.82m`, top `0.240m` -> `y = 0.243m`, toes flush & clear of hedge!)
   list.push(
-    { id: 'kerb-nw', x: -7.71, y: 0.24, z: 12.6, yawRad: -Math.PI * 0.5, kind: 'kerb' },
-    { id: 'kerb-ne', x: 7.71, y: 0.24, z: 13.4, yawRad: Math.PI * 0.5, kind: 'kerb' },
-    { id: 'kerb-sw', x: -7.71, y: 0.24, z: 27.2, yawRad: -Math.PI * 0.5, kind: 'kerb' },
-    { id: 'kerb-se', x: 7.71, y: 0.24, z: 26.8, yawRad: Math.PI * 0.5, kind: 'kerb' }
+    { id: 'kerb-nw', x: -7.68, y: 0.243, z: 12.6, yawRad: -Math.PI * 0.5, kind: 'kerb', wallBacked: false },
+    { id: 'kerb-ne', x: 7.68, y: 0.243, z: 13.4, yawRad: Math.PI * 0.5, kind: 'kerb', wallBacked: false },
+    { id: 'kerb-sw', x: -7.68, y: 0.243, z: 27.2, yawRad: -Math.PI * 0.5, kind: 'kerb', wallBacked: false },
+    { id: 'kerb-se', x: 7.68, y: 0.243, z: 26.8, yawRad: Math.PI * 0.5, kind: 'kerb', wallBacked: false }
   );
   // 8 sunlit damp garden-soil worm-foraging patches spanning ALL 4 sides of the cathedral (ZERO stone walkways!)
   list.push(
-    { id: 'soil-nw-lawn', x: -10.6, y: 0.0, z: 7.3, yawRad: -Math.PI * 0.35, kind: 'garden-soil' },
-    { id: 'soil-ne-lawn', x: 10.6, y: 0.0, z: 7.3, yawRad: Math.PI * 0.35, kind: 'garden-soil' },
-    { id: 'soil-west-flank', x: -19.25, y: 0.0, z: -7.6, yawRad: -Math.PI * 0.45, kind: 'garden-soil' },
-    { id: 'soil-east-flank', x: 19.25, y: 0.0, z: -7.6, yawRad: Math.PI * 0.45, kind: 'garden-soil' },
-    { id: 'soil-north-apse-w', x: -6.8, y: 0.0, z: -44.5, yawRad: Math.PI * 0.85, kind: 'garden-soil' },
-    { id: 'soil-north-apse-e', x: 6.8, y: 0.0, z: -44.5, yawRad: -Math.PI * 0.85, kind: 'garden-soil' },
-    { id: 'soil-west-south', x: -19.25, y: 0.0, z: 27.6, yawRad: -Math.PI * 0.55, kind: 'garden-soil' },
-    { id: 'soil-east-south', x: 19.25, y: 0.0, z: 28.2, yawRad: Math.PI * 0.55, kind: 'garden-soil' }
+    { id: 'soil-nw-lawn', x: -10.6, y: 0.0, z: 7.3, yawRad: -Math.PI * 0.35, kind: 'garden-soil', wallBacked: false },
+    { id: 'soil-ne-lawn', x: 10.6, y: 0.0, z: 7.3, yawRad: Math.PI * 0.35, kind: 'garden-soil', wallBacked: false },
+    { id: 'soil-west-flank', x: -19.25, y: 0.0, z: -7.6, yawRad: -Math.PI * 0.45, kind: 'garden-soil', wallBacked: false },
+    { id: 'soil-east-flank', x: 19.25, y: 0.0, z: -7.6, yawRad: Math.PI * 0.45, kind: 'garden-soil', wallBacked: false },
+    { id: 'soil-north-apse-w', x: -6.8, y: 0.0, z: -44.5, yawRad: Math.PI * 0.85, kind: 'garden-soil', wallBacked: false },
+    { id: 'soil-north-apse-e', x: 6.8, y: 0.0, z: -44.5, yawRad: -Math.PI * 0.85, kind: 'garden-soil', wallBacked: false },
+    { id: 'soil-west-south', x: -19.25, y: 0.0, z: 27.6, yawRad: -Math.PI * 0.55, kind: 'garden-soil', wallBacked: false },
+    { id: 'soil-east-south', x: 19.25, y: 0.0, z: 28.2, yawRad: Math.PI * 0.55, kind: 'garden-soil', wallBacked: false }
   );
   return list;
 })();
@@ -2687,7 +2741,7 @@ export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
       doorFlightStage: null,
       // Staggered short initial cooldowns so every bird gets a turn inside the open Great Hall!
       interiorTourCooldownSec: i === 0 ? 0 : i === 1 ? 6 : 10 + i * 4,
-      isWallBackedPerch: perch.kind === 'cathedral-exterior',
+      isWallBackedPerch: Boolean(perch.wallBacked),
     });
   }
   return out;
@@ -2790,7 +2844,7 @@ export function stepSongbirdState(
     if (skipTakeoff) {
       setMode('fly', 'Fly', b.flightDurationSec);
     } else {
-      setMode('takeoff', 'TakeOff', 0.48);
+      setMode('takeoff', 'TakeOff', 0.45);
     }
   };
 
@@ -2938,22 +2992,22 @@ export function stepSongbirdState(
 
     // Curated vaulted nave scenic midpoints keeping 100% inside `[x: -6.2..6.2, y: 2.8..16.2, z: -33.2..1.2]`!
     const midAirByStep: readonly SongbirdWaypoint3D[] = [
-      { x: 0.0, y: 11.4, z: -5.2 },    // -> Stop 0 (Rose Mezzanine)
-      { x: -1.8, y: 12.2, z: -6.8 },   // -> Stop 1 (East Triforium)
-      { x: -2.4, y: 8.6, z: -23.5 },   // -> Stop 2 (North Apse Altar)
-      { x: -1.8, y: 6.8, z: -28.8 },   // -> Stop 3 (North Apse Stained-Glass Sill)
-      { x: 2.2, y: 13.8, z: -24.5 },   // -> Stop 4 (West High Clerestory)
+      { x: 0.0, y: 11.4, z: -5.2 },    // -> Stop 0 (South Rose Mezzanine)
+      { x: 0.4, y: 11.2, z: -6.8 },    // -> Stop 1 (East Chandelier Upper Ring — clear open nave approach!)
+      { x: 0.4, y: 6.4, z: -15.6 },    // -> Stop 2 (Mendel White-Marble Statue Crown)
+      { x: -1.6, y: 5.4, z: -26.8 },   // -> Stop 3 (North Apse Altar — curves clear of Al-Khwarizmi!)
+      { x: -1.2, y: 6.8, z: -29.2 },   // -> Stop 4 (North Apse Stained-Glass Cornice Sill)
     ];
-    const startPt: SongbirdWaypoint3D = { x: b.x, y: b.y + (skipTakeoff ? 0 : 0.30), z: b.z };
+    const startPt: SongbirdWaypoint3D = { x: b.x, y: b.y + (skipTakeoff ? 0 : 0.28), z: b.z };
     const clearOut: SongbirdWaypoint3D = {
       x: clampNum(b.x - Math.sin(b.yawRad) * 1.4, -6.2, 6.2),
       y: clampNum(b.y + 1.5, 3.0, 15.8),
       z: clampNum(b.z - Math.cos(b.yawRad) * 1.4, -33.0, 0.8),
     };
     const approachIn: SongbirdWaypoint3D = {
-      x: clampNum(dest.x - Math.sin(dest.yawRad) * 1.5, -6.2, 6.2),
-      y: clampNum(dest.y + 1.4, 3.0, 15.8),
-      z: clampNum(dest.z - Math.cos(dest.yawRad) * 1.5, -33.2, 0.8),
+      x: clampNum(dest.x - Math.sin(dest.yawRad) * 1.45, -6.2, 6.2),
+      y: clampNum(dest.y + 1.25, 3.2, 15.8),
+      z: clampNum(dest.z - Math.cos(dest.yawRad) * 1.45, -33.2, 0.8),
     };
     const pts: SongbirdWaypoint3D[] = [
       startPt,
@@ -2985,7 +3039,8 @@ export function stepSongbirdState(
     };
     const outerClear: SongbirdWaypoint3D = { x: passBounds.centerX, y: 3.6, z: 9.6 };
     const pts: SongbirdWaypoint3D[] = [
-      { x: b.x, y: b.y + 0.30, z: b.z },
+      { x: b.x, y: b.y + 0.28, z: b.z },
+      { x: 0.2, y: 8.4, z: -26.0 },
       { x: -1.4, y: 8.6, z: -9.8 },
       { x: passBounds.centerX, y: 2.75, z: 1.10 },
       { x: passBounds.centerX, y: 2.42, z: 3.60 },
@@ -2999,10 +3054,23 @@ export function stepSongbirdState(
 
   if (b.state === 'takeoff') {
     b.isWallBackedPerch = false;
-    b.y += 0.68 * dt;
+    // Spring cleanly UPWARD and OUTWARD away from walls/ledges/chandeliers during the 0.45s TakeOff clip
+    // so the robin clears stone surfaces immediately and the follow camera never clips into it!
+    b.y += 0.64 * dt;
+    if (b.flightWaypoints.length > 1) {
+      const nextPt = b.flightWaypoints[1];
+      const hdx = nextPt.x - b.x;
+      const hdz = nextPt.z - b.z;
+      const hDist = Math.hypot(hdx, hdz);
+      if (hDist > 0.15) {
+        const horizStep = Math.min(hDist * 0.45, 0.78 * dt);
+        b.x += (hdx / hDist) * horizStep;
+        b.z += (hdz / hDist) * horizStep;
+      }
+    }
     b.pitchRad = 0.24;
     b.listenTiltRad = 0;
-    if (b.stateTimerSec >= 0.48) {
+    if (b.stateTimerSec >= 0.45) {
       if (b.flightWaypoints.length > 0) {
         b.flightWaypoints[0] = { x: b.x, y: b.y, z: b.z };
       }
@@ -3118,7 +3186,7 @@ export function stepSongbirdState(
     b.isInsideCathedral && b.interiorTourStep >= 0
       ? CATHEDRAL_INTERIOR_PERCHES[b.interiorTourStep % CATHEDRAL_INTERIOR_PERCHES.length]
       : SONGBIRD_PERCHES[b.perchIdx];
-  b.isWallBackedPerch = b.isInsideCathedral || activePerch.kind === 'cathedral-exterior';
+  b.isWallBackedPerch = Boolean(activePerch.wallBacked);
 
   if (b.state === 'land') {
     b.x = activePerch.x;
@@ -3523,9 +3591,17 @@ const RABBIT_ZONE_SPECS: readonly {
   },
 ];
 
+/** Visual outer petal/foliage radius (metres) of a sculpted `RabbitGardenFlora.glb` cluster. */
+export function getRabbitPlantOuterRadiusM(cluster: CourtyardRabbitMeadowClusterSpec): number {
+  return cluster.radiusM * cluster.scale;
+}
+
 /**
- * Computes the exact feeding stand position so `Rb_Nose` (`0.23m * scale` forward) reaches
- * DIRECTLY into the real clover leaves & flower petals of `cluster` (zero air-nibbling!).
+ * Computes a clean, non-overlapping feeding stand position outside `cluster` so:
+ *   • `Rb_Nose` (`0.23 m * scale` ahead of root) gently touches the OUTERMOST flower petals / clover leaves
+ *     (`~88–95%` of `outerR` — zero air-nibbling!),
+ *   • `Rb_Head`, ears (`0.15 m * scale`), torso, and hindquarters stay 100% OUTSIDE `cluster` AND outside
+ *     every neighboring plant cluster (strictly separate physical entities, ZERO leaves piercing the rabbit!).
  */
 export function computeRabbitFeedStandPoint(
   cluster: CourtyardRabbitMeadowClusterSpec,
@@ -3534,27 +3610,51 @@ export function computeRabbitFeedStandPoint(
   fromZ: number,
   scale = 1.04
 ): { x: number; z: number } {
-  // Position rabbit root just outside the inner foliage core so extended nose (`0.23*scale`) touches blossoms/leaves!
-  const standDist =
-    cluster.kind === 'clover'
-      ? clampNum(0.24 * scale + cluster.radiusM * 0.16, 0.25, 0.32)
-      : clampNum(0.25 * scale + cluster.radiusM * 0.18, 0.27, 0.35);
-  const dx = fromX - cluster.x;
-  const dz = fromZ - cluster.z;
-  const len = Math.hypot(dx, dz);
-  const ux = len > 1e-3 ? dx / len : 0;
-  const uz = len > 1e-3 ? dz / len : 1;
-  let sx = clampNum(cluster.x + ux * standDist, bounds.minX, bounds.maxX);
-  let sz = clampNum(cluster.z + uz * standDist, bounds.minZ, bounds.maxZ);
-  // If bounds clamped the preferred side too tight, try stepping along the longer interior axis toward bounds center
-  if (Math.hypot(sx - cluster.x, sz - cluster.z) < 0.18) {
-    const cx = (bounds.minX + bounds.maxX) * 0.5 - cluster.x;
-    const cz = (bounds.minZ + bounds.maxZ) * 0.5 - cluster.z;
-    const cl = Math.max(1e-3, Math.hypot(cx, cz));
-    sx = clampNum(cluster.x + (cx / cl) * standDist, bounds.minX, bounds.maxX);
-    sz = clampNum(cluster.z + (cz / cl) * standDist, bounds.minZ, bounds.maxZ);
+  const outerR = getRabbitPlantOuterRadiusM(cluster);
+  const standDist = outerR + (cluster.kind === 'clover' ? 0.19 : 0.21) * scale;
+  const baseAng =
+    Math.hypot(fromX - cluster.x, fromZ - cluster.z) > 1e-3
+      ? Math.atan2(fromZ - cluster.z, fromX - cluster.x)
+      : Math.PI * 0.5;
+
+  let bestX = clampNum(cluster.x + Math.cos(baseAng) * standDist, bounds.minX, bounds.maxX);
+  let bestZ = clampNum(cluster.z + Math.sin(baseAng) * standDist, bounds.minZ, bounds.maxZ);
+  let bestScore = -1e9;
+
+  // Sweep 16 evenly spaced approach angles around the bush, picking the closest clear side inside `bounds`
+  for (let i = 0; i < 16; i++) {
+    const stepIdx = i === 0 ? 0 : i % 2 === 1 ? Math.ceil(i / 2) : -Math.ceil(i / 2);
+    const ang = baseAng + (stepIdx / 16) * Math.PI * 2;
+    const rawX = cluster.x + Math.cos(ang) * standDist;
+    const rawZ = cluster.z + Math.sin(ang) * standDist;
+    const cx = clampNum(rawX, bounds.minX, bounds.maxX);
+    const cz = clampNum(rawZ, bounds.minZ, bounds.maxZ);
+    const clampErr = Math.hypot(cx - rawX, cz - rawZ);
+    const distSelf = Math.hypot(cx - cluster.x, cz - cluster.z);
+
+    // Penalize any overlap with neighboring plants so hindquarters NEVER back into an adjacent flower bush!
+    let neighborOverlap = 0;
+    for (let j = 0; j < COURTYARD_RABBIT_MEADOW_CLUSTERS.length; j++) {
+      const other = COURTYARD_RABBIT_MEADOW_CLUSTERS[j];
+      if (other.id === cluster.id) continue;
+      const minClear = getRabbitPlantOuterRadiusM(other) + 0.22 * scale;
+      const dOther = Math.hypot(cx - other.x, cz - other.z);
+      if (dOther < minClear) {
+        neighborOverlap += minClear - dOther;
+      }
+    }
+
+    const distErr = Math.abs(distSelf - standDist);
+    const travelDist = Math.hypot(cx - fromX, cz - fromZ);
+    const score = -neighborOverlap * 40 - clampErr * 18 - distErr * 22 - travelDist * 0.15;
+    if (score > bestScore) {
+      bestScore = score;
+      bestX = cx;
+      bestZ = cz;
+    }
   }
-  return { x: sx, z: sz };
+
+  return { x: bestX, z: bestZ };
 }
 
 export function createCourtyardRabbits(count: number): RabbitAgentState[] {
@@ -3722,7 +3822,7 @@ export function stepRabbitState(
       rb.targetClusterId = next.id;
       rb.targetFeedClip = next.kind === 'clover' ? 'GrazeGrass' : 'NibbleFlower';
       const hopDist = Math.hypot(stand.x - rb.x, stand.z - rb.z);
-      setMode('hop', 'Hop', clampNum(hopDist / RABBIT_HOP_SPEED_MPS + 2.5, 4.5, 14.0));
+      setMode('hop', 'Hop', clampNum(hopDist / RABBIT_HOP_SPEED_MPS + 3.2, 5.0, 15.0));
     }
     return;
   }
@@ -3737,7 +3837,7 @@ export function stepRabbitState(
     if (rb.state === 'bound-run') {
       setMode('stand-alert', 'StandAlert', RABBIT_STAND_ALERT_DURATION_SEC);
     } else if (dist < 0.22) {
-      // Arrived directly at the target flower/clover cluster -> seat right on exact contact point & face plant!
+      // Arrived cleanly at the outer-petal stand point -> seat right on exact contact point & face plant!
       rb.x = rb.targetX;
       rb.z = rb.targetZ;
       rb.yawRad = yawFacing(rb.x, rb.z, rb.feedLookX, rb.feedLookZ);
@@ -3753,9 +3853,61 @@ export function stepRabbitState(
     return;
   }
 
+  let steerX = dx / Math.max(1e-4, dist);
+  let steerZ = dz / Math.max(1e-4, dist);
+
+  // Smooth tangential steering around every flower/clover bush so rabbits hop AROUND plants instead of through them!
+  for (let i = 0; i < COURTYARD_RABBIT_MEADOW_CLUSTERS.length; i++) {
+    const c = COURTYARD_RABBIT_MEADOW_CLUSTERS[i];
+    const outerR = getRabbitPlantOuterRadiusM(c);
+    const isTarget = c.id === rb.targetClusterId;
+    const hardR = outerR + (isTarget ? 0.17 : 0.20) * rb.scale;
+    const avoidR = hardR + 0.24;
+    const px = rb.x - c.x;
+    const pz = rb.z - c.z;
+    const pd = Math.hypot(px, pz);
+    if (pd < avoidR && pd > 1e-4) {
+      const rx = px / pd;
+      const rz = pz / pd;
+      const inwardDot = -(steerX * rx + steerZ * rz);
+      if (inwardDot > 0.05 || pd < hardR + 0.05) {
+        const w = clampNum((avoidR - pd) / (avoidR - hardR), 0.15, 1.0);
+        const cross = rx * steerZ - rz * steerX;
+        const orbSign = cross >= 0 ? 1 : -1;
+        const tangX = -rz * orbSign;
+        const tangZ = rx * orbSign;
+        steerX = steerX * (1 - w * 0.65) + (tangX * 1.4 + rx * 0.75) * w;
+        steerZ = steerZ * (1 - w * 0.65) + (tangZ * 1.4 + rz * 0.75) * w;
+      }
+    }
+  }
+  const steerLen = Math.hypot(steerX, steerZ);
+  if (steerLen > 1e-4) {
+    steerX /= steerLen;
+    steerZ /= steerLen;
+  }
+
   const step = Math.min(dist, speed * dt);
-  let nx = rb.x + (dx / dist) * step;
-  let nz = rb.z + (dz / dist) * step;
+  let nx = rb.x + steerX * step;
+  let nz = rb.z + steerZ * step;
+
+  // Hard physical separation from EVERY meadow flower & clover cluster (guarantees rabbit & plant NEVER merge!)
+  for (let i = 0; i < COURTYARD_RABBIT_MEADOW_CLUSTERS.length; i++) {
+    const c = COURTYARD_RABBIT_MEADOW_CLUSTERS[i];
+    const outerR = getRabbitPlantOuterRadiusM(c);
+    const minSep = outerR + (c.id === rb.targetClusterId ? 0.17 : 0.20) * rb.scale;
+    const px = nx - c.x;
+    const pz = nz - c.z;
+    const pd = Math.hypot(px, pz);
+    if (pd < minSep) {
+      if (pd > 1e-4) {
+        nx = c.x + (px / pd) * minSep;
+        nz = c.z + (pz / pd) * minSep;
+      } else {
+        nx = c.x + minSep;
+      }
+    }
+  }
 
   // Keep clean separation from Odysseus & sibling rabbits while staying strictly inside open meadow lawn!
   const odx = nx - odysseus.x;

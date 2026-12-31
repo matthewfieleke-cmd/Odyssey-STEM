@@ -6174,6 +6174,7 @@ export function mountGreatHallWebglStage(
           fwdX: prevFwdX,
           fwdZ: prevFwdZ,
           opticalZoomFactor: prevOptZoom,
+          focusedTargetId: activePov.focusTarget?.id ?? null,
         }
       );
     }
@@ -6495,9 +6496,11 @@ export function mountGreatHallWebglStage(
     const targetCamNear =
       activePov.focusTarget?.macroScale && activePov.focusBlend01 > 0.08
         ? 0.008
-        : preShowExterior && activeCameraPose.camY < 0.72
-          ? 0.025
-          : 0.18;
+        : activePov.focusTarget?.category === 'wildlife' && activePov.focusBlend01 > 0.05
+          ? 0.02
+          : preShowExterior && activeCameraPose.camY < 0.72
+            ? 0.025
+            : 0.18;
     const fovChanged = Math.abs(camera.fov - activeCameraPose.fovDeg) > 0.05;
     const nearChanged = Math.abs(camera.near - targetCamNear) > 0.002;
     if (fovChanged || nearChanged) {

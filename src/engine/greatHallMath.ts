@@ -3152,45 +3152,76 @@ export function stepGreatHallState(
     let fLookY = fy;
     let fLookZ = fz;
 
-    // Seamless Perched Wall-Ledge Lookout: when looking OUTWARD from a building ledge where solid stone
-    // sits directly behind the bird (compressing the orbit arm `< 0.44m`), smoothly step right onto the
-    // open-air side of the perch looking out along `(gazeYaw, gazePitch)` so you see what the bird sees!
-    let wallLookout01 = 0;
-    if (
+    // Seamless Perched Wall-Ledge Lookout + Smooth Takeoff Clearance Arc:
+    //   • While perched on a wall-backed ledge where solid stone compresses the orbit arm `< 0.46m`,
+    //     smoothly step onto the open-air side looking out along `(gazeYaw, gazePitch)`.
+    //   • Upon takeoff (`isFlying -> true`), smoothly damp `wallLookoutBlend01` down over ~0.35s with an
+    //     overhead clearance arc (`+0.22m * sin(t * PI)`) AND enforce a `>= 0.36m` minimum clearance guard
+    //     on the chase endpoint so the camera NEVER snaps through the bird's wings/tail or near-plane!
+    const effectiveOrbitDist = Math.hypot(fCamX - fx, fCamY - fy, fCamZ - fz);
+    const targetWallLookout01 =
       !isMacroTarget &&
       pov.focusTarget?.category === 'wildlife' &&
       !pov.focusTarget.isFlying &&
       pov.focusTarget.isWallBackedPerch
+        ? smoothstepHall01((0.46 - effectiveOrbitDist) / 0.26)
+        : 0;
+
+    // Minimum-clearance lift guard: if a wall/column/fountain spring-arm compresses the chase camera
+    // inside `0.36m` of a small animal during takeoff or tight orbits (not in wall-lookout or Animal FPS),
+    // smoothly arc the camera upward clear of its wingspan/head so zero near-plane feather slicing occurs!
+    if (
+      !isMacroTarget &&
+      pov.focusTarget?.category === 'wildlife' &&
+      animalFpSmooth < 0.05 &&
+      targetWallLookout01 < 0.5 &&
+      effectiveOrbitDist < 0.36
     ) {
-      const effectiveOrbitDist = Math.hypot(fCamX - fx, fCamY - fy, fCamZ - fz);
-      wallLookout01 = smoothstepHall01((0.46 - effectiveOrbitDist) / 0.26);
-      if (wallLookout01 > 1e-4) {
-        const perchYaw = pov.focusTarget.yawRad ?? state.gazeYaw;
-        const outFwdX = -Math.sin(perchYaw);
-        const outFwdZ = -Math.cos(perchYaw);
-        const openClearM = focusIsInteriorBird ? 0.22 : 0.16;
-        let lCamX = fx + outFwdX * openClearM;
-        const lCamY = Math.max(0.24, fy + 0.08);
-        let lCamZ = fz + outFwdZ * openClearM;
-        if (focusIsInteriorBird) {
-          lCamX = clampHall(lCamX, -7.2, 7.2);
-          lCamZ = clampHall(lCamZ, -34.25, 3.15);
-        }
-        const lRay = 18.0;
-        const lLookX = lCamX - Math.sin(state.gazeYaw) * fCosP * lRay;
-        const lLookY = lCamY + fSinP * lRay;
-        const lLookZ = lCamZ - Math.cos(state.gazeYaw) * fCosP * lRay;
+      const minClearM = 0.36;
+      const horizDist = Math.hypot(fCamX - fx, fCamZ - fz);
+      const liftNeededY = Math.sqrt(Math.max(0, minClearM * minClearM - horizDist * horizDist));
+      const maxLiftY = focusIsInteriorBird ? 17.5 : 42.0;
+      fCamY = clampHall(Math.max(fCamY, fy + liftNeededY), minCamFloorY, maxLiftY);
+    }
 
-        fCamX = lerpHall(fCamX, lCamX, wallLookout01);
-        fCamY = lerpHall(fCamY, lCamY, wallLookout01);
-        fCamZ = lerpHall(fCamZ, lCamZ, wallLookout01);
-        fLookX = lerpHall(fLookX, lLookX, wallLookout01);
-        fLookY = lerpHall(fLookY, lLookY, wallLookout01);
-        fLookZ = lerpHall(fLookZ, lLookZ, wallLookout01);
+    const prevWallLookout = pov.wallLookoutBlend01 ?? 0;
+    const wallLookoutLambda = targetWallLookout01 > prevWallLookout ? 9.5 : 5.4;
+    let wallLookout01 =
+      dt > 1e-5
+        ? dampHall(prevWallLookout, targetWallLookout01, wallLookoutLambda, dt)
+        : targetWallLookout01;
+    if (wallLookout01 < 0.002 && targetWallLookout01 === 0) wallLookout01 = 0;
+    if (wallLookout01 > 0.998 && targetWallLookout01 === 1) wallLookout01 = 1;
+    pov.wallLookoutBlend01 = wallLookout01;
 
-        if (focusBlendSmooth > 0.5 && wallLookout01 >= 0.45) {
-          hiddenWildlifeId = pov.focusTarget.id;
-        }
+    if (wallLookout01 > 1e-4 && !isMacroTarget && pov.focusTarget?.category === 'wildlife') {
+      const perchYaw = pov.focusTarget.yawRad ?? state.gazeYaw;
+      const outFwdX = -Math.sin(perchYaw);
+      const outFwdZ = -Math.cos(perchYaw);
+      const openClearM = focusIsInteriorBird ? 0.22 : 0.16;
+      let lCamX = fx + outFwdX * openClearM;
+      const lCamY = Math.max(0.24, fy + 0.08);
+      let lCamZ = fz + outFwdZ * openClearM;
+      if (focusIsInteriorBird) {
+        lCamX = clampHall(lCamX, -7.2, 7.2);
+        lCamZ = clampHall(lCamZ, -34.25, 3.15);
+      }
+      const lRay = 18.0;
+      const lLookX = lCamX - Math.sin(state.gazeYaw) * fCosP * lRay;
+      const lLookY = lCamY + fSinP * lRay;
+      const lLookZ = lCamZ - Math.cos(state.gazeYaw) * fCosP * lRay;
+
+      // Graceful overhead clearance arc during 0 < wallLookout01 < 1 so releasing on takeoff glides OVER the robin
+      const arcLiftM = Math.sin(wallLookout01 * Math.PI) * 0.22;
+      fCamX = lerpHall(fCamX, lCamX, wallLookout01);
+      fCamY = lerpHall(fCamY, lCamY, wallLookout01) + arcLiftM;
+      fCamZ = lerpHall(fCamZ, lCamZ, wallLookout01);
+      fLookX = lerpHall(fLookX, lLookX, wallLookout01);
+      fLookY = lerpHall(fLookY, lLookY, wallLookout01);
+      fLookZ = lerpHall(fLookZ, lLookZ, wallLookout01);
+
+      if (focusBlendSmooth > 0.5 && wallLookout01 >= 0.62) {
+        hiddenWildlifeId = pov.focusTarget.id;
       }
     }
 

@@ -33,6 +33,7 @@ import {
   evaluateEntranceDoorProximity,
   evaluateGiantDoorChoreography,
   findNearestCourtyardBench,
+  getEntranceDoorPassBoundsX,
 } from './greatHallCourtyardMath';
 import {
   CATHEDRAL_EXTERIOR_BIRD_CORE_AABB,
@@ -60,6 +61,7 @@ import {
   createCourtyardSongbirds,
   createCourtyardSquirrels,
   createInitialPeacockState,
+  getRabbitPlantOuterRadiusM,
   getTreePitKerbOuterRadiusM,
   resetWildlifeTransientForaging,
   sampleOakGeodesicWorld,
@@ -79,9 +81,11 @@ import {
   computeExteriorCathedralCameraSpringArmT,
   createGreatHallNavigationState,
   engageGreatHallCameraFocus,
+  ensureGreatHallCameraPov,
   isPointInsideExteriorCathedralSolid,
   stepGreatHallState,
 } from './greatHallMath';
+import { updateCameraFocusTargetKinematics } from './cameraPovMath';
 import {
   CLERESTORY_LANCET_SPECS,
   createCarvedBackEntranceWallGeometry,
@@ -1376,11 +1380,16 @@ test('Widened center plaza walkability, Peacock tangential fountain steering, oa
     assert.ok(zoneClusters.length >= 5, `Rabbit zone ${rb.zone} must have >= 5 mobileKeep meadow flora clusters`);
     for (const c of zoneClusters) {
       const stand = computeRabbitFeedStandPoint(c, rb.bounds, rb.x, rb.z, rb.scale);
+      const outerR = getRabbitPlantOuterRadiusM(c);
       const distCenter = Math.hypot(stand.x - c.x, stand.z - c.z);
       const noseToCenter = Math.abs(distCenter - RABBIT_NOSE_REACH_M * rb.scale);
       assert.ok(
-        noseToCenter <= c.radiusM * 0.45,
-        `Rabbit ${rb.id} nose must touch actual ${c.kind} foliage/petals (root=${distCenter.toFixed(3)}m, noseToCenter=${noseToCenter.toFixed(3)}m, r=${c.radiusM}m)`
+        distCenter >= outerR + 0.17 * rb.scale,
+        `Rabbit ${rb.id} body must stay strictly OUTSIDE ${c.kind} foliage (root=${distCenter.toFixed(3)}m, outerR=${outerR.toFixed(3)}m)`
+      );
+      assert.ok(
+        noseToCenter <= outerR + 0.04 && noseToCenter >= outerR * 0.45,
+        `Rabbit ${rb.id} nose must graze outer ${c.kind} foliage/petals without merging head inside bush (noseToCenter=${noseToCenter.toFixed(3)}m, outerR=${outerR.toFixed(3)}m)`
       );
     }
   }
@@ -1780,6 +1789,199 @@ test('Squirrel perched hind-foot midpoint seats directly onto OakTree.glb bark c
     beeRes.camera.fovDeg >= 58,
     `Macro Bee Perspective must widen FOV (~60deg) for dramatic miniature scale contrast (fov=${beeRes.camera.fovDeg.toFixed(1)})`
   );
+});
+
+test('Rabbits stay physically separate from ALL flower/clover clusters while hopping & feeding, and Peacock NEVER walks through cathedral exterior walls even with doors open', () => {
+  // 1. All 6 rabbits simulated across 40 seconds of hopping, feeding, alert & grooming NEVER enter ANY plant cluster
+  const rabbits = createCourtyardRabbits(6);
+  const calmOd = { x: 0, y: 0, z: 22, speedMps: 0, seatedBenchId: null, doorOpen01: 1, doorLeaf: 'left' as const };
+  for (let tick = 0; tick < 800; tick++) {
+    for (const rb of rabbits) {
+      stepRabbitState(rb, 0.05, calmOd, rabbits);
+      for (const c of COURTYARD_RABBIT_MEADOW_CLUSTERS) {
+        const outerR = getRabbitPlantOuterRadiusM(c);
+        const dist = Math.hypot(rb.x - c.x, rb.z - c.z);
+        const minAllowed = outerR + 0.16 * rb.scale;
+        assert.ok(
+          dist >= minAllowed - 0.005,
+          `Rabbit ${rb.id} (${rb.state}) merged into ${c.id} (dist=${dist.toFixed(3)}m < min=${minAllowed.toFixed(3)}m)`
+        );
+      }
+    }
+  }
+
+  // 2. Peacock with oak doors WIDE OPEN (`doorOpen01 = 1`) NEVER penetrates cathedral exterior masonry
+  //    (South Westwork flanks, East/West flanks, North Apse) — only the exact open door-leaf corridor passes!
+  for (const leaf of ['left', 'right'] as const) {
+    const passBounds = getEntranceDoorPassBoundsX(leaf);
+    const probes: Array<{ label: string; x: number; z: number; tx: number; tz: number }> = [
+      { label: 'South-East Westwork wall', x: 5.2, z: 5.8, tx: 5.2, tz: 1.5 },
+      { label: 'South-West Westwork wall', x: -5.2, z: 5.8, tx: -5.2, tz: 1.5 },
+      { label: 'Closed door leaf jamb', x: leaf === 'left' ? 1.2 : -1.2, z: 5.8, tx: leaf === 'left' ? 1.2 : -1.2, tz: 1.5 },
+      { label: 'East cathedral flank wall', x: 15.1, z: -12.0, tx: 10.0, tz: -12.0 },
+      { label: 'West cathedral flank wall', x: -15.1, z: -12.0, tx: -10.0, tz: -12.0 },
+      { label: 'North Apse exterior wall', x: 0.0, z: -36.8, tx: 0.0, tz: -32.0 },
+    ];
+    for (const p of probes) {
+      const pk = createInitialPeacockState();
+      pk.x = p.x;
+      pk.z = p.z;
+      pk.state = 'walk';
+      pk.stateDurationSec = 10;
+      pk.stateTimerSec = 0;
+      pk.doorTransitStage = null;
+      pk.targetX = p.tx;
+      pk.targetZ = p.tz;
+      const openOd = { x: 0, y: 0, z: 26, speedMps: 0, seatedBenchId: null, doorOpen01: 1, doorLeaf: leaf };
+      for (let tick = 0; tick < 80; tick++) {
+        stepPeacockState(pk, 0.05, openOd);
+        const insideSolidCathedral =
+          Math.abs(pk.x) < 14.8 && pk.z > -36.4 && pk.z < 5.5;
+        const inAllowedDoorCorridor =
+          pk.z >= 1.5 && pk.z <= 5.65 && pk.x >= passBounds.minX && pk.x <= passBounds.maxX;
+        assert.ok(
+          !insideSolidCathedral || inAllowedDoorCorridor,
+          `Peacock penetrated ${p.label} with ${leaf} door open (at ${pk.x.toFixed(2)}, ${pk.z.toFixed(2)})`
+        );
+      }
+    }
+  }
+
+  // 3. Long open-door perimeter patrol confirms Peacock stays completely clear of exterior cathedral masonry
+  const patrolPk = createInitialPeacockState();
+  const openOd = { x: 0, y: 0, z: 24, speedMps: 0, seatedBenchId: null, doorOpen01: 1, doorLeaf: 'left' as const };
+  const passLeft = getEntranceDoorPassBoundsX('left');
+  for (let tick = 0; tick < 1800; tick++) {
+    stepPeacockState(patrolPk, 0.05, openOd);
+    if (!patrolPk.doorTransitStage) {
+      const inSolid = Math.abs(patrolPk.x) < 14.8 && patrolPk.z > -36.4 && patrolPk.z < 5.5;
+      const inCorridor =
+        patrolPk.z >= 1.5 && patrolPk.z <= 5.65 && patrolPk.x >= passLeft.minX && patrolPk.x <= passLeft.maxX;
+      assert.ok(
+        !inSolid || inCorridor,
+        `Patrolling Peacock walked into exterior cathedral masonry (at ${patrolPk.x.toFixed(2)}, ${patrolPk.z.toFixed(2)})`
+      );
+    }
+  }
+});
+
+test('Songbird perches clear stone/walls/piers, Chandelier & Mendel Statue replace finial/clerestory stops, and wall-ledge takeoff clears camera with zero near-plane snap', () => {
+  // 1. Interior cathedral stops: Chandelier + Mendel Marble Statue present; old finial-blocked & buried stops removed
+  const interiorIds = CATHEDRAL_INTERIOR_PERCHES.map((p) => p.id);
+  assert.equal(interiorIds.length, 5);
+  assert.ok(interiorIds.includes('interior-chandelier-east'), 'Must include Grand Gothic Chandelier stop');
+  assert.ok(interiorIds.includes('interior-statue-mendel'), 'Must include Marble Scholar Statue stop');
+  assert.ok(!interiorIds.includes('interior-east-triforium'), 'Finial-blocked triforium stop must be removed');
+  assert.ok(!interiorIds.includes('interior-west-clerestory'), 'Wall-buried clerestory sill stop must be removed');
+  const chandStop = CATHEDRAL_INTERIOR_PERCHES.find((p) => p.id === 'interior-chandelier-east')!;
+  const statueStop = CATHEDRAL_INTERIOR_PERCHES.find((p) => p.id === 'interior-statue-mendel')!;
+  assert.equal(Boolean(chandStop.wallBacked), false, 'Chandelier stop must support open 360deg orbit');
+  assert.equal(Boolean(statueStop.wallBacked), false, 'Statue crown stop must support open 360deg orbit');
+
+  // 2. Outdoor perches: fountain feet strictly above 0.785m stone coping, kerbs >= 0.240m, walls clear of all piers
+  for (const p of SONGBIRD_PERCHES) {
+    if (p.kind === 'fountain') {
+      assert.ok(p.y >= 0.785, `Fountain perch ${p.id} must sit atop 0.785m coping (y=${p.y})`);
+      const r = Math.hypot(p.x - COURTYARD_FOUNTAIN.x, p.z - COURTYARD_FOUNTAIN.z);
+      assert.ok(r >= 2.65 && r <= 3.00, `Fountain perch ${p.id} must center on octagonal stone coping (r=${r.toFixed(2)}m)`);
+    } else if (p.kind === 'kerb') {
+      assert.ok(p.y >= 0.24, `Kerb perch ${p.id} must sit atop 0.24m coping (y=${p.y})`);
+    } else if (p.kind === 'wall') {
+      assert.ok(p.y >= 3.73, `Wall perch ${p.id} must sit atop 3.73m coping (y=${p.y})`);
+      if (Math.abs(p.x) > 20.5) {
+        // Check clearance from every East/West wall buttress pier (`wz = -44.5 + 7.4 * k`)
+        for (let wz = -44.5; wz <= 38.0; wz += 7.4) {
+          assert.ok(
+            Math.abs(p.z - wz) >= 0.95,
+            `Wall perch ${p.id} (z=${p.z}) must stay clear of buttress pier at z=${wz.toFixed(1)}`
+          );
+        }
+      }
+    } else if (p.kind === 'cathedral-exterior') {
+      const core = CATHEDRAL_EXTERIOR_BIRD_CORE_AABB;
+      const insideCore = p.x > core.minX && p.x < core.maxX && p.z > core.minZ && p.z < core.maxZ && p.y < core.maxY;
+      assert.equal(insideCore, false, `Exterior cathedral perch ${p.id} must stand outside bird core AABB`);
+      // Check 10cm robin tail tip behind root (`root + (sin(yaw), cos(yaw)) * 0.10`) clears masonry face!
+      const tailZ = p.z + Math.cos(p.yawRad) * 0.10;
+      if (p.id === 'cath-westwork-gallery' || p.id === 'cath-rose-ledge') {
+        assert.ok(tailZ >= 4.22, `${p.id} robin tail tip (z=${tailZ.toFixed(2)}) must clear South Westwork wall (4.12m)`);
+      } else if (p.id === 'cath-tower-sw') {
+        assert.ok(tailZ >= 4.52, `${p.id} robin tail tip (z=${tailZ.toFixed(2)}) must clear SW Tower buttress wall (4.52m)`);
+      } else if (p.id === 'cath-apse-sill') {
+        assert.ok(tailZ <= -35.48, `${p.id} robin tail tip (z=${tailZ.toFixed(2)}) must clear North Apse wall (-35.41m)`);
+      }
+    }
+  }
+
+  // 3. Wall-ledge takeoff smooth release: wallLookoutBlend01 damps smoothly instead of snapping 1 -> 0,
+  //    and as soon as the bird reappears (`hiddenWildlifeId === null`), camera stays >= 0.28m clear!
+  const nav = createGreatHallNavigationState();
+  nav.floorLevel = 'courtyard';
+  nav.wizardX = -5.0;
+  nav.wizardZ = 14.0;
+  const ledge = SONGBIRD_PERCHES.find((p) => p.id === 'cath-westwork-gallery')!;
+  engageGreatHallCameraFocus(nav, {
+    id: 'wildlife:songbird:robin-takeoff',
+    label: 'European Robin',
+    category: 'wildlife',
+    x: ledge.x,
+    y: ledge.y + 0.11,
+    z: ledge.z,
+    yawRad: ledge.yawRad,
+    pitchRad: 0,
+    isFlying: false,
+    isInsideHall: false,
+    isWallBackedPerch: true,
+    idealDistM: 0.76,
+    minDistM: 0.42,
+    maxDistM: 4.2,
+  });
+  for (let i = 0; i < 80; i++) {
+    stepGreatHallState(nav, 0.03, { isPortraitMobile: false });
+  }
+  const pov = ensureGreatHallCameraPov(nav);
+  assert.ok((pov.wallLookoutBlend01 ?? 0) > 0.92, 'Perched wall-ledge bird must reach smooth lookout blend');
+
+  // Trigger takeoff outward along +Z (0.45s TakeOff outward launch)
+  const birdX = ledge.x;
+  let birdY = ledge.y + 0.11;
+  let birdZ = ledge.z;
+  let sawFirstVisibleFrame = false;
+  for (let step = 0; step < 30; step++) {
+    const dt = 0.025;
+    birdZ += 0.78 * dt;
+    birdY += 0.64 * dt;
+    updateCameraFocusTargetKinematics(pov, {
+      x: birdX,
+      y: birdY,
+      z: birdZ,
+      yawRad: ledge.yawRad,
+      pitchRad: 0.22,
+      isFlying: true,
+      isInsideHall: false,
+      isWallBackedPerch: false,
+    });
+    const res = stepGreatHallState(nav, dt, { isPortraitMobile: false });
+    if (step === 0) {
+      assert.ok(
+        (pov.wallLookoutBlend01 ?? 0) > 0.55,
+        `wallLookoutBlend01 must damp smoothly on frame 0 of takeoff instead of snapping to 0 (got ${pov.wallLookoutBlend01})`
+      );
+    }
+    if (res.hiddenWildlifeId === null) {
+      sawFirstVisibleFrame = true;
+      const camDist = Math.hypot(
+        res.camera.camX - birdX,
+        res.camera.camY - birdY,
+        res.camera.camZ - birdZ
+      );
+      assert.ok(
+        camDist >= 0.28,
+        `Visible robin on takeoff step ${step} must stay >= 0.28m from camera lens to prevent near-plane slicing (dist=${camDist.toFixed(3)}m)`
+      );
+    }
+  }
+  assert.equal(sawFirstVisibleFrame, true, 'Robin must cleanly reappear during takeoff arc');
 });
 
 

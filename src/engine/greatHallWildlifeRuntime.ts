@@ -73,6 +73,8 @@ export interface WildlifeCameraContext {
   readonly fwdZ: number;
   /** Active optical telephoto zoom factor (`1.0 .. 4.0`) so zoomed-in distant wildlife animates at full 60 Hz. */
   readonly opticalZoomFactor?: number;
+  /** Currently Tap-to-Focused target ID (never distance-culled or LOD-throttled during takeoff/flight). */
+  readonly focusedTargetId?: string | null;
 }
 
 export interface InspectableWildlifeDescriptor {
@@ -556,7 +558,13 @@ function switchSongbirdClip(
     }
   }
 
-  switchActorClip(actor, desired, desired === 'EatWorm' ? 0.04 : 0.12);
+  const fadeSec =
+    desired === 'EatWorm'
+      ? 0.04
+      : desired === 'TakeOff' || (cur === 'TakeOff' && desired === 'Fly')
+        ? 0.06
+        : 0.12;
+  switchActorClip(actor, desired, fadeSec);
 }
 
 function enhancePeacockIridescence(sceneRoot: THREE.Object3D, isFireTv: boolean): void {
@@ -1269,7 +1277,8 @@ uniform float uBeeWingTime;`
     cameraCtx: WildlifeCameraContext | undefined,
     isHero: boolean,
     baseVisible: boolean,
-    forceHiddenForFps = false
+    forceHiddenForFps = false,
+    isFocused = false
   ) => {
     if (!baseVisible) {
       actor.root.visible = false;
@@ -1279,9 +1288,11 @@ uniform float uBeeWingTime;`
       actor.root.visible = false;
       return;
     }
-    if (!cameraCtx) {
+    if (!cameraCtx || isFocused) {
       actor.root.visible = true;
-      actor.mixer.update(simDt);
+      const stepDt = simDt + actor.accumDtSec;
+      actor.accumDtSec = 0;
+      actor.mixer.update(stepDt);
       return;
     }
     const dx = x - cameraCtx.camX;
@@ -1327,6 +1338,7 @@ uniform float uBeeWingTime;`
     if (disposed || (!loaded && !acornMesh)) return;
     const simDt = reducedMotion ? 0 : Math.min(0.1, Math.max(0, dtSec));
     wormWiggleTime += simDt;
+    const focusedId = cameraCtx?.focusedTargetId ?? null;
 
     if (peacockActor) {
       stepPeacockState(peacockState, simDt, odysseus);
@@ -1343,7 +1355,8 @@ uniform float uBeeWingTime;`
         cameraCtx,
         true,
         peacockVisible,
-        hiddenTargetId === 'wildlife:peacock'
+        hiddenTargetId === 'wildlife:peacock',
+        focusedId === 'wildlife:peacock'
       );
     }
 
@@ -1353,6 +1366,7 @@ uniform float uBeeWingTime;`
       for (let i = 0; i < squirrelActors.length; i++) {
         const sq = squirrelStates[i];
         const actor = squirrelActors[i];
+        const sqTargetId = `wildlife:squirrel:${sq.id}`;
         stepSquirrelState(sq, simDt, odysseus, squirrelStates, acornStates);
         actor.root.position.set(sq.x, sq.y, sq.z);
         if (sq.hasSurfaceQuat) {
@@ -1370,13 +1384,15 @@ uniform float uBeeWingTime;`
           cameraCtx,
           false,
           true,
-          hiddenTargetId === `wildlife:squirrel:${sq.id}`
+          hiddenTargetId === sqTargetId,
+          focusedId === sqTargetId
         );
       }
 
       for (let i = 0; i < rabbitActors.length; i++) {
         const rb = rabbitStates[i];
         const actor = rabbitActors[i];
+        const rbTargetId = `wildlife:rabbit:${rb.id}`;
         stepRabbitState(rb, simDt, odysseus, rabbitStates);
         actor.root.position.set(rb.x, rb.y, rb.z);
         actor.root.rotation.set(0, rb.yawRad, 0);
@@ -1390,7 +1406,8 @@ uniform float uBeeWingTime;`
           cameraCtx,
           false,
           true,
-          hiddenTargetId === `wildlife:rabbit:${rb.id}`
+          hiddenTargetId === rbTargetId,
+          focusedId === rbTargetId
         );
       }
 
@@ -1415,6 +1432,7 @@ uniform float uBeeWingTime;`
     for (let i = 0; i < songbirdActors.length; i++) {
       const b = songbirdStates[i];
       const actor = songbirdActors[i];
+      const birdTargetId = `wildlife:songbird:${b.id}`;
       const birdInside = b.isInsideCathedral || b.doorFlightStage !== null;
       if (!lastOutdoorVisible && !birdInside) {
         actor.root.visible = false;
@@ -1445,7 +1463,8 @@ uniform float uBeeWingTime;`
         cameraCtx,
         birdInside,
         lastOutdoorVisible || birdInside,
-        hiddenTargetId === `wildlife:songbird:${b.id}`
+        hiddenTargetId === birdTargetId,
+        focusedId === birdTargetId
       );
     }
 
