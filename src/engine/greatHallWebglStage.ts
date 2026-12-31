@@ -8251,6 +8251,7 @@ export function mountGreatHallWebglStage(
           y: w.y,
           z: w.z,
           yawRad: kin?.yawRad,
+          perchYawRad: kin?.perchYawRad,
           pitchRad: kin?.pitchRad,
           isFlying: kin?.isFlying,
           isInsideHall: kin?.isInsideHall,

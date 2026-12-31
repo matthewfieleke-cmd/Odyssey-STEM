@@ -1986,6 +1986,100 @@ test('Songbird perches clear stone/walls/piers, Chandelier & Mendel Statue repla
   assert.equal(sawFirstVisibleFrame, true, 'Robin must cleanly reappear during takeoff arc');
 });
 
+test('Cathedral interior bird stops position camera behind the robin looking forward at the same cathedral vista (all 5 stops)', () => {
+  for (const stop of CATHEDRAL_INTERIOR_PERCHES) {
+    const nav = createGreatHallNavigationState();
+    nav.floorLevel = 'main';
+    nav.wizardX = 0;
+    nav.wizardZ = -6;
+    const approachYaw = stop.yawRad + Math.PI; // Worst case: flying in 180 deg opposite to perch gaze!
+    nav.gazeYaw = approachYaw;
+    nav.targetGazeYaw = approachYaw;
+
+    engageGreatHallCameraFocus(nav, {
+      id: `wildlife:songbird:cathedral-${stop.id}`,
+      label: 'European Robin',
+      category: 'wildlife',
+      x: stop.x,
+      y: stop.y + 0.11,
+      z: stop.z,
+      yawRad: approachYaw,
+      pitchRad: -0.08,
+      isFlying: true,
+      isInsideHall: true,
+      isWallBackedPerch: false,
+      idealDistM: 0.76,
+      minDistM: 0.42,
+      maxDistM: 4.2,
+    });
+
+    const pov = ensureGreatHallCameraPov(nav);
+    for (let i = 0; i < 15; i++) {
+      stepGreatHallState(nav, 0.03, { isPortraitMobile: false });
+    }
+
+    // Bird lands and begins turning slowly from approachYaw -> stop.yawRad while perchYawRad is already stop.yawRad
+    let res = stepGreatHallState(nav, 0.03, { isPortraitMobile: false });
+    for (let step = 0; step < 90; step++) {
+      const turnT = Math.min(1, step / 20);
+      updateCameraFocusTargetKinematics(pov, {
+        x: stop.x,
+        y: stop.y + 0.11,
+        z: stop.z,
+        yawRad: approachYaw + Math.PI * turnT,
+        perchYawRad: stop.yawRad,
+        pitchRad: 0,
+        isFlying: false,
+        isInsideHall: true,
+        isWallBackedPerch: Boolean(stop.wallBacked),
+      });
+      res = stepGreatHallState(nav, 0.03, { isPortraitMobile: false });
+    }
+
+    const birdFwdX = -Math.sin(stop.yawRad);
+    const birdFwdZ = -Math.cos(stop.yawRad);
+    const lookDx = res.camera.lookX - res.camera.camX;
+    const lookDz = res.camera.lookZ - res.camera.camZ;
+    const lookHoriz = Math.hypot(lookDx, lookDz);
+    const lookDot = (lookDx * birdFwdX + lookDz * birdFwdZ) / Math.max(1e-5, lookHoriz);
+    assert.ok(
+      lookDot > 0.95,
+      `Interior stop "${stop.id}" must look in the same direction as the robin (dot=${lookDot.toFixed(3)})`
+    );
+    assert.ok(
+      lookHoriz > 8.0,
+      `Interior stop "${stop.id}" must aim forward at the cathedral vista past the bird rather than staring at the bird (lookHoriz=${lookHoriz.toFixed(2)}m)`
+    );
+
+    if (!stop.wallBacked) {
+      // On open cathedral stops (Rose Mezzanine, Chandelier, Mendel Statue), camera sits behind & slightly above the robin!
+      const camFromBirdX = res.camera.camX - stop.x;
+      const camFromBirdZ = res.camera.camZ - stop.z;
+      const behindDot = -(camFromBirdX * birdFwdX + camFromBirdZ * birdFwdZ);
+      assert.ok(
+        behindDot > 0.45,
+        `Open interior stop "${stop.id}" camera must sit behind the robin (behindDot=${behindDot.toFixed(2)}m)`
+      );
+      assert.ok(
+        res.camera.camY > stop.y + 0.16,
+        `Open interior stop "${stop.id}" camera must sit slightly above the robin's back (camY=${res.camera.camY.toFixed(2)}, birdY=${(stop.y + 0.11).toFixed(2)})`
+      );
+      assert.equal(res.hiddenWildlifeId, null, `Open interior stop "${stop.id}" keeps the robin visible in lower foreground`);
+
+      // Dragging manually 180 deg still allows free orbital inspection of the robin's front!
+      applyGreatHallLookDelta(nav, Math.PI, 0);
+      for (let k = 0; k < 50; k++) {
+        res = stepGreatHallState(nav, 0.03, { isPortraitMobile: false });
+      }
+      assert.ok(
+        (pov.interiorPerchVistaBlend01 ?? 0) < 0.05,
+        `Dragging 180 deg around "${stop.id}" must release over-the-bird vista blend so user can freely orbit`
+      );
+    }
+  }
+});
+
+
 
 
 

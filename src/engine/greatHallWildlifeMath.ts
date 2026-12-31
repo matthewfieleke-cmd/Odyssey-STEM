@@ -2458,6 +2458,8 @@ export interface SongbirdAgentState {
   interiorTourCooldownSec: number;
   /** True while perched against a cathedral stone wall/ledge so the lookout camera frames the outward vista. */
   isWallBackedPerch: boolean;
+  /** Settled target facing yaw (radians) of the active perch while landing/perched, or null while airborne. */
+  perchTargetYawRad: number | null;
 }
 
 /** Curated scenic abbey mid-flight viewpoints (generous open-air standoff strictly outside cathedral walls & spire!). */
@@ -2742,6 +2744,7 @@ export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
       // Staggered short initial cooldowns so every bird gets a turn inside the open Great Hall!
       interiorTourCooldownSec: i === 0 ? 0 : i === 1 ? 6 : 10 + i * 4,
       isWallBackedPerch: Boolean(perch.wallBacked),
+      perchTargetYawRad: perch.yawRad,
     });
   }
   return out;
@@ -3054,6 +3057,7 @@ export function stepSongbirdState(
 
   if (b.state === 'takeoff') {
     b.isWallBackedPerch = false;
+    b.perchTargetYawRad = null;
     // Spring cleanly UPWARD and OUTWARD away from walls/ledges/chandeliers during the 0.45s TakeOff clip
     // so the robin clears stone surfaces immediately and the follow camera never clips into it!
     b.y += 0.64 * dt;
@@ -3084,6 +3088,7 @@ export function stepSongbirdState(
 
   if (b.state === 'fly') {
     b.isWallBackedPerch = false;
+    b.perchTargetYawRad = null;
     // STRICT DOOR-OPEN SAFETY ABORT: if the player shuts the oak door while a bird is approaching it, abort cleanly!
     if (b.doorFlightStage === 'entering' && !doorOpen && b.z > 4.05) {
       const safeOut = pickExclusiveSongbirdPerchIdx(b, birdIndex, allBirds, 'fountain');
@@ -3187,6 +3192,7 @@ export function stepSongbirdState(
       ? CATHEDRAL_INTERIOR_PERCHES[b.interiorTourStep % CATHEDRAL_INTERIOR_PERCHES.length]
       : SONGBIRD_PERCHES[b.perchIdx];
   b.isWallBackedPerch = Boolean(activePerch.wallBacked);
+  b.perchTargetYawRad = activePerch.yawRad;
 
   if (b.state === 'land') {
     b.x = activePerch.x;

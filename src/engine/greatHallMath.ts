@@ -1864,13 +1864,13 @@ export function engageGreatHallCameraFocus(
     desiredPitch = -0.04;
   } else if (
     target.category === 'wildlife' &&
-    target.isWallBackedPerch &&
+    (target.isWallBackedPerch || target.isInsideHall) &&
     !target.isFlying &&
-    typeof target.yawRad === 'number'
+    typeof (target.perchYawRad ?? target.yawRad) === 'number'
   ) {
-    // Bird perched on a cathedral wall ledge / interior overlook -> immediately show what the bird sees looking OUT!
-    desiredYaw = target.yawRad;
-    desiredPitch = target.isInsideHall ? -0.06 : -0.10;
+    // Bird perched inside the cathedral or on a cathedral wall ledge -> immediately share what the bird is looking at!
+    desiredYaw = (target.perchYawRad ?? target.yawRad)!;
+    desiredPitch = target.isInsideHall ? (target.y < 4.5 ? 0.08 : -0.04) : -0.10;
     pov.perchLookoutAligned = true;
   } else {
     const camPos = options?.currentCamPos;
@@ -2657,16 +2657,25 @@ export function stepGreatHallState(
           state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 6.5, dt);
         }
       }
-    } else if (pov.focusTarget.isWallBackedPerch && !pov.perchLookoutAligned && idleSec >= 0.28) {
-      // Smoothly turn around once upon landing on a building ledge so you see the scenic view OUTWARD!
-      state.targetGazeYaw = dampAngle(state.targetGazeYaw, pov.focusTarget.yawRad, 3.4, dt);
-      state.gazeYaw = dampAngle(state.gazeYaw, state.targetGazeYaw, 8.2, dt);
-      const desiredVistaPitch = pov.focusTarget.isInsideHall ? -0.06 : -0.10;
-      state.targetGazePitch = dampHall(state.targetGazePitch, desiredVistaPitch, 2.8, dt);
-      state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 7.2, dt);
+    } else if (
+      (pov.focusTarget.isWallBackedPerch || pov.focusTarget.isInsideHall) &&
+      !pov.perchLookoutAligned &&
+      idleSec >= 0.25
+    ) {
+      // Smoothly swing behind the perched bird once upon landing so you look at what it is looking at!
+      const targetLookoutYaw = pov.focusTarget.perchYawRad ?? pov.focusTarget.yawRad;
+      state.targetGazeYaw = dampAngle(state.targetGazeYaw, targetLookoutYaw, 3.8, dt);
+      state.gazeYaw = dampAngle(state.gazeYaw, state.targetGazeYaw, 8.5, dt);
+      const desiredVistaPitch = pov.focusTarget.isInsideHall
+        ? pov.focusTarget.y < 4.5
+          ? 0.08
+          : -0.04
+        : -0.10;
+      state.targetGazePitch = dampHall(state.targetGazePitch, desiredVistaPitch, 3.0, dt);
+      state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 7.5, dt);
       if (
-        Math.abs(shortestAngleDelta(state.targetGazeYaw, pov.focusTarget.yawRad)) < 0.05 &&
-        Math.abs(state.targetGazePitch - desiredVistaPitch) < 0.05
+        Math.abs(shortestAngleDelta(state.targetGazeYaw, targetLookoutYaw)) < 0.04 &&
+        Math.abs(state.targetGazePitch - desiredVistaPitch) < 0.04
       ) {
         pov.perchLookoutAligned = true;
       }
@@ -3219,8 +3228,48 @@ export function stepGreatHallState(
     if (wallLookout01 > 0.998 && targetWallLookout01 === 1) wallLookout01 = 1;
     pov.wallLookoutBlend01 = wallLookout01;
 
+    // Over-the-Bird Cathedral Vista Framing:
+    //   When perched on an interior cathedral stop and positioned behind the robin (looking in the same
+    //   direction it is looking), glide gently above its back (+0.14m) and look 14m FORWARD past the bird
+    //   at the glowing stained glass, chandeliers, statues, and vaults rather than staring dead-center at the bird!
+    //   Dragging manually around to inspect the bird's face smoothly eases `interiorVista01 -> 0` so 360° orbit works naturally.
+    const birdSightYaw = pov.focusTarget?.perchYawRad ?? pov.focusTarget?.yawRad ?? state.gazeYaw;
+    const behindBirdDot = Math.cos(shortestAngleDelta(state.gazeYaw, birdSightYaw));
+    const targetInteriorVista01 =
+      focusIsInteriorBird &&
+      !isMacroTarget &&
+      !pov.focusTarget?.isFlying &&
+      animalFpSmooth < 0.05
+        ? smoothstepHall01((behindBirdDot - 0.15) / 0.55) * (1 - wallLookout01)
+        : 0;
+    const prevInteriorVista = pov.interiorPerchVistaBlend01 ?? 0;
+    let interiorVista01 =
+      dt > 1e-5
+        ? dampHall(
+            prevInteriorVista,
+            targetInteriorVista01,
+            targetInteriorVista01 > prevInteriorVista ? 6.5 : 5.5,
+            dt
+          )
+        : targetInteriorVista01;
+    if (interiorVista01 < 0.002 && targetInteriorVista01 === 0) interiorVista01 = 0;
+    if (interiorVista01 > 0.998 && targetInteriorVista01 === 1) interiorVista01 = 1;
+    pov.interiorPerchVistaBlend01 = interiorVista01;
+
+    if (interiorVista01 > 1e-4) {
+      const liftedCamY = clampHall(Math.max(fCamY + 0.14, fy + 0.14), minCamFloorY, 17.6);
+      fCamY = lerpHall(fCamY, liftedCamY, interiorVista01);
+      const vistaRay = 14.0;
+      const vistaLookX = fCamX - Math.sin(state.gazeYaw) * fCosP * vistaRay;
+      const vistaLookY = fCamY + fSinP * vistaRay;
+      const vistaLookZ = fCamZ - Math.cos(state.gazeYaw) * fCosP * vistaRay;
+      fLookX = lerpHall(fLookX, vistaLookX, interiorVista01);
+      fLookY = lerpHall(fLookY, vistaLookY, interiorVista01);
+      fLookZ = lerpHall(fLookZ, vistaLookZ, interiorVista01);
+    }
+
     if (wallLookout01 > 1e-4 && !isMacroTarget && pov.focusTarget?.category === 'wildlife') {
-      const perchYaw = pov.focusTarget.yawRad ?? state.gazeYaw;
+      const perchYaw = pov.focusTarget.perchYawRad ?? pov.focusTarget.yawRad ?? state.gazeYaw;
       const outFwdX = -Math.sin(perchYaw);
       const outFwdZ = -Math.cos(perchYaw);
       const openClearM = focusIsInteriorBird ? 0.22 : 0.16;

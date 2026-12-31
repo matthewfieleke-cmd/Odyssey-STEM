@@ -33,6 +33,8 @@ export interface CameraFocusTarget {
   z: number;
   /** Optional live heading yaw (radians; 0 = -Z) for scenic flight chase & Animal First-Person. */
   yawRad?: number;
+  /** Settled scenic perch facing yaw (radians) while landing or perched, avoiding mid-turn early latch. */
+  perchYawRad?: number;
   /** Optional live pitch (radians; positive = nose up) for flying birds & climbing squirrels. */
   pitchRad?: number;
   /** True while actively airborne so chase tracking stays strictly 2–3 ft away with zero lag. */
@@ -86,10 +88,12 @@ export interface CameraPovState {
   /** Additional optical telephoto zoom `[0..1]` (`1x .. 2.5x`) when pinching even closer inside Tap-to-Focus. */
   targetFocusOptical01: number;
   focusOptical01: number;
-  /** Latches true once a landed wall-ledge bird's outward vista alignment completes (or on manual drag). */
+  /** Latches true once a landed wall-ledge or cathedral bird's vista alignment completes (or on manual drag). */
   perchLookoutAligned?: boolean;
   /** Smoothly damped `[0..1]` wall-ledge lookout blend so takeoff arcs gracefully clear of the bird instead of snapping. */
   wallLookoutBlend01?: number;
+  /** Smoothly damped `[0..1]` behind-the-bird over-the-shoulder cathedral vista framing while perched indoors. */
+  interiorPerchVistaBlend01?: number;
 }
 
 export interface CameraPovProfile {
@@ -166,6 +170,7 @@ export function createCameraPovState(): CameraPovState {
     focusOptical01: 0,
     perchLookoutAligned: false,
     wallLookoutBlend01: 0,
+    interiorPerchVistaBlend01: 0,
   };
 }
 
@@ -354,6 +359,7 @@ export function applyCameraPovPanDelta(
     pov.targetFocusOptical01 = 0;
     pov.focusOptical01 = 0;
     pov.wallLookoutBlend01 = 0;
+    pov.interiorPerchVistaBlend01 = 0;
   }
 
   // Camera right vector (`+X` when `yaw = 0` looking `-Z`): `(cos(yaw), 0, -sin(yaw))`
@@ -415,6 +421,7 @@ export function engageCameraFocusTarget(
     pov.targetFocusOptical01 = 0;
     pov.focusOptical01 = 0;
     pov.wallLookoutBlend01 = 0;
+    pov.interiorPerchVistaBlend01 = 0;
   }
 }
 
@@ -444,6 +451,7 @@ export function updateCameraFocusTargetKinematics(
     readonly y: number;
     readonly z: number;
     readonly yawRad?: number;
+    readonly perchYawRad?: number;
     readonly pitchRad?: number;
     readonly isFlying?: boolean;
     readonly isInsideHall?: boolean;
@@ -458,6 +466,9 @@ export function updateCameraFocusTargetKinematics(
   pov.focusTarget.y = k.y;
   pov.focusTarget.z = k.z;
   if (typeof k.yawRad === 'number') pov.focusTarget.yawRad = k.yawRad;
+  if ('perchYawRad' in k) {
+    pov.focusTarget.perchYawRad = typeof k.perchYawRad === 'number' ? k.perchYawRad : undefined;
+  }
   if (typeof k.pitchRad === 'number') pov.focusTarget.pitchRad = k.pitchRad;
   if (typeof k.isFlying === 'boolean') pov.focusTarget.isFlying = k.isFlying;
   if (typeof k.isInsideHall === 'boolean') pov.focusTarget.isInsideHall = k.isInsideHall;
@@ -482,6 +493,7 @@ export function recenterCameraOnOdysseus(
   pov.targetFocusFirstPerson01 = 0;
   pov.targetFocusOptical01 = 0;
   pov.wallLookoutBlend01 = 0;
+  pov.interiorPerchVistaBlend01 = 0;
   if (options?.resetZoomToDefault) {
     pov.targetZoomLevel = CAMERA_POV_DEFAULT_ZOOM;
   } else if (options?.easeTelephotoToFirstPerson && pov.targetZoomLevel > CAMERA_POV_FIRST_PERSON) {
@@ -561,6 +573,7 @@ export function stepCameraPovState(pov: CameraPovState, dtSec: number): void {
       pov.focusFirstPerson01 = 0;
       pov.focusOptical01 = 0;
       pov.wallLookoutBlend01 = 0;
+      pov.interiorPerchVistaBlend01 = 0;
     }
   }
 }

@@ -95,6 +95,8 @@ export interface WildlifeTargetKinematics {
   readonly y: number;
   readonly z: number;
   readonly yawRad: number;
+  /** Settled perch facing yaw (radians) while landing or perched so lookout camera aligns to the exact perch vista. */
+  readonly perchYawRad?: number;
   readonly pitchRad: number;
   readonly isFlying: boolean;
   /** True when the focused Peacock or interior-touring Robin is currently inside the Great Hall nave. */
@@ -1592,6 +1594,7 @@ uniform float uBeeWingTime;`
             y: b.y + 0.11,
             z: b.z,
             yawRad: b.yawRad,
+            perchYawRad: b.perchTargetYawRad ?? undefined,
             pitchRad: b.pitchRad,
             isFlying: b.state === 'fly' || b.state === 'takeoff',
             isInsideHall: b.isInsideCathedral,
