@@ -34,19 +34,29 @@ import {
   findNearestCourtyardBench,
 } from './greatHallCourtyardMath';
 import {
+  COURTYARD_RABBIT_MEADOW_CLUSTERS,
   OAK_TREE_BRANCH_SLOTS,
   OAK_TREE_WORLD_BASE_Y,
+  RABBIT_BOUND_RUN_SPEED_MPS,
+  RABBIT_HOP_SPEED_MPS,
   SONGBIRD_PERCHES,
+  SQUIRREL_ACORN_PICKUP_LOCAL_X,
+  SQUIRREL_ACORN_PICKUP_LOCAL_Z,
   SQUIRREL_BARK_PAD_CLEARANCE_M,
+  SQUIRREL_PICKUP_HIDE_AT_SEC,
   TREE_PIT_KERB_HEIGHT_M,
+  computeSquirrelAcornPickupPose,
   createCourtyardAcorns,
+  createCourtyardRabbits,
   createCourtyardSongbirds,
   createCourtyardSquirrels,
   createInitialPeacockState,
   getTreePitKerbOuterRadiusM,
+  resetWildlifeTransientForaging,
   sampleOakTrunkBarkWorld,
   stepCourtyardAcorns,
   stepPeacockState,
+  stepRabbitState,
   stepSongbirdState,
   stepSquirrelState,
 } from './greatHallWildlifeMath';
@@ -616,23 +626,38 @@ test('Outdoor atmosphere blend, courtyard navigation step, and headless courtyar
   stubMat.dispose();
 });
 
-test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird), hero tree GLBs (OakTree, CypressTree), and courtyard sculpture GLBs match exact contracts', () => {
+test('Bundled Draco wildlife GLBs (Peacock, Squirrel v2, Rabbit, Songbird v2, OakAcorn), hero tree GLBs (OakTree, CypressTree), and courtyard sculpture GLBs match exact contracts', () => {
   const wildlifeDir = path.resolve(process.cwd(), 'public/assets/models/wildlife');
-  const expected: Array<{ file: string; clips: readonly string[]; minMeshes: number }> = [
+  const expected: Array<{ file: string; clips: readonly string[]; minMeshes: number; requireSkin?: boolean }> = [
     {
       file: 'Peacock.glb',
       clips: ['Idle', 'Walk', 'Peck', 'FanOpen', 'FanIdle', 'FanClose'],
       minMeshes: 4,
+      requireSkin: true,
     },
     {
       file: 'Squirrel.glb',
-      clips: ['Idle', 'HopRun', 'ForageNibble', 'AlertLook', 'Climb'],
+      clips: ['Idle', 'HopRun', 'ForageNibble', 'AlertLook', 'Climb', 'PickUpAcorn', 'CarryHopRun', 'CarryClimb'],
+      minMeshes: 2,
+      requireSkin: true,
+    },
+    {
+      file: 'Rabbit.glb',
+      clips: ['Idle', 'Hop', 'BoundRun', 'GrazeGrass', 'NibbleFlower', 'StandAlert', 'GroomFace', 'LoafRest'],
       minMeshes: 1,
+      requireSkin: true,
     },
     {
       file: 'Songbird.glb',
-      clips: ['PerchedIdle', 'Hop', 'Peck', 'TakeOff', 'Fly', 'Land'],
+      clips: ['PerchedIdle', 'Hop', 'Peck', 'TakeOff', 'Fly', 'Land', 'ListenTilt', 'TugWorm', 'EatWorm', 'GlideSoar'],
+      minMeshes: 2,
+      requireSkin: true,
+    },
+    {
+      file: 'OakAcorn.glb',
+      clips: [],
       minMeshes: 1,
+      requireSkin: false,
     },
   ];
 
@@ -648,8 +673,10 @@ test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird), hero tree GLBs 
       extensionsUsed?: string[];
       animations?: Array<{ name?: string }>;
     };
-    assert.ok((gltf.meshes?.length ?? 0) >= spec.minMeshes, `${spec.file} must contain skinned meshes`);
-    assert.ok((gltf.skins?.length ?? 0) >= 1, `${spec.file} must contain at least 1 rig skin`);
+    assert.ok((gltf.meshes?.length ?? 0) >= spec.minMeshes, `${spec.file} must contain expected meshes`);
+    if (spec.requireSkin) {
+      assert.ok((gltf.skins?.length ?? 0) >= 1, `${spec.file} must contain at least 1 rig skin`);
+    }
     assert.ok(
       gltf.extensionsUsed?.includes('KHR_draco_mesh_compression'),
       `${spec.file} must declare KHR_draco_mesh_compression`
@@ -696,6 +723,17 @@ test('Bundled Draco wildlife GLBs (Peacock, Squirrel, Songbird), hero tree GLBs 
     {
       file: 'AbbeyShrubs.glb',
       meshNames: ['EnglishHydrangeaBushMesh', 'EnglishLaurelShrubMesh', 'WoodlandFernClusterMesh'],
+      requireUv1: true,
+    },
+    {
+      file: 'RabbitGardenFlora.glb',
+      meshNames: [
+        'CloverPatchClusterMesh',
+        'DandelionClusterMesh',
+        'ChamomileDaisyClusterMesh',
+        'CalendulaMarigoldClusterMesh',
+        'NasturtiumClusterMesh',
+      ],
       requireUv1: true,
     },
     { file: 'GothicPinnacle.glb', meshNames: ['GothicPinnacleMesh'], requireUv1: false },
@@ -1070,5 +1108,154 @@ test('Oak bark-flush climbing tracks outward bough flares, squirrels gather & ca
     `Flying robins must maintain clean 3D mid-air separation (min pairwise sep = ${minMidAirSepM.toFixed(2)}m)`
   );
 });
+
+test('European Wild Rabbits graze clover & nibble blossoms off stone walkways, and worm/acorn sequences stay clean across low FPS, background-tab pauses, and courtyard exit/return', () => {
+  // 1. All 5 RabbitGardenFlora meadow species are placed strictly off stone flagstones & tree rings
+  const speciesPresent = new Set(COURTYARD_RABBIT_MEADOW_CLUSTERS.map((c) => c.kind));
+  assert.deepEqual(
+    [...speciesPresent].sort(),
+    ['calendula', 'chamomile', 'clover', 'dandelion', 'nasturtium'],
+    'All 5 sculpted rabbit-safe meadow flora clusters must be placed'
+  );
+  const isOnStoneWalkway = (x: number, z: number): boolean => {
+    if (Math.abs(x) <= 3.42 && z >= 9.0 && z <= 39.4) return true; // Main N-S axial stone walk
+    if (z >= 17.55 && z <= 22.45 && Math.abs(x) <= 21.0) return true; // Cross-axis stone walk
+    if (Math.abs(x) >= 14.58 && Math.abs(x) <= 18.42 && z >= -43.45 && z <= 36.45) return true; // E/W cloister walks
+    if (Math.abs(x) <= 18.42 && z >= 32.58 && z <= 36.45) return true; // South stone promenade
+    return false;
+  };
+  for (const c of COURTYARD_RABBIT_MEADOW_CLUSTERS) {
+    assert.equal(
+      isOnStoneWalkway(c.x, c.z),
+      false,
+      `Meadow cluster ${c.id} at (${c.x}, ${c.z}) must sit on open lawn, never on stone flagstones`
+    );
+  }
+  for (const p of SONGBIRD_PERCHES.filter((sp) => sp.kind === 'garden-soil')) {
+    assert.equal(p.y, 0, `Garden-soil worm patch ${p.id} must be grounded at terrain y=0`);
+    assert.equal(isOnStoneWalkway(p.x, p.z), false, `Worm patch ${p.id} must avoid stone walkways`);
+  }
+
+  // 2. Rabbits match exact stride speeds (1.15 m/s Hop, 2.45 m/s BoundRun), stay stationary when feeding/resting,
+  //    play StandAlert & GroomFace once before returning to Idle, keep feet at y=0, and avoid walkways!
+  const rabbits = createCourtyardRabbits(4);
+  assert.equal(rabbits.length, 4, 'Desktop rabbit count must match halved squirrel count (4)');
+  const calmOd = { x: 0, y: 0, z: 20, speedMps: 0, seatedBenchId: null };
+  const seenStates = new Set<string>();
+  let sawStartleBound = false;
+  let sawStandAlertReturnToIdle = false;
+
+  for (let tick = 0; tick < 1200; tick++) {
+    for (const rb of rabbits) {
+      const prevX = rb.x;
+      const prevZ = rb.z;
+      const prevState = rb.state;
+      // Gently walk Odysseus toward rabbit 0 halfway through to exercise BoundRun (2.45 m/s) -> StandAlert -> Idle!
+      const ctx =
+        tick >= 520 && tick <= 560 && rb.id === rabbits[0].id
+          ? { x: rb.x + 1.2, y: 0, z: rb.z, speedMps: 1.8, seatedBenchId: null }
+          : calmOd;
+      stepRabbitState(rb, 0.05, ctx, rabbits);
+      seenStates.add(rb.state);
+      assert.equal(rb.y, 0, `Rabbit ${rb.id} feet must stay strictly grounded at y=0`);
+      assert.equal(isOnStoneWalkway(rb.x, rb.z), false, `Rabbit ${rb.id} must avoid stone walkways`);
+      const moved = Math.hypot(rb.x - prevX, rb.z - prevZ);
+      if (
+        prevState === 'graze-grass' ||
+        prevState === 'nibble-flower' ||
+        prevState === 'loaf-rest' ||
+        prevState === 'stand-alert' ||
+        prevState === 'groom-face' ||
+        prevState === 'idle'
+      ) {
+        if (rb.state === prevState) {
+          assert.ok(moved < 1e-6, `Stationary rabbit state ${prevState} must not slide (moved=${moved})`);
+        }
+      } else if (prevState === 'hop' && rb.state === 'hop') {
+        assert.ok(moved <= RABBIT_HOP_SPEED_MPS * 0.05 + 0.01, 'Hop speed must not exceed 1.15 m/s');
+      } else if (prevState === 'bound-run' && rb.state === 'bound-run') {
+        sawStartleBound = true;
+        assert.ok(moved <= RABBIT_BOUND_RUN_SPEED_MPS * 0.05 + 0.01, 'BoundRun speed must not exceed 2.45 m/s');
+      }
+      if (prevState === 'stand-alert' && rb.state === 'idle') {
+        sawStandAlertReturnToIdle = true;
+      }
+    }
+  }
+  assert.equal(seenStates.has('graze-grass'), true, 'Rabbits must GrazeGrass near clover');
+  assert.equal(seenStates.has('nibble-flower'), true, 'Rabbits must NibbleFlower beside blossoms');
+  assert.equal(seenStates.has('stand-alert'), true, 'Rabbits must play StandAlert');
+  assert.equal(seenStates.has('groom-face'), true, 'Rabbits must play GroomFace');
+  assert.equal(seenStates.has('loaf-rest'), true, 'Rabbits must rest in LoafRest');
+  assert.equal(sawStartleBound, true, 'Startled rabbit must BoundRun to floral cover');
+  assert.equal(sawStandAlertReturnToIdle, true, 'One-shot StandAlert must return explicitly to Idle');
+
+  // 3. Exact OakAcorn.glb local [-0.00074, 0, -0.0935] pickup pose alignment
+  const sampleAcorn = { x: -15.8, z: 34.0, yawRad: 1.23 };
+  const sqScale = 1.58;
+  const pose = computeSquirrelAcornPickupPose(sampleAcorn, sqScale);
+  const cosY = Math.cos(pose.yawRad);
+  const sinY = Math.sin(pose.yawRad);
+  const lx = SQUIRREL_ACORN_PICKUP_LOCAL_X * sqScale;
+  const lz = SQUIRREL_ACORN_PICKUP_LOCAL_Z * sqScale;
+  const reconX = pose.x + lx * cosY + lz * sinY;
+  const reconZ = pose.z - lx * sinY + lz * cosY;
+  assert.ok(Math.hypot(reconX - sampleAcorn.x, reconZ - sampleAcorn.z) < 1e-6, 'Pickup pose must align acorn root 1-to-1');
+
+  // 4. Low FPS (dt=0.10s), background-tab pause (dt=15s clamped), and courtyard exit/return recovery
+  const birds = createCourtyardSongbirds(2);
+  const soilIdx = SONGBIRD_PERCHES.findIndex((p) => p.kind === 'garden-soil');
+  birds[0].perchIdx = soilIdx;
+  birds[0].x = SONGBIRD_PERCHES[soilIdx].x;
+  birds[0].y = 0;
+  birds[0].z = SONGBIRD_PERCHES[soilIdx].z;
+  birds[0].state = 'forage-listen';
+  birds[0].clip = 'ListenTilt';
+  birds[0].stateTimerSec = 0;
+  birds[0].stateDurationSec = 1.80;
+
+  let reachedEat = false;
+  let returnedToIdleClean = false;
+  for (let i = 0; i < 80; i++) {
+    // Mix 10 FPS ticks (0.10s) with a huge simulated 15.0s background-tab pause!
+    const dt = i === 25 ? 15.0 : 0.10;
+    stepSongbirdState(birds[0], dt, calmOd, 0, birds);
+    assert.equal(birds[0].y, 0, 'Foraging robin feet must stay flat on terrain');
+    const bState: string = birds[0].state;
+    if (bState === 'eat-worm') reachedEat = true;
+    if (reachedEat && bState === 'perched-idle') {
+      assert.equal(birds[0].wormVisible01, 0, 'No worm may remain visible after EatWorm completes');
+      returnedToIdleClean = true;
+      break;
+    }
+  }
+  assert.equal(reachedEat && returnedToIdleClean, true, 'Worm foraging must complete ListenTilt -> TugWorm -> EatWorm -> PerchedIdle cleanly under 10fps + tab pause');
+
+  // Simulate courtyard exit mid-TugWorm and mid-PickUpAcorn -> resetWildlifeTransientForaging must clear worm & restore acorns with zero duplication!
+  const sqs = createCourtyardSquirrels(2);
+  const acs = createCourtyardAcorns();
+  sqs[0].state = 'pickup-acorn';
+  sqs[0].clip = 'PickUpAcorn';
+  sqs[0].carryingAcorn = false;
+  sqs[0].stateTimerSec = SQUIRREL_PICKUP_HIDE_AT_SEC - 0.05;
+  sqs[0].stateDurationSec = 1.20;
+  sqs[0].targetAcornId = acs[0].id;
+  acs[0].claimedById = sqs[0].id;
+  // Cross 0.460s contact point -> hides acorn cleanly once
+  stepSquirrelState(sqs[0], 0.10, calmOd, sqs, acs);
+  assert.equal(acs[0].available, false, 'Scattered acorn must hide right when PickUpAcorn crosses 0.460s');
+  assert.equal(sqs[0].carryingAcorn, true, 'Squirrel must mark carryingAcorn when hidden');
+
+  birds[0].state = 'tug-worm';
+  birds[0].clip = 'TugWorm';
+  birds[0].wormVisible01 = 0.8;
+  resetWildlifeTransientForaging(sqs, acs, birds, rabbits);
+  const resetBirdClip: string = birds[0].clip;
+  assert.equal(birds[0].wormVisible01, 0, 'Courtyard exit reset must clear lingering robin worm');
+  assert.equal(resetBirdClip, 'PerchedIdle', 'Courtyard exit reset must return robin cleanly to PerchedIdle');
+  assert.equal(acs.every((a) => a.available && a.claimedById === null), true, 'Courtyard exit reset must cleanly restore all world acorns with zero stuck claims');
+  assert.equal(sqs[0].carryingAcorn, false, 'Mid-pickup squirrel reset must not duplicate carried acorn');
+});
+
 
 

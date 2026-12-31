@@ -28,6 +28,10 @@ import {
 } from './greatHallCourtyardMath';
 import { getOuterCountrysideY, getSouthLaneCenterX } from './greatHallCourtyardGeometry';
 import { EXTERIOR_PINNACLE_PLACEMENTS } from './greatHallExteriorGeometry';
+import {
+  COURTYARD_RABBIT_MEADOW_CLUSTERS,
+  type RabbitMeadowFloraKind,
+} from './greatHallWildlifeMath';
 
 export interface GreatHallCourtyardSculpturesOptions {
   readonly modelsBasePath: string;
@@ -596,6 +600,30 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
   return { hydrangeas, laurels, ferns };
 }
 
+function buildRabbitMeadowFloraMatrices(
+  isMobile: boolean
+): Record<RabbitMeadowFloraKind, THREE.Matrix4[]> {
+  const dummy = new THREE.Object3D();
+  const out: Record<RabbitMeadowFloraKind, THREE.Matrix4[]> = {
+    clover: [],
+    dandelion: [],
+    chamomile: [],
+    calendula: [],
+    nasturtium: [],
+  };
+  for (let i = 0; i < COURTYARD_RABBIT_MEADOW_CLUSTERS.length; i++) {
+    const c = COURTYARD_RABBIT_MEADOW_CLUSTERS[i];
+    if (isMobile && !c.mobileKeep) continue;
+    // Per Abbey-Wildlife.pdf Page 4: all stems reach -0.021m below soil level; place root strictly at terrain height y=0!
+    dummy.position.set(c.x, 0, c.z);
+    dummy.rotation.set(0, c.yawRad, 0);
+    dummy.scale.setScalar(c.scale);
+    dummy.updateMatrix();
+    out[c.kind].push(dummy.matrix.clone());
+  }
+  return out;
+}
+
 function buildGothicPinnacleMatrices(): THREE.Matrix4[] {
   const dummy = new THREE.Object3D();
   const out: THREE.Matrix4[] = [];
@@ -970,6 +998,71 @@ export function createGreatHallCourtyardSculpturesRuntime(
             disposables.add(depthMat);
             disposables.add(inst);
             opts.onIvyReady?.();
+          }
+        }
+      }
+
+      // 6. Five Rabbit-Safe English Meadow Flora Clusters (`RabbitGardenFlora.glb` -> 5 MASK InstancedMeshes sharing 1 atlas!)
+      {
+        const gltf = await glbQueue.load(`${basePath}RabbitGardenFlora.glb`, 8);
+        if (disposed || gen !== loadGen) {
+          if (gltf) disposeGltfTemplate(gltf, true);
+          return;
+        }
+        if (gltf) {
+          const speciesSpecs: ReadonlyArray<{
+            kind: RabbitMeadowFloraKind;
+            nodeFragment: string;
+            layerName: string;
+          }> = [
+            { kind: 'clover', nodeFragment: 'CloverPatchCluster', layerName: 'CourtyardMeadowClover' },
+            { kind: 'dandelion', nodeFragment: 'DandelionCluster', layerName: 'CourtyardMeadowDandelions' },
+            { kind: 'chamomile', nodeFragment: 'ChamomileDaisyCluster', layerName: 'CourtyardMeadowChamomileDaisies' },
+            { kind: 'calendula', nodeFragment: 'CalendulaMarigoldCluster', layerName: 'CourtyardMeadowCalendulaMarigolds' },
+            { kind: 'nasturtium', nodeFragment: 'NasturtiumCluster', layerName: 'CourtyardMeadowNasturtiums' },
+          ];
+
+          const extracted = speciesSpecs.map((spec) => ({
+            spec,
+            mesh: extractMeshUnderNode(gltf, spec.nodeFragment),
+          }));
+          const firstValid = extracted.find((e) => e.mesh !== null)?.mesh ?? null;
+          if (!firstValid) {
+            disposeGltfTemplate(gltf, true);
+          } else {
+            applyGlbTextureBudget(gltf.scene, budgetOpts);
+            const byKind = buildRabbitMeadowFloraMatrices(opts.isMobile);
+            const sharedMeadowMat = configureStandardMaterial(firstValid.material, {
+              alphaTest: 0.45,
+              doubleSided: true,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0x4c7a38,
+            });
+            trackMaterialTextures(sharedMeadowMat);
+            // UV0 maps AbbeyMeadow PBR atlas; UV1 drives gentle independent meadow breeze & petal flutter!
+            attachIndependentPlantWindShader(sharedMeadowMat, windTimeUniform, 0.015, 0.014, 'rabbit-meadow-flora-v1');
+            const depthMat = buildMaskedDepthMaterial(sharedMeadowMat);
+            disposables.add(sharedMeadowMat);
+            disposables.add(depthMat);
+
+            for (const { spec, mesh } of extracted) {
+              const mats = byKind[spec.kind];
+              if (!mesh || mats.length === 0) continue;
+              const geo = cloneBakedGeometry(mesh);
+              const inst = createInstancedLayer(
+                spec.layerName,
+                geo,
+                sharedMeadowMat,
+                mats,
+                castShadows,
+                receiveShadows,
+                depthMat
+              );
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+            }
+            disposeGltfTemplate(gltf);
           }
         }
       }

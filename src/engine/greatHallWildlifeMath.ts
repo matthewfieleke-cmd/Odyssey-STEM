@@ -471,10 +471,16 @@ export interface SquirrelAgentState {
   targetAcornId: string | null;
 }
 
-export const SQUIRREL_RUN_SPEED_MPS = 1.78;
+export const SQUIRREL_RUN_SPEED_MPS = 1.80;
 export const SQUIRREL_FLEE_SPEED_MPS = 2.45;
 export const SQUIRREL_CLIMB_SPEED_MPS = 1.65;
 export const SQUIRREL_BRANCH_SPEED_MPS = 1.35;
+/** Exact `PickUpAcorn` one-shot clip duration (`1.20 s`) and ground-acorn hide trigger (`0.460 s`). */
+export const SQUIRREL_PICKUP_ACORN_DURATION_SEC = 1.20;
+export const SQUIRREL_PICKUP_HIDE_AT_SEC = 0.460;
+/** Exact squirrel-local `(x, z)` placement of `OakAcorn.glb` root for seamless pickup alignment (meters). */
+export const SQUIRREL_ACORN_PICKUP_LOCAL_X = -0.00074;
+export const SQUIRREL_ACORN_PICKUP_LOCAL_Z = -0.0935;
 /** Outer flared stone radius of circular limestone tree-pit kerbs (`greatHallCourtyardGeometry.ts` `pitOuterR + 0.05`). */
 export const TREE_PIT_KERB_HEIGHT_M = 0.11;
 export const TREE_PIT_MULCH_TOP_Y = 0.122;
@@ -723,7 +729,7 @@ export function createCourtyardAcorns(): CourtyardAcornState[] {
         id: `acorn-${oak.id}-${k}`,
         treeId: oak.id,
         x: Number(ax.toFixed(3)),
-        y: 0.016,
+        y: 0.0,
         z: Number(az.toFixed(3)),
         yawRad: (oi * 2.1 + k * 1.43) % (Math.PI * 2),
         available: true,
@@ -733,6 +739,27 @@ export function createCourtyardAcorns(): CourtyardAcornState[] {
     }
   }
   return out;
+}
+
+/**
+ * Computes the exact world `(x, z, yawRad)` where a squirrel of scale `scale` should stand so its
+ * built-in `Sq_Acorn` pickup target at local `[-0.00074, 0, -0.0935]` aligns 1-to-1 with a fallen
+ * `OakAcorn.glb` resting at `(acorn.x, acorn.z)` with `yaw = acorn.yawRad`.
+ */
+export function computeSquirrelAcornPickupPose(
+  acorn: Pick<CourtyardAcornState, 'x' | 'z' | 'yawRad'>,
+  squirrelScale: number
+): { x: number; z: number; yawRad: number } {
+  const cosY = Math.cos(acorn.yawRad);
+  const sinY = Math.sin(acorn.yawRad);
+  const lx = SQUIRREL_ACORN_PICKUP_LOCAL_X * squirrelScale;
+  const lz = SQUIRREL_ACORN_PICKUP_LOCAL_Z * squirrelScale;
+  // Standard Three.js Y-rotation: worldOffX = lx*cosY + lz*sinY, worldOffZ = -lx*sinY + lz*cosY
+  return {
+    x: acorn.x - (lx * cosY + lz * sinY),
+    z: acorn.z - (-lx * sinY + lz * cosY),
+    yawRad: acorn.yawRad,
+  };
 }
 
 /**
@@ -1460,9 +1487,10 @@ export function stepSquirrelState(
   }
 
   // Brief realistic nose-down scoop-up of a fallen oak acorn from the grass before nibbling or hauling it up the oak!
+  // Per Abbey-Wildlife.pdf: hide scattered OakAcorn.glb at 0.460 s; full PickUpAcorn one-shot completes at 1.20 s.
   if (sq.state === 'pickup-acorn') {
     sq.y = 0;
-    if (sq.stateTimerSec >= 0.42 && !sq.carryingAcorn) {
+    if (sq.stateTimerSec >= SQUIRREL_PICKUP_HIDE_AT_SEC && !sq.carryingAcorn) {
       if (sq.targetAcornId && acorns) {
         const ac = acorns.find((a) => a.id === sq.targetAcornId);
         if (ac && ac.available) {
@@ -1477,11 +1505,11 @@ export function stepSquirrelState(
     if (sq.stateTimerSec >= sq.stateDurationSec) {
       // Carry half of collected acorns straight up into the sunlit oak branches to feast aloft!
       const carryUpTree =
-        (sq.forageCyclesSinceClimb % 2 === 1) &&
+        sq.forageCyclesSinceClimb % 2 === 1 &&
         distToHomeNow < 12.0 &&
         beginDashToExclusiveBranch();
       if (!carryUpTree) {
-        setMode('forage-nibble', 'ForageNibble', 3.6);
+        setMode('forage-nibble', 'ForageNibble', 3.2);
       }
     }
     return;
@@ -1502,8 +1530,9 @@ export function stepSquirrelState(
       if (nextAcorn) {
         nextAcorn.claimedById = sq.id;
         sq.targetAcornId = nextAcorn.id;
-        sq.targetX = nextAcorn.x;
-        sq.targetZ = nextAcorn.z;
+        const stopPose = computeSquirrelAcornPickupPose(nextAcorn, sq.scale);
+        sq.targetX = stopPose.x;
+        sq.targetZ = stopPose.z;
         setMode('hop-run', 'HopRun', 8.5);
         return;
       }
@@ -1522,7 +1551,7 @@ export function stepSquirrelState(
         sq.carryingAcorn = false;
         setMode('alert-look', 'AlertLook', 1.6);
       } else {
-        setMode('forage-nibble', 'ForageNibble', 3.4);
+        setMode('forage-nibble', 'ForageNibble', 3.2);
       }
     }
     return;
@@ -1562,14 +1591,26 @@ export function stepSquirrelState(
       sq.targetX = sq.forageSpots[0].x;
       sq.targetZ = sq.forageSpots[0].z;
       setMode('hop-run', activeRunClip, 6.5);
-    } else if (sq.targetAcornId && dist < 0.34) {
-      // Arrived right beside a real fallen oak acorn -> sniff & scoop it cleanly off the ground!
-      sq.y = 0;
-      setMode('pickup-acorn', 'PickUpAcorn', 0.95);
+    } else if (sq.targetAcornId && dist < 0.38) {
+      // Arrived right behind the claimed OakAcorn.glb -> align yaw & root so PickUpAcorn grabs the exact nut!
+      const ac = acorns?.find((a) => a.id === sq.targetAcornId);
+      if (ac && ac.available) {
+        const exactPose = computeSquirrelAcornPickupPose(ac, sq.scale);
+        sq.x = exactPose.x;
+        sq.z = exactPose.z;
+        sq.yawRad = exactPose.yawRad;
+        sq.y = 0;
+        sq.carryingAcorn = false;
+        setMode('pickup-acorn', 'PickUpAcorn', SQUIRREL_PICKUP_ACORN_DURATION_SEC);
+      } else {
+        releaseClaimedAcorn();
+        sq.y = 0;
+        setMode('forage-nibble', 'ForageNibble', 3.2);
+      }
     } else {
       releaseClaimedAcorn();
       sq.y = 0;
-      setMode('forage-nibble', 'ForageNibble', 3.4);
+      setMode('forage-nibble', 'ForageNibble', 3.2);
     }
     return;
   }
@@ -1739,14 +1780,14 @@ export const SONGBIRD_PERCHES: readonly SongbirdPerchPoint[] = (() => {
     { id: 'kerb-sw', x: -6.52, y: 0.24, z: 27.2, yawRad: -Math.PI * 0.5, kind: 'kerb' },
     { id: 'kerb-se', x: 6.52, y: 0.24, z: 26.8, yawRad: Math.PI * 0.5, kind: 'kerb' }
   );
-  // 6 sunlit damp garden-soil worm-foraging patches nestled beside the English flower parterres & meadow verges!
+  // 6 sunlit damp garden-soil worm-foraging patches strictly on open meadow turf/soil (`y = 0`, ZERO stone walkways!)
   list.push(
-    { id: 'soil-nw', x: -5.92, y: 0.015, z: 11.4, yawRad: -Math.PI * 0.38, kind: 'garden-soil' },
-    { id: 'soil-ne', x: 5.92, y: 0.015, z: 12.1, yawRad: Math.PI * 0.42, kind: 'garden-soil' },
-    { id: 'soil-sw', x: -5.92, y: 0.015, z: 27.8, yawRad: -Math.PI * 0.62, kind: 'garden-soil' },
-    { id: 'soil-se', x: 5.92, y: 0.015, z: 28.2, yawRad: Math.PI * 0.58, kind: 'garden-soil' },
-    { id: 'soil-west-lawn', x: -15.85, y: 0.015, z: 18.2, yawRad: -Math.PI * 0.45, kind: 'garden-soil' },
-    { id: 'soil-east-lawn', x: 15.85, y: 0.015, z: 21.8, yawRad: Math.PI * 0.48, kind: 'garden-soil' }
+    { id: 'soil-nw-lawn', x: -10.6, y: 0.0, z: 7.3, yawRad: -Math.PI * 0.35, kind: 'garden-soil' },
+    { id: 'soil-ne-lawn', x: 10.6, y: 0.0, z: 7.3, yawRad: Math.PI * 0.35, kind: 'garden-soil' },
+    { id: 'soil-west-north', x: -19.25, y: 0.0, z: 14.2, yawRad: -Math.PI * 0.45, kind: 'garden-soil' },
+    { id: 'soil-east-north', x: 19.25, y: 0.0, z: 14.8, yawRad: Math.PI * 0.45, kind: 'garden-soil' },
+    { id: 'soil-west-south', x: -19.25, y: 0.0, z: 27.6, yawRad: -Math.PI * 0.55, kind: 'garden-soil' },
+    { id: 'soil-east-south', x: 19.25, y: 0.0, z: 28.2, yawRad: Math.PI * 0.55, kind: 'garden-soil' }
   );
   return list;
 })();
@@ -2114,9 +2155,11 @@ export function stepSongbirdState(
       b.bankRad = clampNum(-yawDelta * 1.45, -0.44, 0.44);
       b.pitchRad = clampNum(Math.atan2(vy, hSpeed), -0.42, 0.42);
     }
-    // Alternate effortless GlideSoar on gentle descending/cruising arcs with active Fly wingbeats when climbing!
+    // Alternate full 1.40 s GlideSoar arcs on gentle cruise/descent segments with 0.32 s Fly wingbeats!
     const vertVel = dt > 1e-4 ? vy / dt : 0;
-    const canGlide = rawT > 0.16 && rawT < 0.84 && vertVel <= 0.18 && Math.sin(b.flightElapsedSec * 1.45) > 0.15;
+    const glideWindow = rawT > 0.14 && rawT < 0.84 && vertVel <= 0.22;
+    const cycleMod = b.flightElapsedSec % 3.2;
+    const canGlide = glideWindow && cycleMod >= 0.9 && cycleMod <= 2.3;
     b.clip = canGlide ? 'GlideSoar' : 'Fly';
 
     b.x = nx;
@@ -2125,7 +2168,7 @@ export function stepSongbirdState(
     if (rawT >= 1) {
       b.bankRad = 0;
       b.pitchRad = 0;
-      setMode('land', 'Land', 0.52);
+      setMode('land', 'Land', 0.50);
     }
     return;
   }
@@ -2139,11 +2182,11 @@ export function stepSongbirdState(
     b.bankRad = 0;
     b.pitchRad = 0;
     b.listenTiltRad = 0;
-    if (b.stateTimerSec >= 0.52) {
+    if (b.stateTimerSec >= 0.50) {
       b.stopsCompleted += 1;
       if (dest.kind === 'garden-soil') {
-        // Landed on damp garden earth -> tilt head intently listening for an earthworm!
-        setMode('forage-listen', 'ListenTilt', 1.65);
+        // Landed on damp garden earth -> run exact 1.80s ListenTilt cycle listening for an earthworm!
+        setMode('forage-listen', 'ListenTilt', 1.80);
       } else {
         setMode('perched-idle', 'PerchedIdle', 4.6 + (birdIndex % 3) * 1.5);
       }
@@ -2165,60 +2208,52 @@ export function stepSongbirdState(
     return;
   }
 
-  // ── Garden Earthworm Foraging Journey (`forage-listen` -> `tug-worm` -> `eat-worm`) ─────────
+  // ── Garden Earthworm Foraging Journey (`ListenTilt` 1.80s -> `TugWorm` 2.40s -> `EatWorm` 2.20s -> `PerchedIdle`) ─
+  // Keep root pitch & roll strictly `0` on ground so Songbird.glb v2's feet stay planted flat on terrain
+  // while the skeleton itself performs head-tilts, soil lunge, worm pulls, swallow, and beak-wipe!
   if (b.state === 'forage-listen') {
-    // Classic robin head-cock listening to the damp garden earth before striking!
-    b.listenTiltRad = Math.sin(b.stateTimerSec * 3.8) * 0.28;
-    b.pitchRad = -0.14;
+    b.listenTiltRad = 0;
+    b.pitchRad = 0;
     b.wormVisible01 = 0;
     if (b.stateTimerSec >= b.stateDurationSec) {
-      b.listenTiltRad = 0;
-      setMode('tug-worm', 'TugWorm', 2.25);
+      setMode('tug-worm', 'TugWorm', 2.40);
     }
     return;
   }
 
   if (b.state === 'tug-worm') {
-    // Lunge down to the soil & tug out a wriggling earthworm in two lively pulls!
-    const u = clampNum(b.stateTimerSec / Math.max(0.2, b.stateDurationSec), 0, 1);
-    b.pitchRad = u < 0.35 ? -0.42 * (u / 0.35) : -0.42 * (1 - (u - 0.35) / 0.65) + 0.08 * Math.sin(u * Math.PI * 4);
-    b.wormVisible01 = clampNum((u - 0.22) / 0.52, 0, 1);
+    // Contact timing from Abbey-Wildlife.pdf: soil contact 0.450s, bill closes 0.490s, pulls peak 0.846s & 1.590s
+    b.pitchRad = 0;
     b.listenTiltRad = 0;
+    b.wormVisible01 = clampNum((b.stateTimerSec - 0.49) / 1.10, 0, 1);
     if (b.stateTimerSec >= b.stateDurationSec) {
-      b.pitchRad = 0;
       b.wormVisible01 = 1;
-      setMode('eat-worm', 'EatWorm', 2.05);
+      setMode('eat-worm', 'EatWorm', 2.20);
     }
     return;
   }
 
   if (b.state === 'eat-worm') {
-    // Lift head, toss & swallow the wriggling earthworm cleanly before soaring back into the sky!
-    const u = clampNum(b.stateTimerSec / Math.max(0.2, b.stateDurationSec), 0, 1);
-    b.pitchRad = 0.22 * Math.sin(u * Math.PI * 3.0) * (1 - u);
-    b.wormVisible01 = clampNum(1 - u / 0.78, 0, 1);
+    // Contact timing from Abbey-Wildlife.pdf: worm disappears at 1.122s, beak wipe 1.680..1.840s -> PerchedIdle!
+    b.pitchRad = 0;
     b.listenTiltRad = 0;
+    b.wormVisible01 = b.stateTimerSec < 1.122 ? clampNum(1 - b.stateTimerSec / 1.122, 0, 1) : 0;
     if (b.stateTimerSec >= b.stateDurationSec) {
-      b.pitchRad = 0;
       b.wormVisible01 = 0;
-      // After eating a worm in the garden, launch on a grand scenic tour back up over the abbey!
-      const nextIdx = pickExclusiveSongbirdPerchIdx(
-        b,
-        birdIndex,
-        allBirds,
-        birdIndex % 2 === 0 ? 'fountain' : 'bench'
-      );
-      launchToPerch(nextIdx, true);
+      setMode('perched-idle', 'PerchedIdle', 2.2);
     }
     return;
   }
 
   if (b.state === 'peck') {
-    if (b.stateTimerSec >= 1.7) {
+    b.wormVisible01 = 0;
+    if (b.stateTimerSec >= 1.40) {
       setMode('perched-idle', 'PerchedIdle', 4.2);
     }
     return;
   }
+
+  b.wormVisible01 = 0;
 
   // Curious robin #0 loves fluttering over to the far end of Odysseus's bench when he sits quietly!
   if (
@@ -2241,10 +2276,19 @@ export function stepSongbirdState(
 
   if (b.stateTimerSec >= b.stateDurationSec) {
     if ((curPerch.kind === 'fountain' || curPerch.kind === 'kerb') && Math.floor(b.clipTimeSec + birdIndex) % 2 === 0) {
-      setMode('peck', 'Peck', 1.7);
+      setMode('peck', 'Peck', 1.40);
+    } else if (curPerch.kind === 'garden-soil') {
+      // Finished eating worm & resting in PerchedIdle -> launch on a grand scenic Abbey tour!
+      const nextIdx = pickExclusiveSongbirdPerchIdx(
+        b,
+        birdIndex,
+        allBirds,
+        birdIndex % 2 === 0 ? 'fountain' : 'bench'
+      );
+      launchToPerch(nextIdx, true);
     } else {
       // Every 2nd stop, swoop down to an unoccupied damp garden-soil border to hunt an earthworm!
-      const wantsWormHunt = curPerch.kind !== 'garden-soil' && (b.stopsCompleted + birdIndex) % 2 === 1;
+      const wantsWormHunt = (b.stopsCompleted + birdIndex) % 2 === 1;
       const nextIdx = pickExclusiveSongbirdPerchIdx(
         b,
         birdIndex,
@@ -2255,3 +2299,482 @@ export function stepSongbirdState(
     }
   }
 }
+
+// ── 4. Shared Rabbit-Safe English Meadow Flora (`RabbitGardenFlora.glb`) ─────────────────────
+export type RabbitMeadowFloraKind =
+  | 'clover'
+  | 'dandelion'
+  | 'chamomile'
+  | 'calendula'
+  | 'nasturtium';
+
+export type RabbitMeadowZoneId =
+  | 'nw-tower-meadow'
+  | 'ne-tower-meadow'
+  | 'sw-gate-meadow'
+  | 'se-gate-meadow'
+  | 'accent';
+
+export interface CourtyardRabbitMeadowClusterSpec {
+  readonly id: string;
+  readonly kind: RabbitMeadowFloraKind;
+  readonly zone: RabbitMeadowZoneId;
+  readonly x: number;
+  readonly z: number;
+  /** Botanical foliage spread radius matching `RabbitGardenFlora.glb` (`0.32..0.42 m`). */
+  readonly radiusM: number;
+  readonly yawRad: number;
+  readonly scale: number;
+  /** Included on Mobile/Tablet tiers (`true` keeps ~20 balanced clusters; desktop renders all 34!). */
+  readonly mobileKeep: boolean;
+}
+
+/**
+ * Curated placements of all 5 rabbit-safe sculpted English meadow clusters from `RabbitGardenFlora.glb`:
+ *   • `CloverPatchCluster`      (`r = 0.36m, h = 0.161m`) -> rabbit `GrazeGrass` cover!
+ *   • `DandelionCluster`        (`r = 0.32m, h = 0.251m`) -> rabbit `NibbleFlower`!
+ *   • `ChamomileDaisyCluster`   (`r = 0.38m, h = 0.249m`) -> rabbit `NibbleFlower`!
+ *   • `CalendulaMarigoldCluster`(`r = 0.36m, h = 0.389m`) -> rabbit `NibbleFlower`!
+ *   • `NasturtiumCluster`       (`r = 0.42m, h = 0.304m`) -> rabbit `NibbleFlower`!
+ *
+ * Every root anchors strictly at terrain `y = 0` (stems reach `-0.021 m` into soil) and sits 100%
+ * inside open grass meadow lawns — strictly clear of stone flagstones, gravel, benches, and tree rings!
+ */
+export const COURTYARD_RABBIT_MEADOW_CLUSTERS: readonly CourtyardRabbitMeadowClusterSpec[] = [
+  // Zone 1: NW Sunlit South-Tower Meadow (`x in [-11.8..-6.5], z in [5.9..8.6]`)
+  { id: 'nw-clover-1', kind: 'clover', zone: 'nw-tower-meadow', x: -8.3, z: 7.4, radiusM: 0.36, yawRad: 0.4, scale: 1.05, mobileKeep: true },
+  { id: 'nw-chamomile-1', kind: 'chamomile', zone: 'nw-tower-meadow', x: -7.1, z: 6.7, radiusM: 0.38, yawRad: 1.7, scale: 1.02, mobileKeep: true },
+  { id: 'nw-dandelion-1', kind: 'dandelion', zone: 'nw-tower-meadow', x: -9.8, z: 8.1, radiusM: 0.32, yawRad: 2.9, scale: 1.04, mobileKeep: true },
+  { id: 'nw-calendula-1', kind: 'calendula', zone: 'nw-tower-meadow', x: -11.2, z: 6.8, radiusM: 0.36, yawRad: 4.1, scale: 0.96, mobileKeep: true },
+  { id: 'nw-nasturtium-1', kind: 'nasturtium', zone: 'nw-tower-meadow', x: -9.1, z: 6.3, radiusM: 0.42, yawRad: 5.2, scale: 1.0, mobileKeep: true },
+  { id: 'nw-clover-2', kind: 'clover', zone: 'nw-tower-meadow', x: -11.4, z: 8.2, radiusM: 0.36, yawRad: 2.1, scale: 0.98, mobileKeep: false },
+
+  // Zone 2: NE Sunlit South-Tower Meadow (`x in [6.5..11.8], z in [5.9..8.6]`)
+  { id: 'ne-clover-1', kind: 'clover', zone: 'ne-tower-meadow', x: 8.4, z: 7.5, radiusM: 0.36, yawRad: 1.1, scale: 1.06, mobileKeep: true },
+  { id: 'ne-dandelion-1', kind: 'dandelion', zone: 'ne-tower-meadow', x: 7.1, z: 6.8, radiusM: 0.32, yawRad: 3.4, scale: 1.02, mobileKeep: true },
+  { id: 'ne-chamomile-1', kind: 'chamomile', zone: 'ne-tower-meadow', x: 9.7, z: 8.1, radiusM: 0.38, yawRad: 0.6, scale: 1.04, mobileKeep: true },
+  { id: 'ne-nasturtium-1', kind: 'nasturtium', zone: 'ne-tower-meadow', x: 11.1, z: 6.7, radiusM: 0.42, yawRad: 2.6, scale: 0.98, mobileKeep: true },
+  { id: 'ne-calendula-1', kind: 'calendula', zone: 'ne-tower-meadow', x: 9.2, z: 6.3, radiusM: 0.36, yawRad: 4.8, scale: 0.96, mobileKeep: true },
+  { id: 'ne-clover-2', kind: 'clover', zone: 'ne-tower-meadow', x: 11.4, z: 8.2, radiusM: 0.36, yawRad: 3.9, scale: 0.96, mobileKeep: false },
+
+  // Zone 3: SW Sunlit Gate Corner Meadow (`x in [-14.2..-5.2], z in [36.8..38.0]`)
+  { id: 'sw-clover-1', kind: 'clover', zone: 'sw-gate-meadow', x: -7.2, z: 37.4, radiusM: 0.36, yawRad: 0.9, scale: 1.06, mobileKeep: true },
+  { id: 'sw-chamomile-1', kind: 'chamomile', zone: 'sw-gate-meadow', x: -9.4, z: 37.2, radiusM: 0.38, yawRad: 2.4, scale: 1.02, mobileKeep: true },
+  { id: 'sw-calendula-1', kind: 'calendula', zone: 'sw-gate-meadow', x: -11.6, z: 37.5, radiusM: 0.36, yawRad: 4.2, scale: 0.98, mobileKeep: true },
+  { id: 'sw-nasturtium-1', kind: 'nasturtium', zone: 'sw-gate-meadow', x: -13.4, z: 37.3, radiusM: 0.42, yawRad: 5.5, scale: 1.0, mobileKeep: true },
+  { id: 'sw-dandelion-1', kind: 'dandelion', zone: 'sw-gate-meadow', x: -5.6, z: 37.2, radiusM: 0.32, yawRad: 1.8, scale: 1.04, mobileKeep: true },
+  { id: 'sw-clover-2', kind: 'clover', zone: 'sw-gate-meadow', x: -10.5, z: 37.6, radiusM: 0.36, yawRad: 3.1, scale: 1.0, mobileKeep: false },
+
+  // Zone 4: SE Sunlit Gate Corner Meadow (`x in [5.2..14.2], z in [36.8..38.0]`)
+  { id: 'se-clover-1', kind: 'clover', zone: 'se-gate-meadow', x: 7.2, z: 37.4, radiusM: 0.36, yawRad: 2.2, scale: 1.06, mobileKeep: true },
+  { id: 'se-dandelion-1', kind: 'dandelion', zone: 'se-gate-meadow', x: 9.4, z: 37.2, radiusM: 0.32, yawRad: 0.5, scale: 1.04, mobileKeep: true },
+  { id: 'se-nasturtium-1', kind: 'nasturtium', zone: 'se-gate-meadow', x: 11.6, z: 37.5, radiusM: 0.42, yawRad: 3.7, scale: 1.0, mobileKeep: true },
+  { id: 'se-calendula-1', kind: 'calendula', zone: 'se-gate-meadow', x: 13.4, z: 37.3, radiusM: 0.36, yawRad: 1.4, scale: 0.98, mobileKeep: true },
+  { id: 'se-chamomile-1', kind: 'chamomile', zone: 'se-gate-meadow', x: 5.6, z: 37.2, radiusM: 0.38, yawRad: 4.9, scale: 1.02, mobileKeep: true },
+  { id: 'se-clover-2', kind: 'clover', zone: 'se-gate-meadow', x: 10.5, z: 37.6, radiusM: 0.36, yawRad: 5.8, scale: 1.0, mobileKeep: false },
+
+  // Perimeter Wall & Cathedral Flank Meadow Accents (rich botanical drifts visible around the entire 360° abbey!)
+  { id: 'acc-w-wall-1', kind: 'chamomile', zone: 'accent', x: -19.2, z: 12.8, radiusM: 0.38, yawRad: 1.3, scale: 1.0, mobileKeep: false },
+  { id: 'acc-w-wall-2', kind: 'calendula', zone: 'accent', x: -19.1, z: 25.8, radiusM: 0.36, yawRad: 3.6, scale: 0.98, mobileKeep: false },
+  { id: 'acc-w-wall-3', kind: 'clover', zone: 'accent', x: -19.2, z: 29.8, radiusM: 0.36, yawRad: 0.8, scale: 1.05, mobileKeep: false },
+  { id: 'acc-e-wall-1', kind: 'nasturtium', zone: 'accent', x: 19.2, z: 12.8, radiusM: 0.42, yawRad: 2.5, scale: 1.0, mobileKeep: false },
+  { id: 'acc-e-wall-2', kind: 'dandelion', zone: 'accent', x: 19.1, z: 25.8, radiusM: 0.32, yawRad: 4.4, scale: 1.04, mobileKeep: false },
+  { id: 'acc-e-wall-3', kind: 'clover', zone: 'accent', x: 19.2, z: 29.8, radiusM: 0.36, yawRad: 5.1, scale: 1.05, mobileKeep: false },
+  { id: 'acc-w-flank-1', kind: 'chamomile', zone: 'accent', x: -13.4, z: -14.5, radiusM: 0.38, yawRad: 2.0, scale: 0.98, mobileKeep: false },
+  { id: 'acc-e-flank-1', kind: 'dandelion', zone: 'accent', x: 13.4, z: -14.5, radiusM: 0.32, yawRad: 3.9, scale: 1.02, mobileKeep: false },
+  { id: 'acc-n-apse-1', kind: 'calendula', zone: 'accent', x: -6.2, z: -44.5, radiusM: 0.36, yawRad: 1.2, scale: 1.0, mobileKeep: false },
+  { id: 'acc-n-apse-2', kind: 'nasturtium', zone: 'accent', x: 6.2, z: -44.5, radiusM: 0.42, yawRad: 4.7, scale: 1.0, mobileKeep: false },
+] as const;
+
+// ── 5. Active European Wild Rabbit AI (`Rabbit.glb`) ─────────────────────────────────────────
+export type RabbitClipName =
+  | 'Idle'
+  | 'Hop'
+  | 'BoundRun'
+  | 'GrazeGrass'
+  | 'NibbleFlower'
+  | 'StandAlert'
+  | 'GroomFace'
+  | 'LoafRest';
+
+export interface RabbitMeadowBounds {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
+export interface RabbitAgentState {
+  id: string;
+  zone: Exclude<RabbitMeadowZoneId, 'accent'>;
+  bounds: RabbitMeadowBounds;
+  x: number;
+  y: number;
+  z: number;
+  yawRad: number;
+  scale: number;
+  clip: RabbitClipName;
+  clipTimeSec: number;
+  state:
+    | 'idle'
+    | 'hop'
+    | 'bound-run'
+    | 'graze-grass'
+    | 'nibble-flower'
+    | 'stand-alert'
+    | 'groom-face'
+    | 'loaf-rest';
+  stateTimerSec: number;
+  stateDurationSec: number;
+  targetX: number;
+  targetZ: number;
+  /** World `(x, z)` of the flower/clover cluster center to face cleanly while feeding. */
+  feedLookX: number;
+  feedLookZ: number;
+  targetClusterId: string;
+  targetFeedClip: 'GrazeGrass' | 'NibbleFlower';
+  clusterCursor: number;
+  cycleCount: number;
+}
+
+/** Exact stride-matched rabbit speeds from Abbey-Wildlife.pdf (`0.6325m / 0.55s` and `0.931m / 0.38s`). */
+export const RABBIT_HOP_SPEED_MPS = 1.15;
+export const RABBIT_BOUND_RUN_SPEED_MPS = 2.45;
+export const RABBIT_STAND_ALERT_DURATION_SEC = 2.60;
+export const RABBIT_GROOM_FACE_DURATION_SEC = 2.80;
+
+const RABBIT_ZONE_SPECS: readonly {
+  readonly id: string;
+  readonly zone: Exclude<RabbitMeadowZoneId, 'accent'>;
+  readonly bounds: RabbitMeadowBounds;
+  readonly scale: number;
+}[] = [
+  {
+    id: 'rabbit-nw-meadow',
+    zone: 'nw-tower-meadow',
+    bounds: { minX: -12.05, maxX: -6.35, minZ: 5.75, maxZ: 8.78 },
+    scale: 1.06,
+  },
+  {
+    id: 'rabbit-ne-meadow',
+    zone: 'ne-tower-meadow',
+    bounds: { minX: 6.35, maxX: 12.05, minZ: 5.75, maxZ: 8.78 },
+    scale: 1.04,
+  },
+  {
+    id: 'rabbit-sw-meadow',
+    zone: 'sw-gate-meadow',
+    bounds: { minX: -14.35, maxX: -4.45, minZ: 36.72, maxZ: 38.28 },
+    scale: 1.08,
+  },
+  {
+    id: 'rabbit-se-meadow',
+    zone: 'se-gate-meadow',
+    bounds: { minX: 4.45, maxX: 14.35, minZ: 36.72, maxZ: 38.28 },
+    scale: 1.02,
+  },
+];
+
+function computeRabbitFeedStandPoint(
+  cluster: CourtyardRabbitMeadowClusterSpec,
+  bounds: RabbitMeadowBounds,
+  fromX: number,
+  fromZ: number
+): { x: number; z: number } {
+  const standDist = cluster.kind === 'clover' ? cluster.radiusM + 0.14 : cluster.radiusM + 0.18;
+  const dx = fromX - cluster.x;
+  const dz = fromZ - cluster.z;
+  const len = Math.hypot(dx, dz);
+  const ux = len > 1e-3 ? dx / len : 0;
+  const uz = len > 1e-3 ? dz / len : 1;
+  return {
+    x: clampNum(cluster.x + ux * standDist, bounds.minX, bounds.maxX),
+    z: clampNum(cluster.z + uz * standDist, bounds.minZ, bounds.maxZ),
+  };
+}
+
+export function createCourtyardRabbits(count: number): RabbitAgentState[] {
+  const out: RabbitAgentState[] = [];
+  for (let i = 0; i < Math.min(count, RABBIT_ZONE_SPECS.length); i++) {
+    const spec = RABBIT_ZONE_SPECS[i];
+    const zoneClusters = COURTYARD_RABBIT_MEADOW_CLUSTERS.filter(
+      (c) => c.zone === spec.zone && c.mobileKeep
+    );
+    const startCluster = zoneClusters[0];
+    const startStand = computeRabbitFeedStandPoint(
+      startCluster,
+      spec.bounds,
+      (spec.bounds.minX + spec.bounds.maxX) * 0.5,
+      (spec.bounds.minZ + spec.bounds.maxZ) * 0.5
+    );
+    const nextCluster = zoneClusters[1 % zoneClusters.length];
+    const nextStand = computeRabbitFeedStandPoint(
+      nextCluster,
+      spec.bounds,
+      startStand.x,
+      startStand.z
+    );
+    const startFeeding = i % 2 === 0;
+    const startFeedClip: 'GrazeGrass' | 'NibbleFlower' =
+      startCluster.kind === 'clover' ? 'GrazeGrass' : 'NibbleFlower';
+    out.push({
+      id: spec.id,
+      zone: spec.zone,
+      bounds: spec.bounds,
+      x: startStand.x,
+      y: 0,
+      z: startStand.z,
+      yawRad: yawFacing(startStand.x, startStand.z, startCluster.x, startCluster.z),
+      scale: spec.scale,
+      clip: startFeeding ? startFeedClip : 'Hop',
+      clipTimeSec: i * 0.7,
+      state: startFeeding
+        ? startFeedClip === 'GrazeGrass'
+          ? 'graze-grass'
+          : 'nibble-flower'
+        : 'hop',
+      stateTimerSec: 0,
+      stateDurationSec: startFeeding ? (startFeedClip === 'GrazeGrass' ? 6.0 : 6.4) : 6.0,
+      targetX: nextStand.x,
+      targetZ: nextStand.z,
+      feedLookX: startFeeding ? startCluster.x : nextCluster.x,
+      feedLookZ: startFeeding ? startCluster.z : nextCluster.z,
+      targetClusterId: startFeeding ? startCluster.id : nextCluster.id,
+      targetFeedClip: nextCluster.kind === 'clover' ? 'GrazeGrass' : 'NibbleFlower',
+      clusterCursor: startFeeding ? 0 : 1,
+      cycleCount: i,
+    });
+  }
+  return out;
+}
+
+export function stepRabbitState(
+  rb: RabbitAgentState,
+  dtSec: number,
+  odysseus: WildlifeOdysseusContext,
+  allRabbits?: readonly RabbitAgentState[]
+): void {
+  const dt = clampNum(dtSec, 0, 0.12);
+  rb.stateTimerSec += dt;
+  rb.clipTimeSec += dt;
+  rb.y = 0;
+
+  const setMode = (
+    state: RabbitAgentState['state'],
+    clip: RabbitClipName,
+    durationSec: number
+  ) => {
+    rb.state = state;
+    rb.clip = clip;
+    rb.clipTimeSec = 0;
+    rb.stateTimerSec = 0;
+    rb.stateDurationSec = durationSec;
+  };
+
+  const zoneClusters = COURTYARD_RABBIT_MEADOW_CLUSTERS.filter(
+    (c) => c.zone === rb.zone && c.mobileKeep
+  );
+  if (zoneClusters.length === 0) return;
+
+  const distToOd = Math.hypot(odysseus.x - rb.x, odysseus.z - rb.z);
+  const startleRadius = odysseus.seatedBenchId ? 1.2 : odysseus.speedMps > 0.55 ? 3.2 : 1.9;
+  const startled = distToOd < startleRadius;
+
+  // Startled -> BoundRun at exact 2.45 m/s to the farthest meadow flower/clover cover inside its safe lawn!
+  if (startled && rb.state !== 'bound-run') {
+    let bestCluster = zoneClusters[0];
+    let bestOdDist = -1;
+    for (let i = 0; i < zoneClusters.length; i++) {
+      const c = zoneClusters[i];
+      const dOd = Math.hypot(c.x - odysseus.x, c.z - odysseus.z);
+      if (dOd > bestOdDist) {
+        bestOdDist = dOd;
+        bestCluster = c;
+      }
+    }
+    const stand = computeRabbitFeedStandPoint(bestCluster, rb.bounds, rb.x, rb.z);
+    if (Math.hypot(stand.x - rb.x, stand.z - rb.z) > 0.45) {
+      rb.targetX = stand.x;
+      rb.targetZ = stand.z;
+      rb.feedLookX = bestCluster.x;
+      rb.feedLookZ = bestCluster.z;
+      rb.targetClusterId = bestCluster.id;
+      rb.targetFeedClip = bestCluster.kind === 'clover' ? 'GrazeGrass' : 'NibbleFlower';
+      setMode('bound-run', 'BoundRun', 4.5);
+      return;
+    } else if (rb.state !== 'stand-alert') {
+      // Already at the far edge of its meadow -> sit upright scanning in one-shot StandAlert (2.60s)!
+      setMode('stand-alert', 'StandAlert', RABBIT_STAND_ALERT_DURATION_SEC);
+      return;
+    }
+  }
+
+  // Strictly stationary one-shot & resting/feeding states (per Abbey-Wildlife.pdf!)
+  if (rb.state === 'stand-alert' || rb.state === 'groom-face') {
+    if (rb.state === 'stand-alert') {
+      rb.yawRad = dampAngle(rb.yawRad, yawFacing(rb.x, rb.z, odysseus.x, odysseus.z), 4.2, dt);
+    }
+    if (rb.stateTimerSec >= rb.stateDurationSec) {
+      // Play StandAlert / GroomFace ONCE, then explicitly return to Idle!
+      setMode('idle', 'Idle', 2.6 + (rb.cycleCount % 3) * 0.6);
+    }
+    return;
+  }
+
+  if (rb.state === 'graze-grass' || rb.state === 'nibble-flower') {
+    rb.yawRad = dampAngle(rb.yawRad, yawFacing(rb.x, rb.z, rb.feedLookX, rb.feedLookZ), 4.5, dt);
+    if (rb.stateTimerSec >= rb.stateDurationSec) {
+      rb.cycleCount += 1;
+      const mod = rb.cycleCount % 4;
+      if (mod === 0) {
+        setMode('stand-alert', 'StandAlert', RABBIT_STAND_ALERT_DURATION_SEC);
+      } else if (mod === 1) {
+        setMode('groom-face', 'GroomFace', RABBIT_GROOM_FACE_DURATION_SEC);
+      } else if (mod === 2) {
+        setMode('loaf-rest', 'LoafRest', 4.0);
+      } else {
+        setMode('idle', 'Idle', 2.4);
+      }
+    }
+    return;
+  }
+
+  if (rb.state === 'loaf-rest') {
+    if (rb.stateTimerSec >= rb.stateDurationSec) {
+      setMode('idle', 'Idle', 2.2);
+    }
+    return;
+  }
+
+  if (rb.state === 'idle') {
+    if (rb.stateTimerSec >= rb.stateDurationSec) {
+      rb.clusterCursor = (rb.clusterCursor + 1) % zoneClusters.length;
+      const next = zoneClusters[rb.clusterCursor];
+      const stand = computeRabbitFeedStandPoint(next, rb.bounds, rb.x, rb.z);
+      rb.targetX = stand.x;
+      rb.targetZ = stand.z;
+      rb.feedLookX = next.x;
+      rb.feedLookZ = next.z;
+      rb.targetClusterId = next.id;
+      rb.targetFeedClip = next.kind === 'clover' ? 'GrazeGrass' : 'NibbleFlower';
+      setMode('hop', 'Hop', 7.0);
+    }
+    return;
+  }
+
+  // Active locomotion: 'hop' (1.15 m/s) or 'bound-run' (2.45 m/s) strictly inside open grass meadow bounds!
+  const speed = rb.state === 'bound-run' ? RABBIT_BOUND_RUN_SPEED_MPS : RABBIT_HOP_SPEED_MPS;
+  const dx = rb.targetX - rb.x;
+  const dz = rb.targetZ - rb.z;
+  const dist = Math.hypot(dx, dz);
+
+  if (dist < 0.16 || rb.stateTimerSec >= rb.stateDurationSec) {
+    if (rb.state === 'bound-run') {
+      // Arrived at safe flower cover after bounding away -> pop up into one-shot StandAlert!
+      setMode('stand-alert', 'StandAlert', RABBIT_STAND_ALERT_DURATION_SEC);
+    } else if (rb.targetFeedClip === 'GrazeGrass') {
+      setMode('graze-grass', 'GrazeGrass', 6.0);
+    } else {
+      setMode('nibble-flower', 'NibbleFlower', 6.4);
+    }
+    return;
+  }
+
+  const step = Math.min(dist, speed * dt);
+  let nx = rb.x + (dx / dist) * step;
+  let nz = rb.z + (dz / dist) * step;
+
+  // Keep clean separation from Odysseus & sibling rabbits while staying strictly inside open meadow lawn!
+  const odx = nx - odysseus.x;
+  const odz = nz - odysseus.z;
+  const odD = Math.hypot(odx, odz);
+  if (odD < 0.72 && odD > 1e-4) {
+    nx = odysseus.x + (odx / odD) * 0.72;
+    nz = odysseus.z + (odz / odD) * 0.72;
+  }
+  if (allRabbits) {
+    for (let i = 0; i < allRabbits.length; i++) {
+      const other = allRabbits[i];
+      if (other.id === rb.id) continue;
+      const sx = nx - other.x;
+      const sz = nz - other.z;
+      const sd = Math.hypot(sx, sz);
+      if (sd < 0.72 && sd > 1e-4) {
+        nx = other.x + (sx / sd) * 0.72;
+        nz = other.z + (sz / sd) * 0.72;
+      }
+    }
+  }
+
+  nx = clampNum(nx, rb.bounds.minX, rb.bounds.maxX);
+  nz = clampNum(nz, rb.bounds.minZ, rb.bounds.maxZ);
+
+  const mvX = nx - rb.x;
+  const mvZ = nz - rb.z;
+  if (Math.hypot(mvX, mvZ) > 1e-4) {
+    rb.yawRad = dampAngle(rb.yawRad, Math.atan2(-mvX, -mvZ), 10.5, dt);
+  }
+  rb.x = nx;
+  rb.z = nz;
+}
+
+/**
+ * Cleanly resets any in-flight transient foraging/pickup states on courtyard exit or reload so:
+ *   • No robin ever lingers with a visible worm on return
+ *   • No fallen oak acorn is ever stuck permanently claimed or duplicated
+ *   • Every animal starts cleanly grounded at terrain height
+ */
+export function resetWildlifeTransientForaging(
+  squirrels: readonly SquirrelAgentState[],
+  acorns: readonly CourtyardAcornState[],
+  songbirds: readonly SongbirdAgentState[],
+  rabbits?: readonly RabbitAgentState[]
+): void {
+  for (let i = 0; i < acorns.length; i++) {
+    acorns[i].claimedById = null;
+    acorns[i].available = true;
+    acorns[i].respawnTimerSec = 0;
+  }
+  for (let i = 0; i < squirrels.length; i++) {
+    const sq = squirrels[i];
+    sq.targetAcornId = null;
+    if (sq.state === 'pickup-acorn') {
+      sq.carryingAcorn = false;
+      sq.state = 'idle';
+      sq.clip = 'Idle';
+      sq.stateTimerSec = 0;
+      sq.stateDurationSec = 1.6;
+      sq.y = 0;
+    }
+  }
+  for (let i = 0; i < songbirds.length; i++) {
+    const b = songbirds[i];
+    b.wormVisible01 = 0;
+    b.listenTiltRad = 0;
+    if (b.state === 'tug-worm' || b.state === 'eat-worm' || b.state === 'forage-listen') {
+      const perch = SONGBIRD_PERCHES[b.perchIdx];
+      b.x = perch.x;
+      b.y = perch.y;
+      b.z = perch.z;
+      b.pitchRad = 0;
+      b.bankRad = 0;
+      b.state = 'perched-idle';
+      b.clip = 'PerchedIdle';
+      b.stateTimerSec = 0;
+      b.stateDurationSec = 2.8;
+    }
+  }
+  if (rabbits) {
+    for (let i = 0; i < rabbits.length; i++) {
+      const rb = rabbits[i];
+      rb.y = 0;
+      if (rb.state === 'stand-alert' || rb.state === 'groom-face') {
+        rb.state = 'idle';
+        rb.clip = 'Idle';
+        rb.stateTimerSec = 0;
+        rb.stateDurationSec = 2.0;
+      }
+    }
+  }
+}
+
