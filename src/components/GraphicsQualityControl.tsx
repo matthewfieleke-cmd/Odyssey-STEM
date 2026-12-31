@@ -16,8 +16,9 @@ export interface GraphicsQualityControlProps {
 
 /**
  * Compact dark-glass HUD Graphics Quality selector (`Auto / Ultra / High / Balanced / Lite`).
- * Sits cleanly beside `FlightSoundToggle` in the Great Hall and Subject Chambers, persists
- * the user's choice in `localStorage`, and triggers a clean WebGL stage reload on change.
+ * Sits cleanly beside `FlightSoundToggle` in the Great Hall and Subject Chambers, applies the
+ * user's choice for the current app session (defaulting back to `Auto` on every new launch),
+ * and triggers a clean WebGL stage reload on change.
  */
 export const GraphicsQualityControl: React.FC<GraphicsQualityControlProps> = ({
   className = '',

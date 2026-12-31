@@ -7,15 +7,18 @@ import {
   FIRE_TV_4K_MAX_PROFILE,
   FIRE_TV_STANDARD_PROFILE,
   GRAPHICS_QUALITY_PRESETS,
+  GRAPHICS_QUALITY_STORAGE_KEY,
   MOBILE_HANDHELD_GPU_BUDGET,
   PORTRAIT_TIER_FILES,
   computeFireTvRendererPixelRatio,
   createDynamicDprGovernorState,
+  getSavedGraphicsQualitySetting,
   resolveAutoGraphicsQualityTier,
   resolveFireTvProfile,
   resolveGraphicsQualityProfile,
   resolveMobileGpuBudget,
   resolvePortraitGlbTier,
+  setSavedGraphicsQualitySetting,
   stepDynamicDprGovernor,
 } from './fireTvProfile';
 import { applyGlbTextureBudget } from './glbTextureBudget';
@@ -602,6 +605,59 @@ test('applyGlbTextureBudget preserves native textures on Ultra and strips second
   mat.dispose();
   mesh.geometry.dispose();
 });
+
+test('Graphics quality defaults to auto on every new launch, clears legacy localStorage, and keeps manual overrides in-memory only', () => {
+  const store = new Map<string, string>([[GRAPHICS_QUALITY_STORAGE_KEY, 'ultra']]);
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    },
+    sessionStorage: {
+      getItem: () => null,
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    },
+    location: { href: 'https://odyssey.example/#/' },
+    dispatchEvent: () => true,
+  };
+
+  try {
+    // Fresh launch always starts at 'auto' even if a previous version wrote 'ultra' to localStorage
+    assert.equal(getSavedGraphicsQualitySetting(), 'auto');
+    assert.equal(
+      store.has(GRAPHICS_QUALITY_STORAGE_KEY),
+      false,
+      'Legacy persisted graphics quality key must be removed from localStorage'
+    );
+
+    // Manual override applies within the active session without writing to localStorage
+    setSavedGraphicsQualitySetting('high');
+    assert.equal(getSavedGraphicsQualitySetting(), 'high');
+    assert.equal(
+      store.has(GRAPHICS_QUALITY_STORAGE_KEY),
+      false,
+      'Manual quality selection must not persist to localStorage across app launches'
+    );
+
+    // Reset cleanly back to auto
+    setSavedGraphicsQualitySetting('auto');
+    assert.equal(getSavedGraphicsQualitySetting(), 'auto');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
 
 
 

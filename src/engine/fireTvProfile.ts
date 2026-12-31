@@ -781,15 +781,27 @@ export function resolveGraphicsQualityProfile(
   };
 }
 
-export function getSavedGraphicsQualitySetting(): GraphicsQualitySetting {
-  if (typeof window === 'undefined') return 'auto';
+/**
+ * In-memory per-launch Graphics Quality setting. Intentionally NOT persisted across app launches
+ * (neither localStorage nor sessionStorage) so every fresh open, refresh, or mobile reload always
+ * starts safely in `'auto'`, while still honoring manual HUD overrides across views in the current session.
+ */
+let activeSessionGraphicsQualitySetting: GraphicsQualitySetting = 'auto';
+let legacyGraphicsQualityStorageCleared = false;
+
+function clearLegacyGraphicsQualityStorage(): void {
+  if (legacyGraphicsQualityStorageCleared || typeof window === 'undefined') return;
+  legacyGraphicsQualityStorageCleared = true;
   try {
-    const raw = window.localStorage?.getItem(GRAPHICS_QUALITY_STORAGE_KEY);
-    if (isGraphicsQualitySetting(raw)) return raw;
+    window.localStorage?.removeItem(GRAPHICS_QUALITY_STORAGE_KEY);
   } catch {
     // Ignore restricted storage environments
   }
-  return 'auto';
+}
+
+export function getSavedGraphicsQualitySetting(): GraphicsQualitySetting {
+  clearLegacyGraphicsQualityStorage();
+  return activeSessionGraphicsQualitySetting;
 }
 
 export function getWebglContextLossStepDownCount(): number {
@@ -828,16 +840,9 @@ export function clearWebglContextLossStepDown(): void {
 }
 
 export function setSavedGraphicsQualitySetting(setting: GraphicsQualitySetting): void {
+  activeSessionGraphicsQualitySetting = isGraphicsQualitySetting(setting) ? setting : 'auto';
+  clearLegacyGraphicsQualityStorage();
   if (typeof window === 'undefined') return;
-  try {
-    if (setting === 'auto') {
-      window.localStorage?.removeItem(GRAPHICS_QUALITY_STORAGE_KEY);
-    } else {
-      window.localStorage?.setItem(GRAPHICS_QUALITY_STORAGE_KEY, setting);
-    }
-  } catch {
-    // Ignore
-  }
   // If the page was opened with a `?quality=` or `?hq=` query override, clear it so the user's
   // explicit HUD menu choice takes effect immediately instead of being shadowed by the URL!
   try {
@@ -864,7 +869,11 @@ export function setSavedGraphicsQualitySetting(setting: GraphicsQualitySetting):
   cachedMobileBudget = null;
   cachedMobileKey = null;
   try {
-    window.dispatchEvent(new CustomEvent('odyssey:graphics-quality-changed', { detail: { setting } }));
+    window.dispatchEvent(
+      new CustomEvent('odyssey:graphics-quality-changed', {
+        detail: { setting: activeSessionGraphicsQualitySetting },
+      })
+    );
   } catch {
     // Ignore
   }
