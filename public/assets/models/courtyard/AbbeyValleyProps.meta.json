@@ -1,0 +1,297 @@
+{
+  "schema": 1,
+  "sourceCommit": "0d786d3",
+  "asset": "AbbeyValleyProps.glb",
+  "coordinateSystem": "Local metres, right handed, Y up. Front +Z, +X to the right from that view.",
+  "props": {
+    "OpenablePastureGate": {
+      "posts": [
+        {
+          "role": "hanging",
+          "innerFaceX": -1.6,
+          "x": [
+            -1.8,
+            -1.6
+          ]
+        },
+        {
+          "role": "latching",
+          "innerFaceX": 1.6,
+          "x": [
+            1.6,
+            1.8
+          ]
+        }
+      ],
+      "postY": [
+        -0.35,
+        1.22
+      ],
+      "clearBetweenPosts": 3.2,
+      "leaf": {
+        "node": "PastureGateLeaf",
+        "pivot": [
+          -1.56,
+          0,
+          0
+        ],
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "closedRad": 0,
+        "preferredOpenRad": 1.5707963267948966,
+        "usableOpenRad": [
+          1.3089969389957472,
+          1.6580627893946132
+        ],
+        "barCentersY": [
+          0.172,
+          0.376,
+          0.58,
+          0.784,
+          1
+        ],
+        "openingDirection": "Positive yaw, latch moves toward local -Z. Keep this side clear.",
+        "latch": "Spring tongue clears passive stop on opening. Iron pivot caps stay on the post."
+      },
+      "aabb": {
+        "min": [
+          -1.8,
+          -0.35,
+          -0.1005
+        ],
+        "max": [
+          1.8,
+          1.22,
+          0.109
+        ]
+      },
+      "triangles": 1948,
+      "draws": 2
+    },
+    "ValleyFingerpostSign": {
+      "faces": [
+        {
+          "name": "SignBladeNorth",
+          "mesh": "CarvedOakSign",
+          "faceFirstIndex": 1446,
+          "indexCount": 6,
+          "origin": [
+            0.145,
+            2.013,
+            -0.467
+          ],
+          "normal": [
+            1,
+            0,
+            0
+          ],
+          "yawRad": 1.5707963267948966,
+          "arrowDir": [
+            0,
+            0,
+            -1
+          ],
+          "size": [
+            0.73,
+            0.178
+          ],
+          "atlasTopLeftPixels": [
+            12,
+            266,
+            488,
+            84
+          ]
+        },
+        {
+          "name": "SignBladeWest",
+          "mesh": "CarvedOakSign",
+          "faceFirstIndex": 1908,
+          "indexCount": 6,
+          "origin": [
+            -0.467,
+            1.754,
+            0.145
+          ],
+          "normal": [
+            0,
+            0,
+            1
+          ],
+          "yawRad": 0,
+          "arrowDir": [
+            -1,
+            0,
+            0
+          ],
+          "size": [
+            0.73,
+            0.178
+          ],
+          "atlasTopLeftPixels": [
+            12,
+            370,
+            488,
+            84
+          ]
+        },
+        {
+          "name": "SignBladeSouth",
+          "mesh": "CarvedOakSign",
+          "faceFirstIndex": 2370,
+          "indexCount": 6,
+          "origin": [
+            0.145,
+            1.495,
+            0.467
+          ],
+          "normal": [
+            1,
+            0,
+            0
+          ],
+          "yawRad": 1.5707963267948966,
+          "arrowDir": [
+            0,
+            0,
+            1
+          ],
+          "size": [
+            0.73,
+            0.178
+          ],
+          "atlasTopLeftPixels": [
+            12,
+            474,
+            488,
+            84
+          ]
+        }
+      ],
+      "height": 2.45,
+      "buriedTo": -0.3,
+      "labelBinding": "SignBlade* nodes are face-local frames. The two UV triangles for each front are in CarvedOakSign.geometry.index at faceFirstIndex through faceFirstIndex+5. The 1024 px albedo uses independent top-left canvas rectangles [x,y,width,height]. Clone only the sign material and its atlas, draw the original image first, then paint labels within the rectangles. Leave flipY=false, preserve sRGB. Scale rectangles by canvas size / 1024. Rectangles have a 4.1011:1 physical aspect, so compose type at this ratio before drawing into each atlas rectangle. No additional meshes or draws.",
+      "aabb": {
+        "min": [
+          -1.012,
+          -0.3,
+          -1.012
+        ],
+        "max": [
+          0.2,
+          2.45,
+          1.012
+        ]
+      },
+      "triangles": 904,
+      "draws": 1
+    },
+    "BrooksideTimberBench": {
+      "seat": {
+        "topY": 0.48,
+        "widthX": 2.16,
+        "depthZ": 0.48,
+        "clearTopAabb": {
+          "min": [
+            -1.08,
+            0.48,
+            -0.24
+          ],
+          "max": [
+            1.08,
+            0.48,
+            0.24
+          ]
+        },
+        "seatMesh": "SplitOakSeatAndLimestonePiers",
+        "firstIndex": 1788,
+        "indexCount": 252,
+        "seatCenter": [
+          0,
+          0.48,
+          0
+        ],
+        "front": [
+          0,
+          0,
+          1
+        ],
+        "plankCentersZ": [
+          -0.162,
+          0,
+          0.162
+        ],
+        "plankWidth": 0.156,
+        "edgeChamfer": 0.0055
+      },
+      "pierCentersX": [
+        -0.77,
+        0.77
+      ],
+      "buriedTo": -0.25,
+      "aabb": {
+        "min": [
+          -1.08,
+          -0.25,
+          -0.24
+        ],
+        "max": [
+          1.08,
+          0.48,
+          0.24
+        ]
+      },
+      "triangles": 680,
+      "draws": 1
+    },
+    "CottageStoneWell": {
+      "masonry": {
+        "center": [
+          0,
+          0,
+          0
+        ],
+        "outsideRadius": 0.675,
+        "diameter": 1.35,
+        "height": 0.88,
+        "buriedTo": -0.35,
+        "firstIndex": 0,
+        "indexCount": 7320
+      },
+      "roofPeakY": 2.45,
+      "postCentersX": [
+        -0.549,
+        0.549
+      ],
+      "windlassAxisY": 1.484,
+      "crankSide": "+X",
+      "bucketCenterXZ": [
+        -0.003,
+        0.071
+      ],
+      "aabb": {
+        "min": [
+          -0.889,
+          -0.35,
+          -0.675
+        ],
+        "max": [
+          0.889,
+          2.45,
+          0.675
+        ]
+      },
+      "triangles": 5040,
+      "draws": 1
+    }
+  },
+  "runtime": {
+    "material": "One shared metal-rough PBR atlas, opaque and single-sided. Albedo 1024 square, metallic-roughness 256 square, normal 512 square, embedded JPEG.",
+    "draws": 5,
+    "triangles": 8572,
+    "glbBytes": 1193968
+  },
+  "sha256": "a46b212a54d3886e39edaf999fbb3d8c65f84f71ea9c5596b03168bbc137b8b4"
+}

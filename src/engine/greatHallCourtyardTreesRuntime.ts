@@ -45,13 +45,13 @@ const OUTER_COUNTRYSIDE_TREES: ReadonlyArray<{
   readonly scale: number;
   readonly seed: number;
 }> = [
-  // South Cotswold valley lane flanks & meadow brook groves (`z = 45..104m`, open sightline along lane!)
-  { kind: 'oak', x: -11.5, z: 48.0, scale: 1.12, seed: 211 },
+  // South Cotswold valley lane flanks & meadow brook groves (`z = 45..104m`, open sightline along lane & Brook Cottage!)
+  { kind: 'oak', x: -10.5, z: 43.2, scale: 1.12, seed: 211 },
   { kind: 'oak', x: 14.5, z: 51.0, scale: 1.18, seed: 223 },
   { kind: 'oak', x: -6.2, z: 65.5, scale: 1.24, seed: 233 },
-  { kind: 'oak', x: -24.5, z: 62.0, scale: 1.18, seed: 227 },
+  { kind: 'oak', x: -29.8, z: 63.2, scale: 1.18, seed: 227 },
   { kind: 'oak', x: 25.5, z: 68.0, scale: 1.22, seed: 229 },
-  { kind: 'oak', x: 17.5, z: 82.0, scale: 1.26, seed: 239 },
+  { kind: 'oak', x: 18.5, z: 76.5, scale: 1.26, seed: 239 },
   { kind: 'oak', x: -18.0, z: 84.5, scale: 1.28, seed: 347 },
   { kind: 'oak', x: -42.0, z: 74.0, scale: 1.32, seed: 349 },
   { kind: 'oak', x: -56.0, z: 58.0, scale: 1.26, seed: 353 },
@@ -61,7 +61,7 @@ const OUTER_COUNTRYSIDE_TREES: ReadonlyArray<{
   { kind: 'oak', x: 32.0, z: 98.0, scale: 1.32, seed: 379 },
   { kind: 'oak', x: -68.0, z: 86.0, scale: 1.38, seed: 383 },
   { kind: 'oak', x: 70.0, z: 88.0, scale: 1.36, seed: 389 },
-  { kind: 'cypress', x: -8.6, z: 45.2, scale: 1.00, seed: 241 },
+  { kind: 'cypress', x: -7.8, z: 43.4, scale: 1.00, seed: 241 },
   { kind: 'cypress', x: 10.6, z: 46.8, scale: 1.04, seed: 251 },
   { kind: 'cypress', x: -29.0, z: 50.5, scale: 1.08, seed: 397 },
   { kind: 'cypress', x: 31.0, z: 52.0, scale: 1.10, seed: 401 },

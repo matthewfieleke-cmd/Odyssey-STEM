@@ -1,7 +1,13 @@
 /**
- * Pure Phase 2 Abbey Valley Math — Continuous Terrain Height/Slope Sampler, Two-Way South Gate
- * Crossing, Walkable Cotswold Brook Bridge Deck, Cottage Footpath Fork, Brook/Parapet Guards,
- * Walkable Cottage Interior Contract, and Valley Camera Spring-Arm.
+ * Pure Phase 2 Abbey Valley Math — Canonical Graded Countryside Terrain, Two-Way South Gate
+ * Crossing, Walkable Cotswold Brook Bridge Deck & 6 m Approach Joins, Brook Waterline Blending,
+ * 17-Waypoint Brook Cottage Footpath, Pasture Gate Pads/Colliders, Walkable Cottage Interior
+ * Contract, and Valley Camera Spring-Arm.
+ *
+ * Calibrated millimeter-for-millimeter to the delivered Phase 2 asset manifests:
+ *   • `public/assets/models/courtyard/CotswoldBrookCottage.meta.json`
+ *   • `public/assets/models/courtyard/WalkableCotswoldBridge.meta.json`
+ *   • `public/assets/models/courtyard/AbbeyValleyProps.meta.json`
  *
  * Kept 100% DOM- and WebGL-free so every elevation, bridge slope, footpath clearance, brook guard,
  * and two-way gate/cottage passage is deterministic and unit-tested via `node:test`.
@@ -27,6 +33,19 @@ function smoothstepV01(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
+function distToBox2D(
+  x: number,
+  z: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number
+): number {
+  const dx = Math.max(0, minX - x, x - maxX);
+  const dz = Math.max(0, minZ - z, z - maxZ);
+  return Math.hypot(dx, dz);
+}
+
 // ── 1. Shared Canonical Cotswold Countryside Terrain, South Lane & Meadow Brook ──────────────
 
 /**
@@ -48,11 +67,10 @@ export function getOuterMeadowBrookZ(x: number): number {
 }
 
 /**
- * Exact rolling English Cotswold countryside ground elevation (meters) outside the walled abbey
- * perimeter (`|x| > 22.4m` or `z > 40.6m` or `z < -48.0m`), strictly flat (`-0.018m`) inside
- * and flush against all four abbey walls so zero terrain ever protrudes into the courtyard!
+ * Unmodified baseline rolling English Cotswold countryside elevation (meters) outside the walled
+ * abbey perimeter (`|x| > 22.4m` or `z > 40.6m` or `z < -48.0m`), pinned to commit `0d786d3`.
  */
-export function getOuterCountrysideY(x: number, z: number): number {
+export function getRawOuterCountrysideY(x: number, z: number): number {
   const dx = Math.max(0, Math.abs(x) - (COURTYARD_WALL_HALF_X + 1.4));
   const dz =
     z > COURTYARD_SOUTH_WALL_Z + 1.6
@@ -90,11 +108,16 @@ export function getOuterCountrysideY(x: number, z: number): number {
   return -0.018 + (hills * s + laneDip + brookDip);
 }
 
-// ── 2. Canonical Bridge Crossing, Cottage Site, Footpath Fork & Valley Landmarks ─────────────
+// ── 2. Canonical Bridge Crossing, Cottage Site, Pasture Gates & Valley Landmarks ─────────────
 
 export interface BridgeDeckSample {
   readonly x: number;
   readonly y: number;
+}
+
+export interface BridgeHalfWidthSample {
+  readonly x: number;
+  readonly z: number;
 }
 
 export interface ValleyBoxCollider2D {
@@ -111,6 +134,13 @@ export interface ValleyCircleCollider2D {
   readonly radiusM: number;
 }
 
+export interface AbbeyValleyPastureGateSpec {
+  readonly id: 'fork-gate' | 'cottage-gate';
+  readonly position: readonly [number, number, number];
+  readonly rotationY: number;
+  readonly featherM: number;
+}
+
 /** Deterministic crossing point where `SouthGravelLane` meets `CotswoldMeadowBrook`. */
 const SOLVED_BRIDGE = (() => {
   let crossZ = 75.5;
@@ -120,13 +150,13 @@ const SOLVED_BRIDGE = (() => {
   const crossX = getSouthLaneCenterX(crossZ);
   const lcxN = getSouthLaneCenterX(crossZ + 0.5);
   const laneYaw = Math.atan2(lcxN - crossX, 0.5);
-  const groundY = getOuterCountrysideY(crossX, crossZ);
+  const groundY = getRawOuterCountrysideY(crossX, crossZ);
   return {
     x: Number(crossX.toFixed(4)),
     z: Number(crossZ.toFixed(4)),
     groundY: Number(groundY.toFixed(4)),
     laneYawRad: Number(laneYaw.toFixed(6)),
-    rotYRad: Number((laneYaw - Math.PI * 0.5).toFixed(6)),
+    rotYRad: Number((laneYaw - Math.PI * 0.5).toFixed(8)),
     sinLane: Math.sin(laneYaw),
     cosLane: Math.cos(laneYaw),
   };
@@ -134,62 +164,101 @@ const SOLVED_BRIDGE = (() => {
 
 /**
  * Single source of truth for the Phase 2 Walkable Cotswold Stone Brook Bridge (`11.00 m` span,
- * `4.40 m` clear roadway width flaring to `5.20 m` at wing walls, max slope <= 14°).
+ * `4.40 m` clear roadway width flaring to `5.20 m` at wing walls, max slope `13.46° <= 14°`).
+ * Exact match to `WalkableCotswoldBridge.meta.json`.
  */
 export const ABBEY_VALLEY_BRIDGE = {
   centerX: SOLVED_BRIDGE.x,
   centerZ: SOLVED_BRIDGE.z,
   baseY: SOLVED_BRIDGE.groundY,
   laneYawRad: SOLVED_BRIDGE.laneYawRad,
-  /** Three.js Y rotation aligning local `+X` south along the lane. */
+  /** Three.js Y rotation aligning local `+X` south along the lane (`-1.45909633 rad`). */
   rotationYRad: SOLVED_BRIDGE.rotYRad,
   halfSpanX: 5.5,
-  /** Smooth ramp blend margin north/south of the stone bridge ends so gravel meets deck with 0 step. */
-  approachBlendM: 2.2,
+  /** Smooth 6.0 m north & south approach join (`|lx| ∈ [5.5 .. 11.5]`), matching `WalkableCotswoldBridge.meta.json`. */
+  approachBlendM: 6.0,
   /** Inner clear half-width between stone parapets across main arch span (`4.40 m` clear). */
   innerHalfWidthZ: 2.2,
   /** Inner clear half-width at flared stone wing-wall ends (`5.20 m` clear at `|x| = 5.50`). */
   wingInnerHalfWidthZ: 2.6,
-  /** North approach deck height above `baseY` (`x = -5.50 m`). */
+  /** Where the wing-wall parapet flare begins (`|x| = 3.50 m`). */
+  flareStartAbsX: 3.5,
+  /** North approach deck height above `baseY` (`x = -5.50 m` -> world Y `+0.191 m`). */
   northThresholdLocalY: 0.42,
-  /** Center arch crown height above `baseY` (`x = 0.00 m`, clears brook water at `+0.34 m` by `0.96 m`). */
+  /** Center arch crown height above `baseY` (`x = 0.00 m` -> world Y `+1.071 m`). */
   crownLocalY: 1.3,
-  /** South approach deck height above `baseY` (`x = +5.50 m`). */
+  /** South approach deck height above `baseY` (`x = +5.50 m` -> world Y `+0.351 m`). */
   southThresholdLocalY: 0.58,
+  /** Design waterline under the stone arch barrel (`baseY + 0.34 = +0.111 m`, `0.66 m` crown headroom). */
+  worldWaterY: 0.111,
+  /** Longitudinal half-extent along the brook where water stays strictly level at `worldWaterY`. */
+  brookLevelThroughAbsZ: 3.25,
+  /** Longitudinal half-extent along the brook where water finishes restoring to natural stream grade. */
+  brookRestoreByAbsZ: 8.25,
+  /** Minimum bed depth beneath `worldWaterY` inside the arch waterway (`0.20 m`). */
+  brookMinBedDepthM: 0.2,
   /** Parapet top height above local deck surface. */
   parapetHeightM: 0.96,
-  /** Minimum cloak + SunStaff horizontal clearance inside parapet wall faces. */
-  actorParapetMarginM: 0.48,
+  /** Minimum cloak + SunStaff horizontal clearance inside parapet wall faces (`0.54 m` safe). */
+  actorParapetMarginM: 0.54,
 } as const;
 
-/** Transforms world `(x, z)` into bridge local `(lx, lz)` (`+lx` south along lane, `lz` across roadway). */
+/** Transforms world `(x, z)` into bridge local `(lx, lz)` (`+lx` south along lane, `+lz` west across road). */
 export function worldToAbbeyBridgeLocal(x: number, z: number): { lx: number; lz: number } {
   const dx = x - ABBEY_VALLEY_BRIDGE.centerX;
   const dz = z - ABBEY_VALLEY_BRIDGE.centerZ;
+  const c = Math.cos(ABBEY_VALLEY_BRIDGE.rotationYRad);
+  const s = Math.sin(ABBEY_VALLEY_BRIDGE.rotationYRad);
   return {
-    lx: dx * SOLVED_BRIDGE.sinLane + dz * SOLVED_BRIDGE.cosLane,
-    lz: -dx * SOLVED_BRIDGE.cosLane + dz * SOLVED_BRIDGE.sinLane,
+    lx: dx * c - dz * s,
+    lz: dx * s + dz * c,
   };
 }
 
 /** Transforms bridge local `(lx, lz)` back to world `(x, z)`. */
 export function abbeyBridgeLocalToWorld(lx: number, lz: number): { x: number; z: number } {
+  const c = Math.cos(ABBEY_VALLEY_BRIDGE.rotationYRad);
+  const s = Math.sin(ABBEY_VALLEY_BRIDGE.rotationYRad);
   return {
-    x: ABBEY_VALLEY_BRIDGE.centerX + lx * SOLVED_BRIDGE.sinLane - lz * SOLVED_BRIDGE.cosLane,
-    z: ABBEY_VALLEY_BRIDGE.centerZ + lx * SOLVED_BRIDGE.cosLane + lz * SOLVED_BRIDGE.sinLane,
+    x: ABBEY_VALLEY_BRIDGE.centerX + lx * c + lz * s,
+    z: ABBEY_VALLEY_BRIDGE.centerZ - lx * s + lz * c,
   };
 }
 
-/** Clear half-width between inner parapet faces at bridge local `lx` (including curved wing-wall flare). */
-export function getAbbeyBridgeInnerHalfWidthZ(lx: number): number {
-  const flareT = smoothstepV01((Math.abs(lx) - 3.6) / (ABBEY_VALLEY_BRIDGE.halfSpanX - 3.6));
+/**
+ * Clear half-width between inner parapet faces at bridge local `lx` (including curved wing-wall flare).
+ * Interpolates exact `WalkableCotswoldBridge.meta.json` `innerHalfWidthZ` samples when provided,
+ * otherwise evaluates its matching analytic cubic flare (`3.50..5.50 m`).
+ */
+export function getAbbeyBridgeInnerHalfWidthZ(
+  lx: number,
+  halfWidthSamples?: readonly BridgeHalfWidthSample[] | null
+): number {
+  const clampedX = clampV(lx, -ABBEY_VALLEY_BRIDGE.halfSpanX, ABBEY_VALLEY_BRIDGE.halfSpanX);
+  if (halfWidthSamples && halfWidthSamples.length >= 2) {
+    if (clampedX <= halfWidthSamples[0].x) return halfWidthSamples[0].z;
+    const last = halfWidthSamples[halfWidthSamples.length - 1];
+    if (clampedX >= last.x) return last.z;
+    for (let i = 0; i < halfWidthSamples.length - 1; i++) {
+      const a = halfWidthSamples[i];
+      const b = halfWidthSamples[i + 1];
+      if (clampedX >= a.x && clampedX <= b.x) {
+        const span = Math.max(1e-6, b.x - a.x);
+        return lerpV(a.z, b.z, (clampedX - a.x) / span);
+      }
+    }
+  }
+  const flareT = smoothstepV01(
+    (Math.abs(clampedX) - ABBEY_VALLEY_BRIDGE.flareStartAbsX) /
+      (ABBEY_VALLEY_BRIDGE.halfSpanX - ABBEY_VALLEY_BRIDGE.flareStartAbsX)
+  );
   return lerpV(ABBEY_VALLEY_BRIDGE.innerHalfWidthZ, ABBEY_VALLEY_BRIDGE.wingInnerHalfWidthZ, flareT);
 }
 
 /**
  * Samples the walkable bridge deck height (local Y above `ABBEY_VALLEY_BRIDGE.baseY`) at `lx ∈ [-5.5, +5.5]`.
- * Uses exact linear interpolation over loaded `WalkableCotswoldBridge.meta.json` `deckSamples` when available,
- * otherwise evaluates the matching smooth analytic humpback curve (`<= 14°` max slope!).
+ * Uses exact piecewise linear interpolation over loaded `WalkableCotswoldBridge.meta.json` `deckSamples`
+ * when available, otherwise evaluates the exact matching design curve (`1.30 - (x<0?0.88:0.72)*t²(3-2t)`).
  */
 export function sampleAbbeyBridgeDeckLocalY(
   lx: number,
@@ -209,19 +278,33 @@ export function sampleAbbeyBridgeDeckLocalY(
       }
     }
   }
-  // Smooth asymmetric cosine-bell arch matching `0.42m` (north), `1.30m` (crown), `0.58m` (south)
-  const u = (clampedX + ABBEY_VALLEY_BRIDGE.halfSpanX) / (ABBEY_VALLEY_BRIDGE.halfSpanX * 2); // 0..1
-  const baseline = lerpV(
-    ABBEY_VALLEY_BRIDGE.northThresholdLocalY,
-    ABBEY_VALLEY_BRIDGE.southThresholdLocalY,
-    u
-  );
-  const archBump = 0.80 * Math.pow(Math.sin(Math.PI * u), 1.45);
-  return baseline + archBump;
+  const t = Math.abs(clampedX) / ABBEY_VALLEY_BRIDGE.halfSpanX;
+  const s = t * t * (3 - 2 * t);
+  const drop = clampedX < 0 ? 0.88 : 0.72;
+  return ABBEY_VALLEY_BRIDGE.crownLocalY - drop * s;
+}
+
+/**
+ * Blends the procedural `CotswoldMeadowBrook` waterline smoothly to `worldWaterY = 0.111 m`
+ * across the entire stone bridge arch barrel (`|bridgeLocalZ| <= 3.25 m`, restoring cleanly by `8.25 m`).
+ */
+export function sampleBridgeBrookWaterY(
+  wx: number,
+  wz: number,
+  sourceWorldWaterY: number
+): number {
+  const bl = worldToAbbeyBridgeLocal(wx, wz);
+  const w =
+    1 -
+    smoothstepV01(
+      (Math.abs(bl.lz) - ABBEY_VALLEY_BRIDGE.brookLevelThroughAbsZ) /
+        (ABBEY_VALLEY_BRIDGE.brookRestoreByAbsZ - ABBEY_VALLEY_BRIDGE.brookLevelThroughAbsZ)
+    );
+  return sourceWorldWaterY + (ABBEY_VALLEY_BRIDGE.worldWaterY - sourceWorldWaterY) * w;
 }
 
 /** Canonical Phase 2 Cotswold Brook Cottage site & walkable interior contract (`(-20.5, -1.500, 62.0)`). */
-const COTTAGE_BASE_Y = Number(getOuterCountrysideY(-20.5, 62.0).toFixed(4));
+const COTTAGE_BASE_Y = -1.5;
 const COTTAGE_ROT_Y = 0.34;
 const COTTAGE_COS = Math.cos(COTTAGE_ROT_Y);
 const COTTAGE_SIN = Math.sin(COTTAGE_ROT_Y);
@@ -231,30 +314,39 @@ export const ABBEY_VALLEY_COTTAGE = {
   baseY: COTTAGE_BASE_Y,
   centerZ: 62.0,
   rotationYRad: COTTAGE_ROT_Y,
-  /** Exterior masonry half-extents (matching `CotswoldStoneBarn` `11.48 × 7.19 m` envelope). */
-  exteriorHalfX: 5.75,
-  exteriorHalfZ: 3.6,
-  /** Exterior solid walk standoff (`+0.68 m` cloak & SunStaff clearance). */
-  exteriorCollisionMarginM: 0.68,
-  /** Default interior walkable floor half-extents once `CotswoldBrookCottage.glb` loads. */
+  /** Exterior masonry half-extents (matching `CotswoldBrookCottage.meta.json` `exteriorAABB`). */
+  exteriorHalfX: 5.74,
+  exteriorHalfZ: 3.63,
+  /** Exterior solid walk standoff (`+0.64 m` cloak & SunStaff clearance). */
+  exteriorCollisionMarginM: 0.64,
+  /** Exact interior walkable floor bounds from `CotswoldBrookCottage.meta.json`. */
   defaultInteriorBounds: {
-    minX: -5.05,
-    maxX: 5.05,
-    minZ: -2.95,
-    maxZ: 2.95,
+    minX: -5.06,
+    maxX: 5.06,
+    minZ: -2.53,
+    maxZ: 2.53,
   } as ValleyBoxCollider2D,
-  /** Front doorway aperture centered on local `+Z` face (`>= 1.50 m` wide, `>= 2.65 m` tall). */
+  /** Exact front doorway aperture & full-open passage corridor from `CotswoldBrookCottage.meta.json`. */
   defaultDoorway: {
-    minX: -0.75,
-    maxX: 0.75,
+    minX: -0.818,
+    maxX: 0.818,
+    /** Safe straight corridor X with `CottageDoorLeaf` open at `-100°` (including rear brace). */
+    passMinX: -0.69588,
+    passMaxX: 0.818,
+    /** Half-width around corridor center after avatar clearance margin. */
     passHalfX: 0.56,
-    zPlane: 3.59,
+    zPlane: 3.448,
+    outerSillZ: 3.59,
     minY: 0,
-    maxY: 2.65,
-    interactRadiusM: 3.2,
+    maxY: 2.69,
+    interactRadiusM: 3.45,
   },
-  /** Front porch approach landing in local space (`0.75 m` in front of doorway). */
-  porchApproachLocal: { x: 0, z: 4.35 },
+  /** Exact door swing angles from `CotswoldBrookCottage.meta.json` (`0° -> -100°` outward toward `+Z`). */
+  defaultDoorClosedRad: 0,
+  defaultDoorOpenRad: (-100 * Math.PI) / 180,
+  /** Outer sill landing (`(-19.303, -1.500, 65.384)`) & front porch approach (`(-18.626, -1.500, 67.298)`). */
+  landingLocal: { x: 0, z: 3.59 },
+  porchApproachLocal: { x: 0, z: 5.15 },
 } as const;
 
 export function worldToAbbeyCottageLocal(x: number, z: number): { lx: number; lz: number } {
@@ -274,46 +366,181 @@ export function abbeyCottageLocalToWorld(lx: number, lz: number): { x: number; z
 }
 
 /**
- * Shared footpath opening & dry-stone wall split coordinates (Phase 2 `COURTYARD.md` spec):
- *   • Branches right (west) off `SouthGravelLane` near `Z = 47.0 m`.
- *   • Opens `westLaneWall` cleanly across `Z ∈ [44.8, 50.8]`.
- *   • Opens the cross-pasture dry-stone wall `[-3.7, 50.0] -> [-18.0, 52.5]` across `x ∈ [-14.2, -8.2]`.
- *   • Passes cleanly through the openable oak pasture gate at `(-16.2, 55.8)` right to the cottage porch!
+ * Exact recommended placements for both 3.20 m openable 5-bar oak pasture gates from
+ * `integration/CottageSite.json`.
+ */
+export const ABBEY_VALLEY_PASTURE_GATES: readonly AbbeyValleyPastureGateSpec[] = [
+  {
+    id: 'fork-gate',
+    position: [-1.86, 0.146459, 47.72],
+    rotationY: 1.7765926535897931,
+    featherM: 1.85,
+  },
+  {
+    id: 'cottage-gate',
+    position: [-16.2, -1.44125, 55.8],
+    rotationY: 0.34,
+    featherM: 7.7,
+  },
+] as const;
+
+/**
+ * Exact cottage site terrain cut (from `integration/cottage.mjs`):
+ * keeps soil 55 mm below Brook Cottage flagstones (`-1.555 m`) while joining the porch apron
+ * seamlessly at `-1.500 m` grade (`(-19.303, -1.500, 65.384)`).
+ */
+export function applyCottageSiteTerrainY(wx: number, wz: number, rawY: number): number {
+  const { lx: x, lz: z } = worldToAbbeyCottageLocal(wx, wz);
+  const pad = distToBox2D(x, z, -5.54, 5.54, -3.07, 3.08);
+  const porch = distToBox2D(x, z, -1.53, 1.53, 2.96, 3.59);
+  const apron = distToBox2D(x, z, -1.23, 1.23, 3.59, 5.67);
+  const clearance = Math.min(pad, porch, apron);
+  const inside = Math.max(0, 3.59 - z);
+  const grade =
+    ABBEY_VALLEY_COTTAGE.baseY - 0.055 * smoothstepV01(Math.max(apron / 0.53, inside / 0.23));
+  const blend = smoothstepV01(clearance / (rawY > grade ? 5.3 : 1.3));
+  return grade * (1 - blend) + rawY * blend;
+}
+
+/**
+ * Exact level pad around each swinging 5-bar oak pasture gate (from `integration/props.mjs`),
+ * ensuring the hinged gate sweeps cleanly across level gravel without clipping or hovering.
+ */
+export function applyPastureGatePadY(
+  gate: AbbeyValleyPastureGateSpec,
+  wx: number,
+  wz: number,
+  currentY: number
+): number {
+  const [ox, oy, oz] = gate.position;
+  const c = Math.cos(gate.rotationY);
+  const s = Math.sin(gate.rotationY);
+  const x = (wx - ox) * c - (wz - oz) * s;
+  const z = (wx - ox) * s + (wz - oz) * c;
+  const d = Math.hypot(Math.max(-1.96 - x, 0, x - 1.86), Math.max(-3.3 - z, 0, z - 0.18));
+  if (d < 0.001) return oy;
+  const u = Math.min(1, d / Math.max(0.1, gate.featherM));
+  const grade = oy + u * u * (3 - 2 * u) * (currentY - oy);
+  return currentY >= oy ? grade : oy + (currentY - oy) * Math.min(1, d / 0.9);
+}
+
+/**
+ * Exact bridge site terrain cut & 6 m approach join:
+ *   • Inside the arched brook waterway (`|lx| <= 4.35, |lz| <= 3.8`): keeps the channel bed at least
+ *     `0.20 m` beneath `worldWaterY = 0.111 m` so the sunlit brook flows cleanly through the vault.
+ *   • Beneath the bridge deck ends (`|lx| <= 5.5`): ensures soil sits strictly beneath the stone deck
+ *     (eliminating the raw `+19 cm` south-end hump!).
+ *   • Across the 6.0 m north & south approaches (`|lx| ∈ [5.5 .. 11.5]`): smoothly joins natural
+ *     countryside elevation to the exact bridge portal deck heights (`+0.191 m` north, `+0.351 m` south).
+ */
+export function applyBridgeSiteTerrainY(wx: number, wz: number, currentY: number): number {
+  const bl = worldToAbbeyBridgeLocal(wx, wz);
+  const absLx = Math.abs(bl.lx);
+  const absLz = Math.abs(bl.lz);
+  const outerX = ABBEY_VALLEY_BRIDGE.halfSpanX + ABBEY_VALLEY_BRIDGE.approachBlendM; // 11.5m
+  if (absLx > outerX + 1.2 || absLz > 5.8) return currentY;
+
+  // 1. Inside the bridge span (`|lx| <= 5.5`): cut waterway bed & keep soil >= 60mm below deck/parapets
+  if (absLx <= ABBEY_VALLEY_BRIDGE.halfSpanX) {
+    const deckWorldY = ABBEY_VALLEY_BRIDGE.baseY + sampleAbbeyBridgeDeckLocalY(bl.lx);
+    const latWeight = 1 - smoothstepV01((absLz - 2.9) / 2.2);
+    if (absLx <= 4.15) {
+      // Deep arched waterway channel under the stone vault (`worldY <= 0.111 - 0.26 = -0.149 m`)
+      const vaultWeight = 1 - smoothstepV01((absLx - 2.8) / 1.35);
+      const bedCeiling = ABBEY_VALLEY_BRIDGE.worldWaterY - 0.26;
+      const cutTarget = Math.min(currentY, Math.min(deckWorldY - 0.14, bedCeiling));
+      return lerpV(currentY, cutTarget, latWeight * vaultWeight);
+    }
+    const endTarget = Math.min(currentY, deckWorldY - 0.06);
+    return lerpV(currentY, endTarget, latWeight);
+  }
+
+  // 2. Smooth 6.0 m north & south approach ramp (`|lx| ∈ [5.5 .. 11.5]`): C0-continuous across |lx|=5.5, 0mm road lip!
+  const alongT = smoothstepV01(
+    (absLx - ABBEY_VALLEY_BRIDGE.halfSpanX) / ABBEY_VALLEY_BRIDGE.approachBlendM
+  );
+  const latWeight = 1 - smoothstepV01((absLz - 2.75) / 2.45);
+  const portalWorldY =
+    ABBEY_VALLEY_BRIDGE.baseY +
+    (bl.lx < 0 ? ABBEY_VALLEY_BRIDGE.northThresholdLocalY : ABBEY_VALLEY_BRIDGE.southThresholdLocalY);
+  const targetRoadTerrainY = lerpV(Math.min(currentY, portalWorldY - 0.06), currentY, alongT);
+  return lerpV(currentY, targetRoadTerrainY, latWeight);
+}
+
+/**
+ * Canonical graded rolling English Cotswold countryside elevation (meters) outside the walled
+ * abbey perimeter — shared identically by the rendered countryside terrain mesh, `SouthGravelLane`,
+ * `CottageFootpath`, foliage heights, props, Odysseus's feet, and camera floor guard!
+ */
+export function getOuterCountrysideY(x: number, z: number): number {
+  let y = getRawOuterCountrysideY(x, z);
+  if (z > COURTYARD_SOUTH_WALL_Z + 1.6) {
+    y = applyCottageSiteTerrainY(x, z, y);
+    y = applyPastureGatePadY(ABBEY_VALLEY_PASTURE_GATES[0], x, z, y);
+    y = applyPastureGatePadY(ABBEY_VALLEY_PASTURE_GATES[1], x, z, y);
+    y = applyBridgeSiteTerrainY(x, z, y);
+  }
+  return y;
+}
+
+/**
+ * Returns `true` if `(x, z)` lies inside Brook Cottage's interior flagstones, stone skirt,
+ * or front porch sill apron — used to guarantee ZERO grass tufts, shrubs, or weeds ever grow indoors!
+ */
+export function isInsideBrookCottageFootprint(x: number, z: number, marginM = 0.55): boolean {
+  const { lx, lz } = worldToAbbeyCottageLocal(x, z);
+  const inMain =
+    Math.abs(lx) <= ABBEY_VALLEY_COTTAGE.exteriorHalfX + marginM &&
+    Math.abs(lz) <= 3.12 + marginM;
+  const inPorch =
+    Math.abs(lx) <= 1.65 + marginM && lz >= 2.8 && lz <= ABBEY_VALLEY_COTTAGE.defaultDoorway.outerSillZ + marginM;
+  return inMain || inPorch;
+}
+
+/**
+ * Shared footpath opening, dry-stone wall split, and verified landmark prop coordinates
+ * aligned cleanly with `integration/CottageSite.json` & `AbbeyValleyProps.meta.json`.
  */
 export const ABBEY_VALLEY_FORK = {
-  westLaneWallGapMinZ: 44.8,
-  westLaneWallGapMaxZ: 50.8,
-  pastureWallSplitEastEnd: [-8.2, 50.79] as const,
-  pastureWallSplitWestStart: [-14.2, 51.84] as const,
+  westLaneWallGapMinZ: 44.6,
+  westLaneWallGapMaxZ: 51.0,
+  /** SW cross-pasture dry-stone wall stops well east of the footpath crossing at `(-17.4, 52.0)`. */
+  pastureWallSplitEastEnd: [-13.2, 51.66] as const,
+  /** SW cross-pasture dry-stone wall resumes west of the footpath crossing at `(-17.4, 52.0)`. */
+  pastureWallSplitWestStart: [-21.4, 53.35] as const,
   pastureGateCenter: [-16.2, 55.8] as const,
   pastureGateYawRad: 0.34,
-  fingerpostPos: [-2.85, 45.65] as const,
-  cottageWellPos: [-13.6, 66.4] as const,
-  cottageWellRadiusM: 1.22,
+  /** Carved oak 3-blade fingerpost standing cleanly inside the opened west lane corner just north of `fork-gate`. */
+  fingerpostPos: [-1.65, 45.25] as const,
+  /** Shingled Cotswold stone well on the sunny SE cottage garden lawn (clear of wall, footpath & brook!). */
+  cottageWellPos: [-15.55, 64.55] as const,
+  cottageWellRadiusM: 1.18,
 } as const;
 
-/** Winding gravel footpath centerline from the South lane fork (`Z = 47`) to Brook Cottage porch. */
+/**
+ * Exact 17-waypoint Cotswold gravel footpath from `SouthGravelLane` (`Z = 47`) through `fork-gate`,
+ * across the opened pasture wall, through `cottage-gate`, gracefully around the sunny east gable end
+ * of Brook Cottage, and directly onto the front oak door sill (`(-19.303, -1.500, 65.384)`).
+ * Sourced directly from `integration/CottageSite.json` (smooth porch approach bend, max grade `<= 13.5°`).
+ */
 export const COTTAGE_FOOTPATH_WAYPOINTS: readonly (readonly [number, number])[] = [
-  [Number(getSouthLaneCenterX(47.0).toFixed(2)), 47.0],
-  [-3.2, 48.2],
-  [-11.0, 51.3],
+  [1.76, 47.0],
+  [-1.86, 47.72],
+  [-5.67, 48.08],
+  [-10.84, 48.36],
+  [-14.72, 49.36],
+  [-17.4, 51.99],
+  [-16.78, 54.23],
   [-16.2, 55.8],
-  [-13.4, 61.6],
-  [-16.8, 65.8],
-  [
-    Number(
-      abbeyCottageLocalToWorld(
-        ABBEY_VALLEY_COTTAGE.porchApproachLocal.x,
-        ABBEY_VALLEY_COTTAGE.porchApproachLocal.z
-      ).x.toFixed(2)
-    ),
-    Number(
-      abbeyCottageLocalToWorld(
-        ABBEY_VALLEY_COTTAGE.porchApproachLocal.x,
-        ABBEY_VALLEY_COTTAGE.porchApproachLocal.z
-      ).z.toFixed(2)
-    ),
-  ],
+  [-14.89, 57.16],
+  [-13.16, 59.14],
+  [-11.95, 61.27],
+  [-12.12, 63.7],
+  [-13.55, 65.43],
+  [-15.9, 66.85],
+  [-17.75, 67.65],
+  [-18.68, 67.15],
+  [-19.3, 65.38],
 ] as const;
 
 /** Walkable Phase 2 South Lane extent (`Z = 108.0 m` vista overlooking the Phase 3 valley horizon). */
@@ -321,21 +548,25 @@ export const ABBEY_VALLEY_MAX_Z = 108.0;
 /** Minimum horizontal clearance from `CotswoldMeadowBrook` centerline when NOT on the stone bridge. */
 export const ABBEY_VALLEY_BROOK_SAFE_HALF_Z = 2.35;
 
-/** Two scenic brookside resting benches (exact `0.480 m` seat height contract when `AbbeyValleyProps.glb` mounts). */
+/**
+ * Two scenic brookside resting benches (`2.16 × 0.48 m`, exact `0.480 m` seat height in `AbbeyValleyProps.glb`).
+ * `facingYawRad` uses Odysseus's courtyard convention (`front = -Z`), so `BrooksideTimberBench` (`front = +Z`)
+ * mounts at `rotation.y = facingYawRad + Math.PI`.
+ */
 export const ABBEY_VALLEY_BENCHES = [
   {
     id: 'valley-brook-east',
     label: 'Meadow Brook Bench',
-    x: 4.35,
+    x: 4.15,
     z: 74.6,
-    facingYawRad: Math.PI * 0.85,
+    facingYawRad: Math.PI * 0.86,
   },
   {
     id: 'valley-cottage-garden',
     label: 'Brook Cottage Garden Bench',
-    x: -14.8,
-    z: 67.2,
-    facingYawRad: Math.PI * 0.92,
+    x: -15.2,
+    z: 68.1,
+    facingYawRad: Math.PI * 0.96,
   },
 ] as const;
 
@@ -344,15 +575,19 @@ export const ABBEY_VALLEY_BENCHES = [
 export interface AbbeyValleyWalkOptions {
   /** True once `CotswoldBrookCottage.glb` is mounted so interior floor & doorway become walkable. */
   readonly cottageInteriorReady?: boolean;
-  /** `[0..1]` opening progress of `CottageDoorLeaf` (`>= 0.72` allows walking inside/outside). */
+  /** `[0..1]` opening progress of `CottageDoorLeaf` (`>= 0.92` allows walking cleanly inside/outside). */
   readonly cottageDoorOpen01?: number;
   /** Optional custom interior bounds parsed from `CotswoldBrookCottage.meta.json`. */
   readonly cottageInteriorBounds?: ValleyBoxCollider2D | null;
   /** Optional interior furniture obstacles parsed from `CotswoldBrookCottage.meta.json`. */
   readonly cottageFurnitureObstacles?: readonly ValleyBoxCollider2D[] | null;
+  /** Optional exact doorway full-open corridor X bounds `[minX, maxX]` from `CotswoldBrookCottage.meta.json`. */
+  readonly cottageDoorPassRangeX?: readonly [number, number] | null;
   /** Optional exact sampled bridge deck curve from `WalkableCotswoldBridge.meta.json`. */
   readonly bridgeDeckSamples?: readonly BridgeDeckSample[] | null;
-  /** True once `AbbeyValleyProps.glb` well/benches are mounted so Odysseus deflects around them. */
+  /** Optional exact piecewise bridge inner parapet half-width table from `WalkableCotswoldBridge.meta.json`. */
+  readonly bridgeInnerHalfWidthSamples?: readonly BridgeHalfWidthSample[] | null;
+  /** True once `AbbeyValleyProps.glb` well/benches/gates are mounted so Odysseus deflects around them. */
   readonly valleyPropsMounted?: boolean;
 }
 
@@ -421,12 +656,12 @@ export function sampleAbbeyValleySurface(
   if (opts?.cottageInteriorReady) {
     const cl = worldToAbbeyCottageLocal(x, z);
     const inInner =
-      Math.abs(cl.lx) <= ABBEY_VALLEY_COTTAGE.exteriorHalfX - 0.15 &&
-      Math.abs(cl.lz) <= ABBEY_VALLEY_COTTAGE.exteriorHalfZ - 0.05;
+      Math.abs(cl.lx) <= ABBEY_VALLEY_COTTAGE.defaultInteriorBounds.maxX + 0.35 &&
+      Math.abs(cl.lz) <= ABBEY_VALLEY_COTTAGE.defaultInteriorBounds.maxZ + 0.45;
     const inDoorThreshold =
-      Math.abs(cl.lx) <= ABBEY_VALLEY_COTTAGE.defaultDoorway.maxX + 0.15 &&
-      cl.lz >= ABBEY_VALLEY_COTTAGE.exteriorHalfZ - 0.25 &&
-      cl.lz <= ABBEY_VALLEY_COTTAGE.exteriorHalfZ + 0.85;
+      Math.abs(cl.lx) <= ABBEY_VALLEY_COTTAGE.defaultDoorway.maxX + 0.2 &&
+      cl.lz >= ABBEY_VALLEY_COTTAGE.defaultInteriorBounds.maxZ + 0.35 &&
+      cl.lz <= ABBEY_VALLEY_COTTAGE.defaultDoorway.outerSillZ + 0.75;
     if (inInner) {
       return {
         y: ABBEY_VALLEY_COTTAGE.baseY,
@@ -436,24 +671,24 @@ export function sampleAbbeyValleySurface(
       };
     }
     if (inDoorThreshold) {
-      const groundY = getOuterCountrysideY(x, z) + 0.035;
+      const groundY = getOuterCountrysideY(x, z) + 0.03;
       const t = smoothstepV01(
-        (cl.lz - (ABBEY_VALLEY_COTTAGE.exteriorHalfZ - 0.05)) / 0.85
+        (cl.lz - ABBEY_VALLEY_COTTAGE.defaultDoorway.outerSillZ) / 0.75
       );
       return {
         y: lerpV(ABBEY_VALLEY_COTTAGE.baseY, groundY, t),
-        surface: t < 0.5 ? 'cottage-floor' : 'gravel',
+        surface: t < 0.45 ? 'cottage-floor' : 'gravel',
         onBridge: false,
         insideCottage: false,
       };
     }
   }
 
-  // 3. Walkable Cotswold Stone Brook Bridge (`|lx| <= 5.50`, smooth 2.2m approach ramps)
+  // 3. Walkable Cotswold Stone Brook Bridge (`|lx| <= 5.50`, smooth 6.0m approach ramps)
   const bl = worldToAbbeyBridgeLocal(x, z);
   const absLx = Math.abs(bl.lx);
   const bridgeOuterX = ABBEY_VALLEY_BRIDGE.halfSpanX + ABBEY_VALLEY_BRIDGE.approachBlendM;
-  const bridgeHalfW = getAbbeyBridgeInnerHalfWidthZ(bl.lx) + 0.55;
+  const bridgeHalfW = getAbbeyBridgeInnerHalfWidthZ(bl.lx, opts?.bridgeInnerHalfWidthSamples) + 0.55;
   if (absLx <= bridgeOuterX && Math.abs(bl.lz) <= bridgeHalfW) {
     const deckWorldY =
       ABBEY_VALLEY_BRIDGE.baseY +
@@ -466,7 +701,7 @@ export function sampleAbbeyValleySurface(
         insideCottage: false,
       };
     }
-    // Smooth ramp blend from natural gravel road up onto bridge threshold (`<= 2.2 m`)
+    // Smooth 6.0 m approach join from natural gravel road cleanly onto bridge threshold (`0 mm` lip!)
     const rampT =
       1 -
       smoothstepV01(
@@ -559,9 +794,9 @@ export interface AbbeyValleyClampResult {
  *   • Two-way passage through the open South Wrought-Iron Vista Gate (`|x| <= 2.05, z ∈ [36.5 .. 43.2]`)
  *   • Winding South Gravel Lane (`z ∈ [39.2 .. 108.0]`)
  *   • Walkable Cotswold Stone Brook Bridge (`(8.089, 81.60)`, open ends, solid side parapets, zero brook wading!)
- *   • Opened west lane fork & cottage footpath through the pasture gate (`(-16.2, 55.8)`)
- *   • Sunlit Brook Cottage meadow yard (`x ∈ [-28.5 .. -10.5], z ∈ [54.5 .. 68.0]`)
- *   • Walkable Brook Cottage interior once `CotswoldBrookCottage.glb` loads & door is open!
+ *   • Opened west lane fork & 17-waypoint cottage footpath through both oak pasture gates
+ *   • Sunlit Brook Cottage meadow yard (`x ∈ [-28.8 .. -9.8], z ∈ [54.2 .. brookBank]`)
+ *   • Walkable Brook Cottage interior once `CotswoldBrookCottage.glb` loads & `CottageDoorLeaf` is fully open!
  */
 export function clampToAbbeyValleyWalkable(
   rawX: number,
@@ -582,10 +817,15 @@ export function clampToAbbeyValleyWalkable(
     };
   }
 
-  // 2. If inside the walkable cottage interior (hero GLB loaded & door open), clamp cleanly inside room/doorway!
-  const doorPassable = Boolean(opts?.cottageInteriorReady) && (opts?.cottageDoorOpen01 ?? 0) >= 0.72;
+  // 2. Walkable Brook Cottage Interior (when hero cottage GLB is loaded; wait for full door swing >= 0.92 before crossing!)
+  const doorPassable = Boolean(opts?.cottageInteriorReady) && (opts?.cottageDoorOpen01 ?? 0) >= 0.92;
   const cLocalRaw = worldToAbbeyCottageLocal(rawX, rawZ);
   const innerBounds = opts?.cottageInteriorBounds ?? ABBEY_VALLEY_COTTAGE.defaultInteriorBounds;
+  const passMinX = (opts?.cottageDoorPassRangeX?.[0] ?? ABBEY_VALLEY_COTTAGE.defaultDoorway.passMinX) + 0.38;
+  const passMaxX = (opts?.cottageDoorPassRangeX?.[1] ?? ABBEY_VALLEY_COTTAGE.defaultDoorway.passMaxX) - 0.38;
+  const doorSafeMinX = Math.min(passMinX, passMaxX);
+  const doorSafeMaxX = Math.max(passMinX, passMaxX);
+
   const inCottageRoomOrDoor =
     Boolean(opts?.cottageInteriorReady) &&
     ((cLocalRaw.lx >= innerBounds.minX - 0.08 &&
@@ -593,7 +833,8 @@ export function clampToAbbeyValleyWalkable(
       cLocalRaw.lz >= innerBounds.minZ - 0.08 &&
       cLocalRaw.lz <= innerBounds.maxZ + 0.08) ||
       (doorPassable &&
-        Math.abs(cLocalRaw.lx) <= ABBEY_VALLEY_COTTAGE.defaultDoorway.passHalfX + 0.32 &&
+        cLocalRaw.lx >= doorSafeMinX - 0.34 &&
+        cLocalRaw.lx <= doorSafeMaxX + 0.34 &&
         cLocalRaw.lz >= innerBounds.maxZ - 0.25 &&
         cLocalRaw.lz <= ABBEY_VALLEY_COTTAGE.exteriorHalfZ + ABBEY_VALLEY_COTTAGE.exteriorCollisionMarginM + 0.15));
 
@@ -602,25 +843,26 @@ export function clampToAbbeyValleyWalkable(
     let lz = cLocalRaw.lz;
     const inDoorBand =
       doorPassable &&
-      Math.abs(lx) <= ABBEY_VALLEY_COTTAGE.defaultDoorway.passHalfX + 0.22 &&
-      lz >= innerBounds.maxZ - 0.15;
+      lx >= doorSafeMinX - 0.28 &&
+      lx <= doorSafeMaxX + 0.28 &&
+      lz >= innerBounds.maxZ - 0.2;
     if (inDoorBand) {
-      lx = clampV(lx, -ABBEY_VALLEY_COTTAGE.defaultDoorway.passHalfX, ABBEY_VALLEY_COTTAGE.defaultDoorway.passHalfX);
-      lz = Math.max(innerBounds.minZ, lz);
+      lx = clampV(lx, doorSafeMinX, doorSafeMaxX);
+      lz = Math.max(innerBounds.minZ + 0.42, lz);
     } else {
-      lx = clampV(lx, innerBounds.minX, innerBounds.maxX);
-      lz = clampV(lz, innerBounds.minZ, innerBounds.maxZ);
+      lx = clampV(lx, innerBounds.minX + 0.42, innerBounds.maxX - 0.42);
+      lz = clampV(lz, innerBounds.minZ + 0.42, innerBounds.maxZ - 0.42);
     }
     const furn = opts?.cottageFurnitureObstacles;
     if (furn) {
       for (let i = 0; i < furn.length; i++) {
         const b = furn[i];
-        const p = deflectBoxOutside2D(lx, lz, b.minX - 0.38, b.maxX + 0.38, b.minZ - 0.38, b.maxZ + 0.38);
+        const p = deflectBoxOutside2D(lx, lz, b.minX - 0.44, b.maxX + 0.44, b.minZ - 0.44, b.maxZ + 0.44);
         lx = p.x;
         lz = p.z;
       }
-      lx = clampV(lx, innerBounds.minX, innerBounds.maxX);
-      if (!inDoorBand) lz = clampV(lz, innerBounds.minZ, innerBounds.maxZ);
+      lx = clampV(lx, innerBounds.minX + 0.42, innerBounds.maxX - 0.42);
+      if (!inDoorBand) lz = clampV(lz, innerBounds.minZ + 0.42, innerBounds.maxZ - 0.42);
     }
     const wPos = abbeyCottageLocalToWorld(lx, lz);
     const surf = sampleAbbeyValleySurface(wPos.x, wPos.z, opts);
@@ -650,8 +892,14 @@ export function clampToAbbeyValleyWalkable(
     const bl = worldToAbbeyBridgeLocal(rawX, rawZ);
     const nearBridgeSpan = Math.abs(bl.lx) <= ABBEY_VALLEY_BRIDGE.halfSpanX + 0.6;
     if (nearBridgeSpan) {
-      const clampedLx = clampV(bl.lx, -(ABBEY_VALLEY_BRIDGE.halfSpanX + 0.6), ABBEY_VALLEY_BRIDGE.halfSpanX + 0.6);
-      const maxLz = getAbbeyBridgeInnerHalfWidthZ(clampedLx) - ABBEY_VALLEY_BRIDGE.actorParapetMarginM;
+      const clampedLx = clampV(
+        bl.lx,
+        -(ABBEY_VALLEY_BRIDGE.halfSpanX + 0.6),
+        ABBEY_VALLEY_BRIDGE.halfSpanX + 0.6
+      );
+      const maxLz =
+        getAbbeyBridgeInnerHalfWidthZ(clampedLx, opts?.bridgeInnerHalfWidthSamples) -
+        ABBEY_VALLEY_BRIDGE.actorParapetMarginM;
       const clampedLz = clampV(bl.lz, -maxLz, maxLz);
       const wp = abbeyBridgeLocalToWorld(clampedLx, clampedLz);
       candidates.push({
@@ -668,13 +916,16 @@ export function clampToAbbeyValleyWalkable(
       const brookZ = getOuterMeadowBrookZ(lx);
       let safeZ = lz;
       if (Math.abs(safeZ - brookZ) < ABBEY_VALLEY_BROOK_SAFE_HALF_Z) {
-        safeZ = rawZ <= brookZ ? brookZ - ABBEY_VALLEY_BROOK_SAFE_HALF_Z : brookZ + ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
+        safeZ =
+          rawZ <= brookZ
+            ? brookZ - ABBEY_VALLEY_BROOK_SAFE_HALF_Z
+            : brookZ + ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
       }
       candidates.push({ x: lx, z: safeZ, inside: lx === rawX && safeZ === rawZ });
     }
   }
 
-  // 3C. Cottage Branch Footpath (`Z = 47` fork -> opened pasture wall -> pasture gate -> cottage yard)
+  // 3C. 17-Waypoint Cottage Branch Footpath (`Z = 47` -> `fork-gate` -> `cottage-gate` -> cottage porch)
   {
     const cp = closestPointOnPolyline2D(rawX, rawZ, COTTAGE_FOOTPATH_WAYPOINTS);
     const pathHalfW = 2.05;
@@ -690,11 +941,11 @@ export function clampToAbbeyValleyWalkable(
     }
   }
 
-  // 3D. Sunlit Brook Cottage Meadow Yard (`x ∈ [-28.4 .. -10.4], z ∈ [54.6 .. brookBank]`)
+  // 3D. Sunlit Brook Cottage Meadow Yard (`x ∈ [-28.8 .. -9.8], z ∈ [54.2 .. brookBank]`)
   {
-    const yx = clampV(rawX, -28.4, -10.4);
+    const yx = clampV(rawX, -28.8, -9.8);
     const brookMaxZ = getOuterMeadowBrookZ(yx) - ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
-    const yz = clampV(rawZ, 54.6, Math.min(68.2, brookMaxZ));
+    const yz = clampV(rawZ, 54.2, Math.min(68.8, brookMaxZ));
     candidates.push({ x: yx, z: yz, inside: yx === rawX && yz === rawZ });
   }
 
@@ -720,8 +971,9 @@ export function clampToAbbeyValleyWalkable(
     const m = ABBEY_VALLEY_COTTAGE.exteriorCollisionMarginM;
     const inOpenDoorway =
       doorPassable &&
-      Math.abs(cl.lx) <= ABBEY_VALLEY_COTTAGE.defaultDoorway.passHalfX &&
-      cl.lz >= ABBEY_VALLEY_COTTAGE.exteriorHalfZ - 0.15;
+      cl.lx >= doorSafeMinX &&
+      cl.lx <= doorSafeMaxX &&
+      cl.lz >= ABBEY_VALLEY_COTTAGE.defaultInteriorBounds.maxZ - 0.15;
     if (!inOpenDoorway) {
       const p = deflectBoxOutside2D(
         cl.lx,
@@ -739,7 +991,7 @@ export function clampToAbbeyValleyWalkable(
     }
   }
 
-  // 5. Deflect around outdoor Phase 2 trail props (stone well, fingerpost, brookside benches) when mounted
+  // 5. Deflect cleanly around mounted Phase 2 trail props (stone well, fingerpost, brookside benches & pasture gate posts!)
   if (opts?.valleyPropsMounted) {
     const wellP = deflectCircleOutside2D(
       cx,
@@ -756,16 +1008,30 @@ export function clampToAbbeyValleyWalkable(
       cz,
       ABBEY_VALLEY_FORK.fingerpostPos[0],
       ABBEY_VALLEY_FORK.fingerpostPos[1],
-      0.72
+      0.68
     );
     cx = signP.x;
     cz = signP.z;
 
     for (let i = 0; i < ABBEY_VALLEY_BENCHES.length; i++) {
       const b = ABBEY_VALLEY_BENCHES[i];
-      const bp = deflectCircleOutside2D(cx, cz, b.x, b.z, 1.18);
+      const bp = deflectCircleOutside2D(cx, cz, b.x, b.z, 1.15);
       cx = bp.x;
       cz = bp.z;
+    }
+
+    // Keep clear of the oak gate posts at local X = ±1.70 m while leaving the full 3.20 m opening unobstructed!
+    for (let gi = 0; gi < ABBEY_VALLEY_PASTURE_GATES.length; gi++) {
+      const g = ABBEY_VALLEY_PASTURE_GATES[gi];
+      const gc = Math.cos(g.rotationY);
+      const gs = Math.sin(g.rotationY);
+      for (const side of [-1, 1] as const) {
+        const px = g.position[0] + side * 1.7 * gc;
+        const pz = g.position[2] - side * 1.7 * gs;
+        const pp = deflectCircleOutside2D(cx, cz, px, pz, 0.42);
+        cx = pp.x;
+        cz = pp.z;
+      }
     }
   }
 
@@ -774,11 +1040,16 @@ export function clampToAbbeyValleyWalkable(
   const safelyOnBridge =
     Math.abs(finalBl.lx) <= ABBEY_VALLEY_BRIDGE.halfSpanX + 0.5 &&
     Math.abs(finalBl.lz) <=
-      getAbbeyBridgeInnerHalfWidthZ(finalBl.lx) - ABBEY_VALLEY_BRIDGE.actorParapetMarginM + 0.12;
+      getAbbeyBridgeInnerHalfWidthZ(finalBl.lx, opts?.bridgeInnerHalfWidthSamples) -
+        ABBEY_VALLEY_BRIDGE.actorParapetMarginM +
+        0.12;
   if (!safelyOnBridge) {
     const brookZ = getOuterMeadowBrookZ(cx);
     if (Math.abs(cz - brookZ) < ABBEY_VALLEY_BROOK_SAFE_HALF_Z) {
-      cz = rawZ <= brookZ ? brookZ - ABBEY_VALLEY_BROOK_SAFE_HALF_Z : brookZ + ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
+      cz =
+        rawZ <= brookZ
+          ? brookZ - ABBEY_VALLEY_BROOK_SAFE_HALF_Z
+          : brookZ + ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
     }
   }
 
@@ -807,7 +1078,8 @@ export function evaluateCottageDoorProximity(
   const cl = worldToAbbeyCottageLocal(x, z);
   const distM = Math.hypot(cl.lx, cl.lz - ABBEY_VALLEY_COTTAGE.defaultDoorway.zPlane);
   const near = distM <= ABBEY_VALLEY_COTTAGE.defaultDoorway.interactRadiusM;
-  const side: 'outside' | 'inside' = cl.lz < ABBEY_VALLEY_COTTAGE.defaultDoorway.zPlane ? 'inside' : 'outside';
+  const side: 'outside' | 'inside' =
+    cl.lz < ABBEY_VALLEY_COTTAGE.defaultDoorway.zPlane ? 'inside' : 'outside';
   return { near, side, distM };
 }
 
@@ -818,7 +1090,13 @@ export function classifyAbbeyValleyRegion(
   x: number,
   z: number,
   opts?: AbbeyValleyWalkOptions
-): 'south-gate-lane' | 'cottage-path' | 'brook-cottage-yard' | 'brook-cottage-interior' | 'stone-bridge' | 'south-meadow' {
+):
+  | 'south-gate-lane'
+  | 'cottage-path'
+  | 'brook-cottage-yard'
+  | 'brook-cottage-interior'
+  | 'stone-bridge'
+  | 'south-meadow' {
   const surf = sampleAbbeyValleySurface(x, z, opts);
   if (surf.insideCottage) return 'brook-cottage-interior';
   if (surf.onBridge) return 'stone-bridge';
@@ -847,18 +1125,21 @@ export function applyAbbeyValleyCameraGuard(
   // Keep camera strictly inside interior ceiling & walls when Odysseus is inside Brook Cottage!
   if (opts?.cottageInteriorReady) {
     const pLocal = worldToAbbeyCottageLocal(pivotX, pivotZ);
+    const b = opts.cottageInteriorBounds ?? ABBEY_VALLEY_COTTAGE.defaultInteriorBounds;
     const pivotInside =
-      Math.abs(pLocal.lx) <= ABBEY_VALLEY_COTTAGE.exteriorHalfX - 0.15 &&
-      Math.abs(pLocal.lz) <= ABBEY_VALLEY_COTTAGE.exteriorHalfZ - 0.15;
+      pLocal.lx >= b.minX - 0.15 &&
+      pLocal.lx <= b.maxX + 0.15 &&
+      pLocal.lz >= b.minZ - 0.15 &&
+      pLocal.lz <= b.maxZ + 0.15;
     if (pivotInside) {
       const cLocal = worldToAbbeyCottageLocal(x, z);
-      const b = opts.cottageInteriorBounds ?? ABBEY_VALLEY_COTTAGE.defaultInteriorBounds;
-      const clx = clampV(cLocal.lx, b.minX + 0.2, b.maxX - 0.2);
-      const clz = clampV(cLocal.lz, b.minZ + 0.2, b.maxZ - 0.2);
+      const clx = clampV(cLocal.lx, b.minX + 0.24, b.maxX - 0.24);
+      const clz = clampV(cLocal.lz, b.minZ + 0.24, b.maxZ - 0.24);
       const w = abbeyCottageLocalToWorld(clx, clz);
       x = w.x;
       z = w.z;
-      y = clampV(y, ABBEY_VALLEY_COTTAGE.baseY + 0.45, ABBEY_VALLEY_COTTAGE.baseY + 3.45);
+      // Tested eaves clearance over walking area is 3.774 m -> cap camera at baseY + 3.40 m cleanly under trusses!
+      y = clampV(y, ABBEY_VALLEY_COTTAGE.baseY + 0.45, ABBEY_VALLEY_COTTAGE.baseY + 3.4);
       return { x, y, z };
     }
   }

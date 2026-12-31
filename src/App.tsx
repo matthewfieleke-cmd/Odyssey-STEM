@@ -121,9 +121,17 @@ function OdysseyGameApp({
     return attachGlobalMediaLifecycle();
   }, []);
 
-  const [progress, setProgress] = useState<UserProgress>(() =>
-    reconcileSouthGateKeyState(loadProgressFromStorage(), getSubjectSubtopics).progress
-  );
+  const [progress, setProgress] = useState<UserProgress>(() => {
+    const base = reconcileSouthGateKeyState(loadProgressFromStorage(), getSubjectSubtopics).progress;
+    if (
+      import.meta.env.DEV &&
+      typeof window !== 'undefined' &&
+      (window.location.search || '').includes('devValleyOpen=1')
+    ) {
+      return { ...base, keyEarned: true, keyPresentationPending: false, southGateOpen: true };
+    }
+    return base;
+  });
   const [soundMuted, setSoundMuted] = useState<boolean>(() =>
     loadFlightSoundMuted()
   );

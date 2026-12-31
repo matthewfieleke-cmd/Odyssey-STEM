@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import * as THREE from 'three';
 import {
@@ -8,6 +11,7 @@ import {
   ABBEY_VALLEY_COTTAGE,
   ABBEY_VALLEY_FORK,
   ABBEY_VALLEY_MAX_Z,
+  ABBEY_VALLEY_PASTURE_GATES,
   COTTAGE_FOOTPATH_WAYPOINTS,
   abbeyBridgeLocalToWorld,
   abbeyCottageLocalToWorld,
@@ -19,10 +23,12 @@ import {
   getOuterCountrysideY,
   getOuterMeadowBrookZ,
   getSouthLaneCenterX,
+  isInsideBrookCottageFootprint,
   isNearCottageFootpath,
   isWithinSouthGatePassageX,
   sampleAbbeyBridgeDeckLocalY,
   sampleAbbeyValleySurface,
+  sampleBridgeBrookWaterY,
   worldToAbbeyBridgeLocal,
   worldToAbbeyCottageLocal,
 } from './abbeyValleyMath';
@@ -199,8 +205,8 @@ test('Bridge parapets deflect lateral steps cleanly and hard brook guard prevent
 });
 
 test('Cottage footpath fork, 360-deg cottage exterior, closed/open oak door, interior floor, and trail prop colliders all behave cleanly', () => {
-  // 1. Every cottage footpath waypoint & midpoint is cleanly walkable
-  for (let i = 0; i < COTTAGE_FOOTPATH_WAYPOINTS.length; i++) {
+  // 1. Every walkable cottage footpath waypoint up to the front door approach is cleanly unobstructed
+  for (let i = 0; i < COTTAGE_FOOTPATH_WAYPOINTS.length - 1; i++) {
     const [wx, wz] = COTTAGE_FOOTPATH_WAYPOINTS[i];
     assert.equal(isNearCottageFootpath(wx, wz, 0.1), true);
     const res = clampToAbbeyValleyWalkable(wx, wz);
@@ -209,6 +215,13 @@ test('Cottage footpath fork, 360-deg cottage exterior, closed/open oak door, int
       `Footpath waypoint #${i} (${wx}, ${wz}) must walk cleanly without obstruction`
     );
   }
+  // And the final outer sill waypoint passes straight onto the cottage threshold once the oak door opens!
+  const [sillWx, sillWz] = COTTAGE_FOOTPATH_WAYPOINTS[COTTAGE_FOOTPATH_WAYPOINTS.length - 1]!;
+  const sillOpenRes = clampToAbbeyValleyWalkable(sillWx, sillWz, {
+    cottageInteriorReady: true,
+    cottageDoorOpen01: 1,
+  });
+  assert.ok(Math.hypot(sillOpenRes.x - sillWx, sillOpenRes.z - sillWz) <= 0.2);
 
   // 2. While cottage hero GLB is NOT loaded, cottage exterior stays 100% solid and door proximity stays false
   const cottageCenter = { x: ABBEY_VALLEY_COTTAGE.centerX, z: ABBEY_VALLEY_COTTAGE.centerZ };
@@ -287,7 +300,7 @@ test('Cottage footpath fork, 360-deg cottage exterior, closed/open oak door, int
   );
   const bench0 = ABBEY_VALLEY_BENCHES[0];
   const benchHit = clampToAbbeyValleyWalkable(bench0.x, bench0.z, { valleyPropsMounted: true });
-  assert.ok(Math.hypot(benchHit.x - bench0.x, benchHit.z - bench0.z) >= 1.15);
+  assert.ok(Math.hypot(benchHit.x - bench0.x, benchHit.z - bench0.z) >= 1.13);
 });
 
 test('Camera spring-arm tracks smoothly across open South Gate and valley camera guard preserves negative cottage elevations & indoor ceiling clearance', () => {
@@ -465,3 +478,100 @@ test('Phase 2 .meta.json manifest parsers validate well-formed payloads and degr
   const fallbackProps = parseValleyPropsMetaJson({ pastureGate: { openAngleRad: Number.NaN } });
   assert.ok(fallbackProps.pastureGateOpenRad > 1.4 && fallbackProps.pastureGateOpenRad < 1.6);
 });
+
+test('Delivered Phase 2 GLBs and .meta.json manifests verify SHA-256 integrity, exact deck/flare parity, -100 deg door swing, 6 cottage furniture obstacles, graded cottage/bridge cuts & dual pasture gates', () => {
+  const dir = path.resolve(process.cwd(), 'public/assets/models/courtyard');
+  const readJson = (name: string) => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+  const sha256File = (name: string) =>
+    crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, name))).digest('hex');
+
+  // 1. All 3 GLBs match their manifest SHA-256 hashes cleanly
+  const cottageRaw = readJson('CotswoldBrookCottage.meta.json');
+  const bridgeRaw = readJson('WalkableCotswoldBridge.meta.json');
+  const propsRaw = readJson('AbbeyValleyProps.meta.json');
+
+  assert.equal(sha256File('CotswoldBrookCottage.glb'), cottageRaw.sha256);
+  assert.equal(sha256File('WalkableCotswoldBridge.glb'), bridgeRaw.sha256);
+  assert.equal(sha256File('AbbeyValleyProps.glb'), propsRaw.sha256);
+
+  // 2. Delivered cottage manifest parses exact -100 deg outward door, interior bounds & all 6 furniture boxes
+  const parsedCottage = parseCottageMetaJson(cottageRaw);
+  assert.deepEqual(parsedCottage.interiorBounds, { minX: -5.06, maxX: 5.06, minZ: -2.53, maxZ: 2.53 });
+  assert.equal(parsedCottage.furnitureObstacles.length, 6);
+  assert.ok(Math.abs(parsedCottage.doorClosedRad) < 1e-6);
+  assert.ok(Math.abs(parsedCottage.doorOpenRad - (-100 * Math.PI) / 180) < 1e-4);
+  assert.ok(parsedCottage.doorPassRangeX[1] - parsedCottage.doorPassRangeX[0] >= 1.5);
+
+  // 3. Delivered bridge manifest parses 45 deckSamples + 45 innerHalfWidthZ stations matching our analytic curves to < 1 mm!
+  const parsedBridge = parseBridgeMetaJson(bridgeRaw);
+  assert.equal(parsedBridge.deckSamples.length, 45);
+  assert.equal(parsedBridge.innerHalfWidthSamples.length, 45);
+  for (const s of parsedBridge.deckSamples) {
+    const analyticY = sampleAbbeyBridgeDeckLocalY(s.x, null);
+    assert.ok(
+      Math.abs(analyticY - s.y) < 0.001,
+      `Bridge deck analytic formula must match manifest sample at x=${s.x} within 1mm (got diff=${Math.abs(analyticY - s.y)})`
+    );
+  }
+  for (const w of parsedBridge.innerHalfWidthSamples) {
+    const analyticW = getAbbeyBridgeInnerHalfWidthZ(w.x, null);
+    assert.ok(
+      Math.abs(analyticW - w.z) < 0.001,
+      `Bridge flare formula must match manifest sample at x=${w.x} within 1mm (got diff=${Math.abs(analyticW - w.z)})`
+    );
+  }
+
+  // 4. Delivered props manifest parses exact +90 deg pasture gate open angle
+  const parsedProps = parseValleyPropsMetaJson(propsRaw);
+  assert.ok(Math.abs(parsedProps.pastureGateOpenRad - Math.PI * 0.5) < 1e-4);
+
+  // 5. Graded terrain keeps soil <= -1.550m below Brook Cottage interior flagstones & joins porch sill cleanly at -1.500m
+  for (const [lx, lz] of [
+    [0, 0],
+    [-4.5, -2.0],
+    [4.5, -2.0],
+    [-4.5, 2.0],
+    [4.5, 2.0],
+  ] as const) {
+    const wp = abbeyCottageLocalToWorld(lx, lz);
+    const groundY = getOuterCountrysideY(wp.x, wp.z);
+    assert.ok(
+      groundY <= ABBEY_VALLEY_COTTAGE.baseY - 0.05,
+      `Terrain under cottage flagstones (${lx},${lz}) must sit >= 50mm below -1.500m (got ${groundY.toFixed(4)}m)`
+    );
+    assert.equal(isInsideBrookCottageFootprint(wp.x, wp.z), true);
+  }
+  const sillWorld = abbeyCottageLocalToWorld(0, 3.59);
+  assert.ok(
+    Math.abs(getOuterCountrysideY(sillWorld.x, sillWorld.z) - ABBEY_VALLEY_COTTAGE.baseY) < 0.02,
+    'Porch sill apron must meet -1.500m grade cleanly'
+  );
+
+  // 6. Graded terrain cuts soil below BOTH bridge portals (no +19cm south hump!) & keeps brook level at 0.111m through arch
+  for (const lx of [-5.5, 0, 5.5] as const) {
+    const wp = abbeyBridgeLocalToWorld(lx, 0);
+    const deckWorldY = ABBEY_VALLEY_BRIDGE.baseY + sampleAbbeyBridgeDeckLocalY(lx, parsedBridge.deckSamples);
+    const groundUnder = getOuterCountrysideY(wp.x, wp.z);
+    assert.ok(
+      groundUnder <= deckWorldY - 0.05,
+      `Graded terrain at bridge lx=${lx} (${groundUnder.toFixed(3)}m) must sit below BridgeRoadDeck (${deckWorldY.toFixed(3)}m)`
+    );
+  }
+  const centerWaterY = sampleBridgeBrookWaterY(
+    ABBEY_VALLEY_BRIDGE.centerX,
+    ABBEY_VALLEY_BRIDGE.centerZ,
+    -0.5
+  );
+  assert.ok(Math.abs(centerWaterY - ABBEY_VALLEY_BRIDGE.worldWaterY) < 1e-6);
+
+  // 7. Walking straight through BOTH openable oak pasture gates passes smoothly without snagging on posts
+  for (const gate of ABBEY_VALLEY_PASTURE_GATES) {
+    const [gx, , gz] = gate.position;
+    const res = clampToAbbeyValleyWalkable(gx, gz, { valleyPropsMounted: true });
+    assert.ok(
+      Math.hypot(res.x - gx, res.z - gz) <= 0.15,
+      `Center of 3.20m pasture gate '${gate.id}' must pass cleanly unobstructed`
+    );
+  }
+});
+

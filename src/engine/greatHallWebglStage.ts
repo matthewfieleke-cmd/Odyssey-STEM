@@ -105,6 +105,7 @@ import {
 import {
   classifyAbbeyValleyRegion,
   evaluateCottageDoorProximity,
+  sampleAbbeyValleySurface,
 } from './abbeyValleyMath';
 import { createAbbeyValleyRuntime } from './abbeyValleyRuntime';
 import {
@@ -5266,6 +5267,31 @@ export function mountGreatHallWebglStage(
   const navState = createGreatHallNavigationState(
     options.initialOdieReturnMode ? null : options.returningFromSubjectId
   );
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
+    const devSpot = new URLSearchParams(window.location.search || '').get('devValleySpot');
+    if (devSpot === 'southgate' || devSpot === 'fork' || devSpot === 'bridge' || devSpot === 'cottage') {
+      navState.southGateOpen = true;
+      navState.entranceDoorOpen01 = 1;
+      const presets: Record<string, { floor: 'courtyard' | 'valley'; x: number; z: number; yaw: number }> = {
+        southgate: { floor: 'courtyard', x: 0.0, z: 35.8, yaw: Math.PI },
+        fork: { floor: 'valley', x: 0.6, z: 41.2, yaw: Math.PI - 0.36 },
+        bridge: { floor: 'valley', x: 6.7, z: 72.6, yaw: Math.PI + 0.12 },
+        cottage: { floor: 'valley', x: -18.3, z: 67.4, yaw: 0.34 },
+      };
+      const p = presets[devSpot];
+      navState.floorLevel = p.floor;
+      navState.wizardX = p.x;
+      navState.wizardZ = p.z;
+      navState.targetWizardX = p.x;
+      navState.targetWizardZ = p.z;
+      navState.wizardY = p.floor === 'valley' ? sampleAbbeyValleySurface(p.x, p.z).y : 0;
+      navState.gazeYaw = p.yaw;
+      navState.targetGazeYaw = p.yaw;
+      navState.wizardBodyYaw = p.yaw;
+      navState.gazePitch = -0.04;
+      navState.targetGazePitch = -0.04;
+    }
+  }
   let lastAimedRef: AimedArchwayMatch | null = null;
 
   let frameId = 0;
@@ -6926,7 +6952,7 @@ export function mountGreatHallWebglStage(
       }
     }
 
-    abbeyValleyRuntime.update(simDtSec);
+    abbeyValleyRuntime.update(simDtSec, navState.wizardX, navState.wizardZ);
     navState.southGateOpen = syncedProgress.southGateOpen === true;
     navState.valleyWalkOptions = abbeyValleyRuntime.getWalkOptions();
 

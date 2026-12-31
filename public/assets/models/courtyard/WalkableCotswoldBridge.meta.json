@@ -1,0 +1,1266 @@
+{
+  "asset": "WalkableCotswoldBridge.glb",
+  "sha256": "dfa166481a30459da920e7e064b4c03f303b2c70000ae54e97fd3070605e6652",
+  "targetCommit": "0d786d3",
+  "coordinates": "Right-handed, metres, Y up. Local +X follows the lane south. Local +Z runs across the road toward the west. Samples are local unless marked world.",
+  "placement": {
+    "position": [
+      8.089,
+      -0.229,
+      81.6
+    ],
+    "laneYawRad": 0.1117,
+    "rotationYRad": -1.4590963267948966,
+    "scale": 1,
+    "remove": "Disable CotswoldStoneBridge at this crossing. Discard the proxy scale 1.12 and extra 0.14 m elevation."
+  },
+  "aabb": {
+    "min": [
+      -5.813,
+      -1.25,
+      -3.227
+    ],
+    "max": [
+      5.813,
+      2.26,
+      3.227
+    ]
+  },
+  "nodes": {
+    "BridgeRoadDeck": {
+      "vertices": 405,
+      "triangles": 704,
+      "aabb": {
+        "min": [
+          -5.5,
+          0.42,
+          -2.6
+        ],
+        "max": [
+          5.5,
+          1.3,
+          2.6
+        ]
+      }
+    },
+    "BridgeMasonry": {
+      "vertices": 1987,
+      "triangles": 1996,
+      "aabb": {
+        "min": [
+          -5.812,
+          -1.25,
+          -3.226
+        ],
+        "max": [
+          5.812,
+          2.09,
+          3.226
+        ]
+      }
+    },
+    "BridgeCutStone": {
+      "vertices": 9834,
+      "triangles": 4890,
+      "aabb": {
+        "min": [
+          -5.813,
+          -0.5580971,
+          -3.227
+        ],
+        "max": [
+          5.813,
+          2.26,
+          3.227
+        ]
+      }
+    }
+  },
+  "deckLength": 11.0,
+  "deckHeightAnchors": [
+    {
+      "x": -5.5,
+      "y": 0.42
+    },
+    {
+      "x": 0.0,
+      "y": 1.3
+    },
+    {
+      "x": 5.5,
+      "y": 0.58
+    }
+  ],
+  "deckY": "Use piecewise linear interpolation of deckSamples on [−5.5, 5.5]. Design heights are 1.30 − (x < 0 ? 0.88 : 0.72) × t²(3−2t) with t=abs(x)/5.5 at 0.25 m stations. Interpolate the samples to reproduce the triangles exactly.",
+  "deckSamples": [
+    {
+      "x": -5.5,
+      "y": 0.42
+    },
+    {
+      "x": -5.25,
+      "y": 0.4252893
+    },
+    {
+      "x": -5.0,
+      "y": 0.4404959
+    },
+    {
+      "x": -4.75,
+      "y": 0.4646281
+    },
+    {
+      "x": -4.5,
+      "y": 0.4966942
+    },
+    {
+      "x": -4.25,
+      "y": 0.5357025
+    },
+    {
+      "x": -4.0,
+      "y": 0.5806612
+    },
+    {
+      "x": -3.75,
+      "y": 0.6305785
+    },
+    {
+      "x": -3.5,
+      "y": 0.6844628
+    },
+    {
+      "x": -3.25,
+      "y": 0.7413223
+    },
+    {
+      "x": -3.0,
+      "y": 0.8001653
+    },
+    {
+      "x": -2.75,
+      "y": 0.86
+    },
+    {
+      "x": -2.5,
+      "y": 0.9198347
+    },
+    {
+      "x": -2.25,
+      "y": 0.9786777
+    },
+    {
+      "x": -2.0,
+      "y": 1.0355372
+    },
+    {
+      "x": -1.75,
+      "y": 1.0894215
+    },
+    {
+      "x": -1.5,
+      "y": 1.1393388
+    },
+    {
+      "x": -1.25,
+      "y": 1.1842975
+    },
+    {
+      "x": -1.0,
+      "y": 1.2233058
+    },
+    {
+      "x": -0.75,
+      "y": 1.2553719
+    },
+    {
+      "x": -0.5,
+      "y": 1.2795041
+    },
+    {
+      "x": -0.25,
+      "y": 1.2947107
+    },
+    {
+      "x": 0.0,
+      "y": 1.3
+    },
+    {
+      "x": 0.25,
+      "y": 1.2956724
+    },
+    {
+      "x": 0.5,
+      "y": 1.2832307
+    },
+    {
+      "x": 0.75,
+      "y": 1.2634861
+    },
+    {
+      "x": 1.0,
+      "y": 1.2372502
+    },
+    {
+      "x": 1.25,
+      "y": 1.2053343
+    },
+    {
+      "x": 1.5,
+      "y": 1.16855
+    },
+    {
+      "x": 1.75,
+      "y": 1.1277085
+    },
+    {
+      "x": 2.0,
+      "y": 1.0836213
+    },
+    {
+      "x": 2.25,
+      "y": 1.0370999
+    },
+    {
+      "x": 2.5,
+      "y": 0.9889557
+    },
+    {
+      "x": 2.75,
+      "y": 0.94
+    },
+    {
+      "x": 3.0,
+      "y": 0.8910443
+    },
+    {
+      "x": 3.25,
+      "y": 0.8429001
+    },
+    {
+      "x": 3.5,
+      "y": 0.7963787
+    },
+    {
+      "x": 3.75,
+      "y": 0.7522915
+    },
+    {
+      "x": 4.0,
+      "y": 0.71145
+    },
+    {
+      "x": 4.25,
+      "y": 0.6746657
+    },
+    {
+      "x": 4.5,
+      "y": 0.6427498
+    },
+    {
+      "x": 4.75,
+      "y": 0.6165139
+    },
+    {
+      "x": 5.0,
+      "y": 0.5967693
+    },
+    {
+      "x": 5.25,
+      "y": 0.5843276
+    },
+    {
+      "x": 5.5,
+      "y": 0.58
+    }
+  ],
+  "maxDeckSlopeDeg": 13.4599095,
+  "clearWidth": {
+    "main": 4.4,
+    "portal": 5.2,
+    "flareStartsAtAbsX": 3.5
+  },
+  "parapetHeight": 0.96,
+  "parapetThickness": 0.38,
+  "innerHalfWidthZ": [
+    {
+      "x": -5.5,
+      "z": 2.6
+    },
+    {
+      "x": -5.25,
+      "z": 2.5828125
+    },
+    {
+      "x": -5.0,
+      "z": 2.5375
+    },
+    {
+      "x": -4.75,
+      "z": 2.4734375
+    },
+    {
+      "x": -4.5,
+      "z": 2.4
+    },
+    {
+      "x": -4.25,
+      "z": 2.3265625
+    },
+    {
+      "x": -4.0,
+      "z": 2.2625
+    },
+    {
+      "x": -3.75,
+      "z": 2.2171875
+    },
+    {
+      "x": -3.5,
+      "z": 2.2
+    },
+    {
+      "x": -3.25,
+      "z": 2.2
+    },
+    {
+      "x": -3.0,
+      "z": 2.2
+    },
+    {
+      "x": -2.75,
+      "z": 2.2
+    },
+    {
+      "x": -2.5,
+      "z": 2.2
+    },
+    {
+      "x": -2.25,
+      "z": 2.2
+    },
+    {
+      "x": -2.0,
+      "z": 2.2
+    },
+    {
+      "x": -1.75,
+      "z": 2.2
+    },
+    {
+      "x": -1.5,
+      "z": 2.2
+    },
+    {
+      "x": -1.25,
+      "z": 2.2
+    },
+    {
+      "x": -1.0,
+      "z": 2.2
+    },
+    {
+      "x": -0.75,
+      "z": 2.2
+    },
+    {
+      "x": -0.5,
+      "z": 2.2
+    },
+    {
+      "x": -0.25,
+      "z": 2.2
+    },
+    {
+      "x": 0.0,
+      "z": 2.2
+    },
+    {
+      "x": 0.25,
+      "z": 2.2
+    },
+    {
+      "x": 0.5,
+      "z": 2.2
+    },
+    {
+      "x": 0.75,
+      "z": 2.2
+    },
+    {
+      "x": 1.0,
+      "z": 2.2
+    },
+    {
+      "x": 1.25,
+      "z": 2.2
+    },
+    {
+      "x": 1.5,
+      "z": 2.2
+    },
+    {
+      "x": 1.75,
+      "z": 2.2
+    },
+    {
+      "x": 2.0,
+      "z": 2.2
+    },
+    {
+      "x": 2.25,
+      "z": 2.2
+    },
+    {
+      "x": 2.5,
+      "z": 2.2
+    },
+    {
+      "x": 2.75,
+      "z": 2.2
+    },
+    {
+      "x": 3.0,
+      "z": 2.2
+    },
+    {
+      "x": 3.25,
+      "z": 2.2
+    },
+    {
+      "x": 3.5,
+      "z": 2.2
+    },
+    {
+      "x": 3.75,
+      "z": 2.2171875
+    },
+    {
+      "x": 4.0,
+      "z": 2.2625
+    },
+    {
+      "x": 4.25,
+      "z": 2.3265625
+    },
+    {
+      "x": 4.5,
+      "z": 2.4
+    },
+    {
+      "x": 4.75,
+      "z": 2.4734375
+    },
+    {
+      "x": 5.0,
+      "z": 2.5375
+    },
+    {
+      "x": 5.25,
+      "z": 2.5828125
+    },
+    {
+      "x": 5.5,
+      "z": 2.6
+    }
+  ],
+  "collision": "Linear interpolation between stations. Keep |z| at or below innerHalfWidthZ(x) minus the actor margin. Allow at least 0.575 m each side for a 1.15 m envelope. Deck and walls share the same chord locations. Coping crown sits at deckY + 0.96 m. Terminal piers are outside the walking strip.",
+  "foundationMinY": -1.25,
+  "outerAbutmentFootprint": [
+    {
+      "side": "north",
+      "baseY": -1.25,
+      "polygonXZ": [
+        [
+          -4.35,
+          -2.7359375
+        ],
+        [
+          -4.5,
+          -2.78
+        ],
+        [
+          -4.75,
+          -2.8534375
+        ],
+        [
+          -5.0,
+          -2.9175
+        ],
+        [
+          -5.25,
+          -2.9628125
+        ],
+        [
+          -5.5,
+          -2.98
+        ],
+        [
+          -5.5,
+          2.98
+        ],
+        [
+          -5.25,
+          2.9628125
+        ],
+        [
+          -5.0,
+          2.9175
+        ],
+        [
+          -4.75,
+          2.8534375
+        ],
+        [
+          -4.5,
+          2.78
+        ],
+        [
+          -4.35,
+          2.7359375
+        ]
+      ]
+    },
+    {
+      "side": "south",
+      "baseY": -1.25,
+      "polygonXZ": [
+        [
+          4.35,
+          -2.7359375
+        ],
+        [
+          4.5,
+          -2.78
+        ],
+        [
+          4.75,
+          -2.8534375
+        ],
+        [
+          5.0,
+          -2.9175
+        ],
+        [
+          5.25,
+          -2.9628125
+        ],
+        [
+          5.5,
+          -2.98
+        ],
+        [
+          5.5,
+          2.98
+        ],
+        [
+          5.25,
+          2.9628125
+        ],
+        [
+          5.0,
+          2.9175
+        ],
+        [
+          4.75,
+          2.8534375
+        ],
+        [
+          4.5,
+          2.78
+        ],
+        [
+          4.35,
+          2.7359375
+        ]
+      ]
+    }
+  ],
+  "terminalPiers": [
+    {
+      "stationXZ": [
+        -5.5,
+        -2.914
+      ],
+      "baseY": -1.25,
+      "topY": 1.625,
+      "footprintXZ": [
+        [
+          -5.188,
+          -2.648
+        ],
+        [
+          -5.234,
+          -2.602
+        ],
+        [
+          -5.766,
+          -2.602
+        ],
+        [
+          -5.812,
+          -2.648
+        ],
+        [
+          -5.812,
+          -3.18
+        ],
+        [
+          -5.766,
+          -3.226
+        ],
+        [
+          -5.234,
+          -3.226
+        ],
+        [
+          -5.188,
+          -3.18
+        ]
+      ],
+      "maxHorizontalXZ": [
+        [
+          -5.187,
+          -2.646
+        ],
+        [
+          -5.232,
+          -2.601
+        ],
+        [
+          -5.768,
+          -2.601
+        ],
+        [
+          -5.813,
+          -2.646
+        ],
+        [
+          -5.813,
+          -3.182
+        ],
+        [
+          -5.768,
+          -3.227
+        ],
+        [
+          -5.232,
+          -3.227
+        ],
+        [
+          -5.187,
+          -3.182
+        ]
+      ]
+    },
+    {
+      "stationXZ": [
+        -5.5,
+        2.914
+      ],
+      "baseY": -1.25,
+      "topY": 1.625,
+      "footprintXZ": [
+        [
+          -5.188,
+          3.18
+        ],
+        [
+          -5.234,
+          3.226
+        ],
+        [
+          -5.766,
+          3.226
+        ],
+        [
+          -5.812,
+          3.18
+        ],
+        [
+          -5.812,
+          2.648
+        ],
+        [
+          -5.766,
+          2.602
+        ],
+        [
+          -5.234,
+          2.602
+        ],
+        [
+          -5.188,
+          2.648
+        ]
+      ],
+      "maxHorizontalXZ": [
+        [
+          -5.187,
+          3.182
+        ],
+        [
+          -5.232,
+          3.227
+        ],
+        [
+          -5.768,
+          3.227
+        ],
+        [
+          -5.813,
+          3.182
+        ],
+        [
+          -5.813,
+          2.646
+        ],
+        [
+          -5.768,
+          2.601
+        ],
+        [
+          -5.232,
+          2.601
+        ],
+        [
+          -5.187,
+          2.646
+        ]
+      ]
+    },
+    {
+      "stationXZ": [
+        5.5,
+        -2.914
+      ],
+      "baseY": -1.25,
+      "topY": 1.785,
+      "footprintXZ": [
+        [
+          5.812,
+          -2.648
+        ],
+        [
+          5.766,
+          -2.602
+        ],
+        [
+          5.234,
+          -2.602
+        ],
+        [
+          5.188,
+          -2.648
+        ],
+        [
+          5.188,
+          -3.18
+        ],
+        [
+          5.234,
+          -3.226
+        ],
+        [
+          5.766,
+          -3.226
+        ],
+        [
+          5.812,
+          -3.18
+        ]
+      ],
+      "maxHorizontalXZ": [
+        [
+          5.813,
+          -2.646
+        ],
+        [
+          5.768,
+          -2.601
+        ],
+        [
+          5.232,
+          -2.601
+        ],
+        [
+          5.187,
+          -2.646
+        ],
+        [
+          5.187,
+          -3.182
+        ],
+        [
+          5.232,
+          -3.227
+        ],
+        [
+          5.768,
+          -3.227
+        ],
+        [
+          5.813,
+          -3.182
+        ]
+      ]
+    },
+    {
+      "stationXZ": [
+        5.5,
+        2.914
+      ],
+      "baseY": -1.25,
+      "topY": 1.785,
+      "footprintXZ": [
+        [
+          5.812,
+          3.18
+        ],
+        [
+          5.766,
+          3.226
+        ],
+        [
+          5.234,
+          3.226
+        ],
+        [
+          5.188,
+          3.18
+        ],
+        [
+          5.188,
+          2.648
+        ],
+        [
+          5.234,
+          2.602
+        ],
+        [
+          5.766,
+          2.602
+        ],
+        [
+          5.812,
+          2.648
+        ]
+      ],
+      "maxHorizontalXZ": [
+        [
+          5.813,
+          3.182
+        ],
+        [
+          5.768,
+          3.227
+        ],
+        [
+          5.232,
+          3.227
+        ],
+        [
+          5.187,
+          3.182
+        ],
+        [
+          5.187,
+          2.646
+        ],
+        [
+          5.232,
+          2.601
+        ],
+        [
+          5.768,
+          2.601
+        ],
+        [
+          5.813,
+          2.646
+        ]
+      ]
+    }
+  ],
+  "archSoffitY": [
+    {
+      "x": -4.35,
+      "y": -0.56
+    },
+    {
+      "x": -4.34,
+      "y": -0.4542829
+    },
+    {
+      "x": -4.315,
+      "y": -0.3625061
+    },
+    {
+      "x": -4.275,
+      "y": -0.2715666
+    },
+    {
+      "x": -4.2,
+      "y": -0.153871
+    },
+    {
+      "x": -4.1,
+      "y": -0.0387648
+    },
+    {
+      "x": -4.0,
+      "y": 0.0530736
+    },
+    {
+      "x": -3.75,
+      "y": 0.2305939
+    },
+    {
+      "x": -3.5,
+      "y": 0.3663597
+    },
+    {
+      "x": -3.25,
+      "y": 0.4769038
+    },
+    {
+      "x": -3.0,
+      "y": 0.5696552
+    },
+    {
+      "x": -2.75,
+      "y": 0.6487167
+    },
+    {
+      "x": -2.5,
+      "y": 0.7166342
+    },
+    {
+      "x": -2.25,
+      "y": 0.7751097
+    },
+    {
+      "x": -2.0,
+      "y": 0.8253392
+    },
+    {
+      "x": -1.75,
+      "y": 0.8681931
+    },
+    {
+      "x": -1.5,
+      "y": 0.904319
+    },
+    {
+      "x": -1.25,
+      "y": 0.9342051
+    },
+    {
+      "x": -1.0,
+      "y": 0.9582197
+    },
+    {
+      "x": -0.75,
+      "y": 0.9766384
+    },
+    {
+      "x": -0.5,
+      "y": 0.9896605
+    },
+    {
+      "x": -0.25,
+      "y": 0.9974216
+    },
+    {
+      "x": 0.0,
+      "y": 1.0
+    },
+    {
+      "x": 0.25,
+      "y": 0.9974216
+    },
+    {
+      "x": 0.5,
+      "y": 0.9896605
+    },
+    {
+      "x": 0.75,
+      "y": 0.9766384
+    },
+    {
+      "x": 1.0,
+      "y": 0.9582197
+    },
+    {
+      "x": 1.25,
+      "y": 0.9342051
+    },
+    {
+      "x": 1.5,
+      "y": 0.904319
+    },
+    {
+      "x": 1.75,
+      "y": 0.8681931
+    },
+    {
+      "x": 2.0,
+      "y": 0.8253392
+    },
+    {
+      "x": 2.25,
+      "y": 0.7751097
+    },
+    {
+      "x": 2.5,
+      "y": 0.7166342
+    },
+    {
+      "x": 2.75,
+      "y": 0.6487167
+    },
+    {
+      "x": 3.0,
+      "y": 0.5696552
+    },
+    {
+      "x": 3.25,
+      "y": 0.4769038
+    },
+    {
+      "x": 3.5,
+      "y": 0.3663597
+    },
+    {
+      "x": 3.75,
+      "y": 0.2305939
+    },
+    {
+      "x": 4.0,
+      "y": 0.0530736
+    },
+    {
+      "x": 4.1,
+      "y": -0.0387648
+    },
+    {
+      "x": 4.2,
+      "y": -0.153871
+    },
+    {
+      "x": 4.275,
+      "y": -0.2715666
+    },
+    {
+      "x": 4.315,
+      "y": -0.3625061
+    },
+    {
+      "x": 4.34,
+      "y": -0.4542829
+    },
+    {
+      "x": 4.35,
+      "y": -0.56
+    }
+  ],
+  "vault": {
+    "springX": [
+      -4.35,
+      4.35
+    ],
+    "springY": -0.56,
+    "crownY": 1,
+    "localWaterY": 0.34,
+    "worldWaterY": 0.111,
+    "crownClearance": 0.66,
+    "note": "The underside is a faceted elliptical barrel. Interpolate archSoffitY linearly, returning no opening outside its x range. The 0.66 m figure is at the crown and design water level. The opening narrows toward each spring."
+  },
+  "brookTransition": {
+    "levelThroughAbsZ": 3.25,
+    "restoreByAbsZ": 8.25,
+    "minBedDepthM": 0.2,
+    "coreHalfFraction": 0.66,
+    "note": "The procedural brook varies in elevation along its centerline. To keep the design waterline across the whole barrel, insert extra rows in both water and channel meshes. Sample brookY and bedCeilingY on the water ribbon only. Regrade banks to meet the water edge, keep dry shoulders and trim terrain under the walking strip. Both helper outputs are in world metres."
+  },
+  "terrainAtDeckEnds": [
+    {
+      "localX": -5.5,
+      "localZ": -2.6,
+      "world": [
+        10.05972363,
+        0.191,
+        75.84445933
+      ],
+      "unmodifiedTerrainY": 0.44337495,
+      "deckMinusTerrainM": -0.25237495
+    },
+    {
+      "localX": -5.5,
+      "localZ": 0,
+      "world": [
+        7.47592673,
+        0.191,
+        76.13427579
+      ],
+      "unmodifiedTerrainY": 0.18269977,
+      "deckMinusTerrainM": 0.00830023
+    },
+    {
+      "localX": -5.5,
+      "localZ": 2.6,
+      "world": [
+        4.89212983,
+        0.191,
+        76.42409224
+      ],
+      "unmodifiedTerrainY": 0.02204785,
+      "deckMinusTerrainM": 0.16895215
+    },
+    {
+      "localX": 5.5,
+      "localZ": -2.6,
+      "world": [
+        11.28587017,
+        0.351,
+        86.77590776
+      ],
+      "unmodifiedTerrainY": 0.68354507,
+      "deckMinusTerrainM": -0.33254507
+    },
+    {
+      "localX": 5.5,
+      "localZ": 0,
+      "world": [
+        8.70207327,
+        0.351,
+        87.06572421
+      ],
+      "unmodifiedTerrainY": 0.54024675,
+      "deckMinusTerrainM": -0.18924675
+    },
+    {
+      "localX": 5.5,
+      "localZ": 2.6,
+      "world": [
+        6.11827637,
+        0.351,
+        87.35554067
+      ],
+      "unmodifiedTerrainY": 0.51129598,
+      "deckMinusTerrainM": -0.16029598
+    }
+  ],
+  "approachBlend": {
+    "scope": "Optional engine construction data for two 6 m lane joins. These are outside the 11 m GLB. Trim the duplicate SouthGravelLane and retessellate the terrain so it stays under the new road while preserving the channel below. At the south portal the raw terrain is higher than the design grade.",
+    "reference": "Measured with the 0d786d3 continuous site functions. Match with fresh transverse rows at the five different laneStationWorldZ cuts on each side. Clip the existing triangle strip at those cuts, or rebuild its adjacent row. Interpolate end tangents with cubic Hermite over outward distance, using zero slope and lateral drift at the bridge end. See integration/bridge.mjs.",
+    "segments": [
+      {
+        "side": "north",
+        "startX": -5.5,
+        "startY": 0.42,
+        "finishX": -11.5,
+        "section": [
+          {
+            "laneFraction": -1,
+            "startZ": -2.6,
+            "endZ": -2.10210428,
+            "endY": 0.65007499,
+            "outgoingDzDs": 0.04520581,
+            "outgoingDyDs": 0.00433253,
+            "laneStationWorldZ": 70.3344543
+          },
+          {
+            "laneFraction": -0.42,
+            "startZ": -1.092,
+            "endZ": -0.6958542,
+            "endY": 0.52911403,
+            "outgoingDzDs": 0.05056182,
+            "outgoingDyDs": 0.00196103,
+            "laneStationWorldZ": 70.26124481
+          },
+          {
+            "laneFraction": 0,
+            "startZ": 0,
+            "endZ": 0.32295332,
+            "endY": 0.45871352,
+            "outgoingDzDs": 0.05448125,
+            "outgoingDyDs": 0.00034416,
+            "laneStationWorldZ": 70.20766647
+          },
+          {
+            "laneFraction": 0.42,
+            "startZ": 1.092,
+            "endZ": 1.34217738,
+            "endY": 0.3894114,
+            "outgoingDzDs": 0.05843545,
+            "outgoingDyDs": -0.00113758,
+            "laneStationWorldZ": 70.15360761
+          },
+          {
+            "laneFraction": 1,
+            "startZ": 2.6,
+            "endZ": 2.7503725,
+            "endY": 0.31808427,
+            "outgoingDzDs": 0.06395381,
+            "outgoingDyDs": -0.00317923,
+            "laneStationWorldZ": 70.07815442
+          }
+        ]
+      },
+      {
+        "side": "south",
+        "startX": 5.5,
+        "startY": 0.58,
+        "finishX": 11.5,
+        "section": [
+          {
+            "laneFraction": -1,
+            "startZ": -2.6,
+            "endZ": -1.88392573,
+            "endY": 1.31909684,
+            "outgoingDzDs": 0.06705479,
+            "outgoingDyDs": 0.0640436,
+            "laneStationWorldZ": 92.9350085
+          },
+          {
+            "laneFraction": -0.42,
+            "startZ": -1.092,
+            "endZ": -0.59385454,
+            "endY": 1.25079175,
+            "outgoingDzDs": 0.06231713,
+            "outgoingDyDs": 0.06636911,
+            "laneStationWorldZ": 93.01077828
+          },
+          {
+            "laneFraction": 0,
+            "startZ": 0,
+            "endZ": 0.33986226,
+            "endY": 1.21530303,
+            "outgoingDzDs": 0.05885017,
+            "outgoingDyDs": 0.06786992,
+            "laneStationWorldZ": 93.06621617
+          },
+          {
+            "laneFraction": 0.42,
+            "startZ": 1.092,
+            "endZ": 1.2731761,
+            "endY": 1.17656253,
+            "outgoingDzDs": 0.05535245,
+            "outgoingDyDs": 0.06917157,
+            "laneStationWorldZ": 93.12213897
+          },
+          {
+            "laneFraction": 1,
+            "startZ": 2.6,
+            "endZ": 2.56136574,
+            "endY": 1.14249011,
+            "outgoingDzDs": 0.05047118,
+            "outgoingDyDs": 0.07073863,
+            "laneStationWorldZ": 93.20017292
+          }
+        ]
+      }
+    ]
+  }
+}

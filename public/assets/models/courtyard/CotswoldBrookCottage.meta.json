@@ -1,0 +1,476 @@
+{
+  "asset": "CotswoldBrookCottage.glb",
+  "commit": "0d786d3677d0009b1216301aafc5d9ab0d4c3410",
+  "sha256": "fe7e4a7fd34328fea298167fc284ddf575cc49781ec6df5c181d40b915c4e0aa",
+  "format": "glTF 2.0",
+  "axis": "right-handed, Y-up, +Z front, m",
+  "origin": "Floor centre",
+  "placement": {
+    "position": [
+      -20.5,
+      -1.5,
+      62
+    ],
+    "rotationY": 0.34,
+    "scale": 1
+  },
+  "exteriorAABB": {
+    "min": [
+      -5.7385,
+      -0.75,
+      -3.370574
+    ],
+    "max": [
+      5.7385,
+      7.37,
+      3.628
+    ]
+  },
+  "skirtDepth": 0.75,
+  "wallThickness": 0.44,
+  "doorway": {
+    "minX": -0.818,
+    "maxX": 0.818,
+    "minY": 0,
+    "maxY": 2.69,
+    "zPlane": 3.448,
+    "archSpringY": 2.69,
+    "archRadius": 0.818,
+    "roughOpeningHalfWidth": 0.87,
+    "wallInnerZ": 2.53,
+    "wallOuterZ": 3.473
+  },
+  "door": {
+    "node": "CottageDoorLeaf",
+    "hingePivot": [
+      -0.845,
+      0,
+      3.55
+    ],
+    "closedAngleRad": 0,
+    "openAngleRad": -1.7453292519943295,
+    "swing": "about +Y, outwards",
+    "allowEntryAfterAngleRad": -1.7453292519943295,
+    "fullOpenCorridorX": [
+      -0.69588,
+      0.818
+    ],
+    "clearanceNote": "Arc extends outside the building toward +Z. Freeze traversal while moving. The static frame is wider than the occupied envelope of the fully open door."
+  },
+  "floorY": 0,
+  "walkableInterior": {
+    "floorY": 0,
+    "polygonXZ": [
+      [
+        -5.06,
+        -2.53
+      ],
+      [
+        5.06,
+        -2.53
+      ],
+      [
+        5.06,
+        2.53
+      ],
+      [
+        -5.06,
+        2.53
+      ]
+    ],
+    "aabb": {
+      "min": [
+        -5.06,
+        0,
+        -2.53
+      ],
+      "max": [
+        5.06,
+        0,
+        2.53
+      ]
+    },
+    "entryXZ": [
+      [
+        -0.818,
+        2.53
+      ],
+      [
+        0.818,
+        2.53
+      ],
+      [
+        0.818,
+        3.59
+      ],
+      [
+        -0.818,
+        3.59
+      ]
+    ],
+    "centralClearXZ": [
+      [
+        -2.75,
+        -1.9
+      ],
+      [
+        2.75,
+        -1.9
+      ],
+      [
+        2.75,
+        1.9
+      ],
+      [
+        -2.75,
+        1.9
+      ]
+    ],
+    "subtract": "furnitureObstacles. Also inset by avatar radius when moving.",
+    "rugFlush": true
+  },
+  "furnitureObstacles": [
+    {
+      "name": "Hearth",
+      "spans": [
+        {
+          "node": "CottageInterior",
+          "firstIndex": 4725,
+          "indexCount": 3942
+        },
+        {
+          "node": "HearthAndCandlelight",
+          "firstIndex": 0,
+          "indexCount": 1083
+        }
+      ],
+      "min": [
+        -5.102,
+        0,
+        -1.4725
+      ],
+      "max": [
+        -4.047,
+        6.0635,
+        0.9925
+      ]
+    },
+    {
+      "name": "LogStack",
+      "spans": [
+        {
+          "node": "CottageInterior",
+          "firstIndex": 8667,
+          "indexCount": 1500
+        }
+      ],
+      "min": [
+        -4.963976,
+        0.005004,
+        1.118358
+      ],
+      "max": [
+        -4.152024,
+        0.744996,
+        1.85653
+      ]
+    },
+    {
+      "name": "WritingTable",
+      "spans": [
+        {
+          "node": "CottageInterior",
+          "firstIndex": 10167,
+          "indexCount": 2880
+        },
+        {
+          "node": "HearthAndCandlelight",
+          "firstIndex": 1083,
+          "indexCount": 36
+        }
+      ],
+      "min": [
+        2.7915,
+        0.004,
+        -2.497
+      ],
+      "max": [
+        5.0365,
+        1.487596,
+        -1.596
+      ]
+    },
+    {
+      "name": "TableStool",
+      "spans": [
+        {
+          "node": "CottageInterior",
+          "firstIndex": 13047,
+          "indexCount": 276
+        }
+      ],
+      "min": [
+        3.538835,
+        0.007993,
+        -1.453537
+      ],
+      "max": [
+        4.07233,
+        0.499007,
+        -0.922463
+      ]
+    },
+    {
+      "name": "WallBookshelf",
+      "spans": [
+        {
+          "node": "CottageInterior",
+          "firstIndex": 13323,
+          "indexCount": 6012
+        }
+      ],
+      "min": [
+        -1.121,
+        0,
+        -2.5405
+      ],
+      "max": [
+        1.121,
+        2.4695,
+        -1.9755
+      ]
+    },
+    {
+      "name": "WovenRushBasket",
+      "spans": [
+        {
+          "node": "CottageInterior",
+          "firstIndex": 19335,
+          "indexCount": 2718
+        }
+      ],
+      "min": [
+        -3.572,
+        0.005697,
+        -2.342105
+      ],
+      "max": [
+        -2.796,
+        0.832386,
+        -1.577895
+      ]
+    }
+  ],
+  "windows": [
+    {
+      "outward": [
+        0,
+        0,
+        1
+      ],
+      "centre": [
+        -3.42,
+        1.905,
+        2.7560000000000002
+      ],
+      "width": 1.92,
+      "height": 1.77,
+      "sections": 3
+    },
+    {
+      "outward": [
+        0,
+        0,
+        1
+      ],
+      "centre": [
+        3.42,
+        1.905,
+        2.7560000000000002
+      ],
+      "width": 1.92,
+      "height": 1.77,
+      "sections": 3
+    },
+    {
+      "outward": [
+        0,
+        0,
+        -1
+      ],
+      "centre": [
+        -3.3,
+        1.8900000000000001,
+        -2.7560000000000002
+      ],
+      "width": 2.02,
+      "height": 1.82,
+      "sections": 3
+    },
+    {
+      "outward": [
+        0,
+        0,
+        -1
+      ],
+      "centre": [
+        3.3,
+        1.8900000000000001,
+        -2.7560000000000002
+      ],
+      "width": 2.02,
+      "height": 1.82,
+      "sections": 3
+    },
+    {
+      "outward": [
+        -1,
+        0,
+        0
+      ],
+      "centre": [
+        -5.286,
+        1.89,
+        -1.9
+      ],
+      "width": 0.86,
+      "height": 1.48,
+      "sections": 2
+    },
+    {
+      "outward": [
+        -1,
+        0,
+        0
+      ],
+      "centre": [
+        -5.286,
+        1.89,
+        1.9
+      ],
+      "width": 0.86,
+      "height": 1.48,
+      "sections": 2
+    },
+    {
+      "outward": [
+        1,
+        0,
+        0
+      ],
+      "centre": [
+        5.286,
+        1.89,
+        -1.9
+      ],
+      "width": 0.86,
+      "height": 1.48,
+      "sections": 2
+    },
+    {
+      "outward": [
+        1,
+        0,
+        0
+      ],
+      "centre": [
+        5.286,
+        1.89,
+        1.9
+      ],
+      "width": 0.86,
+      "height": 1.48,
+      "sections": 2
+    },
+    {
+      "outward": [
+        1,
+        0,
+        0
+      ],
+      "centre": [
+        5.286,
+        5.075,
+        0
+      ],
+      "width": 0.54,
+      "height": 1.31,
+      "sections": 1
+    }
+  ],
+  "landingPoint": [
+    0,
+    0,
+    3.59
+  ],
+  "landingWorld": [
+    -19.302781,
+    -1.5,
+    65.384489
+  ],
+  "approachPoint": [
+    0,
+    0,
+    5.62
+  ],
+  "approachWorld": [
+    -18.625803,
+    -1.5,
+    67.298281
+  ],
+  "threshold": {
+    "floorY": 0,
+    "outerZ": 3.59
+  },
+  "triangleCount": 14795,
+  "materialCount": 6,
+  "drawCalls": 8,
+  "interiorClearance": {
+    "eavesMinimumTestedM": 3.773972,
+    "ridgeMinimumTestedM": 5.672999,
+    "centralRectangleXZ": [
+      5.5,
+      3.8
+    ]
+  },
+  "units": "metres",
+  "foundationXZ": [
+    [
+      -5.5,
+      -2.97
+    ],
+    [
+      5.5,
+      -2.97
+    ],
+    [
+      5.5,
+      2.97
+    ],
+    [
+      1.49,
+      2.97
+    ],
+    [
+      1.49,
+      3.59
+    ],
+    [
+      -1.49,
+      3.59
+    ],
+    [
+      -1.49,
+      2.97
+    ],
+    [
+      -5.5,
+      2.97
+    ]
+  ],
+  "materialPalette": {
+    "masonryAndSlate": "CotswoldCountryside.glb / CotswoldHeritageStone. Stone and slate atlas regions repacked for this building.",
+    "opaqueMaterials": 5,
+    "transmissiveLook": "Single-sided, paired window panes with alpha blend. All other surfaces are opaque."
+  }
+}

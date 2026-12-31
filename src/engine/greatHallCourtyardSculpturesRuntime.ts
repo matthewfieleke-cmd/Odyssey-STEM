@@ -32,6 +32,7 @@ import {
   getOuterCountrysideY,
   getOuterMeadowBrookZ,
   getSouthLaneCenterX,
+  isInsideBrookCottageFootprint,
   isNearCottageFootpath,
   worldToAbbeyBridgeLocal,
 } from './abbeyValleyMath';
@@ -608,10 +609,10 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
       const off = side * (4.75 + rand() * 0.70);
       const hx = lcx + nx * off + (rand() - 0.5) * 0.45;
       const hz = wz + nz * off + (rand() - 0.5) * 0.45;
-      // Keep clear of the sunlit Cotswold meadow brook channel, bridge abutments, and cottage footpath!
+      // Keep clear of the sunlit Cotswold meadow brook channel, bridge abutments, cottage footpath & cottage footprint!
       if (Math.abs(hz - getOuterMeadowBrookZ(hx)) < 3.6) continue;
       if (Math.abs(worldToAbbeyBridgeLocal(hx, hz).lx) < ABBEY_VALLEY_BRIDGE.halfSpanX + 1.4) continue;
-      if (isNearCottageFootpath(hx, hz, 2.85)) continue;
+      if (isNearCottageFootpath(hx, hz, 2.85) || isInsideBrookCottageFootprint(hx, hz, 1.1)) continue;
       const hy = getOuterCountrysideY(hx, hz);
       pushShrub(laurels, hx, hy - 0.02, hz, 1.06, 1.44, 0.92, 1.24);
       if (wz <= 56.0 && (!isMobile || side === 1)) {
@@ -619,14 +620,14 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
         const fx = lcx + nx * fOff;
         const fz = wz + nz * fOff + (rand() - 0.5) * 0.8;
         if (fz < SOUTH_GATE_SPEC.westLaneWallSafeStartZ + 0.6 && Math.abs(fx) < 3.45) continue;
-        if (isNearCottageFootpath(fx, fz, 2.55)) continue;
+        if (isNearCottageFootpath(fx, fz, 2.55) || isInsideBrookCottageFootprint(fx, fz, 0.9)) continue;
         pushShrub(ferns, fx, getOuterCountrysideY(fx, fz) - 0.02, fz, 0.80, 1.08);
       }
     }
   }
   const outerWallRuns: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
     [[-3.7, 50.0], ABBEY_VALLEY_FORK.pastureWallSplitEastEnd],
-    [ABBEY_VALLEY_FORK.pastureWallSplitWestStart, [-18.0, 52.5], [-36.0, 57.0], [-58.0, 61.0]],
+    [ABBEY_VALLEY_FORK.pastureWallSplitWestStart, [-36.0, 57.0], [-58.0, 61.0]],
     [[9.8, 54.0], [24.0, 56.5], [44.0, 62.0], [66.0, 66.0]],
     [[-29.5, 36.0], [-33.0, 12.0], [-38.0, -16.0], [-44.0, -44.0]],
     [[29.5, 36.0], [34.0, 10.0], [39.0, -18.0], [44.0, -46.0]],
@@ -648,7 +649,7 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
         const sideOff = (wi === 3 || wi === 5 ? -1 : 1) * (1.15 + rand() * 0.45);
         const hx = x0 + (x1 - x0) * frac + perpX * sideOff;
         const hz = z0 + (z1 - z0) * frac + perpZ * sideOff;
-        if (isNearCottageFootpath(hx, hz, 2.85)) continue;
+        if (isNearCottageFootpath(hx, hz, 3.0) || isInsideBrookCottageFootprint(hx, hz, 1.2)) continue;
         const hy = getOuterCountrysideY(hx, hz);
         pushShrub(laurels, hx, hy - 0.04, hz, 1.12, 1.56, 0.90, 1.28);
       }
@@ -671,10 +672,10 @@ function buildCotswoldCountrysideMatrices(isMobile: boolean): {
   const gates: THREE.Matrix4[] = [];
 
   // 1. Scenic Hawthorn Hedgerow runs along outer dry-stone walls & lane margins (`4.80m` segment spaced `4.5m` apart)
-  //    Opened cleanly across the Phase 2 cottage footpath corridor at BOTH desktop and mobile densities!
+  //    Opened cleanly across the Phase 2 cottage footpath corridor & cottage pasture gate at BOTH desktop and mobile densities!
   const wallRuns: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
-    [[-6.0, 50.4], [-8.0, 50.75]],
-    [[-14.6, 51.95], [-22.0, 53.5], [-46.0, 59.0]],
+    [[-6.0, 50.4], [-11.5, 51.35]],
+    [[-22.2, 53.6], [-36.0, 57.0], [-48.0, 59.4]],
     [[11.0, 54.4], [28.0, 57.6], [54.0, 63.6]],
     [[-30.5, 34.0], [-34.0, 10.0], [-39.0, -18.0], [-44.5, -42.0]],
     [[30.5, 34.0], [35.0, 8.0], [40.0, -20.0], [44.5, -44.0]],
@@ -696,7 +697,7 @@ function buildCotswoldCountrysideMatrices(isMobile: boolean): {
         const hx = x0 + dx * frac;
         const hz = z0 + dz * frac;
         if (Math.abs(hz - getOuterMeadowBrookZ(hx)) < 3.4) continue;
-        if (isNearCottageFootpath(hx, hz, 3.05)) continue;
+        if (isNearCottageFootpath(hx, hz, 3.2) || isInsideBrookCottageFootprint(hx, hz, 1.4)) continue;
         const hy = getOuterCountrysideY(hx, hz);
         dummy.position.set(hx, hy, hz);
         dummy.rotation.set(0, yaw, 0);
