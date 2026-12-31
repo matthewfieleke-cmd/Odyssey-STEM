@@ -401,6 +401,7 @@ export type SquirrelClipName = 'Idle' | 'HopRun' | 'ForageNibble' | 'AlertLook' 
 export interface SquirrelAgentState {
   id: string;
   homeTreeId: string;
+  homeTreeHeightM: number;
   treeX: number;
   treeZ: number;
   x: number;
@@ -408,6 +409,8 @@ export interface SquirrelAgentState {
   z: number;
   yawRad: number;
   pitchRad: number; // 0 on ground, +PI/2 climbing up tree trunk, -PI/2 climbing down
+  /** Visual scale multiplier (`~1.50..1.66`) so Eurasian Red Squirrels read crisply on mobile & desktop. */
+  scale: number;
   clip: SquirrelClipName;
   clipTimeSec: number;
   state: 'idle' | 'hop-run' | 'forage-nibble' | 'alert-look' | 'climb-up' | 'perched-trunk' | 'climb-down';
@@ -421,24 +424,51 @@ export interface SquirrelAgentState {
   climbSideAngleRad: number;
 }
 
-export const SQUIRREL_RUN_SPEED_MPS = 1.72;
+export const SQUIRREL_RUN_SPEED_MPS = 1.78;
+export const SQUIRREL_FLEE_SPEED_MPS = 2.45;
 export const SQUIRREL_CLIMB_SPEED_MPS = 1.55;
+/** Outer flared stone radius of circular limestone tree-pit kerbs (`greatHallCourtyardGeometry.ts` `pitOuterR + 0.05`). */
+export const TREE_PIT_KERB_HEIGHT_M = 0.11;
+export const TREE_PIT_MULCH_TOP_Y = 0.122;
+
+export function getTreePitKerbOuterRadiusM(kind: 'oak' | 'cypress'): number {
+  return kind === 'oak' ? 1.11 : 0.71;
+}
+
+/** Standoff clearance outside circular stone tree-pit kerbs so upsized squirrels NEVER walk through the stone ring. */
+export function getSquirrelTreeClearanceRadiusM(kind: 'oak' | 'cypress'): number {
+  return getTreePitKerbOuterRadiusM(kind) + 0.37; // 1.48m oaks, 1.08m cypresses
+}
 
 function deflectSquirrelFromCourtyardObstacles(
   x: number,
   z: number,
-  odysseus: WildlifeOdysseusContext
+  odysseus: WildlifeOdysseusContext,
+  allowHomeTreeId?: string
 ): { x: number; z: number } {
   let cx = clampNum(x, -(COURTYARD_WALL_HALF_X - 1.3), COURTYARD_WALL_HALF_X - 1.3);
-  let cz = clampNum(z, 6.0, COURTYARD_SOUTH_WALL_Z - 1.4);
+  let cz = clampNum(z, COURTYARD_NORTH_WALL_Z + 1.4, COURTYARD_SOUTH_WALL_Z - 1.4);
 
-  // 1. Hard deflection outside all 4 Parterre Garden Beds (+0.36m boxwood/curb margin so squirrels NEVER cut through flowerbeds!)
+  // 1. Hard deflection outside the Great Hall Cathedral exterior & flying buttresses
+  if (cx > -14.6 && cx < 14.6 && cz > -36.3 && cz < 5.45) {
+    const dL = cx - -14.6;
+    const dR = 14.6 - cx;
+    const dN = cz - -36.3;
+    const dS = 5.45 - cz;
+    const m = Math.min(dL, dR, dN, dS);
+    if (m === dL) cx = -14.6;
+    else if (m === dR) cx = 14.6;
+    else if (m === dN) cz = -36.3;
+    else cz = 5.45;
+  }
+
+  // 2. Hard deflection outside all 4 Parterre Garden Beds (+0.40m boxwood/curb margin so squirrels NEVER cut through flowerbeds!)
   for (let i = 0; i < COURTYARD_PARTERRE_BEDS.length; i++) {
     const bed = COURTYARD_PARTERRE_BEDS[i];
-    const minX = bed.minX - 0.36;
-    const maxX = bed.maxX + 0.36;
-    const minZ = bed.minZ - 0.36;
-    const maxZ = bed.maxZ + 0.36;
+    const minX = bed.minX - 0.40;
+    const maxX = bed.maxX + 0.40;
+    const minZ = bed.minZ - 0.40;
+    const maxZ = bed.maxZ + 0.40;
     if (cx > minX && cx < maxX && cz > minZ && cz < maxZ) {
       const dL = cx - minX;
       const dR = maxX - cx;
@@ -452,66 +482,165 @@ function deflectSquirrelFromCourtyardObstacles(
     }
   }
 
-  // 2. Deflect around the Central Stone Fountain
+  // 3. Hard deflection outside ALL 12 Courtyard Tree circular stone-pit rings (skipped ONLY for home oak during an active climb vault!)
+  for (let i = 0; i < COURTYARD_TREES.length; i++) {
+    const tree = COURTYARD_TREES[i];
+    if (allowHomeTreeId && tree.id === allowHomeTreeId) continue;
+    const clearR = getSquirrelTreeClearanceRadiusM(tree.kind);
+    const tx = cx - tree.x;
+    const tz = cz - tree.z;
+    const td = Math.hypot(tx, tz);
+    if (td < clearR) {
+      if (td > 1e-4) {
+        cx = tree.x + (tx / td) * clearR;
+        cz = tree.z + (tz / td) * clearR;
+      } else {
+        cx = tree.x + clearR;
+      }
+    }
+  }
+
+  // 4. Deflect around the Central Stone Fountain
   const fx = cx - COURTYARD_FOUNTAIN.x;
   const fz = cz - COURTYARD_FOUNTAIN.z;
   const fd = Math.hypot(fx, fz);
-  if (fd < 4.05 && fd > 1e-4) {
-    cx = COURTYARD_FOUNTAIN.x + (fx / fd) * 4.05;
-    cz = COURTYARD_FOUNTAIN.z + (fz / fd) * 4.05;
+  if (fd < 4.15 && fd > 1e-4) {
+    cx = COURTYARD_FOUNTAIN.x + (fx / fd) * 4.15;
+    cz = COURTYARD_FOUNTAIN.z + (fz / fd) * 4.15;
   }
 
-  // 3. Deflect gently outside Odysseus's boots
+  // 5. Deflect around the 6 Courtyard Stone & Oak Benches
+  for (let i = 0; i < COURTYARD_BENCHES.length; i++) {
+    const b = COURTYARD_BENCHES[i];
+    const bx = cx - b.x;
+    const bz = cz - b.z;
+    const bd = Math.hypot(bx, bz);
+    if (bd < 1.25 && bd > 1e-4) {
+      cx = b.x + (bx / bd) * 1.25;
+      cz = b.z + (bz / bd) * 1.25;
+    }
+  }
+
+  // 6. Deflect gently outside Odysseus's boots
   const ox = cx - odysseus.x;
   const oz = cz - odysseus.z;
   const od = Math.hypot(ox, oz);
-  if (od < 0.95 && od > 1e-4) {
-    cx = odysseus.x + (ox / od) * 0.95;
-    cz = odysseus.z + (oz / od) * 0.95;
+  if (od < 0.65 && od > 1e-4) {
+    cx = odysseus.x + (ox / od) * 0.65;
+    cz = odysseus.z + (oz / od) * 0.65;
   }
 
   return { x: cx, z: cz };
 }
 
 export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
-  const oaks = COURTYARD_TREES.filter((t) => t.kind === 'oak');
-  // Waypoints ordered strictly along open perimeter corridors (ZERO diagonal paths crossing parterre beds!)
+  const oaksById = new Map(
+    COURTYARD_TREES.filter((t) => t.kind === 'oak').map((t) => [t.id, t] as const)
+  );
+  const fallbackOak = COURTYARD_TREES.find((t) => t.kind === 'oak') ?? COURTYARD_TREES[0];
+
+  // 8 curated squirrel routes across the South Courtyard, sunny Fountain Cross-Axes, and North Apse Orchard.
+  // Every waypoint & connecting leg stays strictly outside parterre beds, stone tree-pit rings, fountain, benches & walls!
   const configs: Array<{
     id: string;
-    oakIdx: number;
+    oakId: string;
+    scale: number;
     forageSpots: Array<{ x: number; z: number }>;
   }> = [
     {
       id: 'squirrel-sw-oak',
-      oakIdx: 0, // oak-sw (-17.6, 34.8)
+      oakId: 'oak-sw', // (-17.6, 34.8)
+      scale: 1.58,
       forageSpots: [
-        { x: -16.6, z: 33.4 }, // SW oak corner
+        { x: -16.0, z: 33.4 }, // SW oak corner (`2.13m` clear of oak ring!)
         { x: -11.4, z: 34.2 }, // South walk below SW parterre
-        { x: -6.4, z: 33.8 },  // Near South Vista lawn
-        { x: -16.8, z: 33.0 }, // Back to SW corner
+        { x: -7.0, z: 33.8 },  // Near South Vista lawn
+        { x: -16.1, z: 33.2 }, // Back to SW corner
         { x: -16.8, z: 26.8 }, // West cloister walk beside SW parterre
       ],
     },
     {
       id: 'squirrel-se-oak',
-      oakIdx: 1, // oak-se (17.6, 34.8)
+      oakId: 'oak-se', // (17.6, 34.8)
+      scale: 1.62,
       forageSpots: [
-        { x: 16.4, z: 33.2 }, // SE oak corner
-        { x: 11.2, z: 34.2 }, // South walk below SE parterre
-        { x: 6.6, z: 33.6 },  // Near South Vista lawn
-        { x: 16.8, z: 33.0 }, // Back to SE corner
-        { x: 16.8, z: 26.6 }, // East cloister walk beside SE parterre
+        { x: 16.0, z: 33.4 },  // SE oak corner
+        { x: 11.4, z: 34.2 },  // South walk below SE parterre
+        { x: 7.0, z: 33.8 },   // Near South Vista lawn
+        { x: 16.1, z: 33.2 },  // Back to SE corner
+        { x: 16.8, z: 26.8 },  // East cloister walk beside SE parterre
       ],
     },
     {
       id: 'squirrel-nw-oak',
-      oakIdx: 2, // oak-nw (-18.2, 8.0)
+      oakId: 'oak-nw', // (-18.2, 8.0)
+      scale: 1.54,
       forageSpots: [
-        { x: -16.6, z: 8.6 },  // NW oak corner
+        { x: -16.3, z: 8.6 },  // NW oak corner (`1.99m` clear of oak ring!)
         { x: -12.4, z: 7.4 },  // North gravel walk above NW parterre
         { x: -7.8, z: 7.8 },   // Near Great Hall entrance porch terrace
-        { x: -16.8, z: 8.4 },  // Back around NW corner
-        { x: -16.9, z: 15.8 }, // West cloister walk beside NW parterre
+        { x: -16.3, z: 8.5 },  // Back around NW corner
+        { x: -16.8, z: 15.8 }, // West cloister walk beside NW parterre
+      ],
+    },
+    {
+      id: 'squirrel-ne-oak',
+      oakId: 'oak-ne', // (18.2, 8.0)
+      scale: 1.60,
+      forageSpots: [
+        { x: 16.3, z: 8.6 },   // NE oak corner
+        { x: 12.4, z: 7.4 },   // North gravel walk above NE parterre
+        { x: 7.8, z: 7.8 },    // Near Great Hall entrance porch terrace
+        { x: 16.3, z: 8.5 },   // Back around NE corner
+        { x: 16.8, z: 15.8 },  // East cloister walk beside NE parterre
+      ],
+    },
+    {
+      id: 'squirrel-west-walk',
+      oakId: 'oak-sw', // (-17.6, 34.8) — sunny West Fountain Cross-Axis & cloister promenade
+      scale: 1.52,
+      forageSpots: [
+        { x: -16.6, z: 22.8 }, // West cloister beside Fountain cross-axis
+        { x: -11.8, z: 20.6 }, // Wide sunny West cross-axis walk
+        { x: -8.2, z: 19.8 },  // Near West Fountain Bench
+        { x: -11.8, z: 19.6 }, // Cross-axis return
+        { x: -16.6, z: 28.4 }, // West walk toward SW oak
+      ],
+    },
+    {
+      id: 'squirrel-east-walk',
+      oakId: 'oak-se', // (17.6, 34.8) — sunny East Fountain Cross-Axis & cloister promenade
+      scale: 1.56,
+      forageSpots: [
+        { x: 16.6, z: 22.8 },  // East cloister beside Fountain cross-axis
+        { x: 11.8, z: 20.6 },  // Wide sunny East cross-axis walk
+        { x: 8.2, z: 19.8 },   // Near East Fountain Bench
+        { x: 11.8, z: 19.6 },  // Cross-axis return
+        { x: 16.6, z: 28.4 },  // East walk toward SE oak
+      ],
+    },
+    {
+      id: 'squirrel-apse-w',
+      oakId: 'oak-apse-w', // (-14.8, -40.2) — North Apse Orchard West Oak
+      scale: 1.58,
+      forageSpots: [
+        { x: -13.1, z: -39.2 }, // Clear of oak-apse-w ring (`1.97m`!)
+        { x: -8.2, z: -40.6 },  // North Apse flagstone promenade
+        { x: -3.8, z: -41.4 },  // Near North Apse Orchard Bench
+        { x: -9.0, z: -41.0 },  // Return west
+        { x: -16.9, z: -39.6 }, // Outer NW orchard lawn (`2.18m` clear!)
+      ],
+    },
+    {
+      id: 'squirrel-apse-e',
+      oakId: 'oak-apse-e', // (14.8, -40.2) — North Apse Orchard East Oak
+      scale: 1.64,
+      forageSpots: [
+        { x: 13.1, z: -39.2 },  // Clear of oak-apse-e ring (`1.97m`!)
+        { x: 8.2, z: -40.6 },   // North Apse flagstone promenade
+        { x: 3.8, z: -41.4 },   // Near North Apse Orchard Bench
+        { x: 9.0, z: -41.0 },   // Return east
+        { x: 16.9, z: -39.6 },  // Outer NE orchard lawn (`2.18m` clear!)
       ],
     },
   ];
@@ -519,28 +648,31 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
   const out: SquirrelAgentState[] = [];
   for (let i = 0; i < Math.min(count, configs.length); i++) {
     const cfg = configs[i];
-    const oak = oaks[cfg.oakIdx] ?? oaks[0];
+    const oak = oaksById.get(cfg.oakId) ?? fallbackOak;
     const start = cfg.forageSpots[0];
     out.push({
       id: cfg.id,
       homeTreeId: oak.id,
+      homeTreeHeightM: oak.heightM,
       treeX: oak.x,
       treeZ: oak.z,
       x: start.x,
       y: 0,
       z: start.z,
-      yawRad: i * 1.4,
+      yawRad: i * 1.15,
       pitchRad: 0,
-      clip: 'ForageNibble',
-      clipTimeSec: i * 0.9,
-      state: 'forage-nibble',
+      scale: cfg.scale,
+      clip: i % 2 === 0 ? 'ForageNibble' : 'HopRun',
+      clipTimeSec: i * 0.75,
+      state: i % 2 === 0 ? 'forage-nibble' : 'hop-run',
       stateTimerSec: 0,
-      stateDurationSec: 3.2 + i * 0.8,
+      stateDurationSec: 2.6 + (i % 3) * 0.9,
       targetX: cfg.forageSpots[1].x,
       targetZ: cfg.forageSpots[1].z,
       forageSpots: cfg.forageSpots,
-      spotIdx: 0,
-      climbTargetY: 3.4 + (i % 2) * 0.6,
+      spotIdx: i % 2 === 0 ? 0 : 1,
+      // Stay cleanly on the gnarled main oak trunk (`y = 2.00..2.52m`), strictly BELOW the `3.0m` primary branch fork!
+      climbTargetY: 2.02 + (i % 3) * 0.24,
       climbSideAngleRad: Math.atan2(start.z - oak.z, start.x - oak.x),
     });
   }
@@ -572,8 +704,11 @@ export function stepSquirrelState(
     sq.stateDurationSec = durationSec;
   };
 
-  // Follow OakTree.glb's authentic flared bark contour (`0.592m` at ground -> `0.408m` above `1.35m`!)
-  const trunkRAtY = (y: number) => 0.43 + 0.19 * Math.pow(clampNum(1 - y / 1.45, 0, 1), 2.1);
+  // Match OakTree.glb's measured bark radius envelope (`0.55..0.79m` scaled by `heightM / 8.8`) plus slight
+  // bark-surface padding so upsized `~1.58x` squirrels cling crisply ON the outer oak bark (never buried inside!).
+  const oakScale = sq.homeTreeHeightM / 8.8;
+  const trunkRAtY = (y: number) =>
+    (0.57 + 0.17 * Math.pow(clampNum(1 - y / 1.45, 0, 1), 1.85)) * Math.max(0.95, oakScale);
 
   if (sq.state === 'climb-up') {
     sq.y = Math.min(sq.climbTargetY, sq.y + SQUIRREL_CLIMB_SPEED_MPS * dt);
@@ -599,48 +734,54 @@ export function stepSquirrelState(
   }
 
   if (sq.state === 'climb-down') {
-    sq.y = Math.max(0, sq.y - SQUIRREL_CLIMB_SPEED_MPS * dt);
+    // Descend cleanly onto the top of the dark mulch bed (`y = TREE_PIT_MULCH_TOP_Y`), NEVER underground inside the kerb!
+    sq.y = Math.max(TREE_PIT_MULCH_TOP_Y, sq.y - SQUIRREL_CLIMB_SPEED_MPS * dt);
     const climbR = trunkRAtY(sq.y);
     sq.x = sq.treeX + Math.cos(sq.climbSideAngleRad) * climbR;
     sq.z = sq.treeZ + Math.sin(sq.climbSideAngleRad) * climbR;
     sq.yawRad = yawFacing(sq.x, sq.z, sq.treeX, sq.treeZ);
     sq.pitchRad = -Math.PI * 0.46;
-    if (sq.y <= 0.02) {
-      sq.y = 0;
+    if (sq.y <= TREE_PIT_MULCH_TOP_Y + 0.02) {
+      sq.y = TREE_PIT_MULCH_TOP_Y;
       sq.pitchRad = 0;
       sq.spotIdx = 0;
       sq.targetX = sq.forageSpots[0].x;
       sq.targetZ = sq.forageSpots[0].z;
-      setMode('hop-run', 'HopRun', 6.0);
+      setMode('hop-run', 'HopRun', 6.5);
     }
     return;
   }
 
-  sq.y = 0;
   sq.pitchRad = 0;
 
-  // Spooked on the ground -> dash straight for home oak tree trunk!
-  if (spooked && sq.state !== 'hop-run') {
+  const headingToTreeNow = Math.hypot(sq.targetX - sq.treeX, sq.targetZ - sq.treeZ) < 1.15;
+  const homeTreeClearR = getSquirrelTreeClearanceRadiusM('oak');
+  const distToHomeNow = Math.hypot(sq.x - sq.treeX, sq.z - sq.treeZ);
+
+  // Spooked on the ground -> dash briskly for home oak trunk & vault cleanly OVER the stone kerb ring!
+  if (spooked && (!headingToTreeNow || sq.state !== 'hop-run') && distToHomeNow >= homeTreeClearR - 0.05) {
     sq.climbSideAngleRad = Math.atan2(sq.z - sq.treeZ, sq.x - sq.treeX);
-    const baseR = trunkRAtY(0) + 0.05;
+    const baseR = trunkRAtY(TREE_PIT_MULCH_TOP_Y) + 0.03;
     sq.targetX = sq.treeX + Math.cos(sq.climbSideAngleRad) * baseR;
     sq.targetZ = sq.treeZ + Math.sin(sq.climbSideAngleRad) * baseR;
-    setMode('hop-run', 'HopRun', 6.0);
+    setMode('hop-run', 'HopRun', 8.5);
     return;
   }
 
   if (sq.state === 'alert-look') {
+    sq.y = 0;
     sq.yawRad = dampAngle(sq.yawRad, yawFacing(sq.x, sq.z, odysseus.x, odysseus.z), 6.0, dt);
     if (sq.stateTimerSec >= 1.6) {
       sq.spotIdx = (sq.spotIdx + 1) % sq.forageSpots.length;
       sq.targetX = sq.forageSpots[sq.spotIdx].x;
       sq.targetZ = sq.forageSpots[sq.spotIdx].z;
-      setMode('hop-run', 'HopRun', 7.0);
+      setMode('hop-run', 'HopRun', 7.5);
     }
     return;
   }
 
   if (sq.state === 'forage-nibble' || sq.state === 'idle') {
+    sq.y = 0;
     if (sq.stateTimerSec >= sq.stateDurationSec) {
       if (sq.state === 'forage-nibble') {
         setMode('alert-look', 'AlertLook', 1.6);
@@ -651,24 +792,40 @@ export function stepSquirrelState(
     return;
   }
 
-  // 'hop-run' bounding gallop across courtyard turf & gravel while cleanly skirting around all garden beds!
+  // 'hop-run' bounding gallop across courtyard turf & gravel while cleanly skirting around all garden beds & tree rings!
   const dx = sq.targetX - sq.x;
   const dz = sq.targetZ - sq.z;
   const dist = Math.hypot(dx, dz);
-  const headingToTree = Math.hypot(sq.targetX - sq.treeX, sq.targetZ - sq.treeZ) < 1.1;
+  const headingToTree = headingToTreeNow;
+  const crossingHomeTreeKerb = headingToTree || distToHomeNow < homeTreeClearR - 0.02;
+
   if (dist < 0.24 || sq.stateTimerSec >= sq.stateDurationSec) {
-    if (headingToTree && distToOd < 5.5) {
+    if (headingToTree && distToHomeNow < 1.25 && distToOd < 6.5) {
+      sq.y = Math.max(TREE_PIT_MULCH_TOP_Y, sq.y);
       setMode('climb-up', 'Climb', 5.0);
+    } else if (distToHomeNow < homeTreeClearR) {
+      // Never settle on top of or inside the stone tree-pit kerb: continue leaping out to safe forage spot!
+      sq.spotIdx = 0;
+      sq.targetX = sq.forageSpots[0].x;
+      sq.targetZ = sq.forageSpots[0].z;
+      setMode('hop-run', 'HopRun', 6.5);
     } else {
+      sq.y = 0;
       setMode('forage-nibble', 'ForageNibble', 3.4);
     }
     return;
   }
 
-  const step = Math.min(dist, SQUIRREL_RUN_SPEED_MPS * dt);
+  const runSpeed = headingToTree ? SQUIRREL_FLEE_SPEED_MPS : SQUIRREL_RUN_SPEED_MPS;
+  const step = Math.min(dist, runSpeed * dt);
   const rawNextX = sq.x + (dx / dist) * step;
   const rawNextZ = sq.z + (dz / dist) * step;
-  const safe = deflectSquirrelFromCourtyardObstacles(rawNextX, rawNextZ, odysseus);
+  const safe = deflectSquirrelFromCourtyardObstacles(
+    rawNextX,
+    rawNextZ,
+    odysseus,
+    crossingHomeTreeKerb ? sq.homeTreeId : undefined
+  );
   const moveX = safe.x - sq.x;
   const moveZ = safe.z - sq.z;
   if (Math.hypot(moveX, moveZ) > 1e-4) {
@@ -676,6 +833,18 @@ export function stepSquirrelState(
   }
   sq.x = safe.x;
   sq.z = safe.z;
+
+  // Athletic parabolic hop-over arc whenever crossing the home oak's circular 0.11m-tall limestone tree-pit kerb!
+  const nextDistHome = Math.hypot(sq.x - sq.treeX, sq.z - sq.treeZ);
+  if (crossingHomeTreeKerb && nextDistHome < homeTreeClearR) {
+    const innerR = trunkRAtY(TREE_PIT_MULCH_TOP_Y);
+    const u = clampNum((nextDistHome - innerR) / Math.max(0.15, homeTreeClearR - innerR), 0, 1);
+    const mulchLift = (1 - u) * TREE_PIT_MULCH_TOP_Y;
+    const leapArc = Math.sin(u * Math.PI) * 0.30;
+    sq.y = mulchLift + leapArc;
+  } else {
+    sq.y = 0;
+  }
 }
 
 // ── 3. Active European Robin Songbird AI (`Songbird.glb`) ────────────────────────────────────

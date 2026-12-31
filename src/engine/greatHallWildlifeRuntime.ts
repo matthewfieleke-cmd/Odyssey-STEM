@@ -132,7 +132,7 @@ export function createCourtyardWildlifeRuntime(
   group.name = 'CourtyardActiveWildlife';
 
   const basePath = (opts.basePath ?? './assets/models/wildlife/').replace(/\/?$/, '/');
-  const squirrelCount = opts.isFireTv ? 2 : opts.isMobile ? 2 : 3;
+  const squirrelCount = opts.isFireTv ? 3 : opts.isMobile ? 6 : 8;
   const songbirdCount = opts.isFireTv ? 3 : opts.isMobile ? 4 : 6;
 
   const peacockState: PeacockAgentState = createInitialPeacockState();
@@ -226,6 +226,7 @@ export function createCourtyardWildlifeRuntime(
           actor.root.rotation.order = 'YXZ';
           actor.root.position.set(sq.x, sq.y, sq.z);
           actor.root.rotation.set(sq.pitchRad, sq.yawRad, 0);
+          actor.root.scale.setScalar(sq.scale);
           switchActorClip(actor, sq.clip, 0);
           group.add(actor.root);
           squirrelActors.push(actor);

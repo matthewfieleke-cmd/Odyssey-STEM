@@ -31,9 +31,11 @@ import {
   findNearestCourtyardBench,
 } from './greatHallCourtyardMath';
 import {
+  TREE_PIT_KERB_HEIGHT_M,
   createCourtyardSongbirds,
   createCourtyardSquirrels,
   createInitialPeacockState,
+  getTreePitKerbOuterRadiusM,
   stepPeacockState,
   stepSongbirdState,
   stepSquirrelState,
@@ -436,11 +438,16 @@ test('Active Courtyard Wildlife AI: Peacock respects personal space & enters ope
   }
   assert.equal(exitedHall, true, 'Peacock must be able to walk smoothly back out of the Great Hall into the courtyard');
 
-  // 2. Squirrels NEVER walk through any parterre garden bed during foraging and climb oaks when spooked
-  const squirrels = createCourtyardSquirrels(3);
-  assert.equal(squirrels.length, 3);
+  // 2. Upsized 8-squirrel roster NEVER cuts through parterre beds OR walks through any tree-base stone kerb ring,
+  //    and vaults cleanly OVER the 0.11m stone ring when dashing up & down its home oak trunk!
+  const squirrels = createCourtyardSquirrels(8);
+  assert.equal(squirrels.length, 8);
+  for (const s of squirrels) {
+    assert.ok(s.scale >= 1.5 && s.scale <= 1.75, `Squirrel ${s.id} should be clearly visible scale (~1.58x), got ${s.scale}`);
+    assert.ok(s.climbTargetY >= 1.9 && s.climbTargetY <= 2.6, `Squirrel ${s.id} climbTargetY (${s.climbTargetY}) must stay cleanly below oak fork`);
+  }
   const farOd = { x: 0, y: 0, z: 12, speedMps: 0, seatedBenchId: null };
-  for (let step = 0; step < 400; step++) {
+  for (let step = 0; step < 500; step++) {
     for (const s of squirrels) {
       stepSquirrelState(s, 0.05, farOd);
       for (const bed of COURTYARD_PARTERRE_BEDS) {
@@ -451,19 +458,57 @@ test('Active Courtyard Wildlife AI: Peacock respects personal space & enters ope
           `Squirrel ${s.id} must NEVER cut through parterre bed ${bed.id} (at ${s.x.toFixed(2)}, ${s.z.toFixed(2)})`
         );
       }
+      for (const tree of COURTYARD_TREES) {
+        const distTree = Math.hypot(s.x - tree.x, s.z - tree.z);
+        const kerbOuterR = getTreePitKerbOuterRadiusM(tree.kind);
+        assert.equal(
+          distTree < kerbOuterR + 0.10 && s.y < TREE_PIT_KERB_HEIGHT_M + 0.02,
+          false,
+          `Foraging squirrel ${s.id} must NEVER walk through stone tree-pit ring of ${tree.id} (r=${distTree.toFixed(2)}, y=${s.y.toFixed(2)})`
+        );
+      }
     }
   }
 
   const sq = squirrels[0];
+  const spookOd = { x: sq.x + 1.0, y: 0, z: sq.z - 1.0, speedMps: 2.2, seatedBenchId: null };
   let climbedTrunk = false;
-  for (let i = 0; i < 200; i++) {
-    stepSquirrelState(sq, 0.05, { x: sq.x + 0.5, y: 0, z: sq.z + 0.5, speedMps: 2.2, seatedBenchId: null });
+  let vaultedOverKerb = false;
+  for (let i = 0; i < 240; i++) {
+    stepSquirrelState(sq, 0.05, spookOd);
+    const dHome = Math.hypot(sq.x - sq.treeX, sq.z - sq.treeZ);
+    if (dHome >= 0.84 && dHome <= 1.12) {
+      assert.ok(
+        sq.y >= TREE_PIT_KERB_HEIGHT_M + 0.04,
+        `Squirrel crossing home oak stone kerb (r=${dHome.toFixed(2)}) must leap OVER 0.11m ring, got y=${sq.y.toFixed(3)}`
+      );
+      vaultedOverKerb = true;
+    }
     if (sq.clip === 'Climb' && sq.y > 0.8) {
       climbedTrunk = true;
       break;
     }
   }
+  assert.equal(vaultedOverKerb, true, 'Spooked squirrel must vault cleanly above the 0.11m circular stone tree kerb');
   assert.equal(climbedTrunk, true, 'Spooked squirrel must scamper to its oak trunk and climb vertically');
+
+  // Verify climb-down & exit also stays cleanly above the 0.11m stone ring until outside!
+  let exitedOakCleanly = false;
+  for (let i = 0; i < 360; i++) {
+    stepSquirrelState(sq, 0.05, { x: 0, y: 0, z: 12, speedMps: 0, seatedBenchId: null });
+    const dHome = Math.hypot(sq.x - sq.treeX, sq.z - sq.treeZ);
+    if (dHome >= 0.84 && dHome <= 1.12) {
+      assert.ok(
+        sq.y >= TREE_PIT_KERB_HEIGHT_M + 0.04,
+        `Descending squirrel crossing stone kerb (r=${dHome.toFixed(2)}) must leap OVER 0.11m ring, got y=${sq.y.toFixed(3)}`
+      );
+    }
+    if (sq.state === 'forage-nibble' && dHome > 1.4) {
+      exitedOakCleanly = true;
+      break;
+    }
+  }
+  assert.equal(exitedOakCleanly, true, 'Squirrel must descend oak, leap cleanly back over stone ring, and resume foraging');
 
   // 3. European Robins hop, fly graceful parabolic Bezier arcs, and stay bounded within the courtyard
   const birds = createCourtyardSongbirds(6);

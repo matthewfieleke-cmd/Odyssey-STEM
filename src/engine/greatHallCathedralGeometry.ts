@@ -4008,9 +4008,9 @@ export function createVestibuleStairwayAndMezzanineGeometries(lowPoly = false): 
       }
       interiorParts.push(buildSideExtrude(outerStairWall, OUTER_WALL_DEPTH, OUTER_WALL_INNER_U, STONE_TILES_PER_METER, 0.02));
 
-      const [rearMinX, rearMaxX] = xRange(7.15, OUTER_WALL_INNER_U + OUTER_WALL_DEPTH);
-      const stairRearWall = applyMetricBoxUvs(new THREE.BoxGeometry(rearMaxX - rearMinX, 13.36, 0.30));
-      stairRearWall.translate((rearMinX + rearMaxX) * 0.5, 6.68, 3.74);
+      const [rearMinX, rearMaxX] = xRange(7.15, OUTER_WALL_INNER_U + OUTER_WALL_DEPTH - 0.08);
+      const stairRearWall = applyMetricBoxUvs(new THREE.BoxGeometry(rearMaxX - rearMinX, 13.16, 0.30));
+      stairRearWall.translate((rearMinX + rearMaxX) * 0.5, 6.58, 3.74);
       interiorParts.push(stairRearWall);
 
       // Stop `lowerEndSeal` cleanly beneath the `0.24m`-thick 2nd-level Arrival Terrace & Gallery Floor slab

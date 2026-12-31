@@ -635,11 +635,11 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         jShaft.translate(gx + ds * hw, 18.66 + (sprY - 18.66) * 0.5, fZ + 0.08);
         trimParts.push(jShaft);
       }
-      // Deep recessed dark wrought-iron louvred shadow backplate inside each gable lancet for crisp Gothic relief
-      pushBox(ironParts, gx - hw + 0.07, gx + hw - 0.07, 18.70, sprY + 0.22, fZ - 0.01, fZ + 0.03);
+      // Deep recessed dark wrought-iron louvred shadow backplate projected cleanly proud (+5.5cm, zero mobile Z-fighting!)
+      pushBox(ironParts, gx - hw + 0.07, gx + hw - 0.07, 18.70, sprY + 0.22, fZ - 0.04, fZ + 0.055);
       if (!lowPoly) {
         for (let ly = 19.05; ly < sprY + 0.05; ly += 0.56) {
-          pushBox(trimParts, gx - hw + 0.07, gx + hw - 0.07, ly, ly + 0.065, fZ + 0.01, fZ + 0.08);
+          pushBox(trimParts, gx - hw + 0.07, gx + hw - 0.07, ly, ly + 0.065, fZ + 0.04, fZ + 0.105);
         }
       }
     }
@@ -667,11 +667,9 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       const tMinZ = -1.15;
       const tMaxZ = fZ + 0.10; // +4.22m
 
-      // Lower tower base (`y = 0..13.36m`) cleanly encloses the south end of the stairwell without blocking
-      // the outer stairwell lancets (`z = +2.58m` is on the outer side wall, so keep `y < 13.36m` flush as a solid
-      // SOUTH face `z = 3.68..4.22m` and rise the full 4-sided belfry tower cleanly ABOVE `y = 13.20m`!)
-      // South face solid wall (`y = 0..13.36m`, `z = 3.66..4.22m`, zero obstruction inside stairwell!)
-      pushBox(ashlarParts, xIn, xOut, 0, 13.36, 3.66, tMaxZ);
+      // Lower tower base (`y = 0..13.20m`) cleanly encloses the south end of the stairwell without blocking
+      // the outer stairwell lancets and terminates strictly at `13.20m` (ZERO coplanar overlap with upper belfry!).
+      pushBox(ashlarParts, xIn, xOut, 0, 13.20, 3.66, tMaxZ);
       // Full 4-sided Gothic Belfry Tower rising cleanly ABOVE the stairwell roof (`y = 13.20 .. 25.60m`)
       pushBox(ashlarParts, xIn, xOut, 13.20, CATHEDRAL_TOWER_TOP_Y, tMinZ, tMaxZ);
 
@@ -680,17 +678,22 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       const outerButtX = sgn * (AISLE_X - 0.12);
       for (const bx of [innerButtX, outerButtX]) {
         // South-facing projecting buttress pier (`z = 4.18..4.78m` lower -> stepping back cleanly with height!)
-        pushBox(ashlarParts, bx - 0.42, bx + 0.42, 0, 8.40, tMaxZ - 0.06, tMaxZ + 0.62);
+        pushBox(ashlarParts, bx - 0.42, bx + 0.42, 0, 8.36, tMaxZ - 0.06, tMaxZ + 0.62);
         pushBox(trimParts, bx - 0.48, bx + 0.48, 8.36, 8.58, tMaxZ - 0.08, tMaxZ + 0.70);
-        pushBox(ashlarParts, bx - 0.36, bx + 0.36, 8.58, 16.40, tMaxZ - 0.06, tMaxZ + 0.46);
+        pushBox(ashlarParts, bx - 0.36, bx + 0.36, 8.58, 16.36, tMaxZ - 0.06, tMaxZ + 0.46);
         pushBox(trimParts, bx - 0.42, bx + 0.42, 16.36, 16.56, tMaxZ - 0.08, tMaxZ + 0.54);
         pushBox(ashlarParts, bx - 0.30, bx + 0.30, 16.56, 24.40, tMaxZ - 0.06, tMaxZ + 0.30);
       }
 
-      // Moulded horizontal tower stringcourses at exact gallery (`8.40m`), eaves (`13.36m`), belfry (`18.40m`), & parapet (`25.4m`)
-      for (const sy of [8.40, 13.36, 18.40, CATHEDRAL_TOWER_TOP_Y - 0.18]) {
-        const zA = sy < 13.2 ? 3.60 : tMinZ - 0.14;
-        pushBox(trimParts, xIn - 0.14, xOut + 0.14, sy - 0.12, sy + 0.14, zA, tMaxZ + 0.18);
+      // Moulded horizontal tower stringcourses cleanly segmented so ZERO trim bands collide with buttress piers or pinnacle spouts!
+      // 1. Lower South face gallery stringcourse (`y = 8.36..8.58m`, strictly between inner & outer South corner buttresses)
+      pushBox(trimParts, xIn + 0.46, xOut - 0.46, 8.36, 8.58, tMaxZ - 0.04, tMaxZ + 0.18);
+      // 2. Belfry base stringcourse (`y = 13.24..13.50m`) — outer flank stops strictly at `z = 2.84m` clear of `pz = +3.4` pier!
+      pushBox(trimParts, xIn - 0.14, xOut + 0.14, 13.24, 13.50, tMinZ - 0.14, 2.84);
+      pushBox(trimParts, xIn + 0.38, xOut - 0.38, 13.24, 13.50, 2.84, tMaxZ + 0.18);
+      // 3. Upper belfry stringcourse (`y = 18.28..18.54m`) & crown cornice (`y = 25.16..25.42m`, clear below corner pinnacle spouts!)
+      for (const sy of [18.40, CATHEDRAL_TOWER_TOP_Y - 0.30]) {
+        pushBox(trimParts, xIn - 0.14, xOut + 0.14, sy - 0.12, sy + 0.14, tMinZ - 0.14, tMaxZ + 0.18);
       }
 
       // Twin tall Gothic belfry louvred lancets on the South face (`y = 18.8..24.0m`) + dark recessed louvres
@@ -700,20 +703,57 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         for (const ds of [-1, 1] as const) {
           pushBox(trimParts, lx + ds * 0.58 - 0.08, lx + ds * 0.58 + 0.08, 18.80, 22.38, tMaxZ - 0.02, tMaxZ + 0.12);
         }
-        // Dark wrought-iron acoustic belfry louvre slats recessed cleanly on the tower face
-        pushBox(ironParts, lx - 0.50, lx + 0.50, 18.85, 22.95, tMaxZ - 0.01, tMaxZ + 0.03);
+        // Dark wrought-iron acoustic belfry louvre slats projected cleanly proud (`+0.06m`) of the tower face
+        pushBox(ironParts, lx - 0.50, lx + 0.50, 18.85, 22.95, tMaxZ - 0.04, tMaxZ + 0.06);
         if (!lowPoly) {
           for (let li = 0; li < 6; li++) {
             const ly = 19.20 + li * 0.62;
-            pushBox(trimParts, lx - 0.50, lx + 0.50, ly, ly + 0.08, tMaxZ + 0.01, tMaxZ + 0.09);
+            pushBox(trimParts, lx - 0.50, lx + 0.50, ly, ly + 0.08, tMaxZ + 0.04, tMaxZ + 0.11);
           }
         }
       }
-      // Also matching paired belfry lancets on the outer flank (`|x| = 12.16m`) of each tower
-      const flankX = sgn * (AISLE_X + 0.02);
+      // Matching paired belfry lancets on the outer flank (`|x| = 12.16m`) cleanly proud (`+0.07m`, ZERO 2cm Z-fighting!)
+      const flankBackX = sgn * (AISLE_X - 0.04);
+      const flankIronOutX = sgn * (AISLE_X + 0.07);
+      const flankJambOutX = sgn * (AISLE_X + 0.13);
       for (const bz of [0.35, 2.45]) {
-        pushPointedHoodArchYZ(trimParts, flankX + sgn * 0.06, bz, 0.58, 22.35, 23.85, 0.11, lowPoly);
-        pushBox(ironParts, Math.min(flankX, flankX + sgn * 0.04), Math.max(flankX, flankX + sgn * 0.04), 18.85, 22.95, bz - 0.48, bz + 0.48);
+        pushPointedHoodArchYZ(trimParts, sgn * (AISLE_X + 0.11), bz, 0.58, 22.35, 23.85, 0.11, lowPoly);
+        for (const ds of [-1, 1] as const) {
+          pushBox(
+            trimParts,
+            Math.min(flankBackX, flankJambOutX),
+            Math.max(flankBackX, flankJambOutX),
+            18.80,
+            22.38,
+            bz + ds * 0.58 - 0.08,
+            bz + ds * 0.58 + 0.08
+          );
+        }
+        pushBox(
+          ironParts,
+          Math.min(flankBackX, flankIronOutX),
+          Math.max(flankBackX, flankIronOutX),
+          18.85,
+          22.95,
+          bz - 0.50,
+          bz + 0.50
+        );
+        if (!lowPoly) {
+          const slatInX = sgn * (AISLE_X + 0.05);
+          const slatOutX = sgn * (AISLE_X + 0.115);
+          for (let li = 0; li < 6; li++) {
+            const ly = 19.20 + li * 0.62;
+            pushBox(
+              trimParts,
+              Math.min(slatInX, slatOutX),
+              Math.max(slatInX, slatOutX),
+              ly,
+              ly + 0.08,
+              bz - 0.50,
+              bz + 0.50
+            );
+          }
+        }
       }
 
       // Lower South-Tower sculpted blind lancet (`y = 1.35..7.15m`) with sill
@@ -732,8 +772,8 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         for (const ds of [-1, 1] as const) {
           pushBox(trimParts, mx + ds * 0.54 - 0.07, mx + ds * 0.54 + 0.07, 8.82, 11.45, tMaxZ - 0.02, tMaxZ + 0.13);
         }
-        // Subtle recessed Gothic slit relief inside each twin blind lancet
-        pushBox(ironParts, mx - 0.12, mx + 0.12, 9.18, 11.62, tMaxZ - 0.01, tMaxZ + 0.025);
+        // Subtle recessed Gothic slit relief inside each twin blind lancet (+5.5cm proud, zero Z-fighting!)
+        pushBox(ironParts, mx - 0.12, mx + 0.12, 9.18, 11.62, tMaxZ - 0.04, tMaxZ + 0.055);
       }
       // Slender clustered central shaft + carved quatrefoil oculus uniting the twin mid-story tower lancets
       {
@@ -799,8 +839,8 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       const flankShape = new THREE.Shape();
       flankShape.moveTo(-35.30, 0);
       flankShape.lineTo(-8.15, 0);
-      flankShape.lineTo(-8.15, 13.30);
-      flankShape.lineTo(-35.30, 13.30);
+      flankShape.lineTo(-8.15, 13.12);
+      flankShape.lineTo(-35.30, 13.12);
       flankShape.closePath();
 
       for (const bz of naveBayCenters) {
@@ -836,23 +876,39 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       }
       ashlarParts.push(applyCardinalBoxStoneUvs(flankGeo, STONE_TILES_PER_METER));
 
-      // Exterior moulded base plinth, stringcourses (`y = 8.40m`), and aisle eaves cornice (`y = 13.28m`)
+      // Exterior moulded base plinth & mid stringcourse (`y = 8.32..8.56m`) cleanly segmented BETWEEN
+      // every flying-buttress pier (`pz ± 0.72m`) and stairwell lancet so ZERO trim slices stone piers or glass!
       const xA = sgn === 1 ? AISLE_X - 0.04 : -(AISLE_X + 0.24);
       const xB = sgn === 1 ? AISLE_X + 0.24 : -(AISLE_X - 0.04);
-      pushBox(trimParts, xA, xB, 0.0, 0.65, -35.35, 3.85);
-      // Break the `y = 8.32..8.56m` stringcourse cleanly around the 3 stairwell lancets that cross `y = 8.4m`
-      // (`swFlight2B` [-3.47..-2.23], `swFlight2A` [-0.87..+0.37], `swMidLanding` [+1.94..+3.22]) so ZERO stone slices glass!
+      for (const [pz0, pz1] of [
+        [-35.35, -34.52],
+        [-33.08, -28.12],
+        [-26.68, -21.72],
+        [-20.28, -15.32],
+        [-13.88, -8.92],
+        [-7.48, -4.32],
+        [-2.88, 2.68],
+      ] as const) {
+        const pxA = pz0 < -8.2 ? xA : sgn === 1 ? AISLE_X - 0.04 : -(AISLE_X + 0.16);
+        const pxB = pz0 < -8.2 ? xB : sgn === 1 ? AISLE_X + 0.16 : -(AISLE_X - 0.04);
+        pushBox(trimParts, pxA, pxB, 0.0, 0.65, pz0, pz1);
+      }
+      // Break the `y = 8.32..8.56m` stringcourse cleanly around both the flying-buttress piers (`pz ± 0.70m`)
+      // AND the 3 stairwell lancets that cross `y = 8.4m` (`[-3.47..-2.23]`, `[-0.87..+0.37]`, `[+1.94..+3.22]`)!
       for (const [sz0, sz1] of [
-        [-35.35, -3.58],
+        [-35.35, -34.50],
+        [-33.10, -28.10],
+        [-26.70, -21.70],
+        [-20.30, -15.30],
+        [-13.90, -8.90],
+        [-7.50, -4.30],
         [-2.12, -0.98],
         [0.48, 1.84],
-        [3.32, 3.85],
       ] as const) {
         const sxA = sz0 < -8.2 ? xA : sgn === 1 ? AISLE_X - 0.04 : -(AISLE_X + 0.16);
         const sxB = sz0 < -8.2 ? xB : sgn === 1 ? AISLE_X + 0.16 : -(AISLE_X - 0.04);
         pushBox(trimParts, sxA, sxB, 8.32, 8.56, sz0, sz1);
       }
-      pushBox(trimParts, xA, xB, 13.14, 13.42, -35.35, 3.85);
 
       // Exterior bevelled hood moulds & sills framing all 8 Scholar Windows + 4 Stairwell Lancets on this side,
       // plus ground-story Gothic blind arches centered in each 6.40m nave bay (flush on wall face — zero floating gaps!).
@@ -955,33 +1011,53 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       }
     }
 
-    // B. Sloped Weathered Slate Lean-To Aisle Roof (`|x| = 7.62..12.42m`, `y = 13.30..14.32m`, `z = -35.30..-1.10m`)
+    // B. Sloped Weathered Slate Lean-To Aisle Roof tucked strictly INSIDE the Limestone Parapet (`|x| = 7.62..12.00m`,
+    //    `z = -35.20..-1.30m`) so dark blue slate NEVER pokes through or Z-fights the cream stone parapet or South Tower!
     {
-      const slopeW = 4.92;
-      const slopeLen = 34.30; // Covers nave bays & north end of stairwell right up to the South Tower belfry!
+      const slopeW = 4.46;
+      const slopeLen = 33.90;
       const aisleRoof = applyMetricBoxUvs(new THREE.BoxGeometry(slopeW, 0.22, slopeLen), SLATE_TILES_PER_METER);
       const tilt = Math.atan2(1.06, 4.78); // ~12.5° gentle cathedral lead-slate aisle roof pitch
       aisleRoof.rotateZ(sgn === 1 ? -tilt : tilt);
-      aisleRoof.translate(sgn * 10.02, 13.84, -18.25);
+      aisleRoof.translate(sgn * 9.82, 13.92, -18.25);
       slateParts.push(aisleRoof);
 
-      // Continuous Carved Gothic Aisle Eaves Parapet, Moulded Cornice & Corbel Table (`|x| = 12.16..12.50m`)
-      const pInX = sgn === 1 ? AISLE_X - 0.06 : -(AISLE_X + 0.34);
-      const pOutX = sgn === 1 ? AISLE_X + 0.34 : -(AISLE_X - 0.06);
-      const cInX = sgn === 1 ? AISLE_X - 0.02 : -(AISLE_X + 0.44);
-      const cOutX = sgn === 1 ? AISLE_X + 0.44 : -(AISLE_X - 0.02);
-      // Lower moulded eaves stringcourse & solid ashlar parapet breastwork
-      pushBox(trimParts, cInX, cOutX, 13.12, 13.34, -35.30, -1.10);
-      pushBox(ashlarParts, pInX, pOutX, 13.34, 13.94, -35.30, -1.10);
-      pushBox(trimParts, cInX, cOutX, 13.92, 14.08, -35.30, -1.10);
-      // Rhythmic Gothic stone corbel brackets beneath the aisle cornice & crenellated parapet coping merlons
-      const corbelStep = lowPoly ? 2.8 : 1.55;
-      for (let cz = -34.2; cz <= -2.0; cz += corbelStep) {
-        const corbX0 = sgn === 1 ? AISLE_X + 0.02 : -(AISLE_X + 0.40);
-        const corbX1 = sgn === 1 ? AISLE_X + 0.40 : -(AISLE_X + 0.02);
-        pushBox(trimParts, corbX0, corbX1, 12.88, 13.14, cz - 0.12, cz + 0.12);
-        // Crenellated Gothic parapet coping block (merlon) crowning alternating bays
-        pushBox(trimParts, pInX, pOutX, 14.08, 14.34, cz - 0.42, cz + 0.42);
+      // Carved Gothic Aisle Eaves Parapet, Moulded Cornice, Corbels & Merlons (`|x| = 12.06..12.60m`),
+      // cleanly segmented strictly BETWEEN every flying-buttress pier (`pz ± 0.52m`) and stopping before the South Tower (`-1.30m`)!
+      const pInX = sgn === 1 ? AISLE_X - 0.08 : -(AISLE_X + 0.34);
+      const pOutX = sgn === 1 ? AISLE_X + 0.34 : -(AISLE_X - 0.08);
+      const cInX = sgn === 1 ? AISLE_X - 0.10 : -(AISLE_X + 0.44);
+      const cOutX = sgn === 1 ? AISLE_X + 0.44 : -(AISLE_X - 0.10);
+      const corbX0 = sgn === 1 ? AISLE_X + 0.02 : -(AISLE_X + 0.40);
+      const corbX1 = sgn === 1 ? AISLE_X + 0.40 : -(AISLE_X + 0.02);
+      const parapetBays: ReadonlyArray<readonly [number, number]> = [
+        [-35.30, -34.34],
+        [-33.26, -27.94],
+        [-26.86, -21.54],
+        [-20.46, -15.14],
+        [-14.06, -8.74],
+        [-7.66, -4.14],
+        [-3.06, -1.30],
+      ];
+      const corbelStep = lowPoly ? 2.6 : 1.55;
+      for (const [bz0, bz1] of parapetBays) {
+        // Strictly edge-to-edge vertical stack (ZERO 2cm overlaps between cornice, ashlar parapet, coping & merlons!)
+        pushBox(trimParts, cInX, cOutX, 13.12, 13.34, bz0, bz1);
+        pushBox(ashlarParts, pInX, pOutX, 13.34, 13.92, bz0, bz1);
+        pushBox(trimParts, cInX, cOutX, 13.92, 14.08, bz0, bz1);
+        const span = bz1 - bz0;
+        if (span >= 1.1) {
+          const count = Math.max(1, Math.floor((span - 0.40) / corbelStep));
+          const step = (span - 0.40) / count;
+          for (let ci = 0; ci < count; ci++) {
+            const cz = bz0 + 0.20 + (ci + 0.5) * step;
+            pushBox(trimParts, corbX0, corbX1, 12.88, 13.12, cz - 0.12, cz + 0.12);
+            const merlonHalf = Math.min(0.40, step * 0.32);
+            if (cz - merlonHalf > bz0 + 0.08 && cz + merlonHalf < bz1 - 0.08) {
+              pushBox(trimParts, pInX, pOutX, 14.08, 14.34, cz - merlonHalf, cz + merlonHalf);
+            }
+          }
+        }
       }
     }
 
@@ -1018,38 +1094,43 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
     };
 
     // C. Seven Monumental High-Gothic Flying Buttresses along this flank (exact `CATHEDRAL_PIER_Z_LINES`!)
-    //    Articulated with chamfered plinths, sloped water-table weatherings, corner colonnettes,
-    //    recessed pointed blind-lancet pier niches, projecting waterspout corbels, and crocketed spirelets!
+    //    Inner pier faces inset 8cm inside the wall (`AISLE_X - 0.08`) and every vertical tier stacked strictly
+    //    edge-to-edge so ZERO coplanar faces fight the tower wall, parapet, or GothicPinnacle.glb plinths!
     for (const pz of CATHEDRAL_PIER_Z_LINES) {
       const isSouthTowerLine = pz > 0;
-      const pierMinX = sgn === 1 ? AISLE_X : -14.12;
-      const pierMaxX = sgn === 1 ? 14.12 : -AISLE_X;
+      const pierInnerAbs = AISLE_X - 0.08; // 12.08m — embedded cleanly behind 12.16m outer wall face!
+      const pierMinX = sgn === 1 ? pierInnerAbs : -14.12;
+      const pierMaxX = sgn === 1 ? 14.12 : -pierInnerAbs;
       const pierMidX = sgn * 13.28;
       const baseOuterAbs = 14.32;
       const lowOuterAbs = 14.12;
       const midOuterAbs = 13.78;
 
-      // 1. Stepped Chamfered Base Plinth (`y = 0 -> 1.24m`) with sloped limestone weathering
-      const plinthMinX = sgn === 1 ? AISLE_X : -baseOuterAbs;
-      const plinthMaxX = sgn === 1 ? baseOuterAbs : -AISLE_X;
+      // 1. Stepped Chamfered Base Plinth (`y = 0 -> 1.24m`) with non-overlapping sloped limestone weathering
+      const plinthMinX = sgn === 1 ? pierInnerAbs : -baseOuterAbs;
+      const plinthMaxX = sgn === 1 ? baseOuterAbs : -pierInnerAbs;
       pushBox(trimParts, plinthMinX, plinthMaxX, 0.0, 0.92, pz - 0.72, pz + 0.72);
-      pushSlopedWeatheringX(lowOuterAbs - 0.14, baseOuterAbs + 0.04, 0.90, 1.00, 1.26, pz - 0.74, pz + 0.74);
+      pushSlopedWeatheringX(lowOuterAbs - 0.06, baseOuterAbs, 0.92, 1.00, 1.24, pz - 0.70, pz + 0.70);
 
-      // 2. Lower Stepped Outer Limestone Buttress Pier (`y = 0.92 -> 8.46m`)
-      pushBox(ashlarParts, pierMinX, pierMaxX, 0.92, 8.46, pz - 0.62, pz + 0.62);
+      // 2. Lower Stepped Outer Limestone Buttress Pier (`y = 0.92 -> 8.38m`, strictly below water-table!)
+      pushBox(ashlarParts, pierMinX, pierMaxX, 0.92, 8.38, pz - 0.62, pz + 0.62);
 
-      // Sloped 42° Limestone Water-Table Setback Weathering (`y = 8.42 -> 8.94m`, `|x| = 14.22 -> 13.70m`)
-      pushBox(trimParts, pierMinX - 0.05, pierMaxX + 0.05, 8.38, 8.54, pz - 0.70, pz + 0.70);
-      pushSlopedWeatheringX(midOuterAbs - 0.16, lowOuterAbs + 0.10, 8.52, 8.64, 9.04, pz - 0.68, pz + 0.68);
+      // Sloped 42° Limestone Water-Table Setback Weathering (`y = 8.38 -> 9.02m`, strictly non-overlapping!)
+      const wtMinX = sgn === 1 ? pierInnerAbs : -(lowOuterAbs + 0.08);
+      const wtMaxX = sgn === 1 ? lowOuterAbs + 0.08 : -pierInnerAbs;
+      pushBox(trimParts, wtMinX, wtMaxX, 8.38, 8.54, pz - 0.70, pz + 0.70);
+      pushSlopedWeatheringX(midOuterAbs - 0.06, lowOuterAbs + 0.04, 8.54, 8.64, 9.02, pz - 0.66, pz + 0.66);
 
-      // 3. Upper Stepped Buttress Pier (`y = 8.54 -> 15.68m`)
-      const midMinX = sgn === 1 ? AISLE_X : -midOuterAbs;
-      const midMaxX = sgn === 1 ? midOuterAbs : -AISLE_X;
-      pushBox(ashlarParts, midMinX, midMaxX, 8.54, 15.68, pz - 0.52, pz + 0.52);
+      // 3. Upper Stepped Buttress Pier (`y = 8.54 -> 15.86m`)
+      const midMinX = sgn === 1 ? pierInnerAbs : -midOuterAbs;
+      const midMaxX = sgn === 1 ? midOuterAbs : -pierInnerAbs;
+      pushBox(ashlarParts, midMinX, midMaxX, 8.54, 15.86, pz - 0.52, pz + 0.52);
 
-      // Crown Cornice Table, Sloped Weathering Cap & Projecting Carved Waterspout Corbel (`y = 15.64 -> 16.08m`)
-      pushBox(trimParts, midMinX - 0.07, midMaxX + 0.07, 15.64, 15.86, pz - 0.62, pz + 0.62);
-      pushSlopedWeatheringX(12.88, midOuterAbs + 0.08, 15.84, 15.94, 16.12, pz - 0.60, pz + 0.60);
+      // Flat-Topped Moulded Crown Capital Table (`y = 15.86 -> 16.055m`, `|x| <= 13.82m`) cleanly receiving GothicPinnacle.glb
+      // at `y = 16.06m` while staying strictly clear of its hanging waterspout bracket (`y = 15.66..15.86m`)!
+      const capMinX = sgn === 1 ? pierInnerAbs : -(midOuterAbs + 0.04);
+      const capMaxX = sgn === 1 ? midOuterAbs + 0.04 : -pierInnerAbs;
+      pushBox(trimParts, capMinX, capMaxX, 15.86, 16.055, pz - 0.58, pz + 0.58);
       // Fallback projecting stone waterspout corbel (hidden once sculpted GothicPinnacle.glb loads!)
       const spoutX0 = sgn === 1 ? midOuterAbs - 0.04 : -(midOuterAbs + 0.66);
       const spoutX1 = sgn === 1 ? midOuterAbs + 0.66 : -(midOuterAbs - 0.04);
@@ -1067,20 +1148,20 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       // 4. Chamfered Vertical Corner Colonnettes & Recessed Gothic Blind-Lancet Pier Niches (Outer Pier Face!)
       const colSegs = lowPoly ? 5 : 8;
       for (const ds of [-1, 1] as const) {
-        // Lower pier outer corner colonnette shafts (`y = 1.24..8.40m`)
+        // Lower pier outer corner colonnette shafts (`y = 1.24..8.38m`)
         const lowCol = applyMetricCylinderUvs(
-          new THREE.CylinderGeometry(0.085, 0.095, 7.16, colSegs),
+          new THREE.CylinderGeometry(0.085, 0.095, 7.14, colSegs),
           STONE_TILES_PER_METER
         );
-        lowCol.translate(sgn * (lowOuterAbs - 0.02), 4.82, pz + ds * 0.56);
+        lowCol.translate(sgn * (lowOuterAbs - 0.02), 4.81, pz + ds * 0.56);
         trimParts.push(lowCol);
 
-        // Upper pier outer corner colonnette shafts (`y = 9.02..15.66m`)
+        // Upper pier outer corner colonnette shafts (`y = 9.02..15.86m`)
         const upCol = applyMetricCylinderUvs(
-          new THREE.CylinderGeometry(0.072, 0.082, 6.64, colSegs),
+          new THREE.CylinderGeometry(0.072, 0.082, 6.84, colSegs),
           STONE_TILES_PER_METER
         );
-        upCol.translate(sgn * (midOuterAbs - 0.02), 12.34, pz + ds * 0.46);
+        upCol.translate(sgn * (midOuterAbs - 0.02), 12.44, pz + ds * 0.46);
         trimParts.push(upCol);
       }
 
@@ -1255,17 +1336,17 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
     {
       const cMinX = sgn === 1 ? NAVE_X - 0.08 : -(NAVE_X + 0.36);
       const cMaxX = sgn === 1 ? NAVE_X + 0.36 : -(NAVE_X - 0.08);
-      // Moulded eaves parapet crowning the upper clerestory lunettes right below the slate nave roof
-      pushBox(trimParts, cMinX, cMaxX, 16.22, 16.68, -35.30, 3.92);
+      // Moulded eaves parapet crowning the upper clerestory lunettes right below the slate nave roof (stops cleanly before South Tower!)
+      pushBox(trimParts, cMinX, cMaxX, 16.22, 16.68, -35.30, -1.18);
       // Crenellated upper clerestory coping merlons along the nave roofline
       const naveStep = lowPoly ? 3.2 : 1.75;
-      for (let nz = -34.0; nz <= 2.4; nz += naveStep) {
+      for (let nz = -34.0; nz <= -1.75; nz += naveStep) {
         pushBox(trimParts, cMinX, cMaxX, 16.68, 16.92, nz - 0.44, nz + 0.44);
       }
-      // Vertical stone clerestory pilasters receiving each flying buttress at exact bay piers
+      // Vertical stone clerestory pilasters receiving each flying buttress at exact bay piers (strictly edge-to-edge below parapet!)
       for (const pz of CATHEDRAL_PIER_Z_LINES) {
         if (pz > 0) continue;
-        pushBox(ashlarParts, cMinX, cMaxX, 13.20, 16.28, pz - 0.40, pz + 0.40);
+        pushBox(ashlarParts, cMinX, cMaxX, 13.20, 16.22, pz - 0.40, pz + 0.40);
       }
     }
 
