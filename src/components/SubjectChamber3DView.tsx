@@ -18,7 +18,8 @@ import {
   playTernToWizardAudioSequence,
   playWizardToTernAudioSequence,
 } from '../engine/greatHallAudio';
-import { getFireTvProfile } from '../engine/fireTvProfile';
+import { getFireTvProfile, getGraphicsQualityProfile } from '../engine/fireTvProfile';
+import { waitForWebglStageHandoff } from '../engine/webglStageHandoff';
 import {
   getBundledOdysseusV4State,
   getBundledOdysseusV4TemplateSync,
@@ -810,6 +811,13 @@ export const SubjectChamber3DView: React.FC<SubjectChamber3DViewProps> = ({
       // and the outgoing room releases GPU/canvas memory before WebGL initializes!
       mountRaf1 = window.requestAnimationFrame(() => {
         mountRaf2 = window.requestAnimationFrame(startStageMount);
+      });
+    } else if (getGraphicsQualityProfile().isConstrainedVram) {
+      void waitForWebglStageHandoff({
+        isConstrainedVram: true,
+        isCancelled: () => cancelled,
+      }).then(() => {
+        if (!cancelled) startStageMount();
       });
     } else {
       startStageMount();

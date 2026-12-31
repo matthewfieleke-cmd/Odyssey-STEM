@@ -91,6 +91,7 @@ export interface GreatHallCourtyardTreesRuntime {
   readonly group: THREE.Group;
   readonly isLoaded: () => boolean;
   readonly startLoading: () => void;
+  readonly unload: () => void;
   readonly update: (timeSec: number, reducedMotion: boolean) => void;
   readonly dispose: () => void;
 }
@@ -362,19 +363,51 @@ export function createGreatHallCourtyardTreesRuntime(
       })),
   ];
 
-  const disposeGltfShell = (gltf: GLTF) => {
+  let loadGen = 0;
+
+  const disposeGltfShell = (gltf: GLTF, disposeTextures = false) => {
+    const seenTex = new Set<THREE.Texture>();
     gltf.scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         obj.geometry.dispose();
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        for (const m of mats) m.dispose();
+        for (const m of mats) {
+          if (disposeTextures && m instanceof THREE.MeshStandardMaterial) {
+            for (const tex of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) {
+              if (tex && !seenTex.has(tex)) {
+                seenTex.add(tex);
+                disposeTextureAndImage(tex);
+              }
+            }
+          }
+          m.dispose();
+        }
       }
     });
+  };
+
+  const releaseLoadedResources = () => {
+    loadGen += 1;
+    started = false;
+    loaded = false;
+    glbQueue.cancelPending((url) => url.startsWith(basePath));
+    group.clear();
+    trackedTextures.forEach((tex) => disposeTextureAndImage(tex));
+    trackedTextures.clear();
+    for (const d of disposables) {
+      try {
+        d.dispose();
+      } catch {
+        // Ignore
+      }
+    }
+    disposables.length = 0;
   };
 
   const startLoading = () => {
     if (started || disposed || opts.lowPoly) return;
     started = true;
+    const gen = ++loadGen;
 
     void (async () => {
       const enableShadows = !opts.lowPoly && !opts.isMobile;
@@ -383,8 +416,8 @@ export function createGreatHallCourtyardTreesRuntime(
 
       // Load Oak then Cypress strictly sequentially via shared single-worker queue (zero parallel decode RAM spike!)
       const oakGltf = await glbQueue.load(`${basePath}OakTree.glb`, 1);
-      if (disposed) {
-        if (oakGltf) disposeGltfShell(oakGltf);
+      if (disposed || gen !== loadGen) {
+        if (oakGltf) disposeGltfShell(oakGltf, true);
         return;
       }
       if (oakGltf) {
@@ -410,12 +443,12 @@ export function createGreatHallCourtyardTreesRuntime(
           );
           oakOk = true;
         }
-        disposeGltfShell(oakGltf);
+        disposeGltfShell(oakGltf, !oakOk);
       }
 
       const cypressGltf = await glbQueue.load(`${basePath}CypressTree.glb`, 2);
-      if (disposed) {
-        if (cypressGltf) disposeGltfShell(cypressGltf);
+      if (disposed || gen !== loadGen) {
+        if (cypressGltf) disposeGltfShell(cypressGltf, true);
         return;
       }
       if (cypressGltf) {
@@ -441,10 +474,10 @@ export function createGreatHallCourtyardTreesRuntime(
           );
           cypressOk = true;
         }
-        disposeGltfShell(cypressGltf);
+        disposeGltfShell(cypressGltf, !cypressOk);
       }
 
-      if (oakOk && cypressOk) {
+      if (oakOk && cypressOk && !disposed && gen === loadGen) {
         loaded = true;
         opts.onReady?.();
       }
@@ -455,16 +488,17 @@ export function createGreatHallCourtyardTreesRuntime(
     group,
     isLoaded: () => loaded,
     startLoading,
+    unload: () => {
+      if (disposed) return;
+      releaseLoadedResources();
+    },
     update: (timeSec: number, reducedMotion: boolean) => {
       if (!loaded) return;
       windTimeUniform.value = reducedMotion ? 0 : timeSec;
     },
     dispose: () => {
       disposed = true;
-      trackedTextures.forEach((tex) => disposeTextureAndImage(tex));
-      trackedTextures.clear();
-      for (const d of disposables) d.dispose();
-      disposables.length = 0;
+      releaseLoadedResources();
       if (ownsQueue) glbQueue.dispose();
     },
   };

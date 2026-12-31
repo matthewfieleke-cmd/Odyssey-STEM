@@ -103,6 +103,9 @@ import {
   APPROVED_ODYSSEUS_FIRE_TV_LITE_BYTE_LENGTH,
   APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME,
   APPROVED_ODYSSEUS_FIRE_TV_LITE_SHA256,
+  APPROVED_ODYSSEUS_MOBILE_V5_BYTE_LENGTH,
+  APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME,
+  APPROVED_ODYSSEUS_MOBILE_V5_SHA256,
   APPROVED_ODYSSEUS_V4_BYTE_LENGTH,
   APPROVED_ODYSSEUS_V4_FILE_NAME,
   APPROVED_ODYSSEUS_V4_SHA256,
@@ -121,6 +124,7 @@ import {
   type BundledAssetLoadState,
 } from './odysseusV4Release';
 import { getFireTvProfile, getGraphicsQualityProfile, getMobileGpuBudget } from './fireTvProfile';
+import { createConfiguredKtx2Loader } from './glbTextureBudget';
 
 export type CanTestGesturesMap = Record<Gesture, boolean>;
 export type CanTriggerReviewActionsMap = Record<ReviewAction, boolean>;
@@ -680,10 +684,10 @@ const FIRE_TV_TEXTURE_SLOTS = [
  * `morphTargetDictionary`/`morphTargetInfluences` properties and 2-keyframe stub tracks so
  * `createExplorer` and `evaluateHallWalkGlbContract` run identically with zero GPU morph cost.
  */
-function synthesizeFireTvLiteMorphStubs(gltf: GLTF): void {
+function synthesizeFireTvLiteMorphStubs(gltf: GLTF, targetRevision: 4 | 5 = 4): void {
   const odysseusNode = gltf.scene.getObjectByName('Odysseus');
   if (odysseusNode) {
-    odysseusNode.userData = { ...odysseusNode.userData, gestureRevision: 4 };
+    odysseusNode.userData = { ...odysseusNode.userData, gestureRevision: targetRevision };
   }
   const skin = gltf.scene.getObjectByName(ODYSSEUS_EXPLORER_V4_SKIN_NAME) as THREE.SkinnedMesh | null;
   if (!skin || !skin.isSkinnedMesh) return;
@@ -830,13 +834,17 @@ function downscaleTemplateTexturesForFireTv(root: THREE.Object3D): void {
   });
 
   textureMaxCaps.forEach((maxDim, tex) => {
+    if ((tex as THREE.CompressedTexture).isCompressedTexture) {
+      tex.anisotropy = Math.min(tex.anisotropy || 1, quality.maxAnisotropy);
+      return;
+    }
     if (isFireTv) {
       tex.generateMipmaps = false;
       tex.minFilter = THREE.LinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.anisotropy = 1;
     } else {
-      tex.anisotropy = Math.min(tex.anisotropy || 1, mobileGpu.maxAnisotropy);
+      tex.anisotropy = Math.min(tex.anisotropy || 1, quality.maxAnisotropy);
     }
 
     const src = tex.image as
@@ -2330,8 +2338,8 @@ export class GreatHallGlbCharacterRuntime {
       this.onRequestRender();
     }
 
-    // Strict local-only preflight (rejects external buffers/textures, plain .gltf, Meshopt/BasisU; allows local Draco)
-    const preflight = inspectGlbArrayBuffer(sourceBuffer, { allowDraco: true });
+    // Strict local-only preflight (rejects external buffers/textures, plain .gltf, Meshopt; allows local Draco & KTX2)
+    const preflight = inspectGlbArrayBuffer(sourceBuffer, { allowDraco: true, allowKtx2: true });
     if (!preflight.ok) {
       this.reportFailurePreservingLastGood(
         fileName,
@@ -2363,6 +2371,10 @@ export class GreatHallGlbCharacterRuntime {
     dracoLoader.setDecoderPath('./draco/');
     dracoLoader.setWorkerLimit(1);
     loader.setDRACOLoader(dracoLoader);
+    const ktx2Loader = createConfiguredKtx2Loader(undefined, './basis/');
+    if (ktx2Loader) {
+      loader.setKTX2Loader(ktx2Loader);
+    }
     let gltf: GLTF;
     try {
       gltf = await loader.parseAsync(parseBuffer, '');
@@ -2382,6 +2394,7 @@ export class GreatHallGlbCharacterRuntime {
       return this.getSnapshot();
     } finally {
       dracoLoader.dispose();
+      ktx2Loader?.dispose();
     }
 
     // Late/superseded async load guard (React Strict Mode, rapid replacement, Restore, or unmount)
@@ -2985,7 +2998,7 @@ export class GreatHallGlbCharacterRuntime {
 }
 
 export interface BundledOdysseusReleaseReport {
-  activeRelease: 'v5-rev4' | 'fire-tv-lite' | 'v4-fallback' | null;
+  activeRelease: 'v5-rev4' | 'v5-mobile' | 'fire-tv-lite' | 'v4-fallback' | null;
   requestedV5Path: string | null;
   activeUrl: string | null;
   activeFileName: string | null;
@@ -3024,6 +3037,10 @@ export async function parseBundledExplorerTemplateFromBuffer(
   dracoLoader.setDecoderPath('./draco/');
   dracoLoader.setWorkerLimit(1);
   loader.setDRACOLoader(dracoLoader);
+  const ktx2Loader = createConfiguredKtx2Loader(undefined, './basis/');
+  if (ktx2Loader) {
+    loader.setKTX2Loader(ktx2Loader);
+  }
   let gltf: GLTF;
   try {
     gltf = await withTimeout(
@@ -3040,10 +3057,14 @@ export async function parseBundledExplorerTemplateFromBuffer(
     throw wrapped;
   } finally {
     dracoLoader.dispose();
+    ktx2Loader?.dispose();
   }
 
-  if (fileName === APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME) {
-    synthesizeFireTvLiteMorphStubs(gltf);
+  if (
+    fileName === APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME ||
+    fileName === APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME
+  ) {
+    synthesizeFireTvLiteMorphStubs(gltf, expectedRevision);
   }
 
   const inspected = inspectLoadedGltf(gltf);
@@ -3078,11 +3099,12 @@ export async function parseBundledExplorerTemplateFromBuffer(
     throw err;
   }
 
-  // Keep embedded materials, tangents, and vertex colors pure on v5 & Fire TV Lite; run v4 seam sanitizer only on v4 fallback!
+  // Keep embedded materials, tangents, and vertex colors pure on v5, v5 Mobile & Fire TV Lite; run v4 seam sanitizer only on v4 fallback!
   if (
     contract.isExplorerV4 &&
     !contract.isExplorerV5 &&
-    fileName !== APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME
+    fileName !== APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME &&
+    fileName !== APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME
   ) {
     sanitizeOdysseusV4TemplateScene(gltf.scene);
   }
@@ -3119,6 +3141,12 @@ function deriveV4FallbackUrl(primaryUrl: string): string {
   if (primaryUrl.includes(APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME)) {
     return primaryUrl.replace(
       APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME,
+      APPROVED_ODYSSEUS_V4_FILE_NAME
+    );
+  }
+  if (primaryUrl.includes(APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME)) {
+    return primaryUrl.replace(
+      APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME,
       APPROVED_ODYSSEUS_V4_FILE_NAME
     );
   }
@@ -3247,10 +3275,12 @@ export async function loadBundledOdysseusWithFallback<TTemplate>(params: {
   const { v5Url, v4FallbackUrl, forceReload, fetcher, parser, onReportPathStopped } = params;
 
   const isFireTvLiteRequest = v5Url.includes(APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME);
+  const isMobileV5Request = v5Url.includes(APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME);
   const isDirectV4Request =
     v5Url.includes(APPROVED_ODYSSEUS_V4_FILE_NAME) &&
     !v5Url.includes(APPROVED_ODYSSEUS_V5_FILE_NAME) &&
-    !isFireTvLiteRequest;
+    !isFireTvLiteRequest &&
+    !isMobileV5Request;
 
   let v5StoppedPath: string | null = null;
   let v5StopReason: string | null = null;
@@ -3304,12 +3334,68 @@ export async function loadBundledOdysseusWithFallback<TTemplate>(params: {
       v5StopReason = liteErr instanceof Error ? liteErr.message : String(liteErr);
       onReportPathStopped?.(v5StoppedPath, v5StopReason);
     }
-  } else if (!isDirectV4Request) {
+  } else if (isMobileV5Request) {
+    try {
+      const fetchedMob = forceReload
+        ? await fetcher(v5Url, APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME, true)
+        : await runWithSingleSilentRetry(({ isRetry }) =>
+            fetcher(v5Url, APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME, isRetry)
+          );
+
+      const verifiedMob = await verifyServedOdysseusReleasePayload(
+        fetchedMob.buffer,
+        {
+          status: fetchedMob.status,
+          ok: fetchedMob.ok,
+          contentType: fetchedMob.contentType,
+          url: v5Url,
+          fileName: APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME,
+          allowDraco: true,
+          allowKtx2: true,
+        },
+        {
+          fileName: APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME,
+          byteLength: APPROVED_ODYSSEUS_MOBILE_V5_BYTE_LENGTH,
+          sha256: APPROVED_ODYSSEUS_MOBILE_V5_SHA256,
+        }
+      );
+
+      if (!verifiedMob.ok) {
+        const err = new Error(verifiedMob.message) as Error & { details?: string[] };
+        err.details = verifiedMob.details;
+        throw err;
+      }
+
+      const template = await parser(APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME, fetchedMob.buffer, 5);
+      return {
+        template,
+        report: {
+          activeRelease: 'v5-mobile',
+          requestedV5Path: v5Url,
+          activeUrl: v5Url,
+          activeFileName: APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME,
+          servedByteLength: verifiedMob.byteLength,
+          servedSha256: verifiedMob.sha256,
+          v5StoppedPath: null,
+          v5StopReason: null,
+        },
+      };
+    } catch (mobErr) {
+      v5StoppedPath = v5Url;
+      v5StopReason = mobErr instanceof Error ? mobErr.message : String(mobErr);
+      onReportPathStopped?.(v5StoppedPath, v5StopReason);
+    }
+  }
+
+  if (!isFireTvLiteRequest && !isDirectV4Request) {
+    const fullV5Url = isMobileV5Request
+      ? v5Url.replace(APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME, APPROVED_ODYSSEUS_V5_FILE_NAME)
+      : v5Url;
     try {
       const fetchedV5 = forceReload
-        ? await fetcher(v5Url, APPROVED_ODYSSEUS_V5_FILE_NAME, true)
+        ? await fetcher(fullV5Url, APPROVED_ODYSSEUS_V5_FILE_NAME, true)
         : await runWithSingleSilentRetry(({ isRetry }) =>
-            fetcher(v5Url, APPROVED_ODYSSEUS_V5_FILE_NAME, isRetry)
+            fetcher(fullV5Url, APPROVED_ODYSSEUS_V5_FILE_NAME, isRetry)
           );
 
       const verifiedV5 = await verifyServedOdysseusReleasePayload(
@@ -3318,7 +3404,7 @@ export async function loadBundledOdysseusWithFallback<TTemplate>(params: {
           status: fetchedV5.status,
           ok: fetchedV5.ok,
           contentType: fetchedV5.contentType,
-          url: v5Url,
+          url: fullV5Url,
           fileName: APPROVED_ODYSSEUS_V5_FILE_NAME,
         },
         {
@@ -3340,16 +3426,16 @@ export async function loadBundledOdysseusWithFallback<TTemplate>(params: {
         report: {
           activeRelease: 'v5-rev4',
           requestedV5Path: v5Url,
-          activeUrl: v5Url,
+          activeUrl: fullV5Url,
           activeFileName: APPROVED_ODYSSEUS_V5_FILE_NAME,
           servedByteLength: verifiedV5.byteLength,
           servedSha256: verifiedV5.sha256,
-          v5StoppedPath: null,
-          v5StopReason: null,
+          v5StoppedPath,
+          v5StopReason,
         },
       };
     } catch (v5Err) {
-      v5StoppedPath = v5Url;
+      v5StoppedPath = fullV5Url;
       v5StopReason = v5Err instanceof Error ? v5Err.message : String(v5Err);
       onReportPathStopped?.(v5StoppedPath, v5StopReason);
     }

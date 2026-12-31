@@ -49,6 +49,7 @@ export interface GreatHallCourtyardSculpturesOptions {
 export interface GreatHallCourtyardSculpturesRuntime {
   readonly group: THREE.Group;
   readonly startLoading: () => void;
+  readonly unload: () => void;
   readonly update: (timeSec: number, reducedMotion: boolean) => void;
   readonly dispose: () => void;
 }
@@ -643,7 +644,9 @@ export function createGreatHallCourtyardSculpturesRuntime(
   const trackedTextures = new Set<THREE.Texture>();
   let loadStarted = false;
   let disposed = false;
+  let loadGen = 0;
 
+  const basePath = opts.modelsBasePath.endsWith('/') ? opts.modelsBasePath : `${opts.modelsBasePath}/`;
   const colorTexCap = opts.colorTexCap ?? (opts.isMobile ? 512 : 2048);
   const detailTexCap = opts.detailTexCap ?? (opts.isMobile ? 256 : 2048);
   const disableMipmaps = opts.disableMipmaps ?? false;
@@ -683,12 +686,29 @@ export function createGreatHallCourtyardSculpturesRuntime(
     });
   };
 
+  const releaseLoadedResources = () => {
+    loadGen += 1;
+    loadStarted = false;
+    glbQueue.cancelPending((url) => url.startsWith(basePath));
+    group.clear();
+    trackedTextures.forEach((tex) => disposeTextureAndImage(tex));
+    trackedTextures.clear();
+    for (const d of disposables) {
+      try {
+        d.dispose();
+      } catch {
+        // ignore
+      }
+    }
+    disposables.clear();
+  };
+
   const startLoading = () => {
     // Keep Fire TV / Lite (`lowPoly`) on its ultra-lean procedural fallback so VRAM & FPS stay rock-solid!
     if (loadStarted || disposed || opts.lowPoly) return;
     loadStarted = true;
+    const gen = ++loadGen;
 
-    const basePath = opts.modelsBasePath.endsWith('/') ? opts.modelsBasePath : `${opts.modelsBasePath}/`;
     const castShadows = !opts.isMobile;
     const receiveShadows = true;
 
@@ -699,13 +719,13 @@ export function createGreatHallCourtyardSculpturesRuntime(
       disableMipmaps,
     };
 
-    // Load all 5 sculpted courtyard GLBs strictly sequentially via ONE shared Draco worker (eliminates the
-    // +150 MB parallel decode spike on iOS Safari and auto-disposes the WASM worker once finished!).
+    // Load all 5 sculpted courtyard GLBs strictly sequentially via ONE shared Draco+KTX2 worker (eliminates the
+    // +150 MB parallel decode spike on iOS Safari and auto-disposes both WASM workers once finished!).
     void (async () => {
       // 1. Carved High-Gothic Crocketed Tabernacle Pinnacles (`GothicPinnacle.glb` -> 1 OPAQUE InstancedMesh)
       {
         const gltf = await glbQueue.load(`${basePath}GothicPinnacle.glb`, 3);
-        if (disposed) {
+        if (disposed || gen !== loadGen) {
           if (gltf) disposeGltfTemplate(gltf, true);
           return;
         }
@@ -738,7 +758,7 @@ export function createGreatHallCourtyardSculpturesRuntime(
       // 2. Organic Hand-Sheared English Boxwood Parterre Hedges (`BoxwoodHedge.glb` -> 1 InstancedMesh)
       {
         const gltf = await glbQueue.load(`${basePath}BoxwoodHedge.glb`, 4);
-        if (disposed) {
+        if (disposed || gen !== loadGen) {
           if (gltf) disposeGltfTemplate(gltf, true);
           return;
         }
@@ -774,7 +794,7 @@ export function createGreatHallCourtyardSculpturesRuntime(
       // 3. Three True-3D English Botanical Flower Clusters (`EnglishFlowers.glb` -> 3 OPAQUE InstancedMeshes)
       {
         const gltf = await glbQueue.load(`${basePath}EnglishFlowers.glb`, 5);
-        if (disposed) {
+        if (disposed || gen !== loadGen) {
           if (gltf) disposeGltfTemplate(gltf, true);
           return;
         }
@@ -834,7 +854,7 @@ export function createGreatHallCourtyardSculpturesRuntime(
       // 4. Three Sculpted English Abbey Shrubs & Woodland Ferns (`AbbeyShrubs.glb` -> 3 MASK InstancedMeshes)
       {
         const gltf = await glbQueue.load(`${basePath}AbbeyShrubs.glb`, 6);
-        if (disposed) {
+        if (disposed || gen !== loadGen) {
           if (gltf) disposeGltfTemplate(gltf, true);
           return;
         }
@@ -920,7 +940,7 @@ export function createGreatHallCourtyardSculpturesRuntime(
       // 5. Over-the-Coping 3D English Wall Ivy (`WallIvy.glb` -> 1 InstancedMesh)
       {
         const gltf = await glbQueue.load(`${basePath}WallIvy.glb`, 7);
-        if (disposed) {
+        if (disposed || gen !== loadGen) {
           if (gltf) disposeGltfTemplate(gltf, true);
           return;
         }
@@ -959,21 +979,16 @@ export function createGreatHallCourtyardSculpturesRuntime(
   return {
     group,
     startLoading,
+    unload: () => {
+      if (disposed) return;
+      releaseLoadedResources();
+    },
     update: (timeSec: number, reducedMotion: boolean) => {
       windTimeUniform.value = reducedMotion ? 0 : timeSec;
     },
     dispose: () => {
       disposed = true;
-      trackedTextures.forEach((tex) => disposeTextureAndImage(tex));
-      trackedTextures.clear();
-      for (const d of disposables) {
-        try {
-          d.dispose();
-        } catch {
-          // ignore
-        }
-      }
-      disposables.clear();
+      releaseLoadedResources();
       if (ownsQueue) glbQueue.dispose();
     },
   };

@@ -90,7 +90,8 @@ import {
   WebglContextRecoveryOverlay,
   useWebglContextRecovery,
 } from './WebglContextRecoveryOverlay';
-import { getFireTvProfile } from '../engine/fireTvProfile';
+import { getFireTvProfile, getGraphicsQualityProfile } from '../engine/fireTvProfile';
+import { waitForWebglStageHandoff } from '../engine/webglStageHandoff';
 import { useMobileViewport } from '../hooks/useMobileViewport';
 
 export interface GreatHallViewProps {
@@ -1202,6 +1203,13 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       // after the intro film dissolves instead of freezing on a black frame during WebGL init!
       mountRaf1 = window.requestAnimationFrame(() => {
         mountRaf2 = window.requestAnimationFrame(startStageMount);
+      });
+    } else if (getGraphicsQualityProfile().isConstrainedVram) {
+      void waitForWebglStageHandoff({
+        isConstrainedVram: true,
+        isCancelled: () => cancelled,
+      }).then(() => {
+        if (!cancelled) startStageMount();
       });
     } else {
       startStageMount();

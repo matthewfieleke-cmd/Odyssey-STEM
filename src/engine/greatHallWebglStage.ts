@@ -12,8 +12,6 @@
  */
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import type { SubjectId } from '../types/curriculum';
 import {
   CATHEDRAL_ARCH_APEX_Y,
@@ -158,7 +156,13 @@ import {
 import {
   applyGlbTextureBudget,
   createSequentialGlbLoaderQueue,
+  disposeTextureAndImage,
 } from './glbTextureBudget';
+import {
+  createZoneStreamingState,
+  stepZoneStreamingState,
+} from './greatHallZoneStreaming';
+import { notifyWebglStageDisposed } from './webglStageHandoff';
 import {
   createOdie3DRig,
   createVolumetricVortex3DVfx,
@@ -249,6 +253,7 @@ export interface GreatHallMaterialUrls {
   scholarWindowsLeft?: string;
   scholarWindowsRight?: string;
   dracoDecoderPath?: string;
+  ktx2TranscoderPath?: string;
   apseStatues?: {
     euclid: string;
     alKhwarizmi: string;
@@ -4255,10 +4260,12 @@ export function mountGreatHallWebglStage(
     }
   );
   exteriorWorldGroup.add(courtyardAssembly.rootGroup);
-  // Single shared Draco WASM worker decoding all 10 courtyard & wildlife GLBs strictly sequentially (1 at a time)
-  // and auto-disposing its WASM heap immediately once loaded — eliminating the +150 MB mobile door-open crash spike!
+  // Single shared Draco + KTX2/Basis WASM worker queue decoding all Great Hall & courtyard GLBs strictly
+  // sequentially (1 at a time) and auto-disposing both WASM workers immediately when idle!
   const courtyardGlbQueue = createSequentialGlbLoaderQueue({
+    renderer,
     dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
+    ktx2TranscoderPath: hallTextureUrls.ktx2TranscoderPath ?? './basis/',
     yieldBetweenLoads: true,
   });
   const useCourtyardLowPoly = useLiteMode || !quality.useHeroCourtyardGlbs;
@@ -4329,6 +4336,7 @@ export function mountGreatHallWebglStage(
     basePath: hallTextureUrls.wildlifeBasePath ?? './assets/models/wildlife/',
     dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
     glbQueue: courtyardGlbQueue,
+    useKtx2Variants: quality.tier !== 'ultra',
     isFireTv: useLiteMode,
     isMobile: quality.isConstrainedVram || mobileGpu.isMobileGpu,
     castShadows: useRealtimeShadows && quality.tier !== 'balanced',
@@ -4637,6 +4645,12 @@ export function mountGreatHallWebglStage(
   scene.add(odysseusContactShadowMesh);
 
   // ── 7b. Central Great Hall White-Marble Monument Ring (`z = -21.0m`, `R = 2.55m`) + 10 Stairwell Portraits ─
+  // Reloadable interior GLB hooks allowing VRAM-constrained tiers to hibernate statues & portraits while in the courtyard.
+  let ensureInteriorGlbsLoaded: () => void = () => {};
+  let unloadInteriorGlbs: () => void = () => {};
+  let setInteriorGlbsVisible: (visible: boolean) => void = () => {};
+  const zoneStreaming = createZoneStreamingState(true);
+
   if (typeof window !== 'undefined') {
     const disposeObjectTree = (root: THREE.Object3D) => {
       const seenGeo = new Set<THREE.BufferGeometry>();
@@ -4723,8 +4737,88 @@ export function mountGreatHallWebglStage(
     portraitsGroup.name = 'GreatHallStairwellPortraits';
     scene.add(portraitsGroup);
 
-    const loadStairwellPortraits = async () => {
-      if (disposed) return;
+    const centralMonumentsGroup = new THREE.Group();
+    centralMonumentsGroup.name = 'CentralGreatHallScholarMonuments';
+    const statueModelsGroup = new THREE.Group();
+    statueModelsGroup.name = 'CentralGreatHallScholarStatueMeshes';
+    centralMonumentsGroup.add(statueModelsGroup);
+    if (hallTextureUrls.apseStatues) {
+      scene.add(centralMonumentsGroup);
+    }
+
+    const statueSlots = hallTextureUrls.apseStatues
+      ? GREAT_HALL_CENTRAL_MONUMENTS.map((spec) => ({
+          ...spec,
+          url: hallTextureUrls.apseStatues![spec.key],
+        }))
+      : [];
+
+    if (statueSlots.length > 0) {
+      const statueContactGeo = track(new THREE.PlaneGeometry(1.75, 1.45));
+      const statueContactMat = track(
+        new THREE.MeshBasicMaterial({
+          map: odysseusShadowTex,
+          transparent: true,
+          opacity: isSoftwareVisuals || !useRealtimeShadows ? 0.34 : 0.26,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+      for (const slot of statueSlots) {
+        const aoDisc = new THREE.Mesh(statueContactGeo, statueContactMat);
+        aoDisc.rotation.order = 'YXZ';
+        aoDisc.rotation.y = slot.facingYawRad;
+        aoDisc.rotation.x = -Math.PI * 0.5;
+        aoDisc.position.set(slot.x, MONUMENT_FLOOR_Y + 0.005, slot.z);
+        aoDisc.renderOrder = 2;
+        centralMonumentsGroup.add(aoDisc);
+      }
+    }
+
+    const useKtx2InteriorVariants = quality.tier !== 'ultra';
+    const toKtx2VariantUrl = (url: string) =>
+      url.endsWith('.glb') && !url.endsWith('.ktx2.glb') ? `${url.slice(0, -4)}.ktx2.glb` : url;
+
+    const interiorGlbDisposables = new Set<{ dispose: () => void }>();
+    const interiorGlbTextures = new Set<THREE.Texture>();
+    let interiorGlbLoadStarted = false;
+    let interiorGlbGen = 0;
+
+    setInteriorGlbsVisible = (visible: boolean) => {
+      portraitsGroup.visible = visible;
+      centralMonumentsGroup.visible = visible;
+    };
+
+    unloadInteriorGlbs = () => {
+      interiorGlbGen += 1;
+      interiorGlbLoadStarted = false;
+      const portraitBase = (hallTextureUrls.portraitsBasePath ?? './assets/models/portraits/').replace(
+        /\/+$/,
+        ''
+      );
+      courtyardGlbQueue.cancelPending(
+        (url) =>
+          url.startsWith(portraitBase) ||
+          statueSlots.some((s) => url === s.url || url === toKtx2VariantUrl(s.url))
+      );
+      portraitsGroup.clear();
+      statueModelsGroup.clear();
+      interiorGlbTextures.forEach((tex) => disposeTextureAndImage(tex));
+      interiorGlbTextures.clear();
+      interiorGlbDisposables.forEach((d) => {
+        try {
+          d.dispose();
+        } catch {
+          // Ignore
+        }
+      });
+      interiorGlbDisposables.clear();
+    };
+
+    const loadStairwellPortraits = async (gen: number) => {
+      if (disposed || gen !== interiorGlbGen) return;
       const hasPortraitQueryOverride =
         typeof window !== 'undefined' &&
         /(?:^|[?&])portraits=(detail|mobile|lite|distance)(?:&|$)/i.test(
@@ -4735,12 +4829,17 @@ export function mountGreatHallWebglStage(
         /\/+$/,
         ''
       );
-      const portraitUrl = `${baseDir}/${PORTRAIT_TIER_FILES[portraitTier]}`;
-      const portraitLoader = new GLTFLoader();
+      const portraitBaseUrl = `${baseDir}/${PORTRAIT_TIER_FILES[portraitTier]}`;
+      const preferKtx2Portrait = useKtx2InteriorVariants && portraitTier === 'lite';
       try {
-        const gltf = await portraitLoader.loadAsync(portraitUrl);
-        if (disposed) {
-          disposeObjectTree(gltf.scene);
+        let gltf = preferKtx2Portrait
+          ? await courtyardGlbQueue.load(toKtx2VariantUrl(portraitBaseUrl), 2)
+          : null;
+        if (!gltf && !disposed && gen === interiorGlbGen) {
+          gltf = await courtyardGlbQueue.load(portraitBaseUrl, 2);
+        }
+        if (!gltf || disposed || gen !== interiorGlbGen) {
+          if (gltf) disposeObjectTree(gltf.scene);
           return;
         }
         applyGlbTextureBudget(gltf.scene, {
@@ -4756,7 +4855,7 @@ export function mountGreatHallWebglStage(
         for (const spec of GREAT_HALL_STAIRWELL_PORTRAITS) {
           const node = gltf.scene.getObjectByName(spec.nodeName);
           if (!node) {
-            console.warn(`[great-hall] Missing portrait node ${spec.nodeName} in ${portraitUrl}`);
+            console.warn(`[great-hall] Missing portrait node ${spec.nodeName} in ${portraitBaseUrl}`);
             continue;
           }
           portraitsGroup.add(node);
@@ -4772,13 +4871,13 @@ export function mountGreatHallWebglStage(
             mesh.frustumCulled = true;
             if (mesh.geometry && !seenGeo.has(mesh.geometry)) {
               seenGeo.add(mesh.geometry);
-              disposables.push(mesh.geometry);
+              interiorGlbDisposables.add(mesh.geometry);
             }
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
             for (const m of mats) {
               if (!m || seenMat.has(m)) continue;
               seenMat.add(m);
-              disposables.push(m);
+              interiorGlbDisposables.add(m);
               const std = m as THREE.MeshStandardMaterial;
               if (std.isMeshStandardMaterial) {
                 std.envMapIntensity = fireTv.isFireTv ? 0.85 : 0.94;
@@ -4792,7 +4891,7 @@ export function mountGreatHallWebglStage(
                 ]) {
                   if (tex && !seenTex.has(tex)) {
                     seenTex.add(tex);
-                    disposables.push(tex);
+                    interiorGlbTextures.add(tex);
                     tex.anisotropy = maxAniso;
                   }
                 }
@@ -4812,60 +4911,28 @@ export function mountGreatHallWebglStage(
         disposeObjectTree(gltf.scene);
         requestRender();
       } catch (err) {
-        console.warn(`[great-hall] Failed to load stairwell portraits (${portraitUrl}):`, err);
+        console.warn(`[great-hall] Failed to load stairwell portraits (${portraitBaseUrl}):`, err);
       }
     };
 
-    if (hallTextureUrls.apseStatues) {
-      const centralMonumentsGroup = new THREE.Group();
-      centralMonumentsGroup.name = 'CentralGreatHallScholarMonuments';
-      scene.add(centralMonumentsGroup);
-
-      const statueContactGeo = track(new THREE.PlaneGeometry(1.75, 1.45));
-      const statueContactMat = track(
-        new THREE.MeshBasicMaterial({
-          map: odysseusShadowTex,
-          transparent: true,
-          opacity: isSoftwareVisuals || !fireTv.enableRealtimeShadows ? 0.34 : 0.26,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -1,
-          polygonOffsetUnits: -1,
-        })
-      );
-
-      const statueUrlByKey = hallTextureUrls.apseStatues;
-      const statueSlots = GREAT_HALL_CENTRAL_MONUMENTS.map((spec) => ({
-        ...spec,
-        url: statueUrlByKey[spec.key],
-      }));
-
-      for (const slot of statueSlots) {
-        const aoDisc = new THREE.Mesh(statueContactGeo, statueContactMat);
-        aoDisc.rotation.order = 'YXZ';
-        aoDisc.rotation.y = slot.facingYawRad;
-        aoDisc.rotation.x = -Math.PI * 0.5;
-        aoDisc.position.set(slot.x, MONUMENT_FLOOR_Y + 0.005, slot.z);
-        aoDisc.renderOrder = 2;
-        centralMonumentsGroup.add(aoDisc);
-      }
-
-      const statueDraco = new DRACOLoader();
-      statueDraco.setDecoderPath(hallTextureUrls.dracoDecoderPath ?? './draco/');
-      statueDraco.setWorkerLimit(1);
-      disposables.push(statueDraco);
-
-      const statueLoader = new GLTFLoader();
-      statueLoader.setDRACOLoader(statueDraco);
+    ensureInteriorGlbsLoaded = () => {
+      if (interiorGlbLoadStarted || disposed) return;
+      interiorGlbLoadStarted = true;
+      const gen = ++interiorGlbGen;
 
       void (async () => {
-        // Load sequentially so mobile/Fire TV never spikes RAM decoding 3 Draco+2K WebP models simultaneously.
+        // Load sequentially through shared Draco+KTX2 queue so mobile never spikes RAM decoding multiple GLBs at once.
         for (const slot of statueSlots) {
-          if (disposed) break;
+          if (disposed || gen !== interiorGlbGen) break;
           try {
-            const gltf = await statueLoader.loadAsync(slot.url);
-            if (disposed) {
-              disposeObjectTree(gltf.scene);
+            let gltf = useKtx2InteriorVariants
+              ? await courtyardGlbQueue.load(toKtx2VariantUrl(slot.url), 1)
+              : null;
+            if (!gltf && !disposed && gen === interiorGlbGen) {
+              gltf = await courtyardGlbQueue.load(slot.url, 1);
+            }
+            if (!gltf || disposed || gen !== interiorGlbGen) {
+              if (gltf) disposeObjectTree(gltf.scene);
               break;
             }
             const root = gltf.scene;
@@ -4898,11 +4965,11 @@ export function mountGreatHallWebglStage(
               if (!mesh.isMesh) return;
               mesh.castShadow = useRealtimeShadows && !useLiteMode;
               mesh.receiveShadow = !isSoftwareVisuals;
-              if (mesh.geometry) disposables.push(mesh.geometry);
+              if (mesh.geometry) interiorGlbDisposables.add(mesh.geometry);
               const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
               for (const m of mats) {
                 if (!m) continue;
-                disposables.push(m);
+                interiorGlbDisposables.add(m);
                 const std = m as THREE.MeshStandardMaterial;
                 if (std.isMeshStandardMaterial) {
                   // Calibrated dielectric IBL for sculpted white marble (crisp drapery relief without highlight blowout)
@@ -4916,7 +4983,7 @@ export function mountGreatHallWebglStage(
                   ]) {
                     if (tex && !seenTex.has(tex)) {
                       seenTex.add(tex);
-                      disposables.push(tex);
+                      interiorGlbTextures.add(tex);
                       tex.anisotropy = maxAniso;
                     }
                   }
@@ -4925,24 +4992,18 @@ export function mountGreatHallWebglStage(
               }
             });
 
-            centralMonumentsGroup.add(root);
+            statueModelsGroup.add(root);
             requestRender();
           } catch (err) {
             console.warn(`[great-hall] Failed to load monument statue ${slot.label}:`, err);
           }
         }
-        // Once all 3 static statues are decoded, release Draco WASM worker memory promptly.
-        try {
-          statueDraco.dispose();
-        } catch {
-          // Ignore
-        }
         // Load the single tier-selected Stairwell Portraits GLB sequentially right after statues!
-        await loadStairwellPortraits();
+        await loadStairwellPortraits(gen);
       })();
-    } else {
-      void loadStairwellPortraits();
-    }
+    };
+
+    ensureInteriorGlbsLoaded();
   }
 
   const staffGlintTex = track(createStaffWetFloorGlintTexture());
@@ -6478,18 +6539,60 @@ export function mountGreatHallWebglStage(
     courtyardAssembly.skyDomeMesh.visible = showExteriorWorld;
     wildlifeRuntime.setOutdoorVisible(showExteriorWorld);
 
+    // Interior <-> Exterior Zone Streaming + Draw-Call Culling:
+    //   • Hides interior candles, statues, portraits & 8 interior PointLights when outside with doors shut
+    //   • On Balanced/Lite mobile tiers, evicts the inactive zone's heavy GLBs after hysteresis delay so
+    //     both worlds never sit concurrently in iOS Safari's Jetsam budget!
+    const zoneStep = stepZoneStreamingState(zoneStreaming, {
+      enableEviction: quality.tier === 'balanced' || quality.tier === 'lite',
+      dtSec: simDtSec,
+      wizardZ: navState.wizardZ,
+      entranceDoorOpen01,
+      outdoorBlend01,
+      showExteriorWorld,
+      peacockInsideHall: wildlifeRuntime.isPeacockInsideHall(),
+    });
+    setInteriorGlbsVisible(zoneStep.interiorDetailVisible);
+    floatingFlamesMesh.visible = zoneStep.interiorDetailVisible;
+    floatingHalosMesh.visible = zoneStep.interiorDetailVisible;
+    stairwellFloatingCandles.group.visible = zoneStep.interiorDetailVisible;
+    for (let li = 0; li < bayLights.length; li++) {
+      bayLights[li].visible = zoneStep.interiorDetailVisible;
+    }
+    for (let li = 0; li < stairwellCandleLights.length; li++) {
+      stairwellCandleLights[li].visible = zoneStep.interiorDetailVisible;
+    }
+
+    if (zoneStep.loadInterior) {
+      ensureInteriorGlbsLoaded();
+    } else if (zoneStep.unloadInterior) {
+      unloadInteriorGlbs();
+    }
+    if (zoneStep.loadCourtyardFoliage) {
+      courtyardTreesRuntime.startLoading();
+      courtyardSculpturesRuntime.startLoading();
+    } else if (zoneStep.unloadCourtyardFoliage) {
+      courtyardTreesRuntime.unload();
+      courtyardSculpturesRuntime.unload();
+    }
+    if (zoneStep.loadCourtyardWildlife) {
+      wildlifeRuntime.ensureLoaded();
+    } else if (zoneStep.unloadCourtyardWildlife) {
+      wildlifeRuntime.unload();
+    }
+
     if (showExteriorWorld) {
       _camPosScratch.set(activeCameraPose.camX, activeCameraPose.camY, activeCameraPose.camZ);
       courtyardAssembly.update(navState.timeSec, _camPosScratch, reduced);
-      courtyardTreesRuntime.startLoading();
       courtyardTreesRuntime.update(navState.timeSec, reduced);
-      courtyardSculpturesRuntime.startLoading();
       courtyardSculpturesRuntime.update(navState.timeSec, reduced);
-      wildlifeRuntime.ensureLoaded();
     }
 
     // Keep wildlife stepping whenever the courtyard is visible OR the curious Peacock is visiting inside the Great Hall!
     if (showExteriorWorld || wildlifeRuntime.isPeacockInsideHall()) {
+      const lookDx = activeCameraPose.lookX - activeCameraPose.camX;
+      const lookDz = activeCameraPose.lookZ - activeCameraPose.camZ;
+      const lookLen = Math.hypot(lookDx, lookDz) || 1;
       wildlifeRuntime.update(
         simDtSec,
         {
@@ -6501,7 +6604,14 @@ export function mountGreatHallWebglStage(
           doorOpen01: entranceDoorOpen01,
           doorLeaf: activeEntranceDoorLeaf,
         },
-        reduced
+        reduced,
+        {
+          camX: activeCameraPose.camX,
+          camY: activeCameraPose.camY,
+          camZ: activeCameraPose.camZ,
+          fwdX: lookDx / lookLen,
+          fwdZ: lookDz / lookLen,
+        }
       );
     }
 
@@ -7463,6 +7573,7 @@ export function mountGreatHallWebglStage(
       courtyardTreesRuntime.dispose();
       courtyardSculpturesRuntime.dispose();
       wildlifeRuntime.dispose();
+      unloadInteriorGlbs();
       courtyardGlbQueue.dispose();
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -7497,6 +7608,7 @@ export function mountGreatHallWebglStage(
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
+      notifyWebglStageDisposed();
     },
   };
 }

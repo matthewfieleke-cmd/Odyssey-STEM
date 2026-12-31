@@ -34,6 +34,8 @@ export interface CourtyardWildlifeRuntimeOptions {
   readonly basePath?: string;
   readonly dracoDecoderPath?: string;
   readonly glbQueue?: SequentialGlbLoaderQueue;
+  /** Prefer GPU-native 1024px `*.ktx2.glb` wildlife assets on constrained tiers (fallback to `.glb`). */
+  readonly useKtx2Variants?: boolean;
   readonly isFireTv: boolean;
   readonly isMobile: boolean;
   readonly castShadows: boolean;
@@ -48,17 +50,55 @@ export interface CourtyardWildlifeRuntimeOptions {
   readonly onLoaded?: () => void;
 }
 
+export interface WildlifeCameraContext {
+  readonly camX: number;
+  readonly camY: number;
+  readonly camZ: number;
+  /** Unit XZ horizontal forward direction of camera. */
+  readonly fwdX: number;
+  readonly fwdZ: number;
+}
+
+export type WildlifeAnimLodMode = 'full' | 'half' | 'paused';
+
+/**
+ * Pure LOD classifier throttling skeletal AnimationMixer skinning work for distant or
+ * off-camera courtyard wildlife while keeping logical AI positions stepping smoothly:
+ *   • `'full'`   — close-up / hero actor in front of camera (60 Hz)
+ *   • `'half'`   — mid-distance (`18–34m`) in front of camera (accumulated ~25 Hz)
+ *   • `'paused'` — far (`> 36m`) or behind the camera (`dot < -0.25 && dist > 10m`)
+ */
+export function computeWildlifeAnimLodMode(
+  distM: number,
+  forwardDot: number,
+  isHero: boolean
+): WildlifeAnimLodMode {
+  const nearThresh = isHero ? 24 : 18;
+  const farThresh = isHero ? 44 : 36;
+  if (distM > farThresh) return 'paused';
+  if (distM > 10 && forwardDot < -0.25) return 'paused';
+  if (distM <= nearThresh) return 'full';
+  return 'half';
+}
+
 interface AnimatedActorInstance<TClip extends string> {
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   actions: Map<TClip, THREE.AnimationAction>;
   activeClip: TClip | null;
+  accumDtSec: number;
 }
 
 export interface CourtyardWildlifeRuntime {
   readonly group: THREE.Group;
   ensureLoaded: () => void;
-  update: (dtSec: number, odysseus: WildlifeOdysseusContext, reducedMotion: boolean) => void;
+  unload: () => void;
+  update: (
+    dtSec: number,
+    odysseus: WildlifeOdysseusContext,
+    reducedMotion: boolean,
+    cameraCtx?: WildlifeCameraContext
+  ) => void;
   setOutdoorVisible: (outdoorVisible: boolean) => void;
   isPeacockInsideHall: () => boolean;
   isLoaded: () => boolean;
@@ -93,7 +133,7 @@ function buildActorInstance<TClip extends string>(
     }
     actions.set(clip.name as TClip, action);
   }
-  return { root, mixer, actions, activeClip: null };
+  return { root, mixer, actions, activeClip: null, accumDtSec: 0 };
 }
 
 function switchActorClip<TClip extends string>(
@@ -166,6 +206,7 @@ export function createCourtyardWildlifeRuntime(
   let loadStarted = false;
   let loaded = false;
   let disposed = false;
+  let loadGen = 0;
 
   const ownsQueue = !opts.glbQueue;
   const glbQueue =
@@ -176,18 +217,76 @@ export function createCourtyardWildlifeRuntime(
     });
   const loadedGltfs: GLTF[] = [];
 
+  const loadModelWithKtx2Fallback = async (stem: string, priority: number): Promise<GLTF | null> => {
+    if (opts.useKtx2Variants) {
+      const ktx2 = await glbQueue.load(`${basePath}${stem}.ktx2.glb`, priority);
+      if (ktx2 || disposed) return ktx2;
+    }
+    return glbQueue.load(`${basePath}${stem}.glb`, priority);
+  };
+
+  const disposeGltfResources = (gltf: GLTF) => {
+    const seenTex = new Set<THREE.Texture>();
+    gltf.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.geometry?.dispose();
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          if (!m) continue;
+          const std = m as THREE.MeshStandardMaterial;
+          for (const tex of [
+            std.map,
+            std.normalMap,
+            std.roughnessMap,
+            std.metalnessMap,
+            std.aoMap,
+            std.emissiveMap,
+          ]) {
+            if (tex && !seenTex.has(tex)) {
+              seenTex.add(tex);
+              disposeTextureAndImage(tex);
+            }
+          }
+          m.dispose();
+        }
+      }
+    });
+  };
+
+  const releaseLoadedActors = () => {
+    loadGen += 1;
+    loadStarted = false;
+    loaded = false;
+    glbQueue.cancelPending((url) => url.startsWith(basePath));
+    peacockActor?.mixer.stopAllAction();
+    peacockActor = null;
+    for (const a of squirrelActors) a.mixer.stopAllAction();
+    squirrelActors.length = 0;
+    for (const a of songbirdActors) a.mixer.stopAllAction();
+    songbirdActors.length = 0;
+    group.clear();
+    for (const gltf of loadedGltfs) {
+      disposeGltfResources(gltf);
+    }
+    loadedGltfs.length = 0;
+  };
+
   const getLoadedCount = () =>
     (peacockActor ? 1 : 0) + squirrelActors.length + songbirdActors.length;
 
   const ensureLoaded = () => {
     if (loadStarted || disposed) return;
     loadStarted = true;
+    const gen = ++loadGen;
 
     void (async () => {
-      // Load sequentially through the shared single-worker Draco queue & downscale 2K animal PBR
-      // textures BEFORE first WebGL upload (~250 MB -> ~24 MB on mobile!).
-      const peacockGltf = await glbQueue.load(`${basePath}Peacock.glb`, 12);
-      if (disposed) return;
+      // Load sequentially through the shared single-worker Draco+KTX2 queue (~250 MB -> ~18.6 MB KTX2 on mobile!).
+      const peacockGltf = await loadModelWithKtx2Fallback('Peacock', 12);
+      if (disposed || gen !== loadGen) {
+        if (peacockGltf) disposeGltfResources(peacockGltf);
+        return;
+      }
 
       if (peacockGltf) {
         applyGlbTextureBudget(peacockGltf.scene, {
@@ -215,8 +314,11 @@ export function createCourtyardWildlifeRuntime(
         opts.onLoaded?.();
       }
 
-      const squirrelGltf = await glbQueue.load(`${basePath}Squirrel.glb`, 14);
-      if (disposed) return;
+      const squirrelGltf = await loadModelWithKtx2Fallback('Squirrel', 14);
+      if (disposed || gen !== loadGen) {
+        if (squirrelGltf) disposeGltfResources(squirrelGltf);
+        return;
+      }
 
       if (squirrelGltf) {
         applyGlbTextureBudget(squirrelGltf.scene, {
@@ -249,8 +351,11 @@ export function createCourtyardWildlifeRuntime(
         opts.onLoaded?.();
       }
 
-      const songbirdGltf = await glbQueue.load(`${basePath}Songbird.glb`, 16);
-      if (disposed) return;
+      const songbirdGltf = await loadModelWithKtx2Fallback('Songbird', 16);
+      if (disposed || gen !== loadGen) {
+        if (songbirdGltf) disposeGltfResources(songbirdGltf);
+        return;
+      }
 
       if (songbirdGltf) {
         applyGlbTextureBudget(songbirdGltf.scene, {
@@ -286,7 +391,7 @@ export function createCourtyardWildlifeRuntime(
       } else {
         // Allow retry if a transient network/sandbox error blocked all three files
         window.setTimeout(() => {
-          if (!disposed && !loaded) {
+          if (!disposed && !loaded && gen === loadGen) {
             loadStarted = false;
           }
         }, 2500);
@@ -311,10 +416,62 @@ export function createCourtyardWildlifeRuntime(
     group.visible = peacockVisible || outdoorVisible;
   };
 
+  const stepActorMixerWithLod = <TClip extends string>(
+    actor: AnimatedActorInstance<TClip>,
+    x: number,
+    y: number,
+    z: number,
+    simDt: number,
+    cameraCtx: WildlifeCameraContext | undefined,
+    isHero: boolean,
+    baseVisible: boolean
+  ) => {
+    if (!baseVisible) {
+      actor.root.visible = false;
+      return;
+    }
+    if (!cameraCtx) {
+      actor.root.visible = true;
+      actor.mixer.update(simDt);
+      return;
+    }
+    const dx = x - cameraCtx.camX;
+    const dy = y - cameraCtx.camY;
+    const dz = z - cameraCtx.camZ;
+    const distM = Math.hypot(dx, dy, dz);
+    const horizDist = Math.hypot(dx, dz);
+    const forwardDot =
+      horizDist > 1e-3 ? (dx * cameraCtx.fwdX + dz * cameraCtx.fwdZ) / horizDist : 1;
+
+    // Distance-cull distant non-hero wildlife beyond 46m to avoid wasted skinned draw calls
+    if (!isHero && distM > 46) {
+      actor.root.visible = false;
+      return;
+    }
+    actor.root.visible = true;
+
+    const lod = computeWildlifeAnimLodMode(distM, forwardDot, isHero);
+    if (lod === 'full') {
+      const stepDt = simDt + actor.accumDtSec;
+      actor.accumDtSec = 0;
+      actor.mixer.update(stepDt);
+    } else if (lod === 'half') {
+      actor.accumDtSec += simDt;
+      if (actor.accumDtSec >= 0.04) {
+        actor.mixer.update(actor.accumDtSec);
+        actor.accumDtSec = 0;
+      }
+    } else {
+      // Off-camera or very far: skip skeletal bone uploads until back in view
+      actor.accumDtSec = 0;
+    }
+  };
+
   const update = (
     dtSec: number,
     odysseus: WildlifeOdysseusContext,
-    reducedMotion: boolean
+    reducedMotion: boolean,
+    cameraCtx?: WildlifeCameraContext
   ) => {
     if (disposed || !loaded) return;
     const simDt = reducedMotion ? 0 : Math.min(0.1, Math.max(0, dtSec));
@@ -324,8 +481,17 @@ export function createCourtyardWildlifeRuntime(
       peacockActor.root.position.set(peacockState.x, peacockState.y, peacockState.z);
       peacockActor.root.rotation.y = peacockState.yawRad;
       switchActorClip(peacockActor, peacockState.clip, 0.24);
-      peacockActor.mixer.update(simDt);
-      peacockActor.root.visible = lastOutdoorVisible || isPeacockInsideHall();
+      const peacockVisible = lastOutdoorVisible || isPeacockInsideHall();
+      stepActorMixerWithLod(
+        peacockActor,
+        peacockState.x,
+        peacockState.y,
+        peacockState.z,
+        simDt,
+        cameraCtx,
+        true,
+        peacockVisible
+      );
     }
 
     if (lastOutdoorVisible) {
@@ -336,7 +502,7 @@ export function createCourtyardWildlifeRuntime(
         actor.root.position.set(sq.x, sq.y, sq.z);
         actor.root.rotation.set(sq.pitchRad, sq.yawRad, 0);
         switchActorClip(actor, sq.clip, 0.14);
-        actor.mixer.update(simDt);
+        stepActorMixerWithLod(actor, sq.x, sq.y, sq.z, simDt, cameraCtx, false, true);
       }
 
       for (let i = 0; i < songbirdActors.length; i++) {
@@ -346,7 +512,7 @@ export function createCourtyardWildlifeRuntime(
         actor.root.position.set(b.x, b.y, b.z);
         actor.root.rotation.set(b.pitchRad, b.yawRad, b.bankRad);
         switchActorClip(actor, b.clip, 0.12);
-        actor.mixer.update(simDt);
+        stepActorMixerWithLod(actor, b.x, b.y, b.z, simDt, cameraCtx, false, true);
       }
     }
     group.visible = lastOutdoorVisible || isPeacockInsideHall();
@@ -354,36 +520,17 @@ export function createCourtyardWildlifeRuntime(
 
   const dispose = () => {
     disposed = true;
-    peacockActor?.mixer.stopAllAction();
-    for (const a of squirrelActors) a.mixer.stopAllAction();
-    for (const a of songbirdActors) a.mixer.stopAllAction();
-    for (const gltf of loadedGltfs) {
-      gltf.scene.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.isMesh) {
-          mesh.geometry?.dispose();
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          for (const m of mats) {
-            if (!m) continue;
-            const std = m as THREE.MeshStandardMaterial;
-            disposeTextureAndImage(std.map);
-            disposeTextureAndImage(std.normalMap);
-            disposeTextureAndImage(std.roughnessMap);
-            disposeTextureAndImage(std.metalnessMap);
-            disposeTextureAndImage(std.aoMap);
-            disposeTextureAndImage(std.emissiveMap);
-            m.dispose();
-          }
-        }
-      });
-    }
-    loadedGltfs.length = 0;
+    releaseLoadedActors();
     if (ownsQueue) glbQueue.dispose();
   };
 
   return {
     group,
     ensureLoaded,
+    unload: () => {
+      if (disposed) return;
+      releaseLoadedActors();
+    },
     update,
     setOutdoorVisible,
     isPeacockInsideHall,

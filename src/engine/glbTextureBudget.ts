@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 const COLOR_TEX_SLOTS = ['map', 'emissiveMap'] as const;
 const DETAIL_TEX_SLOTS = ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'bumpMap'] as const;
@@ -163,6 +164,16 @@ export function applyGlbTextureBudget(
   const canCanvasDownscale = typeof document !== 'undefined';
 
   textureCaps.forEach((cap, tex) => {
+    const isCompressed = Boolean((tex as THREE.CompressedTexture).isCompressedTexture);
+    if (isCompressed) {
+      // KTX2/Basis GPU-compressed textures already use 4–6x less VRAM natively (ASTC/BC7/ETC2)
+      // and carry pre-baked compressed mipmaps — NEVER rasterize through a 2D canvas!
+      if (maxAniso !== undefined) {
+        tex.anisotropy = Math.min(tex.anisotropy || 1, maxAniso);
+      }
+      return;
+    }
+
     if (opts.disableMipmaps) {
       tex.generateMipmaps = false;
       tex.minFilter = THREE.LinearFilter;
@@ -208,8 +219,131 @@ export function applyGlbTextureBudget(
   });
 }
 
+const KTX2_EXT_NAMES = [
+  'WEBGL_compressed_texture_astc',
+  'WEBGL_compressed_texture_etc1',
+  'WEBGL_compressed_texture_etc',
+  'WEBGL_compressed_texture_s3tc',
+  'EXT_texture_compression_bptc',
+  'WEBGL_compressed_texture_pvrtc',
+  'WEBKIT_WEBGL_compressed_texture_pvrtc',
+] as const;
+
+interface CachedKtx2Extensions {
+  supported: Record<string, boolean>;
+  astcHdr: boolean;
+}
+
+let cachedKtx2Support: CachedKtx2Extensions | null = null;
+
+function detectOrProbeKtx2Support(renderer?: THREE.WebGLRenderer): CachedKtx2Extensions | null {
+  if (renderer) {
+    const supported: Record<string, boolean> = {};
+    for (const ext of KTX2_EXT_NAMES) {
+      supported[ext] = renderer.extensions.has(ext);
+    }
+    let astcHdr = false;
+    if (supported['WEBGL_compressed_texture_astc']) {
+      try {
+        const astc = renderer.extensions.get('WEBGL_compressed_texture_astc') as
+          | { getSupportedProfiles?: () => string[] }
+          | null;
+        astcHdr = Boolean(astc?.getSupportedProfiles?.().includes('hdr'));
+      } catch {
+        astcHdr = false;
+      }
+    }
+    cachedKtx2Support = { supported, astcHdr };
+    return cachedKtx2Support;
+  }
+
+  if (cachedKtx2Support) return cachedKtx2Support;
+  if (typeof document === 'undefined') return null;
+
+  try {
+    const probeCanvas = document.createElement('canvas');
+    probeCanvas.width = 1;
+    probeCanvas.height = 1;
+    const gl =
+      probeCanvas.getContext('webgl2', { powerPreference: 'low-power' }) ??
+      probeCanvas.getContext('webgl', { powerPreference: 'low-power' });
+    if (!gl) return null;
+
+    const supported: Record<string, boolean> = {};
+    for (const ext of KTX2_EXT_NAMES) {
+      supported[ext] = Boolean(gl.getExtension(ext));
+    }
+    let astcHdr = false;
+    if (supported['WEBGL_compressed_texture_astc']) {
+      try {
+        const astc = gl.getExtension('WEBGL_compressed_texture_astc') as
+          | { getSupportedProfiles?: () => string[] }
+          | null;
+        astcHdr = Boolean(astc?.getSupportedProfiles?.().includes('hdr'));
+      } catch {
+        astcHdr = false;
+      }
+    }
+    const loseExt = gl.getExtension('WEBGL_lose_context');
+    loseExt?.loseContext();
+    probeCanvas.width = 0;
+    probeCanvas.height = 0;
+
+    cachedKtx2Support = { supported, astcHdr };
+    return cachedKtx2Support;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Creates a single-worker `KTX2Loader` configured for the active GPU's native compressed
+ * texture formats (`ASTC` on iOS/Android, `BC7/S3TC` on Desktop, `ETC2` fallback).
+ * Works both when an active `WebGLRenderer` is mounted and during pre-mount asset preloading.
+ */
+export function createConfiguredKtx2Loader(
+  renderer?: THREE.WebGLRenderer,
+  transcoderPath = './basis/'
+): KTX2Loader | null {
+  if (typeof window === 'undefined') return null;
+  const ktx2 = new KTX2Loader();
+  ktx2.setTranscoderPath(transcoderPath);
+  ktx2.setWorkerLimit(1);
+
+  if (renderer) {
+    detectOrProbeKtx2Support(renderer);
+    ktx2.detectSupport(renderer);
+    return ktx2;
+  }
+
+  const probed = detectOrProbeKtx2Support();
+  if (!probed) {
+    try {
+      ktx2.dispose();
+    } catch {
+      // Ignore
+    }
+    return null;
+  }
+
+  const shimRenderer = {
+    isWebGPURenderer: false,
+    extensions: {
+      has: (name: string) => Boolean(probed.supported[name]),
+      get: (name: string) =>
+        name === 'WEBGL_compressed_texture_astc' && probed.supported[name]
+          ? { getSupportedProfiles: () => (probed.astcHdr ? ['ldr', 'hdr'] : ['ldr']) }
+          : null,
+    },
+  } as unknown as THREE.WebGLRenderer;
+  ktx2.detectSupport(shimRenderer);
+  return ktx2;
+}
+
 export interface SequentialGlbLoaderQueueOptions {
   readonly dracoDecoderPath?: string;
+  readonly ktx2TranscoderPath?: string;
+  readonly renderer?: THREE.WebGLRenderer;
   /** Optional delay/yield between consecutive GLB decodes so mobile Safari can GC buffers smoothly. */
   readonly yieldBetweenLoads?: boolean;
 }
@@ -217,6 +351,8 @@ export interface SequentialGlbLoaderQueueOptions {
 export interface SequentialGlbLoaderQueue {
   /** Enqueues a GLB load; lower `priority` numbers decode first. Strictly 1 GLB decoded at a time. */
   readonly load: (url: string, priority?: number) => Promise<GLTF | null>;
+  /** Cancels queued (not yet started) jobs matching an optional URL predicate. */
+  readonly cancelPending: (predicate?: (url: string) => boolean) => void;
   readonly dispose: () => void;
 }
 
@@ -238,19 +374,21 @@ function yieldOneFrame(): Promise<void> {
 }
 
 /**
- * Creates ONE shared single-worker Draco + GLTF sequential loader queue.
- * Automatically disposes its Draco WASM Web Worker as soon as all queued jobs finish!
+ * Creates ONE shared single-worker Draco + KTX2/Basis + GLTF sequential loader queue.
+ * Automatically disposes its Draco & Basis WASM Web Workers as soon as all queued jobs finish!
  */
 export function createSequentialGlbLoaderQueue(
   opts: SequentialGlbLoaderQueueOptions = {}
 ): SequentialGlbLoaderQueue {
   const dracoPath = opts.dracoDecoderPath ?? './draco/';
+  const ktx2Path = opts.ktx2TranscoderPath ?? './basis/';
   const shouldYield = opts.yieldBetweenLoads ?? true;
 
   let disposed = false;
   let running = false;
   let seqCounter = 0;
   let draco: DRACOLoader | null = null;
+  let ktx2: KTX2Loader | null = null;
   let loader: GLTFLoader | null = null;
   const queue: PendingGlbJob[] = [];
 
@@ -259,13 +397,17 @@ export function createSequentialGlbLoaderQueue(
       draco = new DRACOLoader();
       draco.setDecoderPath(dracoPath);
       draco.setWorkerLimit(1);
+      ktx2 = createConfiguredKtx2Loader(opts.renderer, ktx2Path);
       loader = new GLTFLoader();
       loader.setDRACOLoader(draco);
+      if (ktx2) {
+        loader.setKTX2Loader(ktx2);
+      }
     }
     return loader;
   };
 
-  const releaseDracoWorker = (): void => {
+  const releaseWorkers = (): void => {
     if (draco) {
       try {
         draco.dispose();
@@ -273,6 +415,14 @@ export function createSequentialGlbLoaderQueue(
         // Ignore
       }
       draco = null;
+    }
+    if (ktx2) {
+      try {
+        ktx2.dispose();
+      } catch {
+        // Ignore
+      }
+      ktx2 = null;
     }
     loader = null;
   };
@@ -324,9 +474,9 @@ export function createSequentialGlbLoaderQueue(
       }
     } finally {
       running = false;
-      // Release Draco WASM worker (~35–50 MB heap) as soon as the queue finishes!
+      // Release Draco & Basis WASM workers as soon as the queue finishes!
       if (queue.length === 0 || disposed) {
-        releaseDracoWorker();
+        releaseWorkers();
       }
     }
   };
@@ -339,12 +489,21 @@ export function createSequentialGlbLoaderQueue(
         void drainQueue();
       });
     },
+    cancelPending: (predicate?: (url: string) => boolean) => {
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const job = queue[i];
+        if (!predicate || predicate(job.url)) {
+          queue.splice(i, 1);
+          job.resolve(null);
+        }
+      }
+    },
     dispose: () => {
       disposed = true;
       while (queue.length > 0) {
         queue.shift()?.resolve(null);
       }
-      releaseDracoWorker();
+      releaseWorkers();
     },
   };
 }

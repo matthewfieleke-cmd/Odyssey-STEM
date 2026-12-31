@@ -161,6 +161,8 @@ export function isAllowedLocalGltfResourceUrl(url: string): boolean {
 export interface InspectGlbOptions {
   /** Allow `KHR_draco_mesh_compression` when the caller configures a local `DRACOLoader` (e.g., `./draco/`). */
   allowDraco?: boolean;
+  /** Allow `KHR_texture_basisu` (KTX2) when the caller configures a local `KTX2Loader` (e.g., `./basis/`). */
+  allowKtx2?: boolean;
 }
 
 /**
@@ -168,8 +170,8 @@ export interface InspectGlbOptions {
  * Strictly enforces:
  *   1. Valid glTF 2.0 binary container (`glTF` magic + JSON chunk).
  *   2. Zero external dependencies (`buffers[].uri` and `images[].uri` must be omitted or `data:` URIs).
- *   3. Clear error reporting for unsupported compression (`Draco` unless `options.allowDraco`, `Meshopt`, `BasisU/KTX2`)
- *      and unsupported `extensionsRequired`.
+ *   3. Clear error reporting for unsupported compression (`Draco` unless `options.allowDraco`, `Meshopt`,
+ *      `BasisU/KTX2` unless `options.allowKtx2`) and unsupported `extensionsRequired`.
  */
 export function inspectGlbArrayBuffer(
   buffer: ArrayBuffer,
@@ -294,6 +296,7 @@ export function inspectGlbArrayBuffer(
 
   // 2. Reject unsupported compression and unsupported required extensions
   const allowDraco = Boolean(options?.allowDraco);
+  const allowKtx2 = Boolean(options?.allowKtx2);
   const extensionsUsed = Array.isArray(gltfJson.extensionsUsed)
     ? gltfJson.extensionsUsed.filter((x): x is string => typeof x === 'string')
     : [];
@@ -305,7 +308,8 @@ export function inspectGlbArrayBuffer(
   const unsupportedCompressionFound = allDeclaredExtensions.filter(
     (ext) =>
       ext in UNSUPPORTED_COMPRESSION_EXTENSIONS &&
-      !(allowDraco && ext === 'KHR_draco_mesh_compression')
+      !(allowDraco && ext === 'KHR_draco_mesh_compression') &&
+      !(allowKtx2 && ext === 'KHR_texture_basisu')
   );
   if (unsupportedCompressionFound.length > 0) {
     return {
@@ -321,7 +325,8 @@ export function inspectGlbArrayBuffer(
   const unsupportedRequired = extensionsRequired.filter(
     (ext) =>
       !SUPPORTED_BUILTIN_EXTENSIONS.has(ext) &&
-      !(allowDraco && ext === 'KHR_draco_mesh_compression')
+      !(allowDraco && ext === 'KHR_draco_mesh_compression') &&
+      !(allowKtx2 && ext === 'KHR_texture_basisu')
   );
   if (unsupportedRequired.length > 0) {
     return {

@@ -838,6 +838,25 @@ export function setSavedGraphicsQualitySetting(setting: GraphicsQualitySetting):
   } catch {
     // Ignore
   }
+  // If the page was opened with a `?quality=` or `?hq=` query override, clear it so the user's
+  // explicit HUD menu choice takes effect immediately instead of being shadowed by the URL!
+  try {
+    const url = new URL(window.location.href);
+    let urlChanged = false;
+    if (url.searchParams.has('quality')) {
+      url.searchParams.delete('quality');
+      urlChanged = true;
+    }
+    if (url.searchParams.has('hq')) {
+      url.searchParams.delete('hq');
+      urlChanged = true;
+    }
+    if (urlChanged && typeof window.history?.replaceState === 'function') {
+      window.history.replaceState(null, '', url.toString());
+    }
+  } catch {
+    // Ignore restricted History API environments
+  }
   // Choosing a quality explicitly resets prior automatic context-loss fallback so user intent is honored.
   clearWebglContextLossStepDown();
   cachedGraphicsProfile = null;

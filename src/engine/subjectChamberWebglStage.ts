@@ -22,6 +22,7 @@ import {
   getFireTvProfile,
   getGraphicsQualityProfile,
 } from './fireTvProfile';
+import { notifyWebglStageDisposed } from './webglStageHandoff';
 import type { SubjectId } from '../types/curriculum';
 import {
   createChamber3DMonolithDeck,
@@ -4437,6 +4438,7 @@ export function mountSubjectChamberWebglStage(
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
+      notifyWebglStageDisposed();
     },
   };
 }

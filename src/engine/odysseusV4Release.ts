@@ -12,6 +12,12 @@ export const APPROVED_ODYSSEUS_V5_BYTE_LENGTH = 19_326_408;
 export const APPROVED_ODYSSEUS_V5_SHA256 =
   '734e68dbb55b94ab113800a365383f75f8715a6c59f1b5e384199875362273ed';
 
+export const ODYSSEUS_MOBILE_V5_REL_PATH = 'assets/models/Odysseus-Mobile-v5-rev4.glb';
+export const APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME = 'Odysseus-Mobile-v5-rev4.glb';
+export const APPROVED_ODYSSEUS_MOBILE_V5_BYTE_LENGTH = 7_412_928;
+export const APPROVED_ODYSSEUS_MOBILE_V5_SHA256 =
+  '6e3071c5a6856849f16c0d58a01a3de52899977999d89c154c4db5972292120b';
+
 export const ODYSSEUS_FIRE_TV_LITE_REL_PATH = 'assets/models/Odysseus-FireTV-Lite.glb';
 export const APPROVED_ODYSSEUS_FIRE_TV_LITE_FILE_NAME = 'Odysseus-FireTV-Lite.glb';
 export const APPROVED_ODYSSEUS_FIRE_TV_LITE_BYTE_LENGTH = 4860380;
@@ -42,6 +48,7 @@ export interface BundledGlbFetchMeta {
   url?: string;
   fileName?: string;
   allowDraco?: boolean;
+  allowKtx2?: boolean;
 }
 
 export type BundledGlbPayloadValidation =
@@ -259,7 +266,10 @@ export function validateBundledGlbFetchPayload(
     }
   }
 
-  const preflight = inspectGlbArrayBuffer(buffer, { allowDraco: Boolean(meta?.allowDraco) });
+  const preflight = inspectGlbArrayBuffer(buffer, {
+    allowDraco: Boolean(meta?.allowDraco),
+    allowKtx2: Boolean(meta?.allowKtx2),
+  });
   if (!preflight.ok) {
     return {
       ok: false,
@@ -277,8 +287,9 @@ export function validateBundledGlbFetchPayload(
 
 /**
  * Strictly verifies the served HTTP response payload for an approved Odysseus release binary
- * (`Odysseus-Explorer-v5-rev4.glb`, `Odysseus-FireTV-Lite.glb`, or `Odysseus-Explorer-v4.glb`),
- * checking HTTP status, binary glTF structure, exact byte size, and exact SHA-256 checksum.
+ * (`Odysseus-Explorer-v5-rev4.glb`, `Odysseus-Mobile-v5-rev4.glb`, `Odysseus-FireTV-Lite.glb`,
+ * or `Odysseus-Explorer-v4.glb`), checking HTTP status, binary glTF structure, exact byte size,
+ * and exact SHA-256 checksum.
  */
 export async function verifyServedOdysseusReleasePayload(
   buffer: ArrayBuffer | null | undefined,
@@ -289,10 +300,14 @@ export async function verifyServedOdysseusReleasePayload(
     sha256: string;
   }
 ): Promise<ServedReleasePayloadValidation> {
+  const isV5Family =
+    expected.fileName === APPROVED_ODYSSEUS_V5_FILE_NAME ||
+    expected.fileName === APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME;
   const baseCheck = validateBundledGlbFetchPayload(buffer, {
     ...meta,
     fileName: expected.fileName,
-    allowDraco: meta?.allowDraco ?? expected.fileName === APPROVED_ODYSSEUS_V5_FILE_NAME,
+    allowDraco: meta?.allowDraco ?? isV5Family,
+    allowKtx2: meta?.allowKtx2 ?? expected.fileName === APPROVED_ODYSSEUS_MOBILE_V5_FILE_NAME,
   });
   if (!baseCheck.ok) {
     return {
@@ -357,7 +372,8 @@ export interface SingleFlightAssetController<T> {
  * Creates a session-scoped single-flight loader that:
  *   1. Deduplicates concurrent `ensureLoaded` calls across intro preloading, Great Hall, and Subject Chambers.
  *   2. Caches the resolved template in memory so room changes mount synchronously (`getReadyValueSync()`) with zero network downloads.
- *   3. Transitions cleanly to `'error'` on failure without poisoning future retries (`retry()` forces `forceReload: true`).
+ *   3. Cleanly swaps & disposes the cached template if the requested asset URL changes (e.g. toggling Graphics Quality).
+ *   4. Transitions cleanly to `'error'` on failure without poisoning future retries (`retry()` forces `forceReload: true`).
  */
 export function createSingleFlightAssetController<T>(
   loader: (url: string, options: { forceReload: boolean }) => Promise<T>,
@@ -365,7 +381,9 @@ export function createSingleFlightAssetController<T>(
 ): SingleFlightAssetController<T> {
   const listeners = new Set<() => void>();
   let readyValue: T | null = null;
+  let readyUrl: string | null = null;
   let inFlightPromise: Promise<T> | null = null;
+  let inFlightUrl: string | null = null;
   let activeGeneration = 0;
 
   let state: BundledAssetLoadState = {
@@ -386,7 +404,10 @@ export function createSingleFlightAssetController<T>(
   };
 
   const ensureLoaded = (url: string, options?: { forceReload?: boolean }): Promise<T> => {
-    const forceReload = Boolean(options?.forceReload);
+    const urlChanged =
+      (readyUrl !== null && readyUrl !== url) ||
+      (inFlightUrl !== null && inFlightUrl !== url);
+    const forceReload = Boolean(options?.forceReload) || urlChanged;
     if (!forceReload && readyValue !== null && state.status === 'ready') {
       return Promise.resolve(readyValue);
     }
@@ -395,6 +416,7 @@ export function createSingleFlightAssetController<T>(
     }
 
     const gen = ++activeGeneration;
+    inFlightUrl = url;
     state = {
       status: 'loading',
       errorMessage: null,
@@ -412,7 +434,9 @@ export function createSingleFlightAssetController<T>(
         }
         const prev = readyValue;
         readyValue = val;
+        readyUrl = url;
         inFlightPromise = null;
+        inFlightUrl = null;
         if (prev && prev !== val) {
           onDisposeValue?.(prev);
         }
@@ -431,6 +455,7 @@ export function createSingleFlightAssetController<T>(
           throw err;
         }
         inFlightPromise = null;
+        inFlightUrl = null;
         const msg =
           err instanceof Error
             ? err.message
@@ -476,7 +501,9 @@ export function createSingleFlightAssetController<T>(
       activeGeneration += 1;
       const prev = readyValue;
       readyValue = null;
+      readyUrl = null;
       inFlightPromise = null;
+      inFlightUrl = null;
       state = {
         status: 'idle',
         errorMessage: null,

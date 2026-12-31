@@ -26,7 +26,7 @@ const DEV_BYPASS_PREFIXES = [
  * never stalls on ReadableStream.tee() backpressure, HTTP 206 Range responses,
  * or ephemeral Cache Storage quota limits.
  */
-const STREAM_BYPASS_EXT_RE = /\.(?:glb|gltf|mp4|webm|m4v|mov|mp3|ogg|wav)$/i;
+const STREAM_BYPASS_EXT_RE = /\.(?:glb|gltf|ktx2|wasm|mp4|webm|m4v|mov|mp3|ogg|wav)$/i;
 
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {

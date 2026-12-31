@@ -6,7 +6,7 @@
  * Kept separate from pure `src/engine/*` modules so Node unit tests never import `.jpg` binaries.
  */
 import type { SubjectId } from '../types/curriculum';
-import { getFireTvProfile } from '../engine/fireTvProfile';
+import { getFireTvProfile, getGraphicsQualityProfile } from '../engine/fireTvProfile';
 import hallLimestoneFlagstonesImg from '../assets/images/hall_limestone_flagstones_1797172413368.jpg';
 import hallGothicAshlarStoneImg from '../assets/images/hall_gothic_ashlar_stone_1797172411983.jpg';
 import hallWeatheredOakWoodImg from '../assets/images/hall_weathered_oak_wood_1797172414723.jpg';
@@ -46,6 +46,7 @@ export interface GreatHallTextureUrls {
   scholarWindowsLeft?: string;
   scholarWindowsRight?: string;
   dracoDecoderPath?: string;
+  ktx2TranscoderPath?: string;
   apseStatues?: GreatHallStatueUrls;
   portraitsBasePath?: string;
   wildlifeBasePath?: string;
@@ -75,6 +76,16 @@ export function resolveBuiltInAssetUrl(relativeAssetPath: string): string {
 export const ODYSSEUS_V5_ASSET_REL_PATH = 'assets/models/Odysseus-Explorer-v5-rev4.glb';
 export const BUILT_IN_ODYSSEUS_V5_MODEL_URL = resolveBuiltInAssetUrl(ODYSSEUS_V5_ASSET_REL_PATH);
 
+/**
+ * GPU-native KTX2 + morph-free mobile Odysseus v5-rev4 model (`public/assets/models/Odysseus-Mobile-v5-rev4.glb`).
+ * Preserves ALL 16 v5-rev4 clips & 61 joints while eliminating 66 MB of float32 morph textures and
+ * compressing all PBR textures to 1024px KTX2 (~12 MB VRAM vs ~194 MB raw on iOS/Android).
+ */
+export const ODYSSEUS_MOBILE_V5_REL_PATH = 'assets/models/Odysseus-Mobile-v5-rev4.glb';
+export const BUILT_IN_ODYSSEUS_MOBILE_V5_MODEL_URL = resolveBuiltInAssetUrl(
+  ODYSSEUS_MOBILE_V5_REL_PATH
+);
+
 /** Lightweight morph-free 3D Odysseus model built specifically for Amazon Fire TV Sticks (`public/assets/models/Odysseus-FireTV-Lite.glb`). */
 export const ODYSSEUS_FIRE_TV_LITE_REL_PATH = 'assets/models/Odysseus-FireTV-Lite.glb';
 export const BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL = resolveBuiltInAssetUrl(
@@ -87,6 +98,9 @@ export const BUILT_IN_ODYSSEUS_V4_MODEL_URL = resolveBuiltInAssetUrl(ODYSSEUS_V4
 
 /** Self-hosted Three.js Draco WASM/JS decoder directory (`public/draco/`) for compressed GLB props. */
 export const BUILT_IN_DRACO_DECODER_PATH = `${resolveBuiltInAssetUrl('draco').replace(/\/+$/, '')}/`;
+
+/** Self-hosted Three.js Basis Universal / KTX2 WASM transcoder directory (`public/basis/`). */
+export const BUILT_IN_BASIS_TRANSCODER_PATH = `${resolveBuiltInAssetUrl('basis').replace(/\/+$/, '')}/`;
 
 /** Three monument white-marble scholar statues arranged in the central Great Hall outward-facing ring. */
 export const GREAT_HALL_APSE_STATUE_URLS: GreatHallStatueUrls = {
@@ -108,13 +122,19 @@ export const BUILT_IN_TREES_BASE_PATH = `${resolveBuiltInAssetUrl('assets/models
 export const BUILT_IN_COURTYARD_MODELS_BASE_PATH = `${resolveBuiltInAssetUrl('assets/models/courtyard').replace(/\/+$/, '')}/`;
 
 /**
- * Returns `BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL` strictly on Fire TV / Android TV devices
- * and `BUILT_IN_ODYSSEUS_V5_MODEL_URL` untouched on Desktop and Mobile.
+ * Selects the optimal Odysseus release model for the active device & Graphics Quality tier:
+ *   • Fire TV / Android TV -> `Odysseus-FireTV-Lite.glb`
+ *   • Desktop `Ultra` -> `Odysseus-Explorer-v5-rev4.glb` (100% untouched full 2K + morphs)
+ *   • `High` / `Balanced` / `Lite` -> `Odysseus-Mobile-v5-rev4.glb` (ALL 16 clips + KTX2 PBR, 0 morph VRAM!)
  */
 export function getActiveBuiltInOdysseusModelUrl(): string {
-  return getFireTvProfile().isFireTv
-    ? BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL
-    : BUILT_IN_ODYSSEUS_V5_MODEL_URL;
+  if (getFireTvProfile().isFireTv) {
+    return BUILT_IN_ODYSSEUS_FIRE_TV_LITE_MODEL_URL;
+  }
+  const quality = getGraphicsQualityProfile();
+  return quality.tier === 'ultra'
+    ? BUILT_IN_ODYSSEUS_V5_MODEL_URL
+    : BUILT_IN_ODYSSEUS_MOBILE_V5_MODEL_URL;
 }
 
 /** Built-in 55-second Odyssey intro film bundled in `public/assets/odyssey_intro_55s.mp4`. */
@@ -146,6 +166,7 @@ export const GREAT_HALL_TEXTURE_URLS: GreatHallTextureUrls = {
   scholarWindowsLeft: hallScholarWindowsLeftImg,
   scholarWindowsRight: hallScholarWindowsRightImg,
   dracoDecoderPath: BUILT_IN_DRACO_DECODER_PATH,
+  ktx2TranscoderPath: BUILT_IN_BASIS_TRANSCODER_PATH,
   apseStatues: GREAT_HALL_APSE_STATUE_URLS,
   portraitsBasePath: BUILT_IN_PORTRAITS_BASE_PATH,
   wildlifeBasePath: BUILT_IN_WILDLIFE_BASE_PATH,

@@ -145,18 +145,25 @@ function OdysseyGameApp({
   // On Fire TV, defer this 17 MB download + 6x texture decode while the cold 1080p intro film is active
   // (unless ?autostart=1 skipped the intro) so hardware MediaCodec never competes with GLB parsing in RAM.
   useEffect(() => {
-    const fireTv = getFireTvProfile();
-    if (fireTv.deferStageDuringIntroVideo && route.view === 'home' && !hasVisitedWorldInSession) {
-      const search = typeof window !== 'undefined' ? window.location.search || '' : '';
-      const hash = typeof window !== 'undefined' ? window.location.hash || '' : '';
-      const autoStart = search.includes('autostart=1') || hash.includes('autostart=1');
-      if (!autoStart) {
-        return;
+    const triggerPreload = () => {
+      const fireTv = getFireTvProfile();
+      if (fireTv.deferStageDuringIntroVideo && route.view === 'home' && !hasVisitedWorldInSession) {
+        const search = typeof window !== 'undefined' ? window.location.search || '' : '';
+        const hash = typeof window !== 'undefined' ? window.location.hash || '' : '';
+        const autoStart = search.includes('autostart=1') || hash.includes('autostart=1');
+        if (!autoStart) {
+          return;
+        }
       }
-    }
-    void ensureBundledOdysseusV4Loaded(getActiveBuiltInOdysseusModelUrl()).catch(() => {
-      // Handled by GreatHallView / SubjectChamber3DView transition cover + Retry UI
-    });
+      void ensureBundledOdysseusV4Loaded(getActiveBuiltInOdysseusModelUrl()).catch(() => {
+        // Handled by GreatHallView / SubjectChamber3DView transition cover + Retry UI
+      });
+    };
+    triggerPreload();
+    window.addEventListener('odyssey:graphics-quality-changed', triggerPreload);
+    return () => {
+      window.removeEventListener('odyssey:graphics-quality-changed', triggerPreload);
+    };
   }, [route.view, hasVisitedWorldInSession]);
   const [activeOdieReturnMode, setActiveOdieReturnMode] =
     useState<OdieGreatHallReturnMode | null>(() =>
