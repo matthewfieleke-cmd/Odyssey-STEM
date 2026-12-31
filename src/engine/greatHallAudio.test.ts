@@ -201,6 +201,11 @@ test('computeFootstepAcousticProfile keeps rich vaulted echo indoors, tapers acr
 
   const courtyard = computeFootstepAcousticProfile(1, 1);
   assert.equal(courtyard.reverbSendGain, 0, 'Outdoor courtyard footsteps must have strictly zero cathedral echo');
-  assert.ok(courtyard.thudDecaySec < indoor.thudDecaySec, 'Outdoor footsteps should use tighter dry damping');
+  assert.ok(courtyard.heelAttackSec > indoor.heelAttackSec, 'Outdoor heel onset should be softer (less staccato)');
+  assert.ok(courtyard.heelGainScale < 0.6, 'Outdoor sharp heel click should be significantly attenuated');
+  assert.ok(
+    courtyard.gritDecaySec > indoor.gritDecaySec && courtyard.thudDecaySec > indoor.thudDecaySec,
+    'Outdoor steps should blend a longer, smoother heel-to-toe roll instead of staccato ticks'
+  );
 });
 
