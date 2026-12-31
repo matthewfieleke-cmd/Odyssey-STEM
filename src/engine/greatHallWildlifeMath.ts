@@ -402,34 +402,357 @@ export interface SquirrelAgentState {
   id: string;
   homeTreeId: string;
   homeTreeHeightM: number;
+  homeTreeSeed: number;
   treeX: number;
   treeZ: number;
   x: number;
   y: number;
   z: number;
   yawRad: number;
-  pitchRad: number; // 0 on ground, +PI/2 climbing up tree trunk, -PI/2 climbing down
+  /** Pitch in radians (`0` on ground/flat branch, `+0.46π` climbing up trunk, branch slope on boughs, `-0.46π` descending trunk). */
+  pitchRad: number;
   /** Visual scale multiplier (`~1.50..1.66`) so Eurasian Red Squirrels read crisply on mobile & desktop. */
   scale: number;
   clip: SquirrelClipName;
   clipTimeSec: number;
-  state: 'idle' | 'hop-run' | 'forage-nibble' | 'alert-look' | 'climb-up' | 'perched-trunk' | 'climb-down';
+  state:
+    | 'idle'
+    | 'hop-run'
+    | 'forage-nibble'
+    | 'alert-look'
+    | 'climb-up'
+    | 'climb-branch-out'
+    | 'perched-branch'
+    | 'climb-branch-in'
+    | 'climb-down';
   stateTimerSec: number;
   stateDurationSec: number;
   targetX: number;
   targetZ: number;
   forageSpots: readonly { readonly x: number; readonly z: number }[];
   spotIdx: number;
+  /** Assigned primary oak bough slot (`0..3`) — exclusive per tree so two squirrels NEVER overlap on a tree! */
+  branchSlotIdx: number;
+  /** Progress `[0..1]` along the assigned oak bough polyline (`0` = trunk fork, `1` = sunlit branch perch). */
+  branchProgress01: number;
+  /** World-space Y height of the currently targeted branch perch (`~3.78..4.18m`). */
   climbTargetY: number;
+  /** World-space angle around the home oak trunk aligned strictly with `branchSlotIdx`'s vertical climb track. */
   climbSideAngleRad: number;
+  /** Counts ground forage loops so squirrels also occasionally visit sunlit branches organically. */
+  forageCyclesSinceClimb: number;
 }
 
 export const SQUIRREL_RUN_SPEED_MPS = 1.78;
 export const SQUIRREL_FLEE_SPEED_MPS = 2.45;
-export const SQUIRREL_CLIMB_SPEED_MPS = 1.55;
+export const SQUIRREL_CLIMB_SPEED_MPS = 1.65;
+export const SQUIRREL_BRANCH_SPEED_MPS = 1.35;
 /** Outer flared stone radius of circular limestone tree-pit kerbs (`greatHallCourtyardGeometry.ts` `pitOuterR + 0.05`). */
 export const TREE_PIT_KERB_HEIGHT_M = 0.11;
 export const TREE_PIT_MULCH_TOP_Y = 0.122;
+
+/** World-space base Y offset of courtyard `OakTree.glb` instances (`greatHallCourtyardTreesRuntime.ts`). */
+export const OAK_TREE_WORLD_BASE_Y = 0.06;
+/** Local Y height where `OakTree.glb`'s gnarled trunk enters the primary crown bough fork. */
+export const OAK_TRUNK_FORK_LOCAL_Y = 2.85;
+
+export interface OakBranchSlotSpec {
+  readonly slotIdx: 0 | 1 | 2 | 3;
+  /** Local azimuth `atan2(z, x)` on `OakTree.glb` along which the squirrel climbs vertically up the trunk. */
+  readonly trunkAngleLocalRad: number;
+  /** Raycast-verified `[localY, barkRadiusM]` samples along `trunkAngleLocalRad` so paws hug the real bark contour! */
+  readonly trunkProfile: readonly (readonly [number, number])[];
+  /** Raycast-verified `[localX, localY, localZ]` top-of-bark spline points (`fork -> mid -> sunlit perch shelf`). */
+  readonly branchWaypoints: readonly (readonly [number, number, number])[];
+}
+
+/**
+ * Exact raycast-verified primary oak bough slots on `OakTree.glb` (`scale = 1.0`, `y = +0.06m`,
+ * `rotY = (tree.seed * 1.37) % (2*PI)`). Every waypoint sits within `<= 1.3cm` of real `OakBark`
+ * upper-surface triangles, and opposite slot pairs (`0 <-> 2`, `1 <-> 3`) sit `~170°` apart on
+ * the trunk and `2.39..2.70m` apart in the canopy so two squirrels on the same oak NEVER overlap!
+ */
+export const OAK_TREE_BRANCH_SLOTS: readonly OakBranchSlotSpec[] = [
+  {
+    slotIdx: 0,
+    trunkAngleLocalRad: (36 * Math.PI) / 180,
+    trunkProfile: [
+      [0.15, 0.65],
+      [0.6, 0.51],
+      [1.2, 0.42],
+      [1.8, 0.32],
+      [2.4, 0.35],
+      [2.85, 0.55],
+    ],
+    branchWaypoints: [
+      [0.466, 3.316, 0.291],
+      [0.806, 3.799, 0.503],
+      [1.092, 3.873, 0.794],
+    ],
+  },
+  {
+    slotIdx: 1,
+    trunkAngleLocalRad: (150 * Math.PI) / 180,
+    trunkProfile: [
+      [0.15, 0.48],
+      [0.6, 0.34],
+      [1.2, 0.32],
+      [1.8, 0.36],
+      [2.4, 0.4],
+      [2.85, 0.55],
+    ],
+    branchWaypoints: [
+      [-0.476, 3.356, 0.275],
+      [-0.823, 3.711, 0.475],
+      [-1.12, 3.925, 0.573],
+    ],
+  },
+  {
+    slotIdx: 2,
+    trunkAngleLocalRad: (208 * Math.PI) / 180,
+    trunkProfile: [
+      [0.15, 0.52],
+      [0.6, 0.41],
+      [1.2, 0.4],
+      [1.8, 0.42],
+      [2.4, 0.52],
+      [2.85, 0.55],
+    ],
+    branchWaypoints: [
+      [-0.466, 3.269, -0.291],
+      [-0.839, 3.566, -0.446],
+      [-1.145, 3.715, -0.715],
+    ],
+  },
+  {
+    slotIdx: 3,
+    trunkAngleLocalRad: (320 * Math.PI) / 180,
+    trunkProfile: [
+      [0.15, 0.57],
+      [0.6, 0.52],
+      [1.2, 0.5],
+      [1.8, 0.42],
+      [2.4, 0.5],
+      [2.85, 0.55],
+    ],
+    branchWaypoints: [
+      [0.451, 3.402, -0.315],
+      [0.778, 3.829, -0.545],
+      [0.813, 4.121, -0.813],
+    ],
+  },
+] as const;
+
+/** Exact deterministic Y rotation applied to courtyard `OakTree.glb` instances (`greatHallCourtyardTreesRuntime.ts`). */
+export function getOakTreeWorldYawRad(treeSeed: number): number {
+  return (treeSeed * 1.37) % (Math.PI * 2);
+}
+
+/** Transforms a local point `(lx, ly, lz)` on `OakTree.glb` into world space (exact Three.js `makeRotationY` match!). */
+export function oakLocalToWorld(
+  treeX: number,
+  treeZ: number,
+  treeSeed: number,
+  lx: number,
+  ly: number,
+  lz: number
+): { x: number; y: number; z: number } {
+  const yaw = getOakTreeWorldYawRad(treeSeed);
+  const cosY = Math.cos(yaw);
+  const sinY = Math.sin(yaw);
+  return {
+    x: treeX + lx * cosY + lz * sinY,
+    y: OAK_TREE_WORLD_BASE_Y + ly,
+    z: treeZ - lx * sinY + lz * cosY,
+  };
+}
+
+function sampleSlotTrunkRadiusLocal(slot: OakBranchSlotSpec, localY: number): number {
+  const prof = slot.trunkProfile;
+  if (localY <= prof[0][0]) return prof[0][1];
+  for (let i = 1; i < prof.length; i++) {
+    const [y0, r0] = prof[i - 1];
+    const [y1, r1] = prof[i];
+    if (localY <= y1) {
+      const t = (localY - y0) / Math.max(1e-5, y1 - y0);
+      return r0 + (r1 - r0) * t;
+    }
+  }
+  return prof[prof.length - 1][1];
+}
+
+/** Computes exact world-space bark point on a squirrel's assigned fixed vertical trunk track at `worldY`. */
+export function sampleOakTrunkBarkWorld(
+  treeX: number,
+  treeZ: number,
+  treeSeed: number,
+  slotIdx: number,
+  worldY: number
+): { x: number; y: number; z: number; worldAngleRad: number } {
+  const slot = OAK_TREE_BRANCH_SLOTS[((slotIdx % 4) + 4) % 4];
+  const localY = clampNum(worldY - OAK_TREE_WORLD_BASE_Y, 0.06, OAK_TRUNK_FORK_LOCAL_Y);
+  const r = sampleSlotTrunkRadiusLocal(slot, localY);
+  const lx = Math.cos(slot.trunkAngleLocalRad) * r;
+  const lz = Math.sin(slot.trunkAngleLocalRad) * r;
+  const wp = oakLocalToWorld(treeX, treeZ, treeSeed, lx, localY, lz);
+  return {
+    ...wp,
+    worldAngleRad: Math.atan2(wp.z - treeZ, wp.x - treeX),
+  };
+}
+
+/**
+ * Evaluates a squirrel's exact 3D world position and forward outward tangent along its assigned
+ * primary oak bough (`progress01 = 0` at trunk fork top -> `1` at the sunlit horizontal perch shelf).
+ */
+export function sampleOakBranchWorld(
+  treeX: number,
+  treeZ: number,
+  treeSeed: number,
+  slotIdx: number,
+  progress01: number
+): {
+  x: number;
+  y: number;
+  z: number;
+  tangentX: number;
+  tangentY: number;
+  tangentZ: number;
+  totalLengthM: number;
+} {
+  const slot = OAK_TREE_BRANCH_SLOTS[((slotIdx % 4) + 4) % 4];
+  const trunkTop = sampleOakTrunkBarkWorld(
+    treeX,
+    treeZ,
+    treeSeed,
+    slot.slotIdx,
+    OAK_TREE_WORLD_BASE_Y + OAK_TRUNK_FORK_LOCAL_Y
+  );
+  const pts: Array<{ x: number; y: number; z: number }> = [
+    { x: trunkTop.x, y: trunkTop.y, z: trunkTop.z },
+    ...slot.branchWaypoints.map(([lx, ly, lz]) =>
+      oakLocalToWorld(treeX, treeZ, treeSeed, lx, ly, lz)
+    ),
+  ];
+
+  const segLens: number[] = [];
+  let totalLengthM = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const len = Math.hypot(
+      pts[i].x - pts[i - 1].x,
+      pts[i].y - pts[i - 1].y,
+      pts[i].z - pts[i - 1].z
+    );
+    segLens.push(len);
+    totalLengthM += len;
+  }
+
+  const targetDist = clampNum(progress01, 0, 1) * totalLengthM;
+  let accum = 0;
+  for (let i = 0; i < segLens.length; i++) {
+    const segLen = Math.max(1e-5, segLens[i]);
+    if (accum + segLen >= targetDist || i === segLens.length - 1) {
+      const localT = clampNum((targetDist - accum) / segLen, 0, 1);
+      const a = pts[i];
+      const b = pts[i + 1];
+      return {
+        x: a.x + (b.x - a.x) * localT,
+        y: a.y + (b.y - a.y) * localT,
+        z: a.z + (b.z - a.z) * localT,
+        tangentX: (b.x - a.x) / segLen,
+        tangentY: (b.y - a.y) / segLen,
+        tangentZ: (b.z - a.z) / segLen,
+        totalLengthM,
+      };
+    }
+    accum += segLen;
+  }
+
+  const last = pts[pts.length - 1];
+  const prev = pts[pts.length - 2];
+  const lastLen = Math.max(1e-5, segLens[segLens.length - 1]);
+  return {
+    x: last.x,
+    y: last.y,
+    z: last.z,
+    tangentX: (last.x - prev.x) / lastLen,
+    tangentY: (last.y - prev.y) / lastLen,
+    tangentZ: (last.z - prev.z) / lastLen,
+    totalLengthM,
+  };
+}
+
+function isSquirrelOccupyingTree(sq: SquirrelAgentState): boolean {
+  if (
+    sq.state === 'climb-up' ||
+    sq.state === 'climb-branch-out' ||
+    sq.state === 'perched-branch' ||
+    sq.state === 'climb-branch-in' ||
+    sq.state === 'climb-down'
+  ) {
+    return true;
+  }
+  return sq.state === 'hop-run' && Math.hypot(sq.targetX - sq.treeX, sq.targetZ - sq.treeZ) < 1.15;
+}
+
+/**
+ * Picks an unoccupied primary oak branch slot (`0..3`) on `sq.homeTreeId`, maximizing angular
+ * separation from any sibling squirrel already on or climbing that oak so two squirrels NEVER
+ * share a trunk climb line or overlap in the branches!
+ */
+function pickAvailableOakBranchSlot(
+  sq: SquirrelAgentState,
+  allSquirrels?: readonly SquirrelAgentState[]
+): number | null {
+  const occupied = new Set<number>();
+  if (allSquirrels) {
+    for (let i = 0; i < allSquirrels.length; i++) {
+      const other = allSquirrels[i];
+      if (other.id === sq.id || other.homeTreeId !== sq.homeTreeId) continue;
+      if (isSquirrelOccupyingTree(other)) {
+        occupied.add(((other.branchSlotIdx % 4) + 4) % 4);
+      }
+    }
+  }
+
+  const approachWorldAng = Math.atan2(sq.z - sq.treeZ, sq.x - sq.treeX);
+  let bestSlot: number | null = null;
+  let bestScore = -Infinity;
+
+  for (let s = 0; s < OAK_TREE_BRANCH_SLOTS.length; s++) {
+    if (occupied.has(s)) continue;
+    const basePt = sampleOakTrunkBarkWorld(
+      sq.treeX,
+      sq.treeZ,
+      sq.homeTreeSeed,
+      s,
+      TREE_PIT_MULCH_TOP_Y
+    );
+
+    // Strongly favor maximally opposite trunk sides when a sibling already occupies this oak!
+    let minAngSep = Math.PI;
+    for (const occ of occupied) {
+      const occPt = sampleOakTrunkBarkWorld(
+        sq.treeX,
+        sq.treeZ,
+        sq.homeTreeSeed,
+        occ,
+        TREE_PIT_MULCH_TOP_Y
+      );
+      const sep = Math.abs(wrapAngleRad(basePt.worldAngleRad - occPt.worldAngleRad));
+      if (sep < minAngSep) minAngSep = sep;
+    }
+
+    const approachPenalty = Math.abs(wrapAngleRad(basePt.worldAngleRad - approachWorldAng));
+    const score = (occupied.size > 0 ? minAngSep * 3.0 : 0) - approachPenalty * 0.45;
+    if (score > bestScore) {
+      bestScore = score;
+      bestSlot = s;
+    }
+  }
+
+  return bestSlot;
+}
 
 export function getTreePitKerbOuterRadiusM(kind: 'oak' | 'cypress'): number {
   return kind === 'oak' ? 1.11 : 0.71;
@@ -540,16 +863,19 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
   const fallbackOak = COURTYARD_TREES.find((t) => t.kind === 'oak') ?? COURTYARD_TREES[0];
 
   // 8 curated squirrel routes across the South Courtyard, sunny Fountain Cross-Axes, and North Apse Orchard.
-  // Every waypoint & connecting leg stays strictly outside parterre beds, stone tree-pit rings, fountain, benches & walls!
+  // Squirrels sharing an oak (`oak-sw`, `oak-se`) start with opposite default branch slots (`0` vs `2` / `1` vs `3`)
+  // and dynamically reserve exclusive unoccupied boughs whenever climbing!
   const configs: Array<{
     id: string;
     oakId: string;
+    defaultBranchSlot: 0 | 1 | 2 | 3;
     scale: number;
     forageSpots: Array<{ x: number; z: number }>;
   }> = [
     {
       id: 'squirrel-sw-oak',
       oakId: 'oak-sw', // (-17.6, 34.8)
+      defaultBranchSlot: 0,
       scale: 1.58,
       forageSpots: [
         { x: -16.0, z: 33.4 }, // SW oak corner (`2.13m` clear of oak ring!)
@@ -562,6 +888,7 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
     {
       id: 'squirrel-se-oak',
       oakId: 'oak-se', // (17.6, 34.8)
+      defaultBranchSlot: 1,
       scale: 1.62,
       forageSpots: [
         { x: 16.0, z: 33.4 },  // SE oak corner
@@ -574,6 +901,7 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
     {
       id: 'squirrel-nw-oak',
       oakId: 'oak-nw', // (-18.2, 8.0)
+      defaultBranchSlot: 0,
       scale: 1.54,
       forageSpots: [
         { x: -16.3, z: 8.6 },  // NW oak corner (`1.99m` clear of oak ring!)
@@ -586,6 +914,7 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
     {
       id: 'squirrel-ne-oak',
       oakId: 'oak-ne', // (18.2, 8.0)
+      defaultBranchSlot: 2,
       scale: 1.60,
       forageSpots: [
         { x: 16.3, z: 8.6 },   // NE oak corner
@@ -597,7 +926,8 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
     },
     {
       id: 'squirrel-west-walk',
-      oakId: 'oak-sw', // (-17.6, 34.8) — sunny West Fountain Cross-Axis & cloister promenade
+      oakId: 'oak-sw', // (-17.6, 34.8) — opposite bough slot `2` (`~172°` away from `squirrel-sw-oak`!)
+      defaultBranchSlot: 2,
       scale: 1.52,
       forageSpots: [
         { x: -16.6, z: 22.8 }, // West cloister beside Fountain cross-axis
@@ -609,7 +939,8 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
     },
     {
       id: 'squirrel-east-walk',
-      oakId: 'oak-se', // (17.6, 34.8) — sunny East Fountain Cross-Axis & cloister promenade
+      oakId: 'oak-se', // (17.6, 34.8) — opposite bough slot `3` (`~170°` away from `squirrel-se-oak`!)
+      defaultBranchSlot: 3,
       scale: 1.56,
       forageSpots: [
         { x: 16.6, z: 22.8 },  // East cloister beside Fountain cross-axis
@@ -622,6 +953,7 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
     {
       id: 'squirrel-apse-w',
       oakId: 'oak-apse-w', // (-14.8, -40.2) — North Apse Orchard West Oak
+      defaultBranchSlot: 0,
       scale: 1.58,
       forageSpots: [
         { x: -13.1, z: -39.2 }, // Clear of oak-apse-w ring (`1.97m`!)
@@ -634,6 +966,7 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
     {
       id: 'squirrel-apse-e',
       oakId: 'oak-apse-e', // (14.8, -40.2) — North Apse Orchard East Oak
+      defaultBranchSlot: 2,
       scale: 1.64,
       forageSpots: [
         { x: 13.1, z: -39.2 },  // Clear of oak-apse-e ring (`1.97m`!)
@@ -650,10 +983,19 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
     const cfg = configs[i];
     const oak = oaksById.get(cfg.oakId) ?? fallbackOak;
     const start = cfg.forageSpots[0];
+    const basePt = sampleOakTrunkBarkWorld(
+      oak.x,
+      oak.z,
+      oak.seed,
+      cfg.defaultBranchSlot,
+      TREE_PIT_MULCH_TOP_Y
+    );
+    const perchPt = sampleOakBranchWorld(oak.x, oak.z, oak.seed, cfg.defaultBranchSlot, 1.0);
     out.push({
       id: cfg.id,
       homeTreeId: oak.id,
       homeTreeHeightM: oak.heightM,
+      homeTreeSeed: oak.seed,
       treeX: oak.x,
       treeZ: oak.z,
       x: start.x,
@@ -671,9 +1013,11 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
       targetZ: cfg.forageSpots[1].z,
       forageSpots: cfg.forageSpots,
       spotIdx: i % 2 === 0 ? 0 : 1,
-      // Stay cleanly on the gnarled main oak trunk (`y = 2.00..2.52m`), strictly BELOW the `3.0m` primary branch fork!
-      climbTargetY: 2.02 + (i % 3) * 0.24,
-      climbSideAngleRad: Math.atan2(start.z - oak.z, start.x - oak.x),
+      branchSlotIdx: cfg.defaultBranchSlot,
+      branchProgress01: 0,
+      climbTargetY: perchPt.y,
+      climbSideAngleRad: basePt.worldAngleRad,
+      forageCyclesSinceClimb: i % 3,
     });
   }
   return out;
@@ -682,7 +1026,8 @@ export function createCourtyardSquirrels(count: number): SquirrelAgentState[] {
 export function stepSquirrelState(
   sq: SquirrelAgentState,
   dtSec: number,
-  odysseus: WildlifeOdysseusContext
+  odysseus: WildlifeOdysseusContext,
+  allSquirrels?: readonly SquirrelAgentState[]
 ): void {
   const dt = clampNum(dtSec, 0, 0.12);
   sq.stateTimerSec += dt;
@@ -704,55 +1049,168 @@ export function stepSquirrelState(
     sq.stateDurationSec = durationSec;
   };
 
-  // Match OakTree.glb's measured bark radius envelope (`0.57m` at root flare tapering to `0.41m` at `y = 1.4..2.5m`,
-  // scaled by `heightM / 8.8`) so squirrel paws hug the bark crisply with ZERO midair floating gap!
-  const oakScale = sq.homeTreeHeightM / 8.8;
-  const trunkRAtY = (y: number) =>
-    (0.41 + 0.16 * Math.pow(clampNum(1 - y / 1.35, 0, 1), 1.85)) * Math.max(0.95, oakScale);
+  const trunkTopWorldY = OAK_TREE_WORLD_BASE_Y + OAK_TRUNK_FORK_LOCAL_Y;
 
+  // 1. Strictly vertical climb up the assigned bough's fixed bark line (ZERO unnatural horizontal trunk rotation!)
   if (sq.state === 'climb-up') {
-    sq.y = Math.min(sq.climbTargetY, sq.y + SQUIRREL_CLIMB_SPEED_MPS * dt);
-    const climbR = trunkRAtY(sq.y);
-    sq.x = sq.treeX + Math.cos(sq.climbSideAngleRad) * climbR;
-    sq.z = sq.treeZ + Math.sin(sq.climbSideAngleRad) * climbR;
-    // Belly/paws pressed inward against bark (`-Z`), nose pitched straight up (`+Y`)
+    sq.y = Math.min(trunkTopWorldY, sq.y + SQUIRREL_CLIMB_SPEED_MPS * dt);
+    const barkPt = sampleOakTrunkBarkWorld(
+      sq.treeX,
+      sq.treeZ,
+      sq.homeTreeSeed,
+      sq.branchSlotIdx,
+      sq.y
+    );
+    sq.x = barkPt.x;
+    sq.z = barkPt.z;
+    sq.climbSideAngleRad = barkPt.worldAngleRad;
+    // Locked strictly inward toward trunk center with nose pitched straight up (`+0.46π`)
     sq.yawRad = yawFacing(sq.x, sq.z, sq.treeX, sq.treeZ);
     sq.pitchRad = Math.PI * 0.46;
-    if (sq.y >= sq.climbTargetY - 0.02) {
-      sq.pitchRad = Math.PI * 0.43;
-      setMode('perched-trunk', 'AlertLook', 4.0);
+    if (sq.y >= trunkTopWorldY - 0.02) {
+      sq.y = trunkTopWorldY;
+      sq.branchProgress01 = 0;
+      setMode('climb-branch-out', 'Climb', 4.0);
     }
     return;
   }
 
-  if (sq.state === 'perched-trunk') {
-    // Cling vertically flat against the oak bark while subtly sidestepping around the trunk contour
-    // toward Odysseus (NEVER flattening horizontally at `pitchRad = 0` into thin air!)
-    const climbR = trunkRAtY(sq.y);
-    const desiredSideAng = Math.atan2(odysseus.z - sq.treeZ, odysseus.x - sq.treeX);
-    sq.climbSideAngleRad = dampAngle(sq.climbSideAngleRad, desiredSideAng, 0.75, dt);
-    sq.x = sq.treeX + Math.cos(sq.climbSideAngleRad) * climbR;
-    sq.z = sq.treeZ + Math.sin(sq.climbSideAngleRad) * climbR;
-    sq.yawRad = yawFacing(sq.x, sq.z, sq.treeX, sq.treeZ);
-    sq.pitchRad = Math.PI * 0.43;
-    if (sq.stateTimerSec >= sq.stateDurationSec && distToOd > 4.2) {
+  // 2. Scamper smoothly outward along the exact 3D sculpted top bark surface of the assigned primary oak bough
+  if (sq.state === 'climb-branch-out') {
+    const cur = sampleOakBranchWorld(
+      sq.treeX,
+      sq.treeZ,
+      sq.homeTreeSeed,
+      sq.branchSlotIdx,
+      sq.branchProgress01
+    );
+    const stepFrac = (SQUIRREL_BRANCH_SPEED_MPS * dt) / Math.max(0.4, cur.totalLengthM);
+    sq.branchProgress01 = Math.min(1, sq.branchProgress01 + stepFrac);
+    const next = sampleOakBranchWorld(
+      sq.treeX,
+      sq.treeZ,
+      sq.homeTreeSeed,
+      sq.branchSlotIdx,
+      sq.branchProgress01
+    );
+    sq.x = next.x;
+    sq.y = next.y;
+    sq.z = next.z;
+    sq.climbTargetY = next.y;
+
+    const targetYaw = Math.atan2(-next.tangentX, -next.tangentZ);
+    const horizLen = Math.max(1e-4, Math.hypot(next.tangentX, next.tangentZ));
+    const slopePitch = clampNum(Math.atan2(next.tangentY, horizLen), -0.35, 0.85);
+    // Smoothly settle from sloping branch angle down to level (`0`) as paws reach the sunlit perch shelf
+    const levelOutT = clampNum((sq.branchProgress01 - 0.72) / 0.28, 0, 1);
+    const targetPitch = slopePitch * (1 - levelOutT);
+    sq.yawRad = dampAngle(sq.yawRad, targetYaw, 11.0, dt);
+    sq.pitchRad = sq.pitchRad + (targetPitch - sq.pitchRad) * (1 - Math.exp(-11.0 * dt));
+
+    if (sq.branchProgress01 >= 1 - 1e-4) {
+      sq.branchProgress01 = 1;
+      sq.pitchRad = 0;
+      setMode('perched-branch', 'AlertLook', 5.2);
+    }
+    return;
+  }
+
+  // 3. Perched naturally upright on top of the flat sunlit oak branch (`pitchRad = 0`, paws planted on bark!)
+  if (sq.state === 'perched-branch') {
+    const perch = sampleOakBranchWorld(sq.treeX, sq.treeZ, sq.homeTreeSeed, sq.branchSlotIdx, 1.0);
+    sq.x = perch.x;
+    sq.y = perch.y;
+    sq.z = perch.z;
+    sq.climbTargetY = perch.y;
+    sq.pitchRad = 0;
+    // Keep body & paws naturally aligned along the sculpted oak limb (gentle ±40° look toward Odysseus!)
+    const branchAxisYaw = Math.atan2(-perch.tangentX, -perch.tangentZ);
+    const desiredLookYaw =
+      distToOd < 10.5
+        ? branchAxisYaw + clampNum(wrapAngleRad(yawFacing(sq.x, sq.z, odysseus.x, odysseus.z) - branchAxisYaw), -0.7, 0.7)
+        : branchAxisYaw;
+    sq.yawRad = dampAngle(sq.yawRad, desiredLookYaw, 3.2, dt);
+    // Switch cleanly from one-shot AlertLook into relaxed Idle tail-flick while waiting on the branch
+    if (sq.clip === 'AlertLook' && sq.clipTimeSec >= 2.2) {
+      sq.clip = 'Idle';
+      sq.clipTimeSec = 0;
+    }
+    if (sq.stateTimerSec >= sq.stateDurationSec && distToOd > 4.0) {
+      sq.branchProgress01 = 1;
+      setMode('climb-branch-in', 'Climb', 4.0);
+    }
+    return;
+  }
+
+  // 4. Scamper smoothly back inward down the sculpted oak bough toward the trunk fork
+  if (sq.state === 'climb-branch-in') {
+    const cur = sampleOakBranchWorld(
+      sq.treeX,
+      sq.treeZ,
+      sq.homeTreeSeed,
+      sq.branchSlotIdx,
+      sq.branchProgress01
+    );
+    const stepFrac = (SQUIRREL_BRANCH_SPEED_MPS * dt) / Math.max(0.4, cur.totalLengthM);
+    sq.branchProgress01 = Math.max(0, sq.branchProgress01 - stepFrac);
+    const next = sampleOakBranchWorld(
+      sq.treeX,
+      sq.treeZ,
+      sq.homeTreeSeed,
+      sq.branchSlotIdx,
+      sq.branchProgress01
+    );
+    sq.x = next.x;
+    sq.y = next.y;
+    sq.z = next.z;
+
+    // Facing inward (`-tangent`) back toward the trunk fork with natural slight downward pitch along the limb
+    const targetYaw = Math.atan2(next.tangentX, next.tangentZ);
+    const horizLen = Math.max(1e-4, Math.hypot(next.tangentX, next.tangentZ));
+    const downSlopePitch = clampNum(Math.atan2(-next.tangentY, horizLen), -0.85, 0.25);
+    sq.yawRad = dampAngle(sq.yawRad, targetYaw, 11.0, dt);
+    sq.pitchRad = sq.pitchRad + (downSlopePitch - sq.pitchRad) * (1 - Math.exp(-11.0 * dt));
+
+    if (sq.branchProgress01 <= 1e-4) {
+      sq.branchProgress01 = 0;
+      sq.y = trunkTopWorldY;
+      const barkTop = sampleOakTrunkBarkWorld(
+        sq.treeX,
+        sq.treeZ,
+        sq.homeTreeSeed,
+        sq.branchSlotIdx,
+        trunkTopWorldY
+      );
+      sq.x = barkTop.x;
+      sq.z = barkTop.z;
+      sq.climbSideAngleRad = barkTop.worldAngleRad;
+      sq.yawRad = yawFacing(sq.treeX, sq.treeZ, sq.x, sq.z);
+      sq.pitchRad = -Math.PI * 0.46;
       setMode('climb-down', 'Climb', 5.0);
     }
     return;
   }
 
+  // 5. Strictly vertical head-down descent along the fixed trunk track (belly/paws flush on bark, ZERO horizontal spin!)
   if (sq.state === 'climb-down') {
-    // Descend head-down with belly/paws pressed flush against the oak bark (`yawRad` facing outward + negative pitch)
-    // landing cleanly onto the dark mulch bed (`y = TREE_PIT_MULCH_TOP_Y`), NEVER underground inside the kerb!
     sq.y = Math.max(TREE_PIT_MULCH_TOP_Y, sq.y - SQUIRREL_CLIMB_SPEED_MPS * dt);
-    const climbR = trunkRAtY(sq.y);
-    sq.x = sq.treeX + Math.cos(sq.climbSideAngleRad) * climbR;
-    sq.z = sq.treeZ + Math.sin(sq.climbSideAngleRad) * climbR;
+    const barkPt = sampleOakTrunkBarkWorld(
+      sq.treeX,
+      sq.treeZ,
+      sq.homeTreeSeed,
+      sq.branchSlotIdx,
+      sq.y
+    );
+    sq.x = barkPt.x;
+    sq.z = barkPt.z;
+    sq.climbSideAngleRad = barkPt.worldAngleRad;
+    // Outward yaw + negative pitch puts nose straight down and belly/paws flush against the vertical bark
     sq.yawRad = yawFacing(sq.treeX, sq.treeZ, sq.x, sq.z);
     sq.pitchRad = -Math.PI * 0.46;
     if (sq.y <= TREE_PIT_MULCH_TOP_Y + 0.02) {
       sq.y = TREE_PIT_MULCH_TOP_Y;
       sq.pitchRad = 0;
+      sq.forageCyclesSinceClimb = 0;
       sq.spotIdx = 0;
       sq.targetX = sq.forageSpots[0].x;
       sq.targetZ = sq.forageSpots[0].z;
@@ -767,20 +1225,44 @@ export function stepSquirrelState(
   const homeTreeClearR = getSquirrelTreeClearanceRadiusM('oak');
   const distToHomeNow = Math.hypot(sq.x - sq.treeX, sq.z - sq.treeZ);
 
-  // Spooked on the ground -> dash briskly for home oak trunk & vault cleanly OVER the stone kerb ring!
-  if (spooked && (!headingToTreeNow || sq.state !== 'hop-run') && distToHomeNow >= homeTreeClearR - 0.05) {
-    sq.climbSideAngleRad = Math.atan2(sq.z - sq.treeZ, sq.x - sq.treeX);
-    const baseR = trunkRAtY(TREE_PIT_MULCH_TOP_Y) + 0.03;
-    sq.targetX = sq.treeX + Math.cos(sq.climbSideAngleRad) * baseR;
-    sq.targetZ = sq.treeZ + Math.sin(sq.climbSideAngleRad) * baseR;
+  const beginDashToExclusiveBranch = (): boolean => {
+    const slot = pickAvailableOakBranchSlot(sq, allSquirrels);
+    if (slot === null) return false;
+    sq.branchSlotIdx = slot;
+    const basePt = sampleOakTrunkBarkWorld(
+      sq.treeX,
+      sq.treeZ,
+      sq.homeTreeSeed,
+      slot,
+      TREE_PIT_MULCH_TOP_Y
+    );
+    const perchPt = sampleOakBranchWorld(sq.treeX, sq.treeZ, sq.homeTreeSeed, slot, 1.0);
+    sq.climbSideAngleRad = basePt.worldAngleRad;
+    sq.climbTargetY = perchPt.y;
+    const approachR = Math.hypot(basePt.x - sq.treeX, basePt.z - sq.treeZ) + 0.03;
+    sq.targetX = sq.treeX + Math.cos(basePt.worldAngleRad) * approachR;
+    sq.targetZ = sq.treeZ + Math.sin(basePt.worldAngleRad) * approachR;
     setMode('hop-run', 'HopRun', 8.5);
-    return;
+    return true;
+  };
+
+  // Spooked on the ground -> reserve an exclusive unoccupied oak branch & dash straight to its trunk base!
+  if (spooked && (!headingToTreeNow || sq.state !== 'hop-run') && distToHomeNow >= homeTreeClearR - 0.05) {
+    if (beginDashToExclusiveBranch()) {
+      return;
+    }
   }
 
   if (sq.state === 'alert-look') {
     sq.y = 0;
     sq.yawRad = dampAngle(sq.yawRad, yawFacing(sq.x, sq.z, odysseus.x, odysseus.z), 6.0, dt);
     if (sq.stateTimerSec >= 1.6) {
+      sq.forageCyclesSinceClimb += 1;
+      // Periodically scamper up into a sunlit oak branch organically even when unspooked!
+      if (sq.forageCyclesSinceClimb >= 4 && distToHomeNow < 12.0 && beginDashToExclusiveBranch()) {
+        sq.forageCyclesSinceClimb = 0;
+        return;
+      }
       sq.spotIdx = (sq.spotIdx + 1) % sq.forageSpots.length;
       sq.targetX = sq.forageSpots[sq.spotIdx].x;
       sq.targetZ = sq.forageSpots[sq.spotIdx].z;
@@ -809,7 +1291,24 @@ export function stepSquirrelState(
   const crossingHomeTreeKerb = headingToTree || distToHomeNow < homeTreeClearR - 0.02;
 
   if (dist < 0.24 || sq.stateTimerSec >= sq.stateDurationSec) {
-    if (headingToTree && distToHomeNow < 1.25 && distToOd < 6.5) {
+    if (headingToTree && distToHomeNow < 1.25) {
+      // Double-check our reserved branch slot is still exclusive right before starting the vertical climb
+      const slotStillFree =
+        !allSquirrels ||
+        !allSquirrels.some(
+          (other) =>
+            other.id !== sq.id &&
+            other.homeTreeId === sq.homeTreeId &&
+            other.branchSlotIdx === sq.branchSlotIdx &&
+            (other.state === 'climb-up' ||
+              other.state === 'climb-branch-out' ||
+              other.state === 'perched-branch' ||
+              other.state === 'climb-branch-in' ||
+              other.state === 'climb-down')
+        );
+      if (!slotStillFree) {
+        if (beginDashToExclusiveBranch()) return;
+      }
       sq.y = Math.max(TREE_PIT_MULCH_TOP_Y, sq.y);
       setMode('climb-up', 'Climb', 5.0);
     } else if (distToHomeNow < homeTreeClearR) {
@@ -827,8 +1326,66 @@ export function stepSquirrelState(
 
   const runSpeed = headingToTree ? SQUIRREL_FLEE_SPEED_MPS : SQUIRREL_RUN_SPEED_MPS;
   const step = Math.min(dist, runSpeed * dt);
-  const rawNextX = sq.x + (dx / dist) * step;
-  const rawNextZ = sq.z + (dz / dist) * step;
+  let moveDirX = dx / dist;
+  let moveDirZ = dz / dist;
+
+  // When running to a branch slot on the FAR side of the home oak trunk (e.g. second squirrel claiming
+  // the opposite bough!), skirt cleanly around the trunk base on the mulch bed instead of cutting through wood!
+  if (headingToTree && distToHomeNow < homeTreeClearR + 0.35) {
+    const curAng = Math.atan2(sq.z - sq.treeZ, sq.x - sq.treeX);
+    const angToSlot = wrapAngleRad(sq.climbSideAngleRad - curAng);
+    if (Math.abs(angToSlot) > 1.05) {
+      const orbitSign = angToSlot >= 0 ? 1 : -1;
+      const tangX = -Math.sin(curAng) * orbitSign;
+      const tangZ = Math.cos(curAng) * orbitSign;
+      const desiredOrbitR = 0.86;
+      const radialCorr = clampNum((desiredOrbitR - distToHomeNow) * 1.4, -0.6, 0.6);
+      const combX = tangX + Math.cos(curAng) * radialCorr;
+      const combZ = tangZ + Math.sin(curAng) * radialCorr;
+      const combLen = Math.max(1e-4, Math.hypot(combX, combZ));
+      moveDirX = combX / combLen;
+      moveDirZ = combZ / combLen;
+    }
+  }
+
+  let rawNextX = sq.x + moveDirX * step;
+  let rawNextZ = sq.z + moveDirZ * step;
+
+  // Hard inner oak trunk cylinder guard so squirrels crossing the home tree pit NEVER clip inside solid bark!
+  if (crossingHomeTreeKerb) {
+    const basePtNow = sampleOakTrunkBarkWorld(
+      sq.treeX,
+      sq.treeZ,
+      sq.homeTreeSeed,
+      sq.branchSlotIdx,
+      TREE_PIT_MULCH_TOP_Y
+    );
+    const minTrunkR = Math.max(0.56, Math.hypot(basePtNow.x - sq.treeX, basePtNow.z - sq.treeZ) - 0.02);
+    const tx = rawNextX - sq.treeX;
+    const tz = rawNextZ - sq.treeZ;
+    const td = Math.hypot(tx, tz);
+    if (td < minTrunkR) {
+      const ang = td > 1e-4 ? Math.atan2(tz, tx) : sq.climbSideAngleRad;
+      rawNextX = sq.treeX + Math.cos(ang) * minTrunkR;
+      rawNextZ = sq.treeZ + Math.sin(ang) * minTrunkR;
+    }
+  }
+
+  // Gentle ground-level squirrel-to-squirrel separation so foraging squirrels never pass through one another!
+  if (allSquirrels && !crossingHomeTreeKerb) {
+    for (let i = 0; i < allSquirrels.length; i++) {
+      const other = allSquirrels[i];
+      if (other.id === sq.id || other.y > 0.35) continue;
+      const sx = rawNextX - other.x;
+      const sz = rawNextZ - other.z;
+      const sd = Math.hypot(sx, sz);
+      if (sd < 0.72 && sd > 1e-4) {
+        rawNextX = other.x + (sx / sd) * 0.72;
+        rawNextZ = other.z + (sz / sd) * 0.72;
+      }
+    }
+  }
+
   const safe = deflectSquirrelFromCourtyardObstacles(
     rawNextX,
     rawNextZ,
@@ -846,7 +1403,14 @@ export function stepSquirrelState(
   // Athletic parabolic hop-over arc whenever crossing the home oak's circular 0.11m-tall limestone tree-pit kerb!
   const nextDistHome = Math.hypot(sq.x - sq.treeX, sq.z - sq.treeZ);
   if (crossingHomeTreeKerb && nextDistHome < homeTreeClearR) {
-    const innerR = trunkRAtY(TREE_PIT_MULCH_TOP_Y);
+    const basePt = sampleOakTrunkBarkWorld(
+      sq.treeX,
+      sq.treeZ,
+      sq.homeTreeSeed,
+      sq.branchSlotIdx,
+      TREE_PIT_MULCH_TOP_Y
+    );
+    const innerR = Math.hypot(basePt.x - sq.treeX, basePt.z - sq.treeZ);
     const u = clampNum((nextDistHome - innerR) / Math.max(0.15, homeTreeClearR - innerR), 0, 1);
     const mulchLift = (1 - u) * TREE_PIT_MULCH_TOP_Y;
     const leapArc = Math.sin(u * Math.PI) * 0.30;

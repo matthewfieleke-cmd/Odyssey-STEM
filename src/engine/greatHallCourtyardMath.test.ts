@@ -443,17 +443,17 @@ test('Active Courtyard Wildlife AI: Peacock respects personal space & enters ope
   assert.equal(exitedHall, true, 'Peacock must be able to walk smoothly back out of the Great Hall into the courtyard');
 
   // 2. Upsized 8-squirrel roster NEVER cuts through parterre beds OR walks through any tree-base stone kerb ring,
-  //    and vaults cleanly OVER the 0.11m stone ring when dashing up & down its home oak trunk!
+  //    and vaults cleanly OVER the 0.11m stone ring when dashing up into the oak branches & back down!
   const squirrels = createCourtyardSquirrels(8);
   assert.equal(squirrels.length, 8);
   for (const s of squirrels) {
     assert.ok(s.scale >= 1.5 && s.scale <= 1.75, `Squirrel ${s.id} should be clearly visible scale (~1.58x), got ${s.scale}`);
-    assert.ok(s.climbTargetY >= 1.9 && s.climbTargetY <= 2.6, `Squirrel ${s.id} climbTargetY (${s.climbTargetY}) must stay cleanly below oak fork`);
+    assert.ok(s.climbTargetY >= 3.7 && s.climbTargetY <= 4.3, `Squirrel ${s.id} climbTargetY (${s.climbTargetY.toFixed(2)}) must perch up in the primary oak branches`);
   }
   const farOd = { x: 0, y: 0, z: 12, speedMps: 0, seatedBenchId: null };
   for (let step = 0; step < 500; step++) {
     for (const s of squirrels) {
-      stepSquirrelState(s, 0.05, farOd);
+      stepSquirrelState(s, 0.05, farOd, squirrels);
       for (const bed of COURTYARD_PARTERRE_BEDS) {
         const insideBed = s.x > bed.minX && s.x < bed.maxX && s.z > bed.minZ && s.z < bed.maxZ;
         assert.equal(
@@ -475,13 +475,17 @@ test('Active Courtyard Wildlife AI: Peacock respects personal space & enters ope
   }
 
   const sq = squirrels[0];
+  sq.state = 'forage-nibble';
+  sq.x = sq.forageSpots[0].x;
+  sq.z = sq.forageSpots[0].z;
+  sq.y = 0;
   const spookOd = { x: sq.x + 1.0, y: 0, z: sq.z - 1.0, speedMps: 2.2, seatedBenchId: null };
   let climbedTrunk = false;
   let vaultedOverKerb = false;
   for (let i = 0; i < 240; i++) {
-    stepSquirrelState(sq, 0.05, spookOd);
+    stepSquirrelState(sq, 0.05, spookOd, squirrels);
     const dHome = Math.hypot(sq.x - sq.treeX, sq.z - sq.treeZ);
-    if (dHome >= 0.84 && dHome <= 1.12) {
+    if (dHome >= 0.84 && dHome <= 1.12 && sq.y < 1.0) {
       assert.ok(
         sq.y >= TREE_PIT_KERB_HEIGHT_M + 0.04,
         `Squirrel crossing home oak stone kerb (r=${dHome.toFixed(2)}) must leap OVER 0.11m ring, got y=${sq.y.toFixed(3)}`
@@ -496,12 +500,12 @@ test('Active Courtyard Wildlife AI: Peacock respects personal space & enters ope
   assert.equal(vaultedOverKerb, true, 'Spooked squirrel must vault cleanly above the 0.11m circular stone tree kerb');
   assert.equal(climbedTrunk, true, 'Spooked squirrel must scamper to its oak trunk and climb vertically');
 
-  // Verify climb-down & exit also stays cleanly above the 0.11m stone ring until outside!
+  // Verify full branch perch -> branch descent -> trunk climb-down & exit stays cleanly above the 0.11m stone ring!
   let exitedOakCleanly = false;
-  for (let i = 0; i < 360; i++) {
-    stepSquirrelState(sq, 0.05, { x: 0, y: 0, z: 12, speedMps: 0, seatedBenchId: null });
+  for (let i = 0; i < 520; i++) {
+    stepSquirrelState(sq, 0.05, { x: 0, y: 0, z: 12, speedMps: 0, seatedBenchId: null }, squirrels);
     const dHome = Math.hypot(sq.x - sq.treeX, sq.z - sq.treeZ);
-    if (dHome >= 0.84 && dHome <= 1.12) {
+    if (dHome >= 0.84 && dHome <= 1.12 && sq.y < 1.0) {
       assert.ok(
         sq.y >= TREE_PIT_KERB_HEIGHT_M + 0.04,
         `Descending squirrel crossing stone kerb (r=${dHome.toFixed(2)}) must leap OVER 0.11m ring, got y=${sq.y.toFixed(3)}`
@@ -512,7 +516,7 @@ test('Active Courtyard Wildlife AI: Peacock respects personal space & enters ope
       break;
     }
   }
-  assert.equal(exitedOakCleanly, true, 'Squirrel must descend oak, leap cleanly back over stone ring, and resume foraging');
+  assert.equal(exitedOakCleanly, true, 'Squirrel must perch in branches, descend oak, leap cleanly back over stone ring, and resume foraging');
 
   // 3. European Robins hop, fly graceful parabolic Bezier arcs, and stay bounded within the courtyard
   const birds = createCourtyardSongbirds(6);
@@ -867,32 +871,100 @@ test('Exterior camera guards block all 14 flying-buttress piers, stairwell lance
     'East/West walkable limit must clear flank wall hydrangeas & roses by >= 1.0m'
   );
 
-  // 4. Perched squirrel clings vertically against oak bark (`pitchRad > 1.2 rad`, zero floating gap) and descends head-down belly-to-bark (photo-3)
-  const sq = createCourtyardSquirrels(4)[0];
-  sq.state = 'climb-up';
-  sq.y = sq.climbTargetY - 0.05;
-  const distantOd = { x: 0, y: 0, z: 20, speedMps: 0, seatedBenchId: null };
-  for (let i = 0; i < 10; i++) stepSquirrelState(sq, 0.05, distantOd);
-  assert.equal(sq.state, 'perched-trunk');
+  // 4. Squirrels climb straight up without rotating horizontally on the trunk, perch upright up in the sculpted oak branches,
+  //    descend head-down without spinning, and NEVER overlap each other when two squirrels share the same oak tree!
+  const roster = createCourtyardSquirrels(8);
+  const swA = roster.find((s) => s.id === 'squirrel-sw-oak')!;
+  const swB = roster.find((s) => s.id === 'squirrel-west-walk')!;
+  assert.equal(swA.homeTreeId, 'oak-sw');
+  assert.equal(swB.homeTreeId, 'oak-sw');
+
+  // Step swA from bottom of trunk through climb-up -> climb-branch-out -> perched-branch -> climb-branch-in -> climb-down
+  swA.state = 'climb-up';
+  swA.y = 0.25;
+  const movingOd = { x: swA.treeX + 4.5, y: 0, z: swA.treeZ - 3.5, speedMps: 0, seatedBenchId: null };
+  let lockedClimbUpYaw: number | null = null;
+  let reachedBranchPerch = false;
+  let sawClimbDown = false;
+  let lockedClimbDownYaw: number | null = null;
+  for (let i = 0; i < 420; i++) {
+    // Move Odysseus sideways around the tree to verify trunk climbs NEVER rotate horizontally to chase him!
+    movingOd.x = swA.treeX + Math.cos(i * 0.08) * 5.2;
+    movingOd.z = swA.treeZ + Math.sin(i * 0.08) * 5.2;
+    stepSquirrelState(swA, 0.05, movingOd, roster);
+    const curState: string = swA.state;
+    if (curState === 'climb-up') {
+      if (lockedClimbUpYaw === null) lockedClimbUpYaw = swA.yawRad;
+      assert.ok(
+        Math.abs(swA.yawRad - lockedClimbUpYaw) < 1e-6,
+        `Climbing squirrel must NEVER rotate horizontally on trunk (delta=${Math.abs(swA.yawRad - lockedClimbUpYaw)})`
+      );
+      assert.ok(swA.pitchRad > 1.2, 'Climbing up trunk must pitch vertically nose-up');
+    }
+    if (curState === 'perched-branch' && !reachedBranchPerch) {
+      reachedBranchPerch = true;
+      assert.ok(swA.y >= 3.7, `Perched squirrel must sit high up in oak branches (got y=${swA.y.toFixed(2)}m)`);
+      const perchR = Math.hypot(swA.x - swA.treeX, swA.z - swA.treeZ);
+      assert.ok(perchR >= 1.1, `Perched squirrel must sit out along an oak bough (got r=${perchR.toFixed(2)}m)`);
+      assert.equal(swA.pitchRad, 0, 'Perched squirrel on horizontal branch must sit upright with level paws');
+    }
+    if (curState === 'climb-down') {
+      sawClimbDown = true;
+      if (lockedClimbDownYaw === null) lockedClimbDownYaw = swA.yawRad;
+      assert.ok(
+        Math.abs(swA.yawRad - lockedClimbDownYaw) < 1e-6,
+        `Descending squirrel must NEVER rotate horizontally on trunk (delta=${Math.abs(swA.yawRad - lockedClimbDownYaw)})`
+      );
+      assert.ok(swA.pitchRad < -1.2, 'Descending squirrel must pitch head-down');
+      const outwardDot =
+        -Math.sin(swA.yawRad) * (swA.x - swA.treeX) + -Math.cos(swA.yawRad) * (swA.z - swA.treeZ);
+      assert.ok(outwardDot > 0, 'Descending head-down squirrel yaw must face outward so belly & paws hug the bark');
+    }
+    if (sawClimbDown && curState === 'hop-run') break;
+  }
+  assert.equal(reachedBranchPerch, true, 'Squirrel must climb all the way out onto a primary oak branch and perch');
+  assert.equal(sawClimbDown, true, 'Squirrel must scamper back in and descend cleanly head-down');
+
+  // Verify TWO squirrels fleeing simultaneously to the SAME oak (`oak-sw`) claim distinct opposite branches & NEVER overlap!
+  const pairRoster = createCourtyardSquirrels(8);
+  const pA = pairRoster.find((s) => s.id === 'squirrel-sw-oak')!;
+  const pB = pairRoster.find((s) => s.id === 'squirrel-west-walk')!;
+  // Start both right next to each other near oak-sw and spook them both at once!
+  pA.state = 'forage-nibble';
+  pA.x = pA.treeX + 1.85;
+  pA.z = pA.treeZ - 0.35;
+  pA.y = 0;
+  pB.state = 'forage-nibble';
+  pB.x = pB.treeX + 1.95;
+  pB.z = pB.treeZ + 0.35;
+  pB.y = 0;
+  const bothSpookOd = { x: pA.treeX + 3.0, y: 0, z: pA.treeZ, speedMps: 2.0, seatedBenchId: null };
+  let minTreeSeparation = Infinity;
+  let bothPerched = false;
+  for (let i = 0; i < 240; i++) {
+    stepSquirrelState(pA, 0.05, bothSpookOd, pairRoster);
+    stepSquirrelState(pB, 0.05, bothSpookOd, pairRoster);
+    if (pA.y > 0.45 && pB.y > 0.45) {
+      const sep3d = Math.hypot(pA.x - pB.x, pA.y - pB.y, pA.z - pB.z);
+      if (sep3d < minTreeSeparation) minTreeSeparation = sep3d;
+    }
+    const stA: string = pA.state;
+    const stB: string = pB.state;
+    if (stA === 'perched-branch' && stB === 'perched-branch') {
+      bothPerched = true;
+      break;
+    }
+  }
+  assert.equal(bothPerched, true, 'Both squirrels on shared oak-sw must reach separate branch perches');
+  assert.notEqual(pA.branchSlotIdx, pB.branchSlotIdx, 'Two squirrels on the same oak must claim DIFFERENT branch slots');
   assert.ok(
-    sq.pitchRad > 1.2,
-    `Perched squirrel must cling vertically against bark instead of floating horizontally (got pitchRad=${sq.pitchRad.toFixed(2)})`
+    minTreeSeparation >= 0.65,
+    `Two squirrels climbing the same oak must NEVER overlap on trunk or branches (min 3D sep = ${minTreeSeparation.toFixed(2)}m)`
   );
-  const perchR = Math.hypot(sq.x - sq.treeX, sq.z - sq.treeZ);
+  const perchSep = Math.hypot(pA.x - pB.x, pA.y - pB.y, pA.z - pB.z);
   assert.ok(
-    perchR >= 0.36 && perchR <= 0.52,
-    `Perched squirrel must sit flush on OakTree.glb bark envelope (~0.41..0.46m), got ${perchR.toFixed(3)}m`
-  );
-  // Advance past perch duration so it transitions to climb-down and verify head-down belly-to-bark orientation
-  for (let i = 0; i < 100 && sq.state === 'perched-trunk'; i++) stepSquirrelState(sq, 0.05, distantOd);
-  assert.equal(sq.state, 'climb-down');
-  stepSquirrelState(sq, 0.05, distantOd);
-  assert.ok(sq.pitchRad < -1.2, `Descending squirrel must pitch head-down (got ${sq.pitchRad.toFixed(2)})`);
-  const outwardDot =
-    -Math.sin(sq.yawRad) * (sq.x - sq.treeX) + -Math.cos(sq.yawRad) * (sq.z - sq.treeZ);
-  assert.ok(
-    outwardDot > 0,
-    'Descending head-down squirrel yaw must face outward so belly & paws stay pressed against the bark'
+    perchSep >= 1.5,
+    `Two squirrels perched in the same oak must sit far apart on separate boughs (sep = ${perchSep.toFixed(2)}m)`
   );
 });
 

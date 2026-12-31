@@ -498,7 +498,7 @@ export function createCourtyardWildlifeRuntime(
       for (let i = 0; i < squirrelActors.length; i++) {
         const sq = squirrelStates[i];
         const actor = squirrelActors[i];
-        stepSquirrelState(sq, simDt, odysseus);
+        stepSquirrelState(sq, simDt, odysseus, squirrelStates);
         actor.root.position.set(sq.x, sq.y, sq.z);
         actor.root.rotation.set(sq.pitchRad, sq.yawRad, 0);
         switchActorClip(actor, sq.clip, 0.14);
