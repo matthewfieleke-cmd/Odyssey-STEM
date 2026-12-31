@@ -19,6 +19,11 @@ import {
   type EntranceDoorLeafSide,
 } from './greatHallCourtyardMath';
 import {
+  applyAbbeyValleyCameraGuard,
+  clampToAbbeyValleyWalkable,
+  type AbbeyValleyWalkOptions,
+} from './abbeyValleyMath';
+import {
   applyCameraPovPanDelta,
   applyCameraPovZoomDelta,
   createCameraPovState,
@@ -65,7 +70,7 @@ export const HALL_GALLERY_MIN_Z = -33.0; // Far apse overlook end of 2nd-level s
 export const HALL_MEZZANINE_MIN_Z = 1.56; // >= 0.66m clear of front balustrade rail (`z = 0.90m`)
 export const HALL_MEZZANINE_MAX_Z = 2.62; // >= 0.88m clear of rear Rose Window wall (`3.50m`) & >= 0.72m clear of blind-arch capitals so right-hand SunStaff never clips!
 
-export type GreatHallFloorLevel = 'main' | 'stairs-lower' | 'stairs-upper' | 'gallery' | 'courtyard';
+export type GreatHallFloorLevel = 'main' | 'stairs-lower' | 'stairs-upper' | 'gallery' | 'courtyard' | 'valley';
 
 /**
  * Canonical 14 Compact Sculpted Clustered Gothic Nave Pier positions shared 1-to-1 with `greatHallWebglStage.ts`:
@@ -1030,18 +1035,68 @@ export function clampToGreatHallWalkable(
   prevStairSide: -1 | 0 | 1 = 0,
   doorOpen01 = 0,
   activeLeaf: EntranceDoorLeafSide = 'left',
-  ignoreBenchId: string | null = null
+  ignoreBenchId: string | null = null,
+  southGateOpen = false,
+  valleyWalkOptions?: AbbeyValleyWalkOptions
 ): GreatHallWalkableClampResult {
   const flightRun = HALL_STAIR_FLIGHT_END_Z - HALL_STAIR_FLIGHT_START_Z; // 6.30m
 
+  if (prevLevel === 'valley') {
+    const val = clampToAbbeyValleyWalkable(rawX, rawZ, valleyWalkOptions);
+    if (val.returnedToCourtyard) {
+      const cy = clampToGreatHallCourtyard(
+        val.x,
+        val.z,
+        doorOpen01,
+        activeLeaf,
+        ignoreBenchId,
+        southGateOpen
+      );
+      return {
+        x: cy.x,
+        y: 0,
+        z: cy.z,
+        floorLevel: 'courtyard',
+        stairSide: 0,
+        insidePortalArchway: null,
+      };
+    }
+    return {
+      x: val.x,
+      y: val.y,
+      z: val.z,
+      floorLevel: 'valley',
+      stairSide: 0,
+      insidePortalArchway: null,
+    };
+  }
+
   if (prevLevel === 'courtyard') {
-    const out = clampToGreatHallCourtyard(rawX, rawZ, doorOpen01, activeLeaf, ignoreBenchId);
+    const out = clampToGreatHallCourtyard(
+      rawX,
+      rawZ,
+      doorOpen01,
+      activeLeaf,
+      ignoreBenchId,
+      southGateOpen
+    );
     if (out.enteredInteriorHall) {
       return {
         x: out.x,
         y: 0,
         z: out.z,
         floorLevel: 'main',
+        stairSide: 0,
+        insidePortalArchway: null,
+      };
+    }
+    if (out.enteredValley) {
+      const val = clampToAbbeyValleyWalkable(out.x, out.z, valleyWalkOptions);
+      return {
+        x: val.x,
+        y: val.y,
+        z: val.z,
+        floorLevel: 'valley',
         stairSide: 0,
         insidePortalArchway: null,
       };
@@ -1072,7 +1127,7 @@ export function clampToGreatHallWalkable(
       }
       if (rawX >= passBounds.minX - 0.45 && rawX <= passBounds.maxX + 0.45) {
         const passX = clampHall(rawX, passBounds.minX, passBounds.maxX);
-        const out = clampToGreatHallCourtyard(passX, rawZ, doorOpen01, activeLeaf, ignoreBenchId);
+        const out = clampToGreatHallCourtyard(passX, rawZ, doorOpen01, activeLeaf, ignoreBenchId, southGateOpen);
         return {
           x: out.x,
           y: 0,
@@ -1306,6 +1361,10 @@ export interface GreatHallNavigationState {
   isSeatedOnBench?: boolean;
   /** Smooth `[0..1]` temporary suppression of First-Person during scripted hand-switch oak door opening. */
   suppressFirstPerson01?: number;
+  /** True once the two-leaf South Wrought-Iron Vista Gate is unlocked & open for Phase 2 valley exploration. */
+  southGateOpen?: boolean;
+  /** Optional Phase 2 valley runtime collision & surface config (cottage door, bridge samples, trail props). */
+  valleyWalkOptions?: AbbeyValleyWalkOptions;
 }
 
 export interface GreatHallCameraPose {
@@ -1642,7 +1701,9 @@ export function applyGreatHallScrollThrust(
     state.stairSide ?? 0,
     state.entranceDoorOpen01 ?? 0,
     state.entranceDoorLeaf ?? 'left',
-    state.exitingBenchId ?? null
+    state.exitingBenchId ?? null,
+    Boolean(state.southGateOpen),
+    state.valleyWalkOptions
   );
 
   const leadDx = clamped.x - state.wizardX;
@@ -1734,7 +1795,9 @@ export function applyGreatHallStickMove(
     state.stairSide ?? 0,
     state.entranceDoorOpen01 ?? 0,
     state.entranceDoorLeaf ?? 'left',
-    state.exitingBenchId ?? null
+    state.exitingBenchId ?? null,
+    Boolean(state.southGateOpen),
+    state.valleyWalkOptions
   );
   state.targetWizardX = clamped.x;
   state.targetWizardZ = clamped.z;
@@ -2351,7 +2414,9 @@ export function stepGreatHallState(
           state.stairSide ?? 0,
           state.entranceDoorOpen01 ?? 0,
           state.entranceDoorLeaf ?? 'left',
-          state.exitingBenchId ?? null
+          state.exitingBenchId ?? null,
+          Boolean(state.southGateOpen),
+          state.valleyWalkOptions
         );
         state.targetWizardX = projClamped.x;
         state.targetWizardZ = projClamped.z;
@@ -2403,7 +2468,9 @@ export function stepGreatHallState(
         state.stairSide ?? 0,
         state.entranceDoorOpen01 ?? 0,
         state.entranceDoorLeaf ?? 'left',
-        state.exitingBenchId ?? null
+        state.exitingBenchId ?? null,
+        Boolean(state.southGateOpen),
+        state.valleyWalkOptions
       );
       state.wizardX = clampedFloor.x;
       state.wizardY = clampedFloor.y;
@@ -2511,7 +2578,9 @@ export function stepGreatHallState(
           state.stairSide ?? 0,
           state.entranceDoorOpen01 ?? 0,
           state.entranceDoorLeaf ?? 'left',
-          state.exitingBenchId ?? null
+          state.exitingBenchId ?? null,
+          Boolean(state.southGateOpen),
+          state.valleyWalkOptions
         );
         state.wizardX = clampedFloor.x;
         state.wizardY = clampedFloor.y;
@@ -2595,7 +2664,8 @@ export function stepGreatHallState(
   const level = state.floorLevel ?? 'main';
   const onUpperOrStairs =
     level === 'stairs-lower' || level === 'stairs-upper' || level === 'gallery';
-  const onCourtyard = level === 'courtyard';
+  const onValley = level === 'valley';
+  const onCourtyard = level === 'courtyard' || onValley;
   const onStairFlights = level === 'stairs-lower' || level === 'stairs-upper';
 
   const pov = ensureGreatHallCameraPov(state);
@@ -2755,9 +2825,13 @@ export function stepGreatHallState(
     const rawPanX = state.wizardX + pov.panX;
     const rawPanY = wizardYBase + pov.panY;
     const rawPanZ = state.wizardZ + pov.panZ;
-    if (onCourtyard) {
+    if (onValley) {
+      panAnchorX = clampHall(rawPanX, -32.0, 20.0);
+      panAnchorZ = clampHall(rawPanZ, 30.0, 114.0);
+      panAnchorY = clampHall(rawPanY, wizardYBase - 1.5, wizardYBase + 6.5);
+    } else if (onCourtyard) {
       panAnchorX = clampHall(rawPanX, -19.8, 19.8);
-      panAnchorZ = clampHall(rawPanZ, -45.2, 37.8);
+      panAnchorZ = clampHall(rawPanZ, -45.2, Boolean(state.southGateOpen) ? 46.0 : 37.8);
       panAnchorY = clampHall(rawPanY, -1.05, 6.2);
     } else if (!onUpperOrStairs) {
       panAnchorX = clampHall(rawPanX, -6.2, 6.2);
@@ -2784,7 +2858,7 @@ export function stepGreatHallState(
   let sphericalCam: Omit<GreatHallCameraPose, 'fovDeg'>;
 
   if (!onUpperOrStairs) {
-    // ── Unified AAA Ground-Level, Doorway Portal & Exterior Buttress Spring-Arm Camera ─────────
+    // ── Unified AAA Ground-Level, Doorway Portal, South Gate & Abbey Valley Spring-Arm Camera ─
     const rawCam = computeTotkSphericalCamera({
       anchorX: panAnchorX + shoulderDx,
       anchorY: panAnchorY,
@@ -2813,6 +2887,8 @@ export function stepGreatHallState(
       hallMinZ: HALL_MIN_Z - 1.5,
       doorOpen01,
       activeLeaf: activeDoorLeaf,
+      southGateOpen: Boolean(state.southGateOpen),
+      inValley: onValley,
     });
 
     // Fast-in (never penetrate stone piers or oak door leaves), silky smooth-out recovery!
@@ -2836,11 +2912,25 @@ export function stepGreatHallState(
       arm.outerBounds.maxZ
     );
     let camY = pivotY + (rawCam.camY - pivotY) * Math.max(0.58, armScale);
-    if (hasPanOffset) {
+    if (hasPanOffset && !onValley) {
       camY = Math.max(0.26, camY);
     }
 
-    if (onCourtyard || arm.inDoorPortalCorridor) {
+    if (onValley || arm.inSouthGateCorridor) {
+      const safeV = applyAbbeyValleyCameraGuard(
+        camX,
+        camY,
+        camZ,
+        pivotX,
+        pivotZ,
+        state.valleyWalkOptions
+      );
+      camX = safeV.x;
+      camY = safeV.y;
+      camZ = safeV.z;
+    }
+
+    if ((onCourtyard && !onValley) || arm.inDoorPortalCorridor) {
       const safeF = applyCourtyardFountainCamera3DGuard(camX, camY, camZ);
       const safe3d = applyCourtyardTreeTrunkCameraGuard(safeF.x, safeF.y, safeF.z);
       camX = safe3d.x;

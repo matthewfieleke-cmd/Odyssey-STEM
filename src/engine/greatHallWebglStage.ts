@@ -103,6 +103,11 @@ import {
   type SouthGateRigMutableState,
 } from './southGatePlaybackRuntime';
 import {
+  classifyAbbeyValleyRegion,
+  evaluateCottageDoorProximity,
+} from './abbeyValleyMath';
+import { createAbbeyValleyRuntime } from './abbeyValleyRuntime';
+import {
   GREAT_HALL_ARCHWAYS,
   GREAT_HALL_CENTRAL_MONUMENTS,
   GREAT_HALL_STAIRWELL_FLOATING_CANDLES,
@@ -304,6 +309,22 @@ export interface GreatHallFrameTelemetry {
     canUnlock: boolean;
     needsKey: boolean;
   };
+  /** Phase 2 Abbey Valley current scenic sub-region when walking south of the open South Gate. */
+  valleyRegion?:
+    | 'south-gate-lane'
+    | 'cottage-path'
+    | 'brook-cottage-yard'
+    | 'brook-cottage-interior'
+    | 'stone-bridge'
+    | 'south-meadow'
+    | null;
+  /** Interactive proximity & swing state of the walkable Brook Cottage front door (when hero cottage GLB loads). */
+  cottageDoor?: {
+    near: boolean;
+    side: 'outside' | 'inside';
+    open: boolean;
+    open01: number;
+  };
   /** Present in development builds when the opt-in Great Hall GLB test panel is active. */
   devGlb?: HallGlbRuntimeSnapshot | null;
 }
@@ -387,6 +408,8 @@ export interface GreatHallWebglStageHandle {
   toggleEntranceDoor: () => boolean;
   /** Explicitly sets the cathedral oak entrance door target open/closed state. */
   setEntranceDoorOpen: (open: boolean) => void;
+  /** Opens or closes the walkable Brook Cottage front door when `CotswoldBrookCottage.glb` is mounted. */
+  toggleCottageDoor: () => boolean;
   /** Synchronizes authoritative UserProgress & optional selected Scoreboard Subject into the 3D stage. */
   syncProgressState: (progress: UserProgress, selectedScoreboardSubjectId?: SubjectId | null) => void;
   /** Begins the South Gate Key unlocking & two-leaf opening sequence if the learner owns the key. */
@@ -4487,6 +4510,31 @@ export function mountGreatHallWebglStage(
     },
   });
   exteriorWorldGroup.add(courtyardLawnRuntime.group);
+  const abbeyValleyRuntime = createAbbeyValleyRuntime({
+    modelsBasePath: hallTextureUrls.courtyardModelsBasePath ?? './assets/models/courtyard/',
+    glbQueue: courtyardGlbQueue,
+    lowPoly: useLiteMode,
+    isMobile: quality.isConstrainedVram || mobileGpu.isMobileGpu,
+    maxAnisotropy: maxAniso,
+    colorTexCap: quality.heroGlbColorCap,
+    detailTexCap: quality.heroGlbDetailCap,
+    disableMipmaps: useLiteMode,
+    onCottageLoaded: (loaded) => {
+      if (disposed) return;
+      courtyardSculpturesRuntime.setHeroCottageLoaded(loaded);
+      requestRender();
+    },
+    onBridgeLoaded: (loaded) => {
+      if (disposed) return;
+      courtyardAssembly.setHeroBridgeLoaded(loaded);
+      courtyardSculpturesRuntime.setHeroBridgeLoaded(loaded);
+      requestRender();
+    },
+    onPropsLoaded: () => {
+      if (!disposed) requestRender();
+    },
+  });
+  exteriorWorldGroup.add(abbeyValleyRuntime.group);
   const wildlifeRuntime = createCourtyardWildlifeRuntime({
     basePath: hallTextureUrls.wildlifeBasePath ?? './assets/models/wildlife/',
     dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
@@ -6878,6 +6926,10 @@ export function mountGreatHallWebglStage(
       }
     }
 
+    abbeyValleyRuntime.update(simDtSec);
+    navState.southGateOpen = syncedProgress.southGateOpen === true;
+    navState.valleyWalkOptions = abbeyValleyRuntime.getWalkOptions();
+
     let frameMovedDist = 0;
     let res: ReturnType<typeof stepGreatHallState>;
     if (courtyardScriptedPose) {
@@ -7535,7 +7587,8 @@ export function mountGreatHallWebglStage(
       focusedAnimalOutdoors ||
       outdoorBlend01 > 0.008 ||
       entranceDoorOpen01 > 0.008 ||
-      navState.floorLevel === 'courtyard';
+      navState.floorLevel === 'courtyard' ||
+      navState.floorLevel === 'valley';
     exteriorWorldGroup.visible = showExteriorWorld;
     courtyardAssembly.skyDomeMesh.visible = showExteriorWorld;
     wildlifeRuntime.setOutdoorVisible(showExteriorWorld);
@@ -7582,10 +7635,12 @@ export function mountGreatHallWebglStage(
       courtyardTreesRuntime.startLoading();
       courtyardSculpturesRuntime.startLoading();
       courtyardLawnRuntime.startLoading();
+      abbeyValleyRuntime.startLoading();
     } else if (zoneStep.unloadCourtyardFoliage) {
       courtyardTreesRuntime.unload();
       courtyardSculpturesRuntime.unload();
       courtyardLawnRuntime.unload();
+      abbeyValleyRuntime.unload();
     }
     if (zoneStep.loadCourtyardWildlife) {
       wildlifeRuntime.ensureLoaded();
@@ -7815,6 +7870,17 @@ export function mountGreatHallWebglStage(
         ? findNearestCourtyardBench(navState.wizardX, navState.wizardZ, 2.8)
         : null;
 
+    const valleyWalkOpts = navState.valleyWalkOptions;
+    const cottageDoorState = abbeyValleyRuntime.getCottageDoorState();
+    const cottageDoorProx =
+      navState.floorLevel === 'valley'
+        ? evaluateCottageDoorProximity(navState.wizardX, navState.wizardZ, cottageDoorState.ready)
+        : { near: false, side: 'outside' as const, distM: 99 };
+    const valleyRegion =
+      navState.floorLevel === 'valley'
+        ? classifyAbbeyValleyRegion(navState.wizardX, navState.wizardZ, valleyWalkOpts)
+        : null;
+
     onFrame({
       portals: portalsBuffer,
       aimed: res.aimed,
@@ -7872,6 +7938,13 @@ export function mountGreatHallWebglStage(
           !southGateBusy &&
           !southGateOpen &&
           syncedProgress.keyEarned !== true,
+      },
+      valleyRegion,
+      cottageDoor: {
+        near: cottageDoorProx.near,
+        side: cottageDoorProx.side,
+        open: cottageDoorState.open,
+        open01: cottageDoorState.open01,
       },
       devGlb: import.meta.env.DEV ? devGlbSnapshot : null,
     });
@@ -8302,7 +8375,8 @@ export function mountGreatHallWebglStage(
     }
 
     const showInteriorTargets =
-      navState.floorLevel !== 'courtyard' || entranceDoorOpen01 > 0.12;
+      (navState.floorLevel !== 'courtyard' && navState.floorLevel !== 'valley') ||
+      entranceDoorOpen01 > 0.12;
     if (showInteriorTargets) {
       for (let i = 0; i < GREAT_HALL_CENTRAL_MONUMENTS.length; i++) {
         const m = GREAT_HALL_CENTRAL_MONUMENTS[i];
@@ -8709,6 +8783,16 @@ export function mountGreatHallWebglStage(
       setEntranceDoorOpenInternal(nextOpen);
       return nextOpen;
     },
+    toggleCottageDoor() {
+      const st = abbeyValleyRuntime.getCottageDoorState();
+      if (!st.ready) return false;
+      const nextOpen = !st.open;
+      abbeyValleyRuntime.setCottageDoorOpen(nextOpen);
+      options.onDoorSound?.(nextOpen);
+      ensureMotionLoop();
+      requestRender();
+      return nextOpen;
+    },
     syncProgressState(progress: UserProgress, selectedSubjectId?: SubjectId | null) {
       syncProgressStateInternal(progress, selectedSubjectId);
     },
@@ -8927,6 +9011,7 @@ export function mountGreatHallWebglStage(
       courtyardTreesRuntime.dispose();
       courtyardSculpturesRuntime.dispose();
       courtyardLawnRuntime.dispose();
+      abbeyValleyRuntime.dispose();
       wildlifeRuntime.dispose();
       unloadInteriorGlbs();
       courtyardGlbQueue.dispose();

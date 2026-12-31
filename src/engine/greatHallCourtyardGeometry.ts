@@ -40,6 +40,19 @@ import {
   type CourtyardTreeSpec,
 } from './greatHallCourtyardMath';
 import { SOUTH_GATE_SPEC } from './southGateKeyMath';
+import {
+  ABBEY_VALLEY_BRIDGE,
+  ABBEY_VALLEY_FORK,
+  COTTAGE_FOOTPATH_WAYPOINTS,
+  getOuterCountrysideY,
+  getOuterMeadowBrookZ,
+  getSouthLaneCenterX,
+  isNearCottageFootpath,
+  sampleAbbeyValleySurface,
+  worldToAbbeyBridgeLocal,
+} from './abbeyValleyMath';
+
+export { getOuterCountrysideY, getOuterMeadowBrookZ, getSouthLaneCenterX };
 
 /** Shared late-afternoon sun direction (West-Southwest low golden sun illuminating South facade & courtyard!). */
 export const LATE_AFTERNOON_SUN_DIR = new THREE.Vector3(-0.62, 0.34, 0.71).normalize();
@@ -67,6 +80,8 @@ export interface GreatHallCourtyardStageAssembly {
   southGateLeftGroup: THREE.Group;
   southGateRightGroup: THREE.Group;
   setSouthGateState: (state: SouthGateRigState) => void;
+  /** Hides the procedural road strip directly beneath `WalkableCotswoldBridge.glb` once the hero bridge loads. */
+  setHeroBridgeLoaded: (loaded: boolean) => void;
   setProceduralTreesVisible: (visible: boolean) => void;
   setProceduralHedgesVisible: (visible: boolean) => void;
   setProceduralFlowersVisible: (visible: boolean) => void;
@@ -82,67 +97,6 @@ export interface GreatHallCourtyardStageAssembly {
   disposeProceduralInteriorLawn: () => void;
   update: (timeSec: number, cameraWorldPos: THREE.Vector3, reducedMotion: boolean) => void;
   dispose: () => void;
-}
-
-/**
- * Centerline X coordinate (meters) of the winding Cotswold country lane leading South
- * straight out from the wrought-iron vista gate (`z = 39.0m`) into the rolling valley hills.
- */
-export function getSouthLaneCenterX(z: number): number {
-  const dz = Math.max(0, z - COURTYARD_SOUTH_WALL_Z);
-  const t = Math.min(1, dz / 74.0);
-  return Math.sin(t * 2.55) * 6.2 + t * t * 5.8;
-}
-
-/**
- * Centerline Z coordinate (meters) of the sunlit winding English Cotswold meadow brook
- * meandering gently across the South valley (`z ≈ 68..82m`) right beneath the country lane bridge!
- */
-export function getOuterMeadowBrookZ(x: number): number {
-  return 73.5 + Math.sin(x * 0.055 + 0.45) * 6.8 + Math.cos(x * 0.024 - 0.8) * 3.4;
-}
-
-/**
- * Exact rolling English Cotswold countryside ground elevation (meters) outside the walled abbey
- * perimeter (`|x| > 22.4m` or `z > 40.6m` or `z < -48.0m`), strictly flat (`-0.018m`) inside
- * and flush against all four abbey walls so zero terrain ever protrudes into the courtyard!
- */
-export function getOuterCountrysideY(x: number, z: number): number {
-  const dx = Math.max(0, Math.abs(x) - (COURTYARD_WALL_HALF_X + 1.4));
-  const dz =
-    z > COURTYARD_SOUTH_WALL_Z + 1.6
-      ? z - (COURTYARD_SOUTH_WALL_Z + 1.6)
-      : z < COURTYARD_NORTH_WALL_Z - 1.5
-        ? COURTYARD_NORTH_WALL_Z - 1.5 - z
-        : 0;
-  const distOut = Math.hypot(dx, dz);
-  if (distOut <= 1e-4) return -0.018;
-
-  const blend = Math.min(1, distOut / 18.0);
-  const s = blend * blend * (3 - 2 * blend);
-  const hills =
-    Math.sin(x * 0.044 + 0.55) * 1.45 +
-    Math.cos(z * 0.048 - 0.72) * 1.25 +
-    Math.sin((x - z) * 0.028 + 1.1) * 1.15 +
-    Math.min(1, distOut / 58.0) * 2.4;
-
-  // Gently hollow the winding South country lane so dry-stone pasture banks frame it organically
-  let laneDip = 0;
-  if (z > COURTYARD_SOUTH_WALL_Z + 1.2) {
-    const laneDist = Math.abs(x - getSouthLaneCenterX(z));
-    const laneMask = Math.exp(-(laneDist * laneDist) / 22.0);
-    laneDip = -0.28 * laneMask * s;
-  }
-
-  // Gently carve the shallow grassy banks of the sunlit Cotswold meadow brook (`z ≈ 63..84m`)
-  let brookDip = 0;
-  if (z > 54.0 && z < 96.0) {
-    const brookDist = Math.abs(z - getOuterMeadowBrookZ(x));
-    const brookMask = Math.exp(-(brookDist * brookDist) / 10.5);
-    brookDip = -0.58 * brookMask * s;
-  }
-
-  return -0.018 + (hills * s + laneDip + brookDip);
 }
 
 function seededRand(seed: number): () => number {
@@ -3169,6 +3123,7 @@ diffuseColor.rgb *= grvTint;`
   //     Seamless undulating pastures framing ALL FOUR abbey walls (`r = 22..126m`) with warm sunlit
   //     pasture patchwork, golden grass drifts, and a winding gravel lane leading out from the South gate!
   const brookUniforms = { uTime: { value: 0 } };
+  let southLaneBridgeSpanMesh: THREE.Mesh | null = null;
   {
     // Slight 0.25m overlap skirts along shared outer corners guarantee ZERO hairline white seam cracks from aerial views!
     const outerPatches: Array<[number, number, number, number, number, number]> = [
@@ -3332,12 +3287,16 @@ diffuseColor.rgb *= grvTint;`
     }
 
     // Winding Cotswold Gravel Country Lane leading cleanly out from the South Wrought-Iron Vista Gate (`z = 39.0..112.0m`)!
-    const laneSteps = lowPoly ? 48 : 72;
+    // Road triangles directly under the hero stone bridge (`|bridgeLocalX| <= 5.42`) are placed in a separate
+    // mesh `SouthGravelLaneBridgeSpan` so loading `WalkableCotswoldBridge.glb` hides the duplicate road cleanly!
+    const laneSteps = lowPoly ? 56 : 84;
     const laneZ0 = COURTYARD_SOUTH_WALL_Z + 0.10;
     const laneZ1 = 112.0;
     const laneVerts: number[] = [];
     const laneUvs: number[] = [];
-    const laneIndices: number[] = [];
+    const laneMainIndices: number[] = [];
+    const laneBridgeSpanIndices: number[] = [];
+    const rowBridgeLocalX: number[] = [];
     let arcLen = 0;
     let prevCx = getSouthLaneCenterX(laneZ0);
     let prevZ = laneZ0;
@@ -3358,43 +3317,127 @@ diffuseColor.rgb *= grvTint;`
       }
       prevCx = lcx;
       prevZ = wz;
+      rowBridgeLocalX.push(worldToAbbeyBridgeLocal(lcx, wz).lx);
 
-      // Lane begins 5.4m wide cleanly aligned with the 6.4m wrought-iron gate, tapering organically to 4.1m in the valley
-      const halfW = 2.70 - t * 0.65;
+      // Lane begins 5.4m wide cleanly aligned with the 6.4m wrought-iron gate, tapering smoothly inside the 4.4m bridge parapets
+      const baseHalfW = 2.70 - t * 0.65;
+      const blCenter = worldToAbbeyBridgeLocal(lcx, wz);
+      const bridgePinch =
+        Math.abs(blCenter.lx) <= ABBEY_VALLEY_BRIDGE.halfSpanX + 2.4
+          ? Math.min(1, Math.max(0, 1 - (Math.abs(blCenter.lx) - ABBEY_VALLEY_BRIDGE.halfSpanX) / 2.4))
+          : 0;
+      const halfW = baseHalfW * (1 - bridgePinch) + Math.min(baseHalfW, 2.12) * bridgePinch;
       const crossOffsets = [-halfW, -halfW * 0.42, 0, halfW * 0.42, halfW];
       for (let c = 0; c < crossOffsets.length; c++) {
         const off = crossOffsets[c];
         // Start square to the flagstones, 10 mm under their far edge at Z 39.20.
         const px = i === 0 ? off : lcx + nx * off;
         const pz = i === 0 ? COURTYARD_SOUTH_WALL_Z + 0.19 : wz + nz * off;
-        // Subtle crowned country road profile (56 mm in the middle, with 18 mm clearance at the edge).
-        // Gently arch up over the Cotswold meadow brook crossing so road never submerges beneath the stream!
-        const brookDist = Math.abs(pz - getOuterMeadowBrookZ(px));
-        const bridgeArchLift = Math.exp(-(brookDist * brookDist) / 14.0) * 0.68;
         const crown = c === 0 || c === 4 ? 0.018 : c === 2 ? 0.056 : 0.044;
-        const py = i === 0 ? 0.004 : getOuterCountrysideY(px, pz) + crown + bridgeArchLift;
+        let py: number;
+        if (i === 0) {
+          py = 0.004;
+        } else {
+          const bl = worldToAbbeyBridgeLocal(px, pz);
+          if (Math.abs(bl.lx) <= ABBEY_VALLEY_BRIDGE.halfSpanX + ABBEY_VALLEY_BRIDGE.approachBlendM) {
+            // Exact match to Phase 2 walkable bridge deck & smooth ramps!
+            py = sampleAbbeyValleySurface(px, pz).y - (c === 0 || c === 4 ? 0.022 : 0.004);
+          } else {
+            py = getOuterCountrysideY(px, pz) + crown;
+          }
+        }
         laneVerts.push(px, py, pz);
         laneUvs.push((off + halfW) * 0.42, arcLen * 0.42);
       }
       if (i < laneSteps) {
         const row0 = i * 5;
         const row1 = (i + 1) * 5;
+        const midLx = (rowBridgeLocalX[i]! + worldToAbbeyBridgeLocal(getSouthLaneCenterX(laneZ0 + (laneZ1 - laneZ0) * ((i + 1) / laneSteps)), laneZ0 + (laneZ1 - laneZ0) * ((i + 1) / laneSteps)).lx) * 0.5;
+        const targetIdx = Math.abs(midLx) <= ABBEY_VALLEY_BRIDGE.halfSpanX - 0.15 ? laneBridgeSpanIndices : laneMainIndices;
         for (let c = 0; c < 4; c++) {
           // Wind the crown upward so the lane is visible from above.
-          laneIndices.push(row0 + c, row1 + c, row0 + c + 1);
-          laneIndices.push(row0 + c + 1, row1 + c, row1 + c + 1);
+          targetIdx.push(row0 + c, row1 + c, row0 + c + 1);
+          targetIdx.push(row0 + c + 1, row1 + c, row1 + c + 1);
         }
       }
     }
     const laneGeo = trackGeo(new THREE.BufferGeometry());
     laneGeo.setAttribute('position', new THREE.Float32BufferAttribute(laneVerts, 3));
     laneGeo.setAttribute('uv', new THREE.Float32BufferAttribute(laneUvs, 2));
-    laneGeo.setIndex(laneIndices);
+    laneGeo.setIndex(laneMainIndices);
     laneGeo.computeVertexNormals();
     const laneMesh = new THREE.Mesh(laneGeo, gravelMat);
     laneMesh.name = 'SouthGravelLane';
     laneMesh.receiveShadow = !lowPoly;
     rootGroup.add(laneMesh);
+
+    if (laneBridgeSpanIndices.length > 0) {
+      const bridgeRoadGeo = trackGeo(new THREE.BufferGeometry());
+      bridgeRoadGeo.setAttribute('position', new THREE.Float32BufferAttribute(laneVerts, 3));
+      bridgeRoadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(laneUvs, 2));
+      bridgeRoadGeo.setIndex(laneBridgeSpanIndices);
+      bridgeRoadGeo.computeVertexNormals();
+      southLaneBridgeSpanMesh = new THREE.Mesh(bridgeRoadGeo, gravelMat);
+      southLaneBridgeSpanMesh.name = 'SouthGravelLaneBridgeSpan';
+      southLaneBridgeSpanMesh.receiveShadow = !lowPoly;
+      rootGroup.add(southLaneBridgeSpanMesh);
+    }
+
+    // Winding Gravel Footpath branching off the South lane near Z = 47 through the opened dry-stone walls to Brook Cottage!
+    const pathCurve = new THREE.CatmullRomCurve3(
+      COTTAGE_FOOTPATH_WAYPOINTS.map(([px, pz]) => new THREE.Vector3(px, 0, pz)),
+      false,
+      'centripetal',
+      0.5
+    );
+    const pathSteps = lowPoly ? 24 : 40;
+    const pathVerts: number[] = [];
+    const pathUvs: number[] = [];
+    const pathIndices: number[] = [];
+    let pathArc = 0;
+    let prevPathPt = pathCurve.getPoint(0);
+    for (let i = 0; i <= pathSteps; i++) {
+      const u = i / pathSteps;
+      const pt = pathCurve.getPoint(u);
+      const tan = pathCurve.getTangent(u);
+      const invT = 1 / Math.max(1e-5, Math.hypot(tan.x, tan.z));
+      const tx = tan.x * invT;
+      const tz = tan.z * invT;
+      // Right-hand perpendicular normal in XZ so winding (row0+c, row1+c, row0+c+1) always faces +Y!
+      const nx = -tz;
+      const nz = tx;
+      if (i > 0) {
+        pathArc += Math.hypot(pt.x - prevPathPt.x, pt.z - prevPathPt.z);
+      }
+      prevPathPt = pt;
+      const pHalfW = i === 0 ? 1.55 : i === pathSteps ? 1.65 : 1.32;
+      const offs = [-pHalfW, 0, pHalfW];
+      for (let c = 0; c < offs.length; c++) {
+        const off = offs[c]!;
+        const vx = pt.x + nx * off;
+        const vz = pt.z + nz * off;
+        const vy = getOuterCountrysideY(vx, vz) + (c === 1 ? 0.042 : 0.016);
+        pathVerts.push(vx, vy, vz);
+        pathUvs.push((off + pHalfW) * 0.45, pathArc * 0.45);
+      }
+      if (i < pathSteps) {
+        const r0 = i * 3;
+        const r1 = (i + 1) * 3;
+        for (let c = 0; c < 2; c++) {
+          pathIndices.push(r0 + c, r0 + c + 1, r1 + c);
+          pathIndices.push(r0 + c + 1, r1 + c + 1, r1 + c);
+        }
+      }
+    }
+    const pathGeo = trackGeo(new THREE.BufferGeometry());
+    pathGeo.setAttribute('position', new THREE.Float32BufferAttribute(pathVerts, 3));
+    pathGeo.setAttribute('uv', new THREE.Float32BufferAttribute(pathUvs, 2));
+    pathGeo.setIndex(pathIndices);
+    pathGeo.computeVertexNormals();
+    const pathMesh = new THREE.Mesh(pathGeo, gravelMat);
+    pathMesh.name = 'CottageFootpath';
+    pathMesh.receiveShadow = !lowPoly;
+    rootGroup.add(pathMesh);
   }
 
   // Sunlit Weathered Cotswold Limestone Flagstone Processional Terrace, Fountain Plaza & 360° Abbey Cloister Walk!
@@ -4332,6 +4375,8 @@ diffuseColor.rgb *= grvTint;`
             const sideOff = hedgeSideSign * (0.95 + randHedge() * 0.45);
             const hx = x0 + dx * frac + perpX * sideOff;
             const hz = z0 + dz * frac + perpZ * sideOff;
+            if (isNearCottageFootpath(hx, hz, 2.85)) continue;
+            if (Math.abs(worldToAbbeyBridgeLocal(hx, hz).lx) < ABBEY_VALLEY_BRIDGE.halfSpanX + 1.4) continue;
             const hy = getOuterCountrysideY(hx, hz);
             const r = 0.72 + randHedge() * 0.52;
             const hSc = 0.74 + randHedge() * 0.34;
@@ -4346,33 +4391,61 @@ diffuseColor.rgb *= grvTint;`
     };
 
     // Twin curving Cotswold dry-stone walls flanking the winding South country lane!
-    // `westLaneWall` starts at `SOUTH_GATE_SPEC.westLaneWallSafeStartZ` (`42.8m`) so the open SouthGateRight
-    // wing (`tip -2.155, 42.06`) clears wall masonry and hedgerows cleanly through its full 75° outward sweep.
-    // Near-lane hedgerow blobs swap off automatically once sculpted `AbbeyShrubs.glb` (`EnglishLaurelShrub`) loads!
-    const westLaneWall: Array<[number, number]> = [];
-    const eastLaneWall: Array<[number, number]> = [];
-    const pushLaneWallSample = (target: Array<[number, number]>, wz: number, sideSign: -1 | 1) => {
-      const lcx = getSouthLaneCenterX(wz);
-      const lcxN = getSouthLaneCenterX(wz + 0.5);
-      const inv = 1 / Math.hypot(lcxN - lcx, 0.5);
-      const nx = 0.5 * inv;
-      const nz = -(lcxN - lcx) * inv;
-      const wallOff = 3.65 + Math.sin(wz * 0.08) * 0.24;
-      target.push([lcx + sideSign * nx * wallOff, wz + sideSign * nz * wallOff]);
+    //   • `westLaneWall` starts at `SOUTH_GATE_SPEC.westLaneWallSafeStartZ` (`42.8m`) for full SouthGateRight clearance
+    //     and opens cleanly across `Z = 44.8..50.8m` for the Phase 2 cottage footpath branch!
+    //   • Both lane walls break cleanly across the bridge abutment span (`|bridgeLocalX| <= 5.9m`) so walls meet the stone wing walls!
+    const pushLaneWallRuns = (startZ: number, endZ: number, sideSign: -1 | 1) => {
+      let currentRun: Array<[number, number]> = [];
+      const flushRun = () => {
+        if (currentRun.length >= 2) {
+          pushDryStoneWallPolyline(currentRun, 1.12, 0.50, 'near-lane-fallback', sideSign);
+        }
+        currentRun = [];
+      };
+      for (let wz = startZ; wz <= endZ + 0.01; wz += 2.4) {
+        const zClamped = Math.min(endZ, wz);
+        if (
+          sideSign === -1 &&
+          zClamped > ABBEY_VALLEY_FORK.westLaneWallGapMinZ &&
+          zClamped < ABBEY_VALLEY_FORK.westLaneWallGapMaxZ
+        ) {
+          flushRun();
+          continue;
+        }
+        const lcx = getSouthLaneCenterX(zClamped);
+        const lcxN = getSouthLaneCenterX(zClamped + 0.5);
+        const inv = 1 / Math.hypot(lcxN - lcx, 0.5);
+        const nx = 0.5 * inv;
+        const nz = -(lcxN - lcx) * inv;
+        const wallOff = 3.65 + Math.sin(zClamped * 0.08) * 0.24;
+        const wx = lcx + sideSign * nx * wallOff;
+        const pzz = zClamped + sideSign * nz * wallOff;
+        if (Math.abs(worldToAbbeyBridgeLocal(wx, pzz).lx) <= ABBEY_VALLEY_BRIDGE.halfSpanX + 0.5) {
+          flushRun();
+          continue;
+        }
+        currentRun.push([wx, pzz]);
+      }
+      flushRun();
     };
-    for (let wz = SOUTH_GATE_SPEC.westLaneWallSafeStartZ; wz <= 98.0; wz += 4.8) {
-      pushLaneWallSample(westLaneWall, wz, -1);
-    }
-    for (let wz = 40.4; wz <= 98.0; wz += 4.8) {
-      pushLaneWallSample(eastLaneWall, wz, 1);
-    }
-    pushDryStoneWallPolyline(westLaneWall, 1.12, 0.50, 'near-lane-fallback', -1);
-    pushDryStoneWallPolyline(eastLaneWall, 1.12, 0.50, 'near-lane-fallback', 1);
+    pushLaneWallRuns(SOUTH_GATE_SPEC.westLaneWallSafeStartZ, 108.0, -1);
+    pushLaneWallRuns(40.4, 108.0, 1);
 
     // Cross-pasture Cotswold dry-stone field boundaries framing the near valley East, West & North!
+    // Split the South-West field wall cleanly around the Phase 2 cottage footpath (`[-8.2, 50.79]` .. `[-14.2, 51.84]`)!
     pushDryStoneWallPolyline(
       [
         [-3.7, 50.0],
+        ABBEY_VALLEY_FORK.pastureWallSplitEastEnd,
+      ],
+      1.05,
+      0.48,
+      'far-pasture',
+      1
+    );
+    pushDryStoneWallPolyline(
+      [
+        ABBEY_VALLEY_FORK.pastureWallSplitWestStart,
         [-18.0, 52.5],
         [-36.0, 57.0],
         [-58.0, 61.0],
@@ -4788,8 +4861,9 @@ diffuseColor.rgb *= grvTint;`
       // Skip gravel parterre quadrants & North Apse gravel
       if (Math.abs(x) >= 3.2 && Math.abs(x) <= 14.8 && z >= 9.2 && z <= 32.8) return false;
       if (Math.abs(x) <= 14.8 && z >= -39.2 && z <= -35.3) return false;
-      // Skip the winding gravel country lane outside the South wrought-iron gate
+      // Skip the winding gravel country lane & cottage footpath outside the South wrought-iron gate
       if (z > COURTYARD_SOUTH_WALL_Z + 0.1 && Math.abs(x - getSouthLaneCenterX(z)) < 3.15) return false;
+      if (z > COURTYARD_SOUTH_WALL_Z + 3.0 && isNearCottageFootpath(x, z, 1.55)) return false;
       // Skip right inside circular stone tree pits
       for (const t of COURTYARD_TREES) {
         const pr = (t.kind === 'oak' ? 1.08 : 0.68) + 0.08;
@@ -5217,6 +5291,11 @@ varying vec3 vBladeWorldPos;`
     southGateLeftGroup,
     southGateRightGroup,
     setSouthGateState,
+    setHeroBridgeLoaded: (loaded: boolean) => {
+      if (southLaneBridgeSpanMesh) {
+        southLaneBridgeSpanMesh.visible = !loaded;
+      }
+    },
     setProceduralTreesVisible: (visible: boolean) => {
       proceduralTreesGroup.visible = visible;
     },

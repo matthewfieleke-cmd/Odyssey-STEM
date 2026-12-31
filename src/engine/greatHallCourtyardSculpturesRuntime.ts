@@ -27,10 +27,14 @@ import {
   type CourtyardParterreBedSpec,
 } from './greatHallCourtyardMath';
 import {
+  ABBEY_VALLEY_BRIDGE,
+  ABBEY_VALLEY_FORK,
   getOuterCountrysideY,
   getOuterMeadowBrookZ,
   getSouthLaneCenterX,
-} from './greatHallCourtyardGeometry';
+  isNearCottageFootpath,
+  worldToAbbeyBridgeLocal,
+} from './abbeyValleyMath';
 import { EXTERIOR_PINNACLE_PLACEMENTS } from './greatHallExteriorGeometry';
 import {
   COURTYARD_RABBIT_MEADOW_CLUSTERS,
@@ -59,6 +63,10 @@ export interface GreatHallCourtyardSculpturesRuntime {
   readonly group: THREE.Group;
   readonly startLoading: () => void;
   readonly unload: () => void;
+  /** Hides the sealed `CotswoldStoneBarn` proxy once walkable `CotswoldBrookCottage.glb` mounts. */
+  readonly setHeroCottageLoaded: (loaded: boolean) => void;
+  /** Hides the exterior-only `CotswoldStoneBridge` proxy once walkable `WalkableCotswoldBridge.glb` mounts. */
+  readonly setHeroBridgeLoaded: (loaded: boolean) => void;
   readonly update: (timeSec: number, reducedMotion: boolean) => void;
   readonly dispose: () => void;
 }
@@ -589,11 +597,21 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
     for (const side of [-1, 1] as const) {
       // Keep the West-side South Gate leaf swing envelope (`tip -2.155, 42.06`) completely clear of shrubs!
       if (side === -1 && wz < SOUTH_GATE_SPEC.westLaneWallSafeStartZ + 0.6) continue;
+      // Keep the Phase 2 cottage footpath branch (`Z = 44.8..50.8`) completely clear on the west lane margin!
+      if (
+        side === -1 &&
+        wz >= ABBEY_VALLEY_FORK.westLaneWallGapMinZ - 0.8 &&
+        wz <= ABBEY_VALLEY_FORK.westLaneWallGapMaxZ + 0.8
+      ) {
+        continue;
+      }
       const off = side * (4.75 + rand() * 0.70);
       const hx = lcx + nx * off + (rand() - 0.5) * 0.45;
       const hz = wz + nz * off + (rand() - 0.5) * 0.45;
-      // Keep clear of the sunlit Cotswold meadow brook channel
+      // Keep clear of the sunlit Cotswold meadow brook channel, bridge abutments, and cottage footpath!
       if (Math.abs(hz - getOuterMeadowBrookZ(hx)) < 3.6) continue;
+      if (Math.abs(worldToAbbeyBridgeLocal(hx, hz).lx) < ABBEY_VALLEY_BRIDGE.halfSpanX + 1.4) continue;
+      if (isNearCottageFootpath(hx, hz, 2.85)) continue;
       const hy = getOuterCountrysideY(hx, hz);
       pushShrub(laurels, hx, hy - 0.02, hz, 1.06, 1.44, 0.92, 1.24);
       if (wz <= 56.0 && (!isMobile || side === 1)) {
@@ -601,12 +619,14 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
         const fx = lcx + nx * fOff;
         const fz = wz + nz * fOff + (rand() - 0.5) * 0.8;
         if (fz < SOUTH_GATE_SPEC.westLaneWallSafeStartZ + 0.6 && Math.abs(fx) < 3.45) continue;
+        if (isNearCottageFootpath(fx, fz, 2.55)) continue;
         pushShrub(ferns, fx, getOuterCountrysideY(fx, fz) - 0.02, fz, 0.80, 1.08);
       }
     }
   }
   const outerWallRuns: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
-    [[-3.7, 50.0], [-18.0, 52.5], [-36.0, 57.0], [-58.0, 61.0]],
+    [[-3.7, 50.0], ABBEY_VALLEY_FORK.pastureWallSplitEastEnd],
+    [ABBEY_VALLEY_FORK.pastureWallSplitWestStart, [-18.0, 52.5], [-36.0, 57.0], [-58.0, 61.0]],
     [[9.8, 54.0], [24.0, 56.5], [44.0, 62.0], [66.0, 66.0]],
     [[-29.5, 36.0], [-33.0, 12.0], [-38.0, -16.0], [-44.0, -44.0]],
     [[29.5, 36.0], [34.0, 10.0], [39.0, -18.0], [44.0, -46.0]],
@@ -625,9 +645,10 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
       const perpZ = -Math.sin(yaw);
       for (let k = 0; k < count; k++) {
         const frac = (k + 0.5) / count;
-        const sideOff = (wi === 2 || wi === 4 ? -1 : 1) * (1.15 + rand() * 0.45);
+        const sideOff = (wi === 3 || wi === 5 ? -1 : 1) * (1.15 + rand() * 0.45);
         const hx = x0 + (x1 - x0) * frac + perpX * sideOff;
         const hz = z0 + (z1 - z0) * frac + perpZ * sideOff;
+        if (isNearCottageFootpath(hx, hz, 2.85)) continue;
         const hy = getOuterCountrysideY(hx, hz);
         pushShrub(laurels, hx, hy - 0.04, hz, 1.12, 1.56, 0.90, 1.28);
       }
@@ -649,9 +670,11 @@ function buildCotswoldCountrysideMatrices(isMobile: boolean): {
   const bridges: THREE.Matrix4[] = [];
   const gates: THREE.Matrix4[] = [];
 
-  // 1. Scenic Hawthorn Hedgerow runs along outer dry-stone walls & lane margins (`4.80m` segment spaced `4.5m` apart per Cotswold-Field-Guide.pdf!)
+  // 1. Scenic Hawthorn Hedgerow runs along outer dry-stone walls & lane margins (`4.80m` segment spaced `4.5m` apart)
+  //    Opened cleanly across the Phase 2 cottage footpath corridor at BOTH desktop and mobile densities!
   const wallRuns: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
-    [[-6.0, 50.4], [-22.0, 53.5], [-46.0, 59.0]],
+    [[-6.0, 50.4], [-8.0, 50.75]],
+    [[-14.6, 51.95], [-22.0, 53.5], [-46.0, 59.0]],
     [[11.0, 54.4], [28.0, 57.6], [54.0, 63.6]],
     [[-30.5, 34.0], [-34.0, 10.0], [-39.0, -18.0], [-44.5, -42.0]],
     [[30.5, 34.0], [35.0, 8.0], [40.0, -20.0], [44.5, -44.0]],
@@ -673,6 +696,7 @@ function buildCotswoldCountrysideMatrices(isMobile: boolean): {
         const hx = x0 + dx * frac;
         const hz = z0 + dz * frac;
         if (Math.abs(hz - getOuterMeadowBrookZ(hx)) < 3.4) continue;
+        if (isNearCottageFootpath(hx, hz, 3.05)) continue;
         const hy = getOuterCountrysideY(hx, hz);
         dummy.position.set(hx, hy, hz);
         dummy.rotation.set(0, yaw, 0);
@@ -684,7 +708,7 @@ function buildCotswoldCountrysideMatrices(isMobile: boolean): {
     }
   }
 
-  // 2. Historic Cotswold Stone Tithe Barn nestled beside the sunlit meadow brook & South country lane!
+  // 2. Historic Cotswold Stone Tithe Barn proxy (automatically hidden once walkable `CotswoldBrookCottage.glb` mounts!)
   {
     const bx = -20.5;
     const bz = 62.0;
@@ -696,7 +720,7 @@ function buildCotswoldCountrysideMatrices(isMobile: boolean): {
     barns.push(dummy.matrix.clone());
   }
 
-  // 3. Single-arch Cotswold Stone Bridge (`6.51m` span along local X!) spanning the meadow brook right where the South lane crosses!
+  // 3. Exterior-only Stone Bridge proxy (automatically hidden once walkable `WalkableCotswoldBridge.glb` mounts!)
   {
     let crossZ = 75.5;
     for (let it = 0; it < 5; it++) {
@@ -705,19 +729,18 @@ function buildCotswoldCountrysideMatrices(isMobile: boolean): {
     const crossX = getSouthLaneCenterX(crossZ);
     const lcxN = getSouthLaneCenterX(crossZ + 0.5);
     const laneYaw = Math.atan2(lcxN - crossX, 0.5);
-    // Align bridge base so brook water (`groundY + 0.34m`) glides cleanly beneath the arch & banks meet Y = 0.283m!
     const bridgeY = getOuterCountrysideY(crossX, crossZ) + 0.14;
     dummy.position.set(crossX, bridgeY, crossZ);
-    // Bridge spans 6.51m along local X -> rotate by (laneYaw - PI/2) so road crosses straight along the South lane!
     dummy.rotation.set(0, laneYaw - Math.PI * 0.5, 0);
     dummy.scale.setScalar(1.12);
     dummy.updateMatrix();
     bridges.push(dummy.matrix.clone());
   }
 
-  // 4. Weathered 5-bar English Oak Pasture Gates (`3.60m` along X) framing Cotswold paddock entries
+  // 4. Weathered 5-bar English Oak Pasture Gates (`3.60m` along X) framing distant paddocks.
+  //    Note: `(-16.2, 55.8)` is kept open for Phase 2 cottage footpath passage until `AbbeyValleyProps.glb`'s
+  //    `OpenablePastureGate` mounts in its place!
   for (const [gx, gz, gyaw] of [
-    [-16.2, 55.8, 0.34],
     [-28.5, 42.5, 0.22],
     [29.5, 44.0, -0.28],
   ] as const) {
@@ -804,6 +827,10 @@ export function createGreatHallCourtyardSculpturesRuntime(
   let loadStarted = false;
   let disposed = false;
   let loadGen = 0;
+  let heroCottageLoaded = false;
+  let heroBridgeLoaded = false;
+  let barnProxyMesh: THREE.InstancedMesh | null = null;
+  let bridgeProxyMesh: THREE.InstancedMesh | null = null;
 
   const basePath = opts.modelsBasePath.endsWith('/') ? opts.modelsBasePath : `${opts.modelsBasePath}/`;
   const colorTexCap = opts.colorTexCap ?? (opts.isMobile ? 512 : 2048);
@@ -848,6 +875,8 @@ export function createGreatHallCourtyardSculpturesRuntime(
   const releaseLoadedResources = () => {
     loadGen += 1;
     loadStarted = false;
+    barnProxyMesh = null;
+    bridgeProxyMesh = null;
     glbQueue.cancelPending((url) => url.startsWith(basePath));
     group.clear();
     trackedTextures.forEach((tex) => disposeTextureAndImage(tex));
@@ -1274,6 +1303,13 @@ export function createGreatHallCourtyardSculpturesRuntime(
                 castShadows,
                 receiveShadows
               );
+              if (s.name === 'CotswoldStoneBarn') {
+                barnProxyMesh = inst;
+                inst.visible = !heroCottageLoaded;
+              } else if (s.name === 'CotswoldStoneBridge') {
+                bridgeProxyMesh = inst;
+                inst.visible = !heroBridgeLoaded;
+              }
               group.add(inst);
               disposables.add(geo);
               disposables.add(inst);
@@ -1295,6 +1331,14 @@ export function createGreatHallCourtyardSculpturesRuntime(
     unload: () => {
       if (disposed) return;
       releaseLoadedResources();
+    },
+    setHeroCottageLoaded: (loaded: boolean) => {
+      heroCottageLoaded = loaded;
+      if (barnProxyMesh) barnProxyMesh.visible = !loaded;
+    },
+    setHeroBridgeLoaded: (loaded: boolean) => {
+      heroBridgeLoaded = loaded;
+      if (bridgeProxyMesh) bridgeProxyMesh.visible = !loaded;
     },
     update: (timeSec: number, reducedMotion: boolean) => {
       windTimeUniform.value = reducedMotion ? 0 : timeSec;

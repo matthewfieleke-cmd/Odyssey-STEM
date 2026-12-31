@@ -590,8 +590,9 @@ export function clampToGreatHallCourtyard(
   z: number,
   doorOpen01: number,
   activeLeaf: EntranceDoorLeafSide = 'left',
-  ignoreBenchId: string | null = null
-): { x: number; z: number; enteredInteriorHall: boolean } {
+  ignoreBenchId: string | null = null,
+  southGateOpen = false
+): { x: number; z: number; enteredInteriorHall: boolean; enteredValley: boolean } {
   const doorPassable = doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01;
   const passBounds = getEntranceDoorPassBoundsX(activeLeaf);
 
@@ -605,7 +606,7 @@ export function clampToGreatHallCourtyard(
   ) {
     const tunnelX = clampNum(x, passBounds.minX, passBounds.maxX);
     const enteredInteriorHall = z <= 2.35;
-    return { x: tunnelX, z, enteredInteriorHall };
+    return { x: tunnelX, z, enteredInteriorHall, enteredValley: false };
   }
 
   // Allow standing cleanly on the splayed exterior entrance porch right in front of the oak doors (`|x| <= 1.80, z in [4.18..5.07]`)
@@ -618,6 +619,24 @@ export function clampToGreatHallCourtyard(
       x: clampNum(x, -1.76, 1.76),
       z: clampNum(z, 4.20, CATHEDRAL_EXTERIOR_COLLISION_SOUTH_Z + 0.15),
       enteredInteriorHall: false,
+      enteredValley: false,
+    };
+  }
+
+  // Phase 2 continuous exploration: when the South Wrought-Iron Vista Gate is unlocked & open,
+  // allow walking smoothly straight through the clear 4.31m span between the open gate leaves!
+  if (
+    southGateOpen &&
+    z >= COURTYARD_WALK_MAX_Z - 0.25 &&
+    Math.abs(x) <= 2.35
+  ) {
+    const gatePassX = clampNum(x, -2.05, 2.05);
+    const enteredValley = z >= COURTYARD_SOUTH_WALL_Z - 0.1;
+    return {
+      x: gatePassX,
+      z,
+      enteredInteriorHall: false,
+      enteredValley,
     };
   }
 
@@ -748,7 +767,7 @@ export function clampToGreatHallCourtyard(
     }
   }
 
-  return { x: cx, z: cz, enteredInteriorHall: false };
+  return { x: cx, z: cz, enteredInteriorHall: false, enteredValley: false };
 }
 
 /**
@@ -1014,23 +1033,25 @@ export interface GroundCameraSpringArmInput {
   hallMinZ: number;
   doorOpen01: number;
   activeLeaf: EntranceDoorLeafSide;
+  /** True when the two-leaf South Wrought-Iron Vista Gate is unlocked & open for Phase 2 exploration. */
+  southGateOpen?: boolean;
+  /** True when Odysseus is currently walking south of the open South Gate in the Abbey Valley. */
+  inValley?: boolean;
 }
 
 /**
- * Unified AAA ground-level & doorway spring-arm camera obstacle solver shared identically across
- * `floorLevel === 'main'` and `floorLevel === 'courtyard'`:
- *   • Eliminates the jarring multi-meter POV teleport when walking out of or back into the Great Hall
- *     by allowing the camera arm to travel continuously across `z = 2.35..4.44m` through the open door.
- *   • Ray-clips cleanly against solid stone doorway walls, closed oak door leaves, the exact swept
- *     rotated slab of the swung-open oak door leaf, and all 14 flying-buttress piers + porch cheeks!
- *   • Returns the unobstructed arm fraction `tHit ∈ (0, 1]` so callers can apply fast-in / smooth-out
- *     exponential arm-length damping with zero stone or timber penetration.
+ * Unified AAA ground-level, doorway & South Gate spring-arm camera obstacle solver shared identically across
+ * `floorLevel === 'main'`, `'courtyard'`, and `'valley'`:
+ *   • Eliminates jarring POV teleports when walking through the cathedral oak door OR the open South Gate.
+ *   • Ray-clips cleanly against solid stone doorway walls, closed oak door leaves, the swept rotated slab of
+ *     the swung-open oak door leaf, flanking South Gate stone walls, and all 14 flying-buttress piers + porch cheeks!
  */
 export function computeGreatHallGroundCameraSpringArmT(
   input: GroundCameraSpringArmInput
 ): {
   tHit: number;
   inDoorPortalCorridor: boolean;
+  inSouthGateCorridor: boolean;
   outerBounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 } {
   const {
@@ -1043,6 +1064,8 @@ export function computeGreatHallGroundCameraSpringArmT(
     hallMinZ,
     doorOpen01,
     activeLeaf,
+    southGateOpen = false,
+    inValley = false,
   } = input;
 
   const dx = rawCamX - pivotX;
@@ -1052,14 +1075,23 @@ export function computeGreatHallGroundCameraSpringArmT(
   // `z = 2.85m` (out) or `z = 2.35m` (in) causes ZERO obstacle-set discontinuity!
   const inDoorPortalCorridor =
     doorPassable &&
+    !inValley &&
     Math.abs(pivotX) <= 5.8 &&
     pivotZ >= -5.8 &&
     pivotZ <= 12.2;
+
+  const inSouthGateCorridor =
+    Boolean(southGateOpen) &&
+    (inValley || (onCourtyard && pivotZ >= 31.0 && Math.abs(pivotX) <= 6.2));
 
   const courtyardMinX = -(COURTYARD_WALL_HALF_X - 0.65);
   const courtyardMaxX = COURTYARD_WALL_HALF_X - 0.65;
   const courtyardMinZ = COURTYARD_NORTH_WALL_Z + 0.65;
   const courtyardMaxZ = COURTYARD_SOUTH_WALL_Z - 0.65;
+
+  const valleyMinX = -34.0;
+  const valleyMaxX = 22.0;
+  const valleyMaxZ = 116.5;
 
   const outerBounds = inDoorPortalCorridor
     ? {
@@ -1068,23 +1100,30 @@ export function computeGreatHallGroundCameraSpringArmT(
         minZ: hallMinZ,
         maxZ: courtyardMaxZ,
       }
-    : onCourtyard
+    : inSouthGateCorridor
       ? {
-          minX: courtyardMinX,
-          maxX: courtyardMaxX,
+          minX: inValley ? valleyMinX : courtyardMinX,
+          maxX: inValley ? valleyMaxX : courtyardMaxX,
           minZ: courtyardMinZ,
-          maxZ: courtyardMaxZ,
+          maxZ: valleyMaxZ,
         }
-      : {
-          minX: -maxInteriorAbsX,
-          maxX: maxInteriorAbsX,
-          minZ: hallMinZ,
-          maxZ: 2.35,
-        };
+      : onCourtyard
+        ? {
+            minX: courtyardMinX,
+            maxX: courtyardMaxX,
+            minZ: courtyardMinZ,
+            maxZ: courtyardMaxZ,
+          }
+        : {
+            minX: -maxInteriorAbsX,
+            maxX: maxInteriorAbsX,
+            minZ: hallMinZ,
+            maxZ: 2.35,
+          };
 
   let tHit = 1.0;
 
-  // 1. Clip ray cleanly against outer enclosing bounds (abbey perimeter walls or closed nave walls)
+  // 1. Clip ray cleanly against outer enclosing bounds (abbey perimeter walls, valley bounds, or closed nave walls)
   if (dx > 1e-6 && rawCamX > outerBounds.maxX) {
     tHit = Math.min(tHit, Math.max(0, (outerBounds.maxX - pivotX) / dx));
   } else if (dx < -1e-6 && rawCamX < outerBounds.minX) {
@@ -1178,25 +1217,37 @@ export function computeGreatHallGroundCameraSpringArmT(
       );
     }
   } else if (onCourtyard) {
-    // 2B. Full Courtyard & 360° Cathedral Walk: ray-shorten smoothly against cathedral body + all 14 flying buttresses!
-    tHit = Math.min(
-      tHit,
-      raySegmentVsAabb2D(
-        pivotX,
-        pivotZ,
-        dx,
-        dz,
-        -(CATHEDRAL_EXTERIOR_HALF_X + 0.44),
-        CATHEDRAL_EXTERIOR_HALF_X + 0.44,
-        CATHEDRAL_EXTERIOR_NORTH_Z - 0.44,
-        CATHEDRAL_EXTERIOR_SOUTH_Z + 0.44
-      )
-    );
-    for (let i = 0; i < CATHEDRAL_CAMERA_BOX_OBSTACLES.length; i++) {
-      const box = CATHEDRAL_CAMERA_BOX_OBSTACLES[i];
+    // 2B. Full Courtyard, Open South Gate & Abbey Valley:
+    //     Keep cathedral body + flying buttresses solid, AND when in the South Gate / Valley corridor,
+    //     ray-clip cleanly against the South abbey stone boundary wall flanking the open 5.1m gate aperture!
+    if (pivotZ < 30.0) {
       tHit = Math.min(
         tHit,
-        raySegmentVsAabb2D(pivotX, pivotZ, dx, dz, box.minX, box.maxX, box.minZ, box.maxZ)
+        raySegmentVsAabb2D(
+          pivotX,
+          pivotZ,
+          dx,
+          dz,
+          -(CATHEDRAL_EXTERIOR_HALF_X + 0.44),
+          CATHEDRAL_EXTERIOR_HALF_X + 0.44,
+          CATHEDRAL_EXTERIOR_NORTH_Z - 0.44,
+          CATHEDRAL_EXTERIOR_SOUTH_Z + 0.44
+        )
+      );
+      for (let i = 0; i < CATHEDRAL_CAMERA_BOX_OBSTACLES.length; i++) {
+        const box = CATHEDRAL_CAMERA_BOX_OBSTACLES[i];
+        tHit = Math.min(
+          tHit,
+          raySegmentVsAabb2D(pivotX, pivotZ, dx, dz, box.minX, box.maxX, box.minZ, box.maxZ)
+        );
+      }
+    }
+    if (inSouthGateCorridor) {
+      // Flanking South Abbey Wall slabs outside the clear open gate piers (`|x| > 2.55m`, `z ∈ [38.2..40.3]`)
+      tHit = Math.min(
+        tHit,
+        raySegmentVsAabb2D(pivotX, pivotZ, dx, dz, -22.8, -2.55, 38.2, 40.3),
+        raySegmentVsAabb2D(pivotX, pivotZ, dx, dz, 2.55, 22.8, 38.2, 40.3)
       );
     }
   }
@@ -1204,6 +1255,7 @@ export function computeGreatHallGroundCameraSpringArmT(
   return {
     tHit: clampNum(tHit, 0.05, 1.0),
     inDoorPortalCorridor,
+    inSouthGateCorridor,
     outerBounds,
   };
 }

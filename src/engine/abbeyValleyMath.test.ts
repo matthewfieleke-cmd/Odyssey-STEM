@@ -1,0 +1,467 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import {
+  ABBEY_VALLEY_BENCHES,
+  ABBEY_VALLEY_BRIDGE,
+  ABBEY_VALLEY_BROOK_SAFE_HALF_Z,
+  ABBEY_VALLEY_COTTAGE,
+  ABBEY_VALLEY_FORK,
+  ABBEY_VALLEY_MAX_Z,
+  COTTAGE_FOOTPATH_WAYPOINTS,
+  abbeyBridgeLocalToWorld,
+  abbeyCottageLocalToWorld,
+  applyAbbeyValleyCameraGuard,
+  clampToAbbeyValleyWalkable,
+  classifyAbbeyValleyRegion,
+  evaluateCottageDoorProximity,
+  getAbbeyBridgeInnerHalfWidthZ,
+  getOuterCountrysideY,
+  getOuterMeadowBrookZ,
+  getSouthLaneCenterX,
+  isNearCottageFootpath,
+  isWithinSouthGatePassageX,
+  sampleAbbeyBridgeDeckLocalY,
+  sampleAbbeyValleySurface,
+  worldToAbbeyBridgeLocal,
+  worldToAbbeyCottageLocal,
+} from './abbeyValleyMath';
+import {
+  parseBridgeMetaJson,
+  parseCottageMetaJson,
+  parseValleyPropsMetaJson,
+} from './abbeyValleyRuntime';
+import { createGreatHallCourtyardStageAssembly } from './greatHallCourtyardGeometry';
+import {
+  COURTYARD_SOUTH_WALL_Z,
+  COURTYARD_WALK_MAX_Z,
+  clampToGreatHallCourtyard,
+  computeGreatHallGroundCameraSpringArmT,
+} from './greatHallCourtyardMath';
+import {
+  HALL_MIN_Z,
+  clampToGreatHallWalkable,
+  createGreatHallNavigationState,
+  stepGreatHallState,
+} from './greatHallMath';
+
+function assertAllMeshTrianglesUpward(mesh: THREE.Mesh, label: string): void {
+  const geo = mesh.geometry;
+  const pos = geo.getAttribute('position');
+  assert.ok(pos && pos.count >= 3, `${label} must have >= 3 vertices`);
+  const idx = geo.getIndex();
+  const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+  assert.ok(triCount >= 2, `${label} must have >= 2 triangles`);
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  for (let i = 0; i < triCount; i++) {
+    const i0 = idx ? idx.getX(i * 3) : i * 3;
+    const i1 = idx ? idx.getX(i * 3 + 1) : i * 3 + 1;
+    const i2 = idx ? idx.getX(i * 3 + 2) : i * 3 + 2;
+    a.fromBufferAttribute(pos, i0);
+    b.fromBufferAttribute(pos, i1);
+    c.fromBufferAttribute(pos, i2);
+    ab.subVectors(b, a);
+    ac.subVectors(c, a);
+    n.crossVectors(ab, ac);
+    assert.ok(
+      n.y > 0,
+      `${label} triangle #${i} must wind upward (+Y) so front-face culling never renders it invisible (got ny=${n.y.toFixed(6)})`
+    );
+  }
+}
+
+test('Locked South Gate keeps COURTYARD_WALK_MAX_Z 100% solid while unlocked South Gate enables smooth two-way valley traversal', () => {
+  // 1. Locked gate: courtyard boundary strictly enforces COURTYARD_WALK_MAX_Z = 37.04
+  const lockedCourt = clampToGreatHallCourtyard(0, 42.0, 1, 'left', null, false);
+  assert.equal(lockedCourt.z, COURTYARD_WALK_MAX_Z);
+  assert.equal(lockedCourt.enteredValley, false);
+
+  const lockedWalk = clampToGreatHallWalkable(0, 42.0, 'courtyard', 0, 1, 'left', null, false);
+  assert.equal(lockedWalk.floorLevel, 'courtyard');
+  assert.equal(lockedWalk.z, COURTYARD_WALK_MAX_Z);
+  assert.equal(lockedWalk.y, 0);
+
+  // 2. Open gate: approach corridor (36.79..38.90) walks freely past 37.04, and crossing gate plane (z >= 38.90) enters valley
+  const approachGate = clampToGreatHallCourtyard(0.4, 38.6, 1, 'left', null, true);
+  assert.equal(approachGate.z, 38.6);
+  assert.equal(approachGate.enteredValley, false);
+
+  const openCourt = clampToGreatHallCourtyard(0.4, 39.1, 1, 'left', null, true);
+  assert.equal(openCourt.enteredValley, true);
+  assert.equal(isWithinSouthGatePassageX(0.4), true);
+
+  const stepIntoValley = clampToGreatHallWalkable(0.4, 39.6, 'courtyard', 0, 1, 'left', null, true);
+  assert.equal(stepIntoValley.floorLevel, 'valley');
+  assert.ok(stepIntoValley.z >= 39.0);
+  assert.ok(Math.abs(stepIntoValley.y) < 0.15, `threshold elevation should stay near 0m (got ${stepIntoValley.y})`);
+
+  // 3. Open gate: flanking South abbey boundary walls outside gate aperture stay strictly solid!
+  const flankWall = clampToGreatHallCourtyard(6.0, 41.0, 1, 'left', null, true);
+  assert.equal(flankWall.enteredValley, false);
+  assert.equal(flankWall.z, COURTYARD_WALK_MAX_Z);
+
+  // 4. Two-way return: stepping north back through open gate transitions valley -> courtyard cleanly
+  const backToCourt = clampToGreatHallWalkable(0.2, 37.4, 'valley', 0, 1, 'left', null, true);
+  assert.equal(backToCourt.floorLevel, 'courtyard');
+  assert.equal(backToCourt.y, 0);
+  assert.ok(backToCourt.z <= COURTYARD_SOUTH_WALL_Z);
+});
+
+test('South Gravel Lane and Stone Brook Bridge have continuous elevation, <= 14 deg bridge slope, brook clearance, and exact meta.json deckSamples interpolation', () => {
+  const brookWaterWorldY = ABBEY_VALLEY_BRIDGE.baseY + 0.34;
+  const crownWorldY = ABBEY_VALLEY_BRIDGE.baseY + sampleAbbeyBridgeDeckLocalY(0);
+  assert.ok(
+    crownWorldY - brookWaterWorldY >= 0.6,
+    `Bridge crown (${crownWorldY.toFixed(3)}) must clear brook water (${brookWaterWorldY.toFixed(3)}) by >= 0.60m`
+  );
+
+  // Check analytic bridge deck slope stays <= 14 deg everywhere across [-5.5, +5.5]
+  let maxBridgeSlopeDeg = 0;
+  for (let lx = -ABBEY_VALLEY_BRIDGE.halfSpanX; lx < ABBEY_VALLEY_BRIDGE.halfSpanX - 0.05; lx += 0.1) {
+    const y0 = sampleAbbeyBridgeDeckLocalY(lx);
+    const y1 = sampleAbbeyBridgeDeckLocalY(lx + 0.1);
+    const slopeDeg = (Math.atan2(Math.abs(y1 - y0), 0.1) * 180) / Math.PI;
+    if (slopeDeg > maxBridgeSlopeDeg) maxBridgeSlopeDeg = slopeDeg;
+  }
+  assert.ok(
+    maxBridgeSlopeDeg <= 14.0,
+    `Analytic bridge deck max slope must stay <= 14.0 deg (got ${maxBridgeSlopeDeg.toFixed(2)} deg)`
+  );
+
+  // Walk entire South Lane from South Gate (Z = 39.5) across the bridge all the way to South Meadow Vista (Z = 108.0)
+  let prevPos: { x: number; y: number; z: number } | null = null;
+  let sawBridge = false;
+  let sawSouthMeadow = false;
+  let maxStepDy = 0;
+  for (let z = 39.5; z <= ABBEY_VALLEY_MAX_Z; z += 0.25) {
+    const laneX = getSouthLaneCenterX(z);
+    const res = clampToAbbeyValleyWalkable(laneX, z);
+    assert.equal(res.returnedToCourtyard, false);
+    assert.ok(
+      Math.hypot(res.x - laneX, res.z - z) <= 0.65,
+      `Lane centerline at z=${z} must walk cleanly without snagging (clamped to ${res.x.toFixed(2)}, ${res.z.toFixed(2)})`
+    );
+    if (res.onBridge) sawBridge = true;
+    if (classifyAbbeyValleyRegion(res.x, res.z) === 'south-meadow') sawSouthMeadow = true;
+    if (prevPos) {
+      const dy = Math.abs(res.y - prevPos.y);
+      if (dy > maxStepDy) maxStepDy = dy;
+    }
+    prevPos = res;
+  }
+  assert.equal(sawBridge, true, 'Walking South Lane must cross the Stone Brook Bridge');
+  assert.equal(sawSouthMeadow, true, 'Walking past the bridge must reach South Meadow Vista');
+  assert.ok(
+    maxStepDy < 0.08,
+    `Elevation across South Lane & bridge ramps must be smooth with zero sudden steps (max dy=${maxStepDy.toFixed(4)}m per 0.25m)`
+  );
+
+  // Custom deckSamples from WalkableCotswoldBridge.meta.json override analytic curve accurately
+  const customSamples = [
+    { x: -5.5, y: 0.4 },
+    { x: 0.0, y: 1.4 },
+    { x: 5.5, y: 0.6 },
+  ];
+  assert.ok(Math.abs(sampleAbbeyBridgeDeckLocalY(-2.75, customSamples) - 0.9) < 1e-6);
+  assert.ok(Math.abs(sampleAbbeyBridgeDeckLocalY(2.75, customSamples) - 1.0) < 1e-6);
+});
+
+test('Bridge parapets deflect lateral steps cleanly and hard brook guard prevents wading off-bridge', () => {
+  // Trying to jump sideways off bridge crown (lx=0, lz=5.0) must clamp strictly inside inner parapet face
+  const offSide = abbeyBridgeLocalToWorld(0, 5.0);
+  const clampedBridge = clampToAbbeyValleyWalkable(offSide.x, offSide.z);
+  const localBack = worldToAbbeyBridgeLocal(clampedBridge.x, clampedBridge.z);
+  const maxAllowedLz =
+    getAbbeyBridgeInnerHalfWidthZ(localBack.lx) - ABBEY_VALLEY_BRIDGE.actorParapetMarginM;
+  assert.ok(
+    Math.abs(localBack.lz) <= maxAllowedLz + 0.02,
+    `Bridge parapet must keep Odysseus <= ${maxAllowedLz.toFixed(2)}m from centerline (got ${localBack.lz.toFixed(2)}m)`
+  );
+  assert.equal(clampedBridge.onBridge, true);
+
+  // Trying to wade directly into brook off the bridge at multiple X longitudes must keep >= ABBEY_VALLEY_BROOK_SAFE_HALF_Z
+  for (const testX of [-22.0, -16.0, -8.0, 0.0, 16.0]) {
+    const brookZ = getOuterMeadowBrookZ(testX);
+    const res = clampToAbbeyValleyWalkable(testX, brookZ);
+    const resBrookZ = getOuterMeadowBrookZ(res.x);
+    if (!res.onBridge) {
+      assert.ok(
+        Math.abs(res.z - resBrookZ) >= ABBEY_VALLEY_BROOK_SAFE_HALF_Z - 0.02,
+        `Off-bridge position at x=${testX} must stay >= ${ABBEY_VALLEY_BROOK_SAFE_HALF_Z}m clear of brook (got ${Math.abs(res.z - resBrookZ).toFixed(2)}m)`
+      );
+    }
+  }
+});
+
+test('Cottage footpath fork, 360-deg cottage exterior, closed/open oak door, interior floor, and trail prop colliders all behave cleanly', () => {
+  // 1. Every cottage footpath waypoint & midpoint is cleanly walkable
+  for (let i = 0; i < COTTAGE_FOOTPATH_WAYPOINTS.length; i++) {
+    const [wx, wz] = COTTAGE_FOOTPATH_WAYPOINTS[i];
+    assert.equal(isNearCottageFootpath(wx, wz, 0.1), true);
+    const res = clampToAbbeyValleyWalkable(wx, wz);
+    assert.ok(
+      Math.hypot(res.x - wx, res.z - wz) <= 0.35,
+      `Footpath waypoint #${i} (${wx}, ${wz}) must walk cleanly without obstruction`
+    );
+  }
+
+  // 2. While cottage hero GLB is NOT loaded, cottage exterior stays 100% solid and door proximity stays false
+  const cottageCenter = { x: ABBEY_VALLEY_COTTAGE.centerX, z: ABBEY_VALLEY_COTTAGE.centerZ };
+  const blockedProxy = clampToAbbeyValleyWalkable(cottageCenter.x, cottageCenter.z, {
+    cottageInteriorReady: false,
+  });
+  const blockedLocal = worldToAbbeyCottageLocal(blockedProxy.x, blockedProxy.z);
+  assert.ok(
+    Math.abs(blockedLocal.lx) >= ABBEY_VALLEY_COTTAGE.exteriorHalfX + 0.6 ||
+      Math.abs(blockedLocal.lz) >= ABBEY_VALLEY_COTTAGE.exteriorHalfZ + 0.6,
+    'Sealed cottage exterior must deflect Odysseus cleanly outside masonry footprint'
+  );
+  assert.equal(
+    evaluateCottageDoorProximity(cottageCenter.x, cottageCenter.z + 4.3, false).near,
+    false
+  );
+
+  // 3. When hero cottage GLB IS loaded but door is CLOSED, porch detects near=true while wall stays solid
+  const porchWorld = abbeyCottageLocalToWorld(
+    ABBEY_VALLEY_COTTAGE.porchApproachLocal.x,
+    ABBEY_VALLEY_COTTAGE.porchApproachLocal.z
+  );
+  const proxOutside = evaluateCottageDoorProximity(porchWorld.x, porchWorld.z, true);
+  assert.equal(proxOutside.near, true);
+  assert.equal(proxOutside.side, 'outside');
+
+  const pushClosedWall = abbeyCottageLocalToWorld(0, 3.35);
+  const closedRes = clampToAbbeyValleyWalkable(pushClosedWall.x, pushClosedWall.z, {
+    cottageInteriorReady: true,
+    cottageDoorOpen01: 0,
+  });
+  assert.equal(closedRes.insideCottage, false, 'Closed cottage door must block entry');
+
+  // 4. When hero cottage GLB IS loaded and door is OPEN, walking through doorway enters flat interior floor & respects furniture
+  const openOpts = {
+    cottageInteriorReady: true,
+    cottageDoorOpen01: 1,
+    cottageFurnitureObstacles: [{ minX: -1.0, maxX: 1.0, minZ: -1.0, maxZ: 1.0 }],
+  };
+  for (let lz = 4.35; lz >= 1.6; lz -= 0.35) {
+    const stepWorld = abbeyCottageLocalToWorld(0, lz);
+    const stepRes = clampToAbbeyValleyWalkable(stepWorld.x, stepWorld.z, openOpts);
+    const backLocal = worldToAbbeyCottageLocal(stepRes.x, stepRes.z);
+    assert.ok(
+      Math.abs(backLocal.lz - lz) <= 0.15,
+      `Open cottage doorway must pass smoothly at lz=${lz.toFixed(2)} (got ${backLocal.lz.toFixed(2)})`
+    );
+  }
+  const interiorPoint = abbeyCottageLocalToWorld(2.2, 0.5);
+  const insideRes = clampToAbbeyValleyWalkable(interiorPoint.x, interiorPoint.z, openOpts);
+  assert.equal(insideRes.insideCottage, true);
+  assert.equal(insideRes.surface, 'cottage-floor');
+  assert.equal(insideRes.y, ABBEY_VALLEY_COTTAGE.baseY);
+  assert.equal(classifyAbbeyValleyRegion(insideRes.x, insideRes.z, openOpts), 'brook-cottage-interior');
+
+  // Furniture obstacle inside room deflects Odysseus cleanly
+  const intoTable = abbeyCottageLocalToWorld(0.1, 0.1);
+  const deflectedTable = clampToAbbeyValleyWalkable(intoTable.x, intoTable.z, openOpts);
+  const deflectedTableLocal = worldToAbbeyCottageLocal(deflectedTable.x, deflectedTable.z);
+  assert.ok(
+    Math.abs(deflectedTableLocal.lx) >= 1.35 || Math.abs(deflectedTableLocal.lz) >= 1.35,
+    'Interior furniture collider must deflect Odysseus outside obstacle margin'
+  );
+
+  // 5. Outdoor valley trail props deflect cleanly when mounted
+  const wellHit = clampToAbbeyValleyWalkable(
+    ABBEY_VALLEY_FORK.cottageWellPos[0],
+    ABBEY_VALLEY_FORK.cottageWellPos[1],
+    { valleyPropsMounted: true }
+  );
+  assert.ok(
+    Math.hypot(
+      wellHit.x - ABBEY_VALLEY_FORK.cottageWellPos[0],
+      wellHit.z - ABBEY_VALLEY_FORK.cottageWellPos[1]
+    ) >= ABBEY_VALLEY_FORK.cottageWellRadiusM - 0.02
+  );
+  const bench0 = ABBEY_VALLEY_BENCHES[0];
+  const benchHit = clampToAbbeyValleyWalkable(bench0.x, bench0.z, { valleyPropsMounted: true });
+  assert.ok(Math.hypot(benchHit.x - bench0.x, benchHit.z - bench0.z) >= 1.15);
+});
+
+test('Camera spring-arm tracks smoothly across open South Gate and valley camera guard preserves negative cottage elevations & indoor ceiling clearance', () => {
+  // 1. Open South Gate corridor allows camera seamlessly from courtyard (z=36) to valley (z=42) without wall snap
+  const openCam = computeGreatHallGroundCameraSpringArmT({
+    pivotX: 0,
+    pivotY: 1.8,
+    pivotZ: 36.2,
+    rawCamX: 0,
+    rawCamY: 2.0,
+    rawCamZ: 42.0,
+    onCourtyard: true,
+    maxInteriorAbsX: 11.4,
+    hallMinZ: HALL_MIN_Z,
+    doorOpen01: 1,
+    activeLeaf: 'left',
+    southGateOpen: true,
+    inValley: true,
+  });
+  assert.equal(openCam.inSouthGateCorridor, true);
+  assert.equal(openCam.tHit, 1, 'Camera ray through open South Gate aperture must not hit an invisible wall');
+
+  // 2. Flanking South boundary wall outside gate aperture STILL stops the camera solidly
+  const flankCam = computeGreatHallGroundCameraSpringArmT({
+    pivotX: 6.0,
+    pivotY: 1.8,
+    pivotZ: 36.0,
+    rawCamX: 6.0,
+    rawCamY: 2.0,
+    rawCamZ: 43.0,
+    onCourtyard: true,
+    maxInteriorAbsX: 11.4,
+    hallMinZ: HALL_MIN_Z,
+    doorOpen01: 1,
+    activeLeaf: 'left',
+    southGateOpen: true,
+    inValley: false,
+  });
+  assert.ok(flankCam.tHit < 0.85, `Flanking South abbey wall must keep camera blocked (got tHit=${flankCam.tHit})`);
+
+  // 3. Negative Brook Cottage yard elevation (~-1.500m) is preserved natively by applyAbbeyValleyCameraGuard and stepGreatHallState
+  const yardGroundY = getOuterCountrysideY(ABBEY_VALLEY_COTTAGE.centerX, ABBEY_VALLEY_COTTAGE.centerZ + 5.0);
+  assert.ok(yardGroundY < -1.0, `Brook Cottage yard lies below courtyard grade (got ${yardGroundY.toFixed(3)}m)`);
+  const guardedOutdoor = applyAbbeyValleyCameraGuard(
+    ABBEY_VALLEY_COTTAGE.centerX,
+    yardGroundY - 2.0,
+    ABBEY_VALLEY_COTTAGE.centerZ + 5.0,
+    ABBEY_VALLEY_COTTAGE.centerX,
+    ABBEY_VALLEY_COTTAGE.centerZ + 4.4
+  );
+  const surfAtCam = sampleAbbeyValleySurface(guardedOutdoor.x, guardedOutdoor.z);
+  assert.ok(
+    guardedOutdoor.y >= surfAtCam.y + 0.41 && guardedOutdoor.y < 0.0,
+    `Outdoor valley camera guard should sit just above negative valley terrain (${surfAtCam.y.toFixed(3)}m), got ${guardedOutdoor.y.toFixed(3)}m`
+  );
+
+  // 4. Inside Brook Cottage, camera clamps strictly within interior walls & ceiling
+  const indoorsCam = applyAbbeyValleyCameraGuard(
+    ABBEY_VALLEY_COTTAGE.centerX + 12.0,
+    ABBEY_VALLEY_COTTAGE.baseY + 8.0,
+    ABBEY_VALLEY_COTTAGE.centerZ + 12.0,
+    ABBEY_VALLEY_COTTAGE.centerX,
+    ABBEY_VALLEY_COTTAGE.centerZ,
+    { cottageInteriorReady: true, cottageDoorOpen01: 1 }
+  );
+  const indoorsLocal = worldToAbbeyCottageLocal(indoorsCam.x, indoorsCam.z);
+  assert.ok(
+    Math.abs(indoorsLocal.lx) <= ABBEY_VALLEY_COTTAGE.defaultInteriorBounds.maxX &&
+      Math.abs(indoorsLocal.lz) <= ABBEY_VALLEY_COTTAGE.defaultInteriorBounds.maxZ &&
+      indoorsCam.y <= ABBEY_VALLEY_COTTAGE.baseY + 3.46,
+    'Indoor Brook Cottage camera must stay strictly within room walls and ceiling'
+  );
+
+  // 5. Full stepGreatHallState on floorLevel='valley' at Brook Cottage yard keeps negative wizardY & low cameraY cleanly
+  const state = createGreatHallNavigationState();
+  state.floorLevel = 'valley';
+  state.southGateOpen = true;
+  state.entranceDoorOpen01 = 1;
+  const porch = abbeyCottageLocalToWorld(0, 4.4);
+  state.wizardX = porch.x;
+  state.wizardZ = porch.z;
+  state.wizardY = sampleAbbeyValleySurface(porch.x, porch.z).y;
+  state.targetWizardX = porch.x;
+  state.targetWizardZ = porch.z;
+  let lastStep = stepGreatHallState(state, 1 / 60);
+  for (let i = 0; i < 8; i++) {
+    lastStep = stepGreatHallState(state, 1 / 60);
+  }
+  assert.equal(state.floorLevel, 'valley');
+  assert.ok(
+    state.wizardY < -0.8,
+    `Odysseus at Brook Cottage yard should stand at negative valley grade (got ${state.wizardY.toFixed(3)}m)`
+  );
+  assert.ok(
+    lastStep.camera.camY < 1.5 && lastStep.camera.camY > state.wizardY + 0.3,
+    `Camera should follow negative valley grade smoothly (got ${lastStep.camera.camY.toFixed(3)}m)`
+  );
+});
+
+test('Courtyard/Valley procedural stage keeps SouthGravelLane, BridgeSpan, CottageFootpath & Brook upward-wound and toggles BridgeSpan on hero bridge load', () => {
+  const stubMat = new THREE.MeshBasicMaterial();
+  const stage = createGreatHallCourtyardStageAssembly(
+    {
+      pierStoneMat: stubMat,
+      trimStoneMat: stubMat,
+      flagstoneMat: stubMat,
+      englishOakMat: stubMat,
+      englishOakTrimMat: stubMat,
+      forgedIronMat: stubMat,
+      antiqueBrassMat: stubMat,
+    },
+    { lowPoly: false, isMobile: false, maxAnisotropy: 4 }
+  );
+  const lane = stage.rootGroup.getObjectByName('SouthGravelLane') as THREE.Mesh | undefined;
+  const bridgeSpan = stage.rootGroup.getObjectByName('SouthGravelLaneBridgeSpan') as THREE.Mesh | undefined;
+  const footpath = stage.rootGroup.getObjectByName('CottageFootpath') as THREE.Mesh | undefined;
+  const brook = stage.rootGroup.getObjectByName('CotswoldMeadowBrook') as THREE.Mesh | undefined;
+
+  assert.ok(lane && lane.isMesh, 'SouthGravelLane mesh must exist');
+  assert.ok(bridgeSpan && bridgeSpan.isMesh, 'SouthGravelLaneBridgeSpan mesh must exist');
+  assert.ok(footpath && footpath.isMesh, 'CottageFootpath mesh must exist');
+  assert.ok(brook && brook.isMesh, 'CotswoldMeadowBrook mesh must exist');
+
+  assertAllMeshTrianglesUpward(lane, 'SouthGravelLane');
+  assertAllMeshTrianglesUpward(bridgeSpan, 'SouthGravelLaneBridgeSpan');
+  assertAllMeshTrianglesUpward(footpath, 'CottageFootpath');
+  assertAllMeshTrianglesUpward(brook, 'CotswoldMeadowBrook');
+
+  assert.equal(bridgeSpan.visible, true);
+  stage.setHeroBridgeLoaded(true);
+  assert.equal(bridgeSpan.visible, false, 'Hero bridge mount must hide overlapping procedural bridge road span');
+  assert.equal(lane.visible, true);
+  assert.equal(footpath.visible, true);
+  stage.setHeroBridgeLoaded(false);
+  assert.equal(bridgeSpan.visible, true, 'Hero bridge unload must restore procedural bridge road span');
+  stage.dispose();
+  stubMat.dispose();
+});
+
+test('Phase 2 .meta.json manifest parsers validate well-formed payloads and degrade gracefully on malformed inputs', () => {
+  const validCottage = parseCottageMetaJson({
+    interiorBounds: { minX: -4.8, maxX: 4.8, minZ: -2.7, maxZ: 2.7 },
+    furnitureObstacles: [
+      { minX: -1.2, maxX: 1.2, minZ: -0.6, maxZ: 0.6 },
+      { minX: 3, maxX: 1, minZ: 0, maxZ: 2 }, // inverted -> ignored
+    ],
+    door: { closedAngleRad: 0.02, openAngleRad: 1.65 },
+  });
+  assert.deepEqual(validCottage.interiorBounds, { minX: -4.8, maxX: 4.8, minZ: -2.7, maxZ: 2.7 });
+  assert.equal(validCottage.furnitureObstacles.length, 1);
+  assert.equal(validCottage.doorClosedRad, 0.02);
+  assert.equal(validCottage.doorOpenRad, 1.65);
+
+  const fallbackCottage = parseCottageMetaJson(null);
+  assert.deepEqual(fallbackCottage.interiorBounds, ABBEY_VALLEY_COTTAGE.defaultInteriorBounds);
+  assert.equal(fallbackCottage.furnitureObstacles.length, 0);
+
+  const validBridge = parseBridgeMetaJson({
+    deckSamples: [
+      { x: 5.5, y: 0.58 },
+      { x: -5.5, y: 0.42 },
+      { x: 0.0, y: 1.3 },
+      { x: 'bad', y: 1.0 },
+    ],
+  });
+  assert.deepEqual(validBridge.deckSamples, [
+    { x: -5.5, y: 0.42 },
+    { x: 0.0, y: 1.3 },
+    { x: 5.5, y: 0.58 },
+  ]);
+
+  const validProps = parseValleyPropsMetaJson({ pastureGate: { openAngleRad: 1.52 } });
+  assert.equal(validProps.pastureGateOpenRad, 1.52);
+
+  const fallbackProps = parseValleyPropsMetaJson({ pastureGate: { openAngleRad: Number.NaN } });
+  assert.ok(fallbackProps.pastureGateOpenRad > 1.4 && fallbackProps.pastureGateOpenRad < 1.6);
+});
