@@ -151,8 +151,8 @@ export const COURTYARD_BENCHES: readonly CourtyardBenchSpec[] = [
   // 3 & 4. Pair along the Fountain east/west cross-axis (`>= 1.44m` clear to Fountain AND `>= 2.46m` clear to parterres!)
   makeBenchSpec('fountain-west', 'West Fountain Bench', -6.05, 20.0, -Math.PI * 0.5),
   makeBenchSpec('fountain-east', 'East Fountain Bench', 6.05, 20.0, Math.PI * 0.5),
-  // 5. Grand South Vista Bench centered on the axial garden terrace admiring the entire Great Hall & Rose Window!
-  makeBenchSpec('south-vista', 'Cathedral Vista Bench', 0.0, 34.4, 0.0),
+  // 5. Preserve the cathedral view from the east terrace while keeping the south gate approach clear.
+  makeBenchSpec('south-vista', 'Cathedral Vista Bench', 9.60, 35.55, 0.0),
   // 6. Quiet North Orchard Bench tucked cleanly into a dedicated North stone alcove overlooking the Tri-Lancet Apse!
   makeBenchSpec('north-apse', 'North Apse Orchard Bench', 0.0, -43.45, Math.PI),
 ] as const;

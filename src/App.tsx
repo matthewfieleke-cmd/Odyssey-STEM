@@ -12,6 +12,7 @@ import {
   recordLessonStepProgress,
   saveProgressToStorage,
 } from './engine/progress';
+import { reconcileSouthGateKeyState } from './engine/southGateKeyMath';
 import type { RectBox } from './engine/birdFlightMath';
 import {
   PERCH_RING_ANCHORS,
@@ -121,7 +122,7 @@ function OdysseyGameApp({
   }, []);
 
   const [progress, setProgress] = useState<UserProgress>(() =>
-    loadProgressFromStorage()
+    reconcileSouthGateKeyState(loadProgressFromStorage(), getSubjectSubtopics).progress
   );
   const [soundMuted, setSoundMuted] = useState<boolean>(() =>
     loadFlightSoundMuted()
@@ -263,15 +264,16 @@ function OdysseyGameApp({
       totalQuestions: number,
       totalSteps: number
     ) => {
-      setProgress((prev) =>
-        completeLessonProgress(
+      setProgress((prev) => {
+        const completed = completeLessonProgress(
           prev,
           lessonId,
           firstTryCorrect,
           totalQuestions,
           totalSteps
-        )
-      );
+        );
+        return reconcileSouthGateKeyState(completed, getSubjectSubtopics).progress;
+      });
     },
     []
   );

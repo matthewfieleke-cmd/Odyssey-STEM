@@ -74,6 +74,7 @@ import { createGreatHallCourtyardTreesRuntime } from './greatHallCourtyardTreesR
 import { createGreatHallCourtyardSculpturesRuntime } from './greatHallCourtyardSculpturesRuntime';
 import { createGreatHallCourtyardLawnRuntime } from './greatHallCourtyardLawnRuntime';
 import { createCourtyardWildlifeRuntime } from './greatHallWildlifeRuntime';
+import { GREAT_HALL_SCOREBOARD_SPEC } from './southGateKeyMath';
 import {
   GREAT_HALL_ARCHWAYS,
   GREAT_HALL_CENTRAL_MONUMENTS,
@@ -3043,13 +3044,37 @@ export function mountGreatHallWebglStage(
     backWallGroup.add(flankPlinth);
   }
 
-  // Molded limestone dado flanking the oak entrance doors (`|x| = 2.26..7.30m`, zero bar crossing the doors!),
-  // Mezzanine floor stringcourse (`y = 8.42m`), & Mezzanine dado rail (`y = 9.48m`)
+  // Molded limestone dado flanking the oak entrance doors (`|x| = 2.26..7.30m`, zero bar crossing the doors!).
+  // On the East entrance wall (`+X`), split `backDadoRight` cleanly into `[2.26..3.18]` and `[5.42..7.30]`
+  // (`20mm` clearance per side around the `2.20m` Great Hall Progress Scoreboard bay `X = 3.20..5.40m`),
+  // while leaving the West dado, Mezzanine cornice (`y = 8.42m`), & Mezzanine dado (`y = 9.48m`) intact!
   const backDadoFlankGeo = track(applyMetricBoxUvs(new THREE.BoxGeometry(5.04, 0.16, 0.28)));
   const backDadoLeft = new THREE.Mesh(backDadoFlankGeo, trimStoneMat);
   backDadoLeft.position.set(-4.78, 1.48, -0.12);
-  const backDadoRight = new THREE.Mesh(backDadoFlankGeo, trimStoneMat);
-  backDadoRight.position.set(4.78, 1.48, -0.12);
+  const dadoInnerMinX = 2.26;
+  const dadoInnerMaxX = GREAT_HALL_SCOREBOARD_SPEC.dadoSplitLeftMaxX; // 3.18m
+  const dadoOuterMinX = GREAT_HALL_SCOREBOARD_SPEC.dadoSplitRightMinX; // 5.42m
+  const dadoOuterMaxX = 7.30;
+  const backDadoRightInner = new THREE.Mesh(
+    track(applyMetricBoxUvs(new THREE.BoxGeometry(dadoInnerMaxX - dadoInnerMinX, 0.16, 0.28))),
+    trimStoneMat
+  );
+  backDadoRightInner.name = 'BackDadoRightInner';
+  backDadoRightInner.position.set((dadoInnerMinX + dadoInnerMaxX) * 0.5, 1.48, -0.12);
+  const backDadoRightOuter = new THREE.Mesh(
+    track(applyMetricBoxUvs(new THREE.BoxGeometry(dadoOuterMaxX - dadoOuterMinX, 0.16, 0.28))),
+    trimStoneMat
+  );
+  backDadoRightOuter.name = 'BackDadoRightOuter';
+  backDadoRightOuter.position.set((dadoOuterMinX + dadoOuterMaxX) * 0.5, 1.48, -0.12);
+  const scoreboardBayAnchor = new THREE.Object3D();
+  scoreboardBayAnchor.name = 'GreatHallScoreboardBayAnchor';
+  scoreboardBayAnchor.userData.dynamic = true;
+  scoreboardBayAnchor.position.set(
+    GREAT_HALL_SCOREBOARD_SPEC.rearFloorPivot[0],
+    GREAT_HALL_SCOREBOARD_SPEC.rearFloorPivot[1],
+    GREAT_HALL_SCOREBOARD_SPEC.rearFloorPivot[2] - 3.60
+  );
   const backMezzanineCornice = new THREE.Mesh(track(applyMetricBoxUvs(new THREE.BoxGeometry(14.6, 0.20, 0.32))), trimStoneMat);
   backMezzanineCornice.position.set(0, CATHEDRAL_GALLERY_FLOOR_Y + 0.02, -0.14);
   // Flanking mezzanine dado rails (`|x| = 2.40..7.16m`) — split cleanly outside the 3 central Rose Window blind arches so zero horizontal bar slices across them!
@@ -3058,22 +3083,31 @@ export function mountGreatHallWebglStage(
   backMezzanineDadoLeft.position.set(-4.78, CATHEDRAL_GALLERY_FLOOR_Y + 1.06, -0.10);
   const backMezzanineDadoRight = new THREE.Mesh(backMezzanineDadoFlankGeo, trimStoneMat);
   backMezzanineDadoRight.position.set(4.78, CATHEDRAL_GALLERY_FLOOR_Y + 1.06, -0.10);
-  backWallGroup.add(backDadoLeft, backDadoRight, backMezzanineCornice, backMezzanineDadoLeft, backMezzanineDadoRight);
+  backWallGroup.add(
+    backDadoLeft,
+    backDadoRightInner,
+    backDadoRightOuter,
+    scoreboardBayAnchor,
+    backMezzanineCornice,
+    backMezzanineDadoLeft,
+    backMezzanineDadoRight
+  );
 
   const backFlankGroup = new THREE.Group();
   backFlankGroup.rotation.y = Math.PI;
-  // Lower rear wall flanking sculpted cusped-trefoil blind arches (`y = 1.54..6.45m`, ZERO lazy squiggles!)
-  for (const sgn of [-1, 1] as const) {
-    for (const bx of [3.62, 4.98]) {
-      addSculptedBlindArch(backFlankGroup, {
-        cx: sgn * bx,
-        halfW: 0.50,
-        baseY: 1.54,
-        springY: 5.05,
-        apexY: 6.42,
-        zFront: 0.08,
-      });
-    }
+  // Lower rear wall flanking sculpted cusped-trefoil blind arches (`y = 1.54..6.45m`).
+  // Because `backFlankGroup.rotation.y = Math.PI`, positive local `cx = +3.62, +4.98` maps to the West flank
+  // (`world X = -3.62, -4.98`, preserved), whereas omitting local `-3.62, -4.98` clears the East-flank
+  // Great Hall Progress Scoreboard bay (`world X = +3.20..+5.40, Z = 3.525`) down to clean bare ashlar!
+  for (const bx of [3.62, 4.98]) {
+    addSculptedBlindArch(backFlankGroup, {
+      cx: bx,
+      halfW: 0.50,
+      baseY: 1.54,
+      springY: 5.05,
+      apexY: 6.42,
+      zFront: 0.08,
+    });
   }
   // Sculpted Monolithic Extruded Twin-Trefoil & Quatrefoil Stone Tympanum above the Oak Entrance Doors
   addSculptedBlindArch(backFlankGroup, {

@@ -36,6 +36,7 @@ import {
   COURTYARD_RABBIT_MEADOW_CLUSTERS,
   type RabbitMeadowFloraKind,
 } from './greatHallWildlifeMath';
+import { SOUTH_GATE_SPEC } from './southGateKeyMath';
 
 export interface GreatHallCourtyardSculpturesOptions {
   readonly modelsBasePath: string;
@@ -586,6 +587,8 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
     const nx = 0.5 * inv;
     const nz = -(lcxN - lcx) * inv;
     for (const side of [-1, 1] as const) {
+      // Keep the West-side South Gate leaf swing envelope (`tip -2.155, 42.06`) completely clear of shrubs!
+      if (side === -1 && wz < SOUTH_GATE_SPEC.westLaneWallSafeStartZ + 0.6) continue;
       const off = side * (4.75 + rand() * 0.70);
       const hx = lcx + nx * off + (rand() - 0.5) * 0.45;
       const hz = wz + nz * off + (rand() - 0.5) * 0.45;
@@ -597,6 +600,7 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
         const fOff = side * 3.12;
         const fx = lcx + nx * fOff;
         const fz = wz + nz * fOff + (rand() - 0.5) * 0.8;
+        if (fz < SOUTH_GATE_SPEC.westLaneWallSafeStartZ + 0.6 && Math.abs(fx) < 3.45) continue;
         pushShrub(ferns, fx, getOuterCountrysideY(fx, fz) - 0.02, fz, 0.80, 1.08);
       }
     }

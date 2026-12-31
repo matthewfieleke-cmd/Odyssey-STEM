@@ -1412,6 +1412,10 @@ export interface LessonProgressRecord {
 }
 
 export interface UserProgress {
+  // Optional on legacy v1 objects. The initializer and parser always emit booleans.
+  keyEarned?: boolean;
+  keyPresentationPending?: boolean;
+  southGateOpen?: boolean;
   version: number;
   streakDays: number;
   lastActiveDate: string | null; // YYYY-MM-DD

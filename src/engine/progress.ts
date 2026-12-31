@@ -11,6 +11,9 @@ export function createInitialProgress(): UserProgress {
     lastLessonId: null,
     lessons: {},
     xp: 0,
+    keyEarned: false,
+    keyPresentationPending: false,
+    southGateOpen: false,
   };
 }
 
@@ -92,7 +95,7 @@ export function completeLessonProgress(
   completedAt = new Date().toISOString()
 ): UserProgress {
   const existing = progress.lessons[lessonId];
-  const wasAlreadyCompleted = Boolean(existing?.completed);
+  const wasAlreadyCompleted = existing?.completed === true;
   const streak = updateStreakForDate(progress, todayStamp);
   const xpGain = wasAlreadyCompleted ? 25 : 100 + firstTryCorrect * 15;
   const finalStepIndex = Math.max(0, totalSteps - 1);
@@ -294,7 +297,7 @@ export function parseImportedProgress(
     for (const [id, rec] of Object.entries(parsed.lessons)) {
       if (typeof rec === 'object' && rec !== null) {
         sanitizedLessons[id] = {
-          completed: Boolean(rec.completed),
+          completed: rec.completed === true,
           completedAt: typeof rec.completedAt === 'string' ? rec.completedAt : undefined,
           highestStepIndex:
             typeof rec.highestStepIndex === 'number' && rec.highestStepIndex >= 0
@@ -317,7 +320,13 @@ export function parseImportedProgress(
       }
     }
 
+    // A saved open gate implies ownership. The presentation only applies to closed gates.
+    const southGateOpen = parsed.southGateOpen === true;
+    const keyEarned = southGateOpen || parsed.keyEarned === true;
     const data: UserProgress = {
+      keyEarned,
+      keyPresentationPending: keyEarned && !southGateOpen && parsed.keyPresentationPending === true,
+      southGateOpen,
       version: 1,
       streakDays:
         typeof parsed.streakDays === 'number' && parsed.streakDays >= 0
@@ -352,12 +361,14 @@ export function loadProgressFromStorage(): UserProgress {
   }
 }
 
-export function saveProgressToStorage(progress: UserProgress): void {
-  if (typeof window === 'undefined') return;
+export function saveProgressToStorage(progress: UserProgress): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(progress));
+    return true;
   } catch {
-    // Ignore quota errors cleanly
+    // Ignore quota/private-mode errors cleanly while signaling caller
+    return false;
   }
 }
 

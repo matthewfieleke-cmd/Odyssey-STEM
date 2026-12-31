@@ -39,6 +39,7 @@ import {
   type CourtyardBenchSpec,
   type CourtyardTreeSpec,
 } from './greatHallCourtyardMath';
+import { SOUTH_GATE_SPEC } from './southGateKeyMath';
 
 /** Shared late-afternoon sun direction (West-Southwest low golden sun illuminating South facade & courtyard!). */
 export const LATE_AFTERNOON_SUN_DIR = new THREE.Vector3(-0.62, 0.34, 0.71).normalize();
@@ -53,9 +54,19 @@ export interface CourtyardSharedMaterials {
   antiqueBrassMat: THREE.Material;
 }
 
+export interface SouthGateRigState {
+  deadboltRetract01?: number;
+  dropBoltLift01?: number;
+  leftOpen01?: number;
+  rightOpen01?: number;
+}
+
 export interface GreatHallCourtyardStageAssembly {
   rootGroup: THREE.Group;
   skyDomeMesh: THREE.Mesh;
+  southGateLeftGroup: THREE.Group;
+  southGateRightGroup: THREE.Group;
+  setSouthGateState: (state: SouthGateRigState) => void;
   setProceduralTreesVisible: (visible: boolean) => void;
   setProceduralHedgesVisible: (visible: boolean) => void;
   setProceduralFlowersVisible: (visible: boolean) => void;
@@ -3162,7 +3173,7 @@ diffuseColor.rgb *= grvTint;`
     // Slight 0.25m overlap skirts along shared outer corners guarantee ZERO hairline white seam cracks from aerial views!
     const outerPatches: Array<[number, number, number, number, number, number]> = [
       // [x0, x1, z0, z1, segsX, segsZ]
-      [-128, 128, IN_SZ - 0.12, 124, lowPoly ? 20 : 48, lowPoly ? 14 : 36], // South Cotswold valley, winding lane & meadow brook
+      [-128, 128, IN_SZ - 0.12, 124, lowPoly ? 52 : 68, lowPoly ? 36 : 48], // South Cotswold valley, winding lane & meadow brook
       [-128, 128, -128, IN_NZ + 0.12, lowPoly ? 16 : 36, lowPoly ? 10 : 24], // North Apse rolling meadows
       [-128, -IN_HX + 0.12, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 12 : 28, lowPoly ? 12 : 28], // West rolling abbey pastures
       [IN_HX - 0.12, 128, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 12 : 28, lowPoly ? 12 : 28], // East rolling abbey pastures
@@ -3173,13 +3184,24 @@ diffuseColor.rgb *= grvTint;`
       const pd = z1 - z0;
       const cx = (x0 + x1) * 0.5;
       const cz = (z0 + z1) * 0.5;
+      const isSouthValley = z0 === IN_SZ - 0.12;
       const pg = new THREE.PlaneGeometry(pw, pd, sx, sz);
       pg.rotateX(-Math.PI * 0.5);
       const pos = pg.attributes.position;
       const uv = pg.attributes.uv;
       const colors = new Float32Array(pos.count * 3);
       for (let i = 0; i < pos.count; i++) {
-        const wx = cx + pos.getX(i);
+        // Concentrate south-valley columns in the road corridor [-5, 15].
+        // Keep the end columns fixed to preserve the existing outer patch bounds.
+        let wx = cx + pos.getX(i);
+        if (isSouthValley) {
+          const col = i % (sx + 1);
+          const flank = lowPoly ? 20 : 24;
+          const inner = sx - 2 * flank;
+          if (col < flank) wx = x0 + (-5 - x0) * col / flank;
+          else if (col <= flank + inner) wx = -5 + 20 * (col - flank) / inner;
+          else wx = 15 + (x1 - 15) * (col - flank - inner) / flank;
+        }
         const wz = cz + pos.getZ(i);
         const wy = getOuterCountrysideY(wx, wz);
         pos.setXYZ(i, wx, wy, wz);
@@ -3219,7 +3241,7 @@ diffuseColor.rgb *= grvTint;`
 
     // Glistening Animated English Cotswold Meadow Brook winding across the sunlit South valley!
     {
-      const brookSteps = lowPoly ? 28 : 64;
+      const brookSteps = lowPoly ? 48 : 64;
       const bx0 = -114;
       const bx1 = 114;
       const bVerts: number[] = [];
@@ -3251,7 +3273,8 @@ diffuseColor.rgb *= grvTint;`
         if (i < brookSteps) {
           const r0 = i * 2;
           const r1 = (i + 1) * 2;
-          bIdx.push(r0, r1, r0 + 1, r0 + 1, r1, r1 + 1);
+          // Wind both brook triangles toward +Y for the single-sided water surface.
+          bIdx.push(r0, r0 + 1, r1, r0 + 1, r1 + 1, r1);
         }
       }
       const brookGeo = trackGeo(new THREE.BufferGeometry());
@@ -3283,7 +3306,7 @@ diffuseColor.rgb *= grvTint;`
             varying vec2 vUv;
             varying vec3 vWorldPos;
             void main() {
-              float bankFade = smoothstep(0.0, 0.20, vUv.x) * smoothstep(1.0, 0.80, vUv.x);
+              float bankFade = smoothstep(0.0, 0.20, vUv.x) * (1.0 - smoothstep(0.80, 1.0, vUv.x));
               float rip1 = sin(vUv.y * 14.0 - uTime * 2.2 + sin(vUv.x * 8.0) * 1.4);
               float rip2 = cos(vUv.y * 23.0 - uTime * 3.1 - vUv.x * 11.0);
               float rip = rip1 * 0.55 + rip2 * 0.45;
@@ -3309,7 +3332,7 @@ diffuseColor.rgb *= grvTint;`
     }
 
     // Winding Cotswold Gravel Country Lane leading cleanly out from the South Wrought-Iron Vista Gate (`z = 39.0..112.0m`)!
-    const laneSteps = lowPoly ? 24 : 52;
+    const laneSteps = lowPoly ? 48 : 72;
     const laneZ0 = COURTYARD_SOUTH_WALL_Z + 0.10;
     const laneZ1 = 112.0;
     const laneVerts: number[] = [];
@@ -3341,14 +3364,15 @@ diffuseColor.rgb *= grvTint;`
       const crossOffsets = [-halfW, -halfW * 0.42, 0, halfW * 0.42, halfW];
       for (let c = 0; c < crossOffsets.length; c++) {
         const off = crossOffsets[c];
-        const px = lcx + nx * off;
-        const pz = wz + nz * off;
-        // Subtle crowned country road profile (`+5.5cm` center crown tapering neatly to ground at edges!)
+        // Start square to the flagstones, 10 mm under their far edge at Z 39.20.
+        const px = i === 0 ? off : lcx + nx * off;
+        const pz = i === 0 ? COURTYARD_SOUTH_WALL_Z + 0.19 : wz + nz * off;
+        // Subtle crowned country road profile (56 mm in the middle, with 18 mm clearance at the edge).
         // Gently arch up over the Cotswold meadow brook crossing so road never submerges beneath the stream!
         const brookDist = Math.abs(pz - getOuterMeadowBrookZ(px));
         const bridgeArchLift = Math.exp(-(brookDist * brookDist) / 14.0) * 0.68;
-        const crown = c === 0 || c === 4 ? 0.008 : c === 2 ? 0.056 : 0.044;
-        const py = getOuterCountrysideY(px, pz) + crown + bridgeArchLift;
+        const crown = c === 0 || c === 4 ? 0.018 : c === 2 ? 0.056 : 0.044;
+        const py = i === 0 ? 0.004 : getOuterCountrysideY(px, pz) + crown + bridgeArchLift;
         laneVerts.push(px, py, pz);
         laneUvs.push((off + halfW) * 0.42, arcLen * 0.42);
       }
@@ -3356,8 +3380,9 @@ diffuseColor.rgb *= grvTint;`
         const row0 = i * 5;
         const row1 = (i + 1) * 5;
         for (let c = 0; c < 4; c++) {
-          laneIndices.push(row0 + c, row0 + c + 1, row1 + c);
-          laneIndices.push(row0 + c + 1, row1 + c + 1, row1 + c);
+          // Wind the crown upward so the lane is visible from above.
+          laneIndices.push(row0 + c, row1 + c, row0 + c + 1);
+          laneIndices.push(row0 + c + 1, row1 + c, row1 + c + 1);
         }
       }
     }
@@ -3367,6 +3392,7 @@ diffuseColor.rgb *= grvTint;`
     laneGeo.setIndex(laneIndices);
     laneGeo.computeVertexNormals();
     const laneMesh = new THREE.Mesh(laneGeo, gravelMat);
+    laneMesh.name = 'SouthGravelLane';
     laneMesh.receiveShadow = !lowPoly;
     rootGroup.add(laneMesh);
   }
@@ -3493,42 +3519,450 @@ diffuseColor.rgb *= grvTint;`
       trimParts.push(gateOrb);
     }
 
-    // Ornate Double Wrought-Iron Countryside Vista Gate (`x = -3.20 .. +3.20m`, substantial medieval forged-iron
-    // pickets >= 7.2cm wide so bars rasterize solidly with ZERO sub-pixel dashed aliasing from across the courtyard!)
-    const gZ = SZ + W_T * 0.5;
-    for (const ry of [0.22, 1.55, 2.95]) {
-      pushBox(ironParts, -GATE_HW, GATE_HW, ry - 0.048, ry + 0.048, gZ - 0.045, gZ + 0.045, 0.5);
+    // 1b. Fixed South Gate Hardware: Pier Hinge Pintle Brackets, Flush GroundSocket, & Warm Inward Pier Lanterns
+    const gZ = SOUTH_GATE_SPEC.gatePlaneZ; // 39.28m (SZ + W_T * 0.5)
+    for (const sgn of [-1, 1] as const) {
+      const pierFaceX = sgn * (GATE_HW - 0.06); // ±3.14m (inner ashlar shaft face; plinth inner face is ±3.02m for y <= 0.55m)
+      const hingeX = sgn === 1 ? SOUTH_GATE_SPEC.leftHinge[0] : SOUTH_GATE_SPEC.rightHinge[0]; // ±2.90m
+      // Vertical forged-iron jamb strap mounted flush on inner stone pier face (above the 0.55m plinth!)
+      pushBox(
+        ironParts,
+        Math.min(pierFaceX, pierFaceX - sgn * 0.036),
+        Math.max(pierFaceX, pierFaceX - sgn * 0.036),
+        0.58,
+        3.12,
+        gZ - 0.068,
+        gZ + 0.068,
+        0.5
+      );
+      // Three forged-iron hinge pintle arms bridging pier shaft (±3.14m) cleanly to hinge axis (±2.90m)
+      for (const hy of [0.64, 1.55, 2.95]) {
+        pushBox(
+          ironParts,
+          Math.min(hingeX, pierFaceX),
+          Math.max(hingeX, pierFaceX),
+          hy - 0.042,
+          hy + 0.042,
+          gZ - 0.042,
+          gZ + 0.042,
+          0.5
+        );
+        const pintle = new THREE.CylinderGeometry(0.046, 0.046, 0.16, 8);
+        pintle.translate(hingeX, hy, gZ);
+        ironParts.push(pintle);
+        const cap = new THREE.SphereGeometry(0.048, 8, 6);
+        cap.translate(hingeX, hy + 0.095, gZ);
+        brassParts.push(cap);
+      }
+
+      // Warm Inward-Facing Medieval Wrought-Iron Pier Lanterns mounted on South Gate Piers (`±3.66, 3.09, 38.18`)
+      const gx = sgn * (GATE_HW + 0.46);
+      const pierFrontZ = SZ - 0.48; // 38.52m
+      const lanternZ = pierFrontZ - 0.34; // 38.18m
+      pushBox(ironParts, gx - 0.075, gx + 0.075, 2.86, 3.44, pierFrontZ - 0.04, pierFrontZ + 0.01, 0.5);
+      pushBox(ironParts, gx - 0.028, gx + 0.028, 3.30, 3.36, lanternZ - 0.02, pierFrontZ, 0.5);
+      // Diagonal forged brace supporting the lantern bracket
+      const brace = new THREE.CylinderGeometry(0.020, 0.020, 0.42, 6);
+      brace.rotateX(-Math.PI * 0.28);
+      brace.translate(gx, 3.10, (lanternZ + pierFrontZ) * 0.5);
+      ironParts.push(brace);
+      // Hexagonal wrought-iron lantern hood, finial & base cup
+      const hood = new THREE.ConeGeometry(0.175, 0.19, 6);
+      hood.translate(gx, 3.34, lanternZ);
+      ironParts.push(hood);
+      const hoodFinial = new THREE.SphereGeometry(0.038, 8, 6);
+      hoodFinial.translate(gx, 3.45, lanternZ);
+      brassParts.push(hoodFinial);
+      const lanternBase = new THREE.CylinderGeometry(0.13, 0.085, 0.08, 6);
+      lanternBase.translate(gx, 2.89, lanternZ);
+      ironParts.push(lanternBase);
+      for (let ri = 0; ri < 4; ri++) {
+        const ang = (ri / 4) * Math.PI * 2 + Math.PI * 0.25;
+        const rib = new THREE.CylinderGeometry(0.012, 0.012, 0.34, 5);
+        rib.translate(gx + Math.cos(ang) * 0.125, 3.09, lanternZ + Math.sin(ang) * 0.125);
+        ironParts.push(rib);
+      }
     }
-    // Arched top wrought-iron overthrow cresting
-    const gateArch = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(-GATE_HW, 2.95, gZ),
-      new THREE.Vector3(0, 4.45, gZ),
-      new THREE.Vector3(GATE_HW, 2.95, gZ)
-    );
-    ironParts.push(new THREE.TubeGeometry(gateArch, lowPoly ? 14 : 24, 0.062, 6, false));
-    // Heavy twin central meeting stiles framing the double-leaf abbey gate opening
-    for (const stileSign of [-1, 1] as const) {
-      const sx = stileSign * 0.085;
-      pushBox(ironParts, sx - 0.046, sx + 0.046, 0.12, 3.92, gZ - 0.046, gZ + 0.046, 0.5);
-      const stileFinial = new THREE.ConeGeometry(0.064, 0.22, 6);
-      stileFinial.translate(sx, 4.03, gZ);
-      brassParts.push(stileFinial);
-    }
-    // Substantial forged-iron vertical pickets with gilded brass spear-tip finials
-    const picketCount = lowPoly ? 14 : 18;
-    for (let pi = 0; pi <= picketCount; pi++) {
-      const px = -GATE_HW + 0.22 + (pi / picketCount) * (GATE_HW * 2 - 0.44);
-      if (Math.abs(px) < 0.22) continue; // Keep clear of heavy central double-gate meeting stiles
-      const tNorm = 1 - Math.abs(px) / GATE_HW;
-      const topY = 2.95 + Math.pow(Math.max(0, tNorm), 0.72) * 0.92;
-      const bar = new THREE.CylinderGeometry(0.036, 0.036, topY - 0.12, 6);
-      bar.translate(px, 0.12 + (topY - 0.12) * 0.5, gZ);
-      ironParts.push(bar);
-      const spear = new THREE.ConeGeometry(0.052, 0.18, 6);
-      spear.translate(px, topY + 0.09, gZ);
-      brassParts.push(spear);
-    }
+
+    // Flush GroundSocket embedded in the threshold pavement directly below the Right wing DropBolt (`-0.090, 0, 39.28`)
+    const socketX = SOUTH_GATE_SPEC.dropBoltTipLocked[0];
+    pushBox(ironParts, socketX - 0.072, socketX + 0.072, -0.002, 0.011, gZ - 0.072, gZ + 0.072, 0.5);
+    const socketRing = new THREE.CylinderGeometry(0.036, 0.040, 0.014, 12);
+    socketRing.translate(socketX, 0.007, gZ);
+    brassParts.push(socketRing);
   }
+
+  // Warm Frosted-Amber Pier Lantern Glass Cores (static, zero extra GPU lights!)
+  const pierLanternGlassMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffd592,
+      emissive: 0xffa63d,
+      emissiveIntensity: 0.92,
+      roughness: 0.34,
+      metalness: 0.05,
+    })
+  );
+  const darkRecessMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x0b0d10,
+      roughness: 0.92,
+      metalness: 0.15,
+    })
+  );
+  {
+    const SZ = COURTYARD_SOUTH_WALL_Z;
+    const lanternGlassParts: THREE.BufferGeometry[] = [];
+    for (const sgn of [-1, 1] as const) {
+      const glass = new THREE.CylinderGeometry(0.112, 0.095, 0.30, 6);
+      glass.translate(sgn * (3.20 + 0.46), 3.09, SZ - 0.82);
+      lanternGlassParts.push(glass);
+    }
+    const lanternGlassGeo = trackGeo(mergeStaticGeometries(lanternGlassParts));
+    for (const p of lanternGlassParts) p.dispose();
+    const lanternGlassMesh = new THREE.Mesh(lanternGlassGeo, pierLanternGlassMat);
+    lanternGlassMesh.name = 'SouthGatePierLanternGlass';
+    rootGroup.add(lanternGlassMesh);
+
+    const groundSocketBore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.016, 10)), darkRecessMat);
+    groundSocketBore.name = 'GroundSocket';
+    groundSocketBore.position.set(SOUTH_GATE_SPEC.dropBoltTipLocked[0], 0.008, SOUTH_GATE_SPEC.gatePlaneZ);
+    rootGroup.add(groundSocketBore);
+  }
+
+  // 1c. Dynamic Articulated Two-Leaf South Gate (`SouthGateLeft` & `SouthGateRight`, NEVER merged into static arrays!)
+  // Looking outward along +Z, viewer-left is +X (`SouthGateLeft`, holds LockCase/BrassPlate/Deadbolt);
+  // viewer-right is -X (`SouthGateRight`, holds Receiver/DropBolt/LiftLever). Zero fixed center post!
+  const southGateLeftGroup = new THREE.Group();
+  southGateLeftGroup.name = 'SouthGateLeft';
+  southGateLeftGroup.userData.dynamic = true;
+  southGateLeftGroup.position.set(
+    SOUTH_GATE_SPEC.leftHinge[0],
+    SOUTH_GATE_SPEC.leftHinge[1],
+    SOUTH_GATE_SPEC.leftHinge[2]
+  );
+
+  const southGateRightGroup = new THREE.Group();
+  southGateRightGroup.name = 'SouthGateRight';
+  southGateRightGroup.userData.dynamic = true;
+  southGateRightGroup.position.set(
+    SOUTH_GATE_SPEC.rightHinge[0],
+    SOUTH_GATE_SPEC.rightHinge[1],
+    SOUTH_GATE_SPEC.rightHinge[2]
+  );
+
+  const buildCompassStarMedallion = (
+    targetBrass: THREE.BufferGeometry[],
+    targetIron: THREE.BufferGeometry[],
+    cx: number,
+    cy: number
+  ) => {
+    // Forged-iron structural ring + gilded antique-brass 8-point compass star ornament (one independent star per wing!)
+    const outerRing = new THREE.TorusGeometry(0.42, 0.028, 6, lowPoly ? 14 : 22);
+    outerRing.translate(cx, cy, 0);
+    targetIron.push(outerRing);
+
+    const brassRim = new THREE.TorusGeometry(0.36, 0.020, 6, lowPoly ? 14 : 22);
+    brassRim.translate(cx, cy, 0);
+    targetBrass.push(brassRim);
+
+    const innerRing = new THREE.TorusGeometry(0.15, 0.018, 6, lowPoly ? 10 : 16);
+    innerRing.translate(cx, cy, 0);
+    targetBrass.push(innerRing);
+
+    const boss = new THREE.SphereGeometry(0.068, 8, 6);
+    boss.scale(1.0, 1.0, 0.55);
+    boss.translate(cx, cy, 0);
+    targetBrass.push(boss);
+
+    for (let si = 0; si < 8; si++) {
+      const ang = (si * Math.PI) / 4;
+      const isCardinal = si % 2 === 0;
+      const rayLen = isCardinal ? 0.37 : 0.25;
+      const rayRad = isCardinal ? 0.044 : 0.032;
+      const ray = new THREE.ConeGeometry(rayRad, rayLen, 4);
+      ray.scale(1.0, 1.0, 0.45);
+      // ConeGeometry points +Y by default; shift base to origin then rotate around Z
+      ray.translate(0, rayLen * 0.5 + 0.03, 0);
+      ray.rotateZ(ang);
+      ray.translate(cx, cy, 0);
+      targetBrass.push(ray);
+    }
+  };
+
+  const buildGateWingStaticGeometry = (side: 'left' | 'right') => {
+    // Left wing extends from localX = 0 toward -X (`-2.88m`); Right wing extends from localX = 0 toward +X (`+2.88m`).
+    const dir = side === 'left' ? -1 : 1;
+    const L = SOUTH_GATE_SPEC.leafLengthM; // 2.88m
+    const wingIron: THREE.BufferGeometry[] = [];
+    const wingBrass: THREE.BufferGeometry[] = [];
+
+    const xLo = Math.min(0, dir * L);
+    const xHi = Math.max(0, dir * L);
+
+    // Three split horizontal rails (`y = 0.22, 1.55, 2.95m`)
+    for (const ry of [0.22, 1.55, 2.95]) {
+      pushBox(wingIron, xLo, xHi, ry - 0.048, ry + 0.048, -0.044, 0.044, 0.5);
+    }
+
+    // Heavy outer hinge stile at localX = 0 (`±0.044m` thickness -> clears plinth at ±3.02m by > 7.5cm across 75° sweep!)
+    pushBox(wingIron, Math.min(0, dir * 0.088), Math.max(0, dir * 0.088), 0.14, 3.06, -0.046, 0.046, 0.5);
+    for (const hy of [0.64, 1.55, 2.95]) {
+      const collar = new THREE.CylinderGeometry(0.056, 0.056, 0.11, 8);
+      collar.translate(0, hy, 0);
+      wingIron.push(collar);
+    }
+
+    // Heavy inner meeting stile at localX = dir * 2.88 (`40mm` center seam between leaves)
+    const meetX0 = Math.min(dir * (L - 0.092), dir * L);
+    const meetX1 = Math.max(dir * (L - 0.092), dir * L);
+    pushBox(wingIron, meetX0, meetX1, 0.14, 3.92, -0.046, 0.046, 0.5);
+    const meetFinial = new THREE.ConeGeometry(0.064, 0.22, 6);
+    meetFinial.translate(dir * (L - 0.046), 4.03, 0);
+    wingBrass.push(meetFinial);
+
+    // Exact de Casteljau half-arch overthrow for this leaf ONLY (clean vertical seam at center — zero continuous bridge!)
+    const halfArch = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(dir * 0.02, 2.95, 0),
+      new THREE.Vector3(dir * 1.45, 3.72, 0),
+      new THREE.Vector3(dir * (L - 0.03), 3.72, 0)
+    );
+    wingIron.push(new THREE.TubeGeometry(halfArch, lowPoly ? 10 : 16, 0.060, 6, false));
+
+    // Substantial forged-iron vertical pickets (`r = 0.036m` -> crisp zero-aliasing silhouette!) with brass spear finials
+    const leafPickets = lowPoly ? 6 : 8;
+    for (let pi = 1; pi <= leafPickets; pi++) {
+      const frac = pi / (leafPickets + 1);
+      const distFromHinge = 0.18 + frac * (L - 0.42);
+      const lx = dir * distFromHinge;
+      // Evaluate smooth quadratic arch height at `u = distFromHinge / L`
+      const u = Math.min(1, distFromHinge / L);
+      const archY = (1 - u) * (1 - u) * 2.95 + 2 * (1 - u) * u * 3.72 + u * u * 3.72;
+      const topY = archY + 0.16;
+
+      // Skip picket middle through the circular compass star medallion (`|dist - 1.44| < 0.34`) & LockCase (`left`, `dist > 2.42`)
+      const inStar = Math.abs(distFromHinge - 1.44) < 0.34;
+      const inLock = side === 'left' && distFromHinge > 2.40;
+      if (inLock) {
+        // Lower stub below LockCase + upper bar above LockCase
+        const loBar = new THREE.CylinderGeometry(0.034, 0.034, 0.84 - 0.16, 6);
+        loBar.translate(lx, 0.16 + (0.84 - 0.16) * 0.5, 0);
+        wingIron.push(loBar);
+        const hiBar = new THREE.CylinderGeometry(0.034, 0.034, topY - 1.36, 6);
+        hiBar.translate(lx, 1.36 + (topY - 1.36) * 0.5, 0);
+        wingIron.push(hiBar);
+      } else if (inStar) {
+        const loBar = new THREE.CylinderGeometry(0.034, 0.034, 1.84 - 0.16, 6);
+        loBar.translate(lx, 0.16 + (1.84 - 0.16) * 0.5, 0);
+        wingIron.push(loBar);
+        const hiBar = new THREE.CylinderGeometry(0.034, 0.034, topY - 2.66, 6);
+        hiBar.translate(lx, 2.66 + (topY - 2.66) * 0.5, 0);
+        wingIron.push(hiBar);
+      } else {
+        const bar = new THREE.CylinderGeometry(0.036, 0.036, topY - 0.16, 6);
+        bar.translate(lx, 0.16 + (topY - 0.16) * 0.5, 0);
+        wingIron.push(bar);
+      }
+
+      const spear = new THREE.ConeGeometry(0.052, 0.18, 6);
+      spear.translate(lx, topY + 0.09, 0);
+      wingBrass.push(spear);
+    }
+
+    // Separate gilded 8-point compass star medallion centered on this wing (`dist = 1.44m, y = 2.25m`)
+    buildCompassStarMedallion(wingBrass, wingIron, dir * 1.44, 2.25);
+
+    // Subtle scrolled lower wrought-iron dog-bar accents (`y = 0.22..0.95m`)
+    for (let pi = 1; pi <= leafPickets; pi++) {
+      const frac = pi / (leafPickets + 1);
+      const dist = 0.18 + frac * (L - 0.42);
+      if (side === 'left' && dist > 2.38) continue;
+      const ring = new THREE.TorusGeometry(0.095, 0.016, 5, 10);
+      ring.translate(dir * dist, 0.56, 0);
+      wingIron.push(ring);
+    }
+
+    const ironGeo = trackGeo(mergeStaticGeometries(wingIron));
+    for (const g of wingIron) g.dispose();
+    const brassGeo = trackGeo(mergeStaticGeometries(wingBrass));
+    for (const g of wingBrass) g.dispose();
+
+    const ironMesh = new THREE.Mesh(ironGeo, sharedMats.forgedIronMat);
+    ironMesh.name = side === 'left' ? 'SouthGateLeftIron' : 'SouthGateRightIron';
+    ironMesh.castShadow = !lowPoly;
+    ironMesh.receiveShadow = !lowPoly;
+
+    const brassMesh = new THREE.Mesh(brassGeo, sharedMats.antiqueBrassMat);
+    brassMesh.name = side === 'left' ? 'SouthGateLeftBrass' : 'SouthGateRightBrass';
+    brassMesh.castShadow = !lowPoly;
+    brassMesh.receiveShadow = !lowPoly;
+
+    return { ironMesh, brassMesh };
+  };
+
+  // Assemble SouthGateLeft (+X wing, viewer-left): LockCase, BrassPlate (dia 0.30m @ +0.20,1.10,39.18), LockMouth, Deadbolt
+  const leftWingMeshes = buildGateWingStaticGeometry('left');
+  southGateLeftGroup.add(leftWingMeshes.ironMesh, leftWingMeshes.brassMesh);
+
+  const lockLocalX = SOUTH_GATE_SPEC.lockFace[0] - SOUTH_GATE_SPEC.leftHinge[0]; // -2.70m
+  const lockLocalY = SOUTH_GATE_SPEC.lockFace[1]; // 1.10m
+  const lockLocalZ = SOUTH_GATE_SPEC.lockFace[2] - SOUTH_GATE_SPEC.leftHinge[2]; // -0.10m
+
+  // Reinforced forged-iron LockCase mounted against the Left wing meeting edge
+  const lockCaseGeo = trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.44, 0.52, 0.172), 0.6));
+  const lockCaseMesh = new THREE.Mesh(lockCaseGeo, sharedMats.forgedIronMat);
+  lockCaseMesh.name = 'LockCase';
+  lockCaseMesh.position.set(-2.66, lockLocalY, 0);
+  lockCaseMesh.castShadow = !lowPoly;
+  lockCaseMesh.receiveShadow = !lowPoly;
+  southGateLeftGroup.add(lockCaseMesh);
+
+  // Ornate Circular Chased-Brass Escutcheon Plate (diameter 0.30m, front face flush at world Z = 39.18m facing -Z!)
+  const brassPlateParts: THREE.BufferGeometry[] = [];
+  const plateDisk = new THREE.CylinderGeometry(
+    SOUTH_GATE_SPEC.lockPlateRadiusM,
+    SOUTH_GATE_SPEC.lockPlateRadiusM,
+    0.016,
+    lowPoly ? 16 : 28
+  );
+  plateDisk.rotateX(Math.PI / 2);
+  plateDisk.translate(lockLocalX, lockLocalY, lockLocalZ + 0.008); // front face at localZ = -0.100m
+  brassPlateParts.push(plateDisk);
+  const plateRim = new THREE.TorusGeometry(SOUTH_GATE_SPEC.lockPlateRadiusM - 0.008, 0.011, 6, lowPoly ? 16 : 28);
+  plateRim.translate(lockLocalX, lockLocalY, lockLocalZ + 0.004);
+  brassPlateParts.push(plateRim);
+  for (let ri = 0; ri < 8; ri++) {
+    const ang = (ri / 8) * Math.PI * 2;
+    const stud = new THREE.SphereGeometry(0.010, 6, 5);
+    stud.translate(lockLocalX + Math.cos(ang) * 0.122, lockLocalY + Math.sin(ang) * 0.122, lockLocalZ - 0.002);
+    brassPlateParts.push(stud);
+  }
+  const brassPlateGeo = trackGeo(mergeStaticGeometries(brassPlateParts));
+  for (const p of brassPlateParts) p.dispose();
+  const brassPlateMesh = new THREE.Mesh(brassPlateGeo, sharedMats.antiqueBrassMat);
+  brassPlateMesh.name = 'BrassPlate';
+  brassPlateMesh.receiveShadow = !lowPoly;
+  southGateLeftGroup.add(brassPlateMesh);
+
+  // Recessed Keyhole Slot (`LockMouth`) centered at local (-2.70, 1.10, -0.101): circular barrel + downward ward slot!
+  const lockMouthParts: THREE.BufferGeometry[] = [];
+  const keyBore = new THREE.CylinderGeometry(0.015, 0.015, 0.012, 10);
+  keyBore.rotateX(Math.PI / 2);
+  keyBore.translate(lockLocalX, lockLocalY, lockLocalZ - 0.001);
+  lockMouthParts.push(keyBore);
+  const wardSlot = new THREE.BoxGeometry(0.012, 0.038, 0.012);
+  wardSlot.translate(lockLocalX, lockLocalY - 0.022, lockLocalZ - 0.001);
+  lockMouthParts.push(wardSlot);
+  const lockMouthGeo = trackGeo(mergeStaticGeometries(lockMouthParts));
+  for (const p of lockMouthParts) p.dispose();
+  const lockMouthMesh = new THREE.Mesh(lockMouthGeo, darkRecessMat);
+  lockMouthMesh.name = 'LockMouth';
+  southGateLeftGroup.add(lockMouthMesh);
+
+  // Exact world-aligned anchor for Phase 2 UseKey `kit.insert(lockTipTarget)`
+  const lockTipTarget = new THREE.Object3D();
+  lockTipTarget.name = 'LockTipTarget';
+  lockTipTarget.position.set(lockLocalX, lockLocalY, lockLocalZ);
+  southGateLeftGroup.add(lockTipTarget);
+
+  // Sliding Horizontal Deadbolt on Left wing: tip travels +80mm from world X -0.050 (engaged) to +0.030 (retracted inside stile)
+  const deadboltLen = 0.18;
+  const deadboltLockedCenterX =
+    SOUTH_GATE_SPEC.deadboltTipLocked[0] - SOUTH_GATE_SPEC.leftHinge[0] + deadboltLen * 0.5; // -2.860m
+  const deadboltTravelX = SOUTH_GATE_SPEC.deadboltTipFree[0] - SOUTH_GATE_SPEC.deadboltTipLocked[0]; // +0.080m
+  const deadboltMesh = new THREE.Mesh(
+    trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(deadboltLen, 0.052, 0.044), 0.8)),
+    sharedMats.antiqueBrassMat
+  );
+  deadboltMesh.name = 'Deadbolt';
+  deadboltMesh.position.set(deadboltLockedCenterX, SOUTH_GATE_SPEC.deadboltTipLocked[1], 0);
+  southGateLeftGroup.add(deadboltMesh);
+
+  // Assemble SouthGateRight (-X wing, viewer-right): Receiver, DropBolt + waist-high LiftLever
+  const rightWingMeshes = buildGateWingStaticGeometry('right');
+  southGateRightGroup.add(rightWingMeshes.ironMesh, rightWingMeshes.brassMesh);
+
+  // Deadbolt Receiver Box on Right wing meeting edge
+  const receiverMesh = new THREE.Mesh(
+    trackGeo(applyMetricBoxUvs(new THREE.BoxGeometry(0.15, 0.24, 0.15), 0.6)),
+    sharedMats.forgedIronMat
+  );
+  receiverMesh.name = 'Receiver';
+  receiverMesh.position.set(2.805, SOUTH_GATE_SPEC.deadboltTipLocked[1], 0);
+  receiverMesh.receiveShadow = !lowPoly;
+  southGateRightGroup.add(receiverMesh);
+
+  const receiverSlot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.02, 0.064, 0.056)), darkRecessMat);
+  receiverSlot.position.set(2.874, SOUTH_GATE_SPEC.deadboltTipLocked[1], 0);
+  southGateRightGroup.add(receiverSlot);
+
+  // Vertical cane-bolt guide collars on Right wing at world X = -0.090 (`localX = +2.810`)
+  const dropBoltLocalX = SOUTH_GATE_SPEC.dropBoltTipLocked[0] - SOUTH_GATE_SPEC.rightHinge[0]; // +2.810m
+  const guideParts: THREE.BufferGeometry[] = [];
+  for (const gy of [0.22, 0.72]) {
+    const guide = new THREE.CylinderGeometry(0.032, 0.032, 0.06, 8);
+    guide.translate(dropBoltLocalX, gy, 0);
+    guideParts.push(guide);
+  }
+  const guideGeo = trackGeo(mergeStaticGeometries(guideParts));
+  for (const p of guideParts) p.dispose();
+  const guideMesh = new THREE.Mesh(guideGeo, sharedMats.forgedIronMat);
+  guideMesh.name = 'DropBoltGuides';
+  southGateRightGroup.add(guideMesh);
+
+  // Moving Vertical DropBolt + Waist-High LiftLever (`tip Y -0.085 -> +0.055`, lever @ world `(-0.090, 1.05, 39.18)`)
+  const dropBoltGroup = new THREE.Group();
+  dropBoltGroup.name = 'DropBolt';
+  dropBoltGroup.position.set(dropBoltLocalX, 0, 0);
+  const dropBoltTravelY = SOUTH_GATE_SPEC.dropBoltTipFree[1] - SOUTH_GATE_SPEC.dropBoltTipLocked[1]; // +0.140m
+
+  const rodBottomY = SOUTH_GATE_SPEC.dropBoltTipLocked[1]; // -0.085m
+  const leverY = SOUTH_GATE_SPEC.dropBoltLeverHandle[1]; // 1.05m
+  const leverLocalZ = SOUTH_GATE_SPEC.dropBoltLeverHandle[2] - SOUTH_GATE_SPEC.rightHinge[2]; // -0.10m
+  const rodLen = leverY + 0.02 - rodBottomY;
+  const rodMesh = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.018, 0.018, rodLen, 8)),
+    sharedMats.forgedIronMat
+  );
+  rodMesh.position.set(0, rodBottomY + rodLen * 0.5, 0);
+  dropBoltGroup.add(rodMesh);
+
+  const leverParts: THREE.BufferGeometry[] = [];
+  const leverStem = new THREE.CylinderGeometry(0.016, 0.016, Math.abs(leverLocalZ), 8);
+  leverStem.rotateX(Math.PI / 2);
+  leverStem.translate(0, leverY, leverLocalZ * 0.5);
+  leverParts.push(leverStem);
+  const leverGrip = new THREE.CylinderGeometry(0.021, 0.021, 0.14, 8);
+  leverGrip.rotateZ(Math.PI / 2);
+  leverGrip.translate(-0.05, leverY, leverLocalZ);
+  leverParts.push(leverGrip);
+  const leverKnob = new THREE.SphereGeometry(0.026, 8, 6);
+  leverKnob.translate(-0.12, leverY, leverLocalZ);
+  leverParts.push(leverKnob);
+  const leverGeo = trackGeo(mergeStaticGeometries(leverParts));
+  for (const p of leverParts) p.dispose();
+  const liftLeverMesh = new THREE.Mesh(leverGeo, sharedMats.antiqueBrassMat);
+  liftLeverMesh.name = 'LiftLever';
+  dropBoltGroup.add(liftLeverMesh);
+  southGateRightGroup.add(dropBoltGroup);
+
+  rootGroup.add(southGateLeftGroup, southGateRightGroup);
+
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+  const setSouthGateState = (state: SouthGateRigState) => {
+    if (state.deadboltRetract01 !== undefined) {
+      deadboltMesh.position.x = deadboltLockedCenterX + clamp01(state.deadboltRetract01) * deadboltTravelX;
+    }
+    if (state.dropBoltLift01 !== undefined) {
+      dropBoltGroup.position.y = clamp01(state.dropBoltLift01) * dropBoltTravelY;
+    }
+    if (state.leftOpen01 !== undefined) {
+      southGateLeftGroup.rotation.y = clamp01(state.leftOpen01) * SOUTH_GATE_SPEC.leftOpenAngleRad || 0;
+    }
+    if (state.rightOpen01 !== undefined) {
+      southGateRightGroup.rotation.y = clamp01(state.rightOpen01) * SOUTH_GATE_SPEC.rightOpenAngleRad || 0;
+    }
+  };
+  setSouthGateState({ deadboltRetract01: 0, dropBoltLift01: 0, leftOpen01: 0, rightOpen01: 0 });
 
   // 2. Hero Central Carved Octagonal Stone Fountain (`COURTYARD_FOUNTAIN` at `(0, +20.0m)`)
   {
@@ -3905,19 +4339,26 @@ diffuseColor.rgb *= grvTint;`
       }
     };
 
-    // Twin curving Cotswold dry-stone walls flanking the winding South country lane (`z = 40.4..98m`)!
+    // Twin curving Cotswold dry-stone walls flanking the winding South country lane!
+    // `westLaneWall` starts at `SOUTH_GATE_SPEC.westLaneWallSafeStartZ` (`42.8m`) so the open SouthGateRight
+    // wing (`tip -2.155, 42.06`) clears wall masonry and hedgerows cleanly through its full 75° outward sweep.
     // Near-lane hedgerow blobs swap off automatically once sculpted `AbbeyShrubs.glb` (`EnglishLaurelShrub`) loads!
     const westLaneWall: Array<[number, number]> = [];
     const eastLaneWall: Array<[number, number]> = [];
-    for (let wz = 40.4; wz <= 98.0; wz += 4.8) {
+    const pushLaneWallSample = (target: Array<[number, number]>, wz: number, sideSign: -1 | 1) => {
       const lcx = getSouthLaneCenterX(wz);
       const lcxN = getSouthLaneCenterX(wz + 0.5);
       const inv = 1 / Math.hypot(lcxN - lcx, 0.5);
       const nx = 0.5 * inv;
       const nz = -(lcxN - lcx) * inv;
       const wallOff = 3.65 + Math.sin(wz * 0.08) * 0.24;
-      westLaneWall.push([lcx - nx * wallOff, wz - nz * wallOff]);
-      eastLaneWall.push([lcx + nx * wallOff, wz + nz * wallOff]);
+      target.push([lcx + sideSign * nx * wallOff, wz + sideSign * nz * wallOff]);
+    };
+    for (let wz = SOUTH_GATE_SPEC.westLaneWallSafeStartZ; wz <= 98.0; wz += 4.8) {
+      pushLaneWallSample(westLaneWall, wz, -1);
+    }
+    for (let wz = 40.4; wz <= 98.0; wz += 4.8) {
+      pushLaneWallSample(eastLaneWall, wz, 1);
     }
     pushDryStoneWallPolyline(westLaneWall, 1.12, 0.50, 'near-lane-fallback', -1);
     pushDryStoneWallPolyline(eastLaneWall, 1.12, 0.50, 'near-lane-fallback', 1);
@@ -4767,6 +5208,9 @@ varying vec3 vBladeWorldPos;`
   return {
     rootGroup,
     skyDomeMesh: skyDome.mesh,
+    southGateLeftGroup,
+    southGateRightGroup,
+    setSouthGateState,
     setProceduralTreesVisible: (visible: boolean) => {
       proceduralTreesGroup.visible = visible;
     },
