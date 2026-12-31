@@ -233,6 +233,37 @@ function getCathedralConvolver(ctx: AudioContext): ConvolverNode {
   return conv;
 }
 
+export interface FootstepAcousticProfile {
+  /** Cathedral convolver send gain (`0` outdoors -> completely dry open-air footsteps, zero echo!). */
+  readonly reverbSendGain: number;
+  /** Direct dry boot-strike bus gain. */
+  readonly dryBusGain: number;
+  /** Heel-click frequency multiplier (softer, warmer dry limestone outdoors vs ringing hall marble). */
+  readonly heelFreqScale: number;
+  /** Boot-sole body decay duration in seconds (tighter dry damping outdoors). */
+  readonly thudDecaySec: number;
+}
+
+/**
+ * Pure acoustic cross-fade between the vaulted Gothic Great Hall (`outdoorFactor01 = 0`) and the
+ * open-air Abbey Courtyard (`outdoorFactor01 = 1`, zero cathedral echo).
+ */
+export function computeFootstepAcousticProfile(
+  outdoorFactor01: number,
+  sprintBlend01 = 0
+): FootstepAcousticProfile {
+  const out = Math.max(0, Math.min(1, Number.isFinite(outdoorFactor01) ? outdoorFactor01 : 0));
+  const sprint = Math.max(0, Math.min(1, Number.isFinite(sprintBlend01) ? sprintBlend01 : 0));
+  // Taper cathedral echo smoothly across the open doorway threshold and cut cleanly to 0 outside (`out >= 0.72`)
+  const indoorEcho01 = out >= 0.72 ? 0 : Math.pow(1 - out / 0.72, 1.35);
+  return {
+    reverbSendGain: indoorEcho01 > 0.005 ? (0.74 + sprint * 0.08) * indoorEcho01 : 0,
+    dryBusGain: 0.95 - out * 0.08,
+    heelFreqScale: 1 - out * 0.16,
+    thudDecaySec: 0.095 - out * 0.023,
+  };
+}
+
 export class GreatHallSoundscapeController {
   private running = false;
   private userUnlocked = hasSessionAudioUnlock;
@@ -305,20 +336,22 @@ export class GreatHallSoundscapeController {
 
   /**
    * Plays a crisp, dignified leather-boot footstep on polished limestone flagstones with
-   * authentic 2.15-second vaulted cathedral stone reverberation.
+   * authentic 2.15-second vaulted cathedral stone reverberation indoors, transitioning smoothly
+   * to dry, echo-free open-air footsteps outside in the Abbey Courtyard (`outdoorFactor01 -> 1`).
    */
   public playStoneFootstep(
     side: 'left' | 'right',
     speedNorm01: number,
     muted: boolean,
-    sprintBlend01 = 0
+    sprintBlend01 = 0,
+    outdoorFactor01 = 0
   ): void {
     if (muted || !this.isUnlocked()) return;
     const ctx = getCtx(false);
     if (!ctx) return;
 
     this.footstepDispatcher.dispatch(ctx, () => {
-      this.synthesizeStoneFootstep(ctx, side, speedNorm01, sprintBlend01);
+      this.synthesizeStoneFootstep(ctx, side, speedNorm01, sprintBlend01, outdoorFactor01);
     });
   }
 
@@ -326,15 +359,17 @@ export class GreatHallSoundscapeController {
     ctx: AudioContext,
     side: 'left' | 'right',
     speedNorm01: number,
-    sprintBlend01: number
+    sprintBlend01: number,
+    outdoorFactor01: number
   ): void {
     const now = ctx.currentTime + 0.004;
     const sprint = Math.max(0, Math.min(1, sprintBlend01));
+    const acoustics = computeFootstepAcousticProfile(outdoorFactor01, sprint);
     const vel = Math.max(0.48, Math.min(1.12, 0.38 + speedNorm01 * 0.62 + sprint * 0.14));
     const jitter = 0.96 + Math.random() * 0.08;
 
     const dryBus = ctx.createGain();
-    dryBus.gain.setValueAtTime(0.95, now);
+    dryBus.gain.setValueAtTime(acoustics.dryBusGain, now);
 
     if (typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
@@ -345,21 +380,25 @@ export class GreatHallSoundscapeController {
       dryBus.connect(ctx.destination);
     }
 
-    const reverbSend = ctx.createGain();
-    reverbSend.gain.setValueAtTime(0.74 + sprint * 0.08, now);
-    reverbSend.connect(getCathedralConvolver(ctx));
+    // Only feed the 2.15s vaulted cathedral convolver when indoors (ZERO echo in open-air courtyard!)
+    let reverbSend: GainNode | null = null;
+    if (acoustics.reverbSendGain > 0.005) {
+      reverbSend = ctx.createGain();
+      reverbSend.gain.setValueAtTime(acoustics.reverbSendGain, now);
+      reverbSend.connect(getCathedralConvolver(ctx));
+    }
 
     const pink = getPinkNoise(ctx);
 
-    // Layer 1: Crisp hard-leather boot heel click on dressed limestone (`1.65 - 2.35 kHz`, 26ms)
+    // Layer 1: Crisp hard-leather boot heel click on dressed limestone (`1.65 - 2.35 kHz` hall / warmer dry stone outdoors)
     {
       const clickSrc = ctx.createBufferSource();
       clickSrc.buffer = pink;
       const clickBp = ctx.createBiquadFilter();
       clickBp.type = 'bandpass';
-      clickBp.Q.value = 2.4;
+      clickBp.Q.value = acoustics.reverbSendGain > 0 ? 2.4 : 1.75;
       clickBp.frequency.setValueAtTime(
-        ((side === 'left' ? 1760 : 1940) + sprint * 180) * jitter,
+        ((side === 'left' ? 1760 : 1940) + sprint * 180) * acoustics.heelFreqScale * jitter,
         now
       );
 
@@ -371,34 +410,34 @@ export class GreatHallSoundscapeController {
       clickSrc.connect(clickBp);
       clickBp.connect(clickEnv);
       clickEnv.connect(dryBus);
-      clickEnv.connect(reverbSend);
+      if (reverbSend) clickEnv.connect(reverbSend);
       clickSrc.start(now, side === 'left' ? 0.15 : 0.85, 0.04);
       clickSrc.stop(now + 0.04);
     }
 
-    // Layer 2: Weighted boot sole & flagstone body (`108 Hz -> 52 Hz`, 92ms)
+    // Layer 2: Weighted boot sole & flagstone body (`108 Hz -> 52 Hz`)
     {
       const thud = ctx.createOscillator();
       thud.type = 'triangle';
       const baseHz = ((side === 'left' ? 106 : 114) + sprint * 8) * jitter;
       thud.frequency.setValueAtTime(baseHz, now + 0.005);
-      thud.frequency.exponentialRampToValueAtTime(48, now + 0.086);
+      thud.frequency.exponentialRampToValueAtTime(48, now + acoustics.thudDecaySec * 0.9);
 
       const thudLp = ctx.createBiquadFilter();
       thudLp.type = 'lowpass';
-      thudLp.frequency.setValueAtTime(295, now);
+      thudLp.frequency.setValueAtTime(acoustics.reverbSendGain > 0 ? 295 : 240, now);
 
       const thudEnv = ctx.createGain();
       thudEnv.gain.setValueAtTime(0.0001, now + 0.004);
       thudEnv.gain.linearRampToValueAtTime(0.18 * vel, now + 0.012);
-      thudEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+      thudEnv.gain.exponentialRampToValueAtTime(0.0001, now + acoustics.thudDecaySec);
 
       thud.connect(thudLp);
       thudLp.connect(thudEnv);
       thudEnv.connect(dryBus);
-      thudEnv.connect(reverbSend);
+      if (reverbSend) thudEnv.connect(reverbSend);
       thud.start(now + 0.004);
-      thud.stop(now + 0.102);
+      thud.stop(now + acoustics.thudDecaySec + 0.008);
     }
 
     // Layer 3: Subtle stone sole roll + flowing velvet cloak rustle on brisk jog/sprint
@@ -419,7 +458,7 @@ export class GreatHallSoundscapeController {
       gritSrc.connect(gritBp);
       gritBp.connect(gritEnv);
       gritEnv.connect(dryBus);
-      gritEnv.connect(reverbSend);
+      if (reverbSend) gritEnv.connect(reverbSend);
       gritSrc.start(now + 0.012, side === 'left' ? 0.42 : 1.18, 0.14);
       gritSrc.stop(now + 0.15);
     }

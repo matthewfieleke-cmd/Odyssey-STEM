@@ -1027,17 +1027,22 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         }
       }
 
-      // 1. Cathedral-echoed stone footsteps synced to Odysseus's left/right boot strikes
+      // 1. Stone footsteps synced to Odysseus's left/right boot strikes (echoing indoors, crisp dry open-air outdoors!)
       if (
         tel.footstepSide &&
         (introStateRef.current === 'done' || introStateRef.current === 'dissolving') &&
         returnVideoStageRef.current !== 'playing'
       ) {
+        const outdoorFootstep01 =
+          tel.floorLevel === 'courtyard' && (tel.wizardZ >= 3.7 || Math.abs(tel.wizardX) > 12.2 || tel.wizardZ < -35.2)
+            ? 1
+            : tel.outdoorBlend01;
         soundscapeRef.current?.playStoneFootstep(
           tel.footstepSide,
           tel.strideAmplitude01,
           soundMutedRef.current,
-          tel.sprintBlend01
+          tel.sprintBlend01,
+          outdoorFootstep01
         );
       }
 

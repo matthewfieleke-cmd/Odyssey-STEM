@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCoalescedAudioDispatcher, type ResumableAudioLike } from './greatHallAudio';
+import {
+  computeFootstepAcousticProfile,
+  createCoalescedAudioDispatcher,
+  type ResumableAudioLike,
+} from './greatHallAudio';
 import {
   applyGreatHallScrollThrust,
   createGreatHallNavigationState,
@@ -181,3 +185,22 @@ test('Subject Chamber takeoff also emits first stone footstep promptly within ~0
     `Expected prompt Subject Chamber takeoff step <= 0.42m, got ${firstDist}`
   );
 });
+
+test('computeFootstepAcousticProfile keeps rich vaulted echo indoors, tapers across doorway, and eliminates echo completely outdoors', () => {
+  const indoor = computeFootstepAcousticProfile(0, 0);
+  assert.ok(indoor.reverbSendGain >= 0.7, `Indoor Great Hall footsteps should carry vaulted reverb, got ${indoor.reverbSendGain}`);
+
+  const doorway = computeFootstepAcousticProfile(0.35, 0);
+  assert.ok(
+    doorway.reverbSendGain > 0 && doorway.reverbSendGain < indoor.reverbSendGain,
+    `Doorway threshold should taper reverb smoothly (${doorway.reverbSendGain} vs ${indoor.reverbSendGain})`
+  );
+
+  const porch = computeFootstepAcousticProfile(0.75, 0.5);
+  assert.equal(porch.reverbSendGain, 0, 'Stepping outside onto the porch must eliminate cathedral echo');
+
+  const courtyard = computeFootstepAcousticProfile(1, 1);
+  assert.equal(courtyard.reverbSendGain, 0, 'Outdoor courtyard footsteps must have strictly zero cathedral echo');
+  assert.ok(courtyard.thudDecaySec < indoor.thudDecaySec, 'Outdoor footsteps should use tighter dry damping');
+});
+
