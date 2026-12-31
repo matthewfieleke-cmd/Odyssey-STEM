@@ -230,6 +230,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   entranceDoorUiRef.current = entranceDoorUi;
   const [inCourtyard, setInCourtyard] = useState(false);
   const inCourtyardRef = useRef(false);
+  const [povChip, setPovChip] = useState<{
+    focusLabel: string | null;
+    isPanned: boolean;
+    zoomBadge: string | null;
+  } | null>(null);
+  const povChipKeyRef = useRef<string>('');
   const returnWalkStartedRef = useRef(false);
   const returnDissolveStartedRef = useRef(false);
   const returnSkipHoverPinnedRef = useRef(false);
@@ -1165,6 +1171,30 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           setActiveBayIndex(nearestBay);
         }
       }
+
+      const povHud = tel.cameraPovHud;
+      if (povHud) {
+        const showChip =
+          Boolean(povHud.focusLabel) || povHud.isPanned || povHud.isOpticallyZoomed;
+        const zoomBadge = povHud.isOpticallyZoomed
+          ? `${povHud.opticalZoomFactor.toFixed(1)}×`
+          : null;
+        const nextKey = showChip
+          ? `${povHud.focusLabel ?? ''}|${povHud.isPanned ? 1 : 0}|${zoomBadge ?? ''}`
+          : '';
+        if (nextKey !== povChipKeyRef.current) {
+          povChipKeyRef.current = nextKey;
+          setPovChip(
+            showChip
+              ? {
+                  focusLabel: povHud.focusLabel,
+                  isPanned: povHud.isPanned,
+                  zoomBadge,
+                }
+              : null
+          );
+        }
+      }
     };
 
     let cancelled = false;
@@ -1323,6 +1353,24 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         return;
       }
       e.preventDefault();
+
+      // Trackpad pinch (`ctrlKey` on browsers) OR `Ctrl/Alt + Mouse Wheel` -> continuous POV zoom!
+      if (e.ctrlKey || e.altKey) {
+        const modeScale = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 180 : 1;
+        const rawDelta = e.deltaY * modeScale;
+        if (Math.abs(rawDelta) < 0.05) return;
+        wakeHud();
+        unlockHallSoundscape();
+        const isTrackpadPinch = e.ctrlKey && e.deltaMode === 0 && Math.abs(e.deltaY) < 48;
+        const zoomDelta = clampHall(
+          isTrackpadPinch ? -rawDelta * 0.012 : -rawDelta * 0.0028,
+          -0.36,
+          0.36
+        );
+        stageHandleRef.current?.applyZoomDelta(zoomDelta);
+        return;
+      }
+
       const rawAxis = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
       const modeScale = e.deltaMode === 1 ? 36 : e.deltaMode === 2 ? 240 : 1;
       const forwardPx = -rawAxis * modeScale;
@@ -1355,17 +1403,58 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       const normalized = clampHall(forwardPx / 118, -1.5, 1.5);
       handleScrollThrust(normalized, { sprintHeld: e.shiftKey, isDesktopWheel: true });
     };
-    el.addEventListener('wheel', onNativeWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onNativeWheel);
-  }, [handleScrollThrust]);
 
-  // Pointer drag (touch/tablet) + proportional desktop cursor turning (without clicking!)
+    // Prevent native Safari page-zoom gesture so 2-finger pinch drives our 3D camera exclusively
+    const onSafariGesture = (e: Event) => {
+      if ((e.target as HTMLElement | null)?.closest('[data-hall-hud="true"], header, footer, aside')) {
+        return;
+      }
+      e.preventDefault();
+    };
+
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    el.addEventListener('gesturestart', onSafariGesture, { passive: false });
+    el.addEventListener('gesturechange', onSafariGesture, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onNativeWheel);
+      el.removeEventListener('gesturestart', onSafariGesture);
+      el.removeEventListener('gesturechange', onSafariGesture);
+    };
+  }, [handleScrollThrust, unlockHallSoundscape, wakeHud]);
+
+  // Pointer drag (1-finger / left-click 360° orbit, right/middle-click Free Pan,
+  // 2-finger pinch POV zoom + 2-finger pan, clean Tap-to-Focus inspection, + desktop cursor turning!)
   const dragRef = useRef<{
     pointerId: number | null;
+    mode: 'orbit' | 'pan';
+    startX: number;
+    startY: number;
+    startMs: number;
     lastX: number;
     lastY: number;
+    maxMovePx: number;
     moved: boolean;
-  }>({ pointerId: null, lastX: 0, lastY: 0, moved: false });
+    hadMultiTouch: boolean;
+  }>({
+    pointerId: null,
+    mode: 'orbit',
+    startX: 0,
+    startY: 0,
+    startMs: 0,
+    lastX: 0,
+    lastY: 0,
+    maxMovePx: 0,
+    moved: false,
+    hadMultiTouch: false,
+  });
+
+  const activeTouchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStateRef = useRef<{
+    active: boolean;
+    lastDist: number;
+    lastMidX: number;
+    lastMidY: number;
+  }>({ active: false, lastDist: 0, lastMidX: 0, lastMidY: 0 });
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (returnVideoStageRef.current === 'playing') {
@@ -1388,11 +1477,51 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     wakeHud();
     stageHandleRef.current?.cancelReturnAutoWalk();
     stageHandleRef.current?.setCursorSteer(null, null);
+
+    if (e.pointerType === 'touch') {
+      const touches = activeTouchPointersRef.current;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 1) {
+        dragRef.current = {
+          pointerId: e.pointerId,
+          mode: 'orbit',
+          startX: e.clientX,
+          startY: e.clientY,
+          startMs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+          lastX: e.clientX,
+          lastY: e.clientY,
+          maxMovePx: 0,
+          moved: false,
+          hadMultiTouch: false,
+        };
+        pinchStateRef.current.active = false;
+      } else if (touches.size >= 2) {
+        const pts = Array.from(touches.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        pinchStateRef.current = {
+          active: true,
+          lastDist: dist,
+          lastMidX: (pts[0].x + pts[1].x) * 0.5,
+          lastMidY: (pts[0].y + pts[1].y) * 0.5,
+        };
+        dragRef.current.hadMultiTouch = true;
+        dragRef.current.moved = true;
+      }
+      return;
+    }
+
+    const mode: 'orbit' | 'pan' = e.button === 2 || e.button === 1 ? 'pan' : 'orbit';
     dragRef.current = {
       pointerId: e.pointerId,
+      mode,
+      startX: e.clientX,
+      startY: e.clientY,
+      startMs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
       lastX: e.clientX,
       lastY: e.clientY,
+      maxMovePx: 0,
       moved: false,
+      hadMultiTouch: false,
     };
   };
 
@@ -1406,6 +1535,42 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       return;
     }
     if (introStateRef.current === 'curtain' || introStateRef.current === 'dissolving') return;
+
+    // 2-finger mobile touch pinch-zoom + 2-finger free camera pan
+    if (e.pointerType === 'touch' && activeTouchPointersRef.current.has(e.pointerId)) {
+      const touches = activeTouchPointersRef.current;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size >= 2) {
+        const pts = Array.from(touches.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+        const ps = pinchStateRef.current;
+        if (ps.active) {
+          const vw = Math.max(320, window.innerWidth);
+          const vh = Math.max(320, window.innerHeight);
+          if (ps.lastDist > 8 && dist > 8 && Math.abs(dist - ps.lastDist) > 0.55) {
+            const zoomDelta = clampHall(Math.log(dist / ps.lastDist) * 1.48, -0.36, 0.36);
+            stageHandleRef.current?.applyZoomDelta(zoomDelta);
+          }
+          const midDx = midX - ps.lastMidX;
+          const midDy = midY - ps.lastMidY;
+          if (Math.hypot(midDx, midDy) > 0.75) {
+            stageHandleRef.current?.applyPanDelta(midDx / vw, midDy / vh);
+          }
+        }
+        pinchStateRef.current = {
+          active: true,
+          lastDist: dist,
+          lastMidX: midX,
+          lastMidY: midY,
+        };
+        dragRef.current.hadMultiTouch = true;
+        dragRef.current.moved = true;
+        wakeHud();
+        return;
+      }
+    }
 
     const d = dragRef.current;
     if (d.pointerId !== e.pointerId) {
@@ -1455,22 +1620,82 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     const dy = e.clientY - d.lastY;
     d.lastX = e.clientX;
     d.lastY = e.clientY;
-    if (Math.hypot(dx, dy) > 2) {
+    const totalFromStart = Math.hypot(e.clientX - d.startX, e.clientY - d.startY);
+    if (totalFromStart > d.maxMovePx) {
+      d.maxMovePx = totalFromStart;
+    }
+    if (Math.hypot(dx, dy) > 2 || totalFromStart > 5) {
       d.moved = true;
       wakeHud();
     }
 
     const vw = Math.max(320, window.innerWidth);
     const vh = Math.max(480, window.innerHeight);
-    const dYaw = -(dx / vw) * 3.1;
-    const dPitch = -(dy / vh) * 2.1;
-    stageHandleRef.current?.applyLookDelta(dYaw, dPitch);
+    if (d.mode === 'pan') {
+      stageHandleRef.current?.applyPanDelta(dx / vw, dy / vh);
+    } else {
+      const dYaw = -(dx / vw) * 3.1;
+      const dPitch = -(dy / vh) * 2.1;
+      stageHandleRef.current?.applyLookDelta(dYaw, dPitch);
+    }
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragRef.current.pointerId === e.pointerId) {
-      dragRef.current.pointerId = null;
+    const isCancel = e.type === 'pointercancel';
+
+    if (e.pointerType === 'touch') {
+      const touches = activeTouchPointersRef.current;
+      touches.delete(e.pointerId);
+      if (touches.size >= 2) {
+        const pts = Array.from(touches.values());
+        pinchStateRef.current = {
+          active: true,
+          lastDist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
+          lastMidX: (pts[0].x + pts[1].x) * 0.5,
+          lastMidY: (pts[0].y + pts[1].y) * 0.5,
+        };
+        return;
+      }
+      if (touches.size === 1) {
+        // Re-anchor smoothly to the remaining finger with zero camera jump
+        pinchStateRef.current.active = false;
+        const [remId, remPt] = Array.from(touches.entries())[0];
+        dragRef.current.pointerId = remId;
+        dragRef.current.lastX = remPt.x;
+        dragRef.current.lastY = remPt.y;
+        dragRef.current.hadMultiTouch = true;
+        dragRef.current.moved = true;
+        return;
+      }
+      pinchStateRef.current.active = false;
     }
+
+    const d = dragRef.current;
+    if (d.pointerId === e.pointerId) {
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const elapsedMs = nowMs - d.startMs;
+      const isCleanTap =
+        !isCancel &&
+        d.mode === 'orbit' &&
+        !d.hadMultiTouch &&
+        d.maxMovePx < 9 &&
+        elapsedMs < 340 &&
+        introStateRef.current === 'done' &&
+        returnVideoStageRef.current !== 'playing' &&
+        !avatarCoverVisibleRef.current;
+      dragRef.current.pointerId = null;
+      if (isCleanTap) {
+        stageHandleRef.current?.tapInspectAtClientPoint(e.clientX, e.clientY);
+      }
+    }
+  };
+
+  const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (introStateRef.current !== 'done') return;
+    if ((e.target as HTMLElement | null)?.closest('[data-hall-hud="true"], header, footer, aside, button')) {
+      return;
+    }
+    e.preventDefault();
   };
 
   const handlePointerLeave = () => {
@@ -1641,6 +1866,26 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       if (e.key === 'h' || e.key === 'H') {
         wakeHud();
         setDockCollapsed((prev) => !prev);
+      } else if (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd') {
+        e.preventDefault();
+        wakeHud();
+        stageHandleRef.current?.applyZoomDelta(0.2);
+      } else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
+        e.preventDefault();
+        wakeHud();
+        stageHandleRef.current?.applyZoomDelta(-0.2);
+      } else if (e.key === '0') {
+        e.preventDefault();
+        wakeHud();
+        stageHandleRef.current?.recenterCamera({ resetZoomToDefault: true });
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        wakeHud();
+        const activeChip = povChipKeyRef.current !== '';
+        stageHandleRef.current?.recenterCamera({ resetZoomToDefault: !activeChip });
+      } else if (e.key === 'Escape' && povChipKeyRef.current !== '') {
+        e.preventDefault();
+        stageHandleRef.current?.recenterCamera({ easeTelephotoToFirstPerson: true });
       } else if ((e.key === 'e' || e.key === 'E') && entranceDoorUiRef.current.near) {
         e.preventDefault();
         wakeHud();
@@ -1956,6 +2201,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
       onPointerLeave={handlePointerLeave}
+      onContextMenu={handleContextMenu}
       className="relative h-dvh w-full select-none overflow-hidden bg-[#18130E] text-[#F8F3E8] touch-none"
     >
       {/* Isolated WebGL Canvas Container (zero React children inside; zero backdrop-filter above) */}
@@ -2092,6 +2338,53 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             />
           </div>
         </header>
+      )}
+
+      {/* Minimal Transient Inspection Chip — ONLY visible when focused on a tapped target, free-panned, or optically zoomed */}
+      {showInteractiveHud && hudVisible && !avatarCoverVisible && povChip && (
+        <div
+          data-hall-hud="true"
+          data-testid="hall-pov-inspect-chip"
+          className={`pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4 ${
+            isMobileLandscape ? 'top-11' : 'top-14 sm:top-16'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() =>
+              stageHandleRef.current?.recenterCamera({
+                easeTelephotoToFirstPerson: true,
+              })
+            }
+            className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#F3C979]/35 bg-[#110D0A]/86 px-3.5 py-1.5 text-xs font-medium text-[#FBF6EA] shadow-[0_10px_24px_rgba(0,0,0,0.62)] transition-colors hover:border-[#F3C979]/65 hover:bg-[#1B140E]/92 focus-visible:ring-2 focus-visible:ring-[#F3C979] focus-visible:outline-none"
+          >
+            {povChip.focusLabel && (
+              <span className="font-display font-semibold tracking-wide text-[#FBF6EA]">
+                {povChip.focusLabel}
+              </span>
+            )}
+            {!povChip.focusLabel && povChip.isPanned && (
+              <span className="font-display font-semibold tracking-wide text-[#FBF6EA]">
+                Free View
+              </span>
+            )}
+            {povChip.zoomBadge && (
+              <span className="font-mono text-[11px] font-semibold text-[#F3C979] tabular-nums">
+                {povChip.zoomBadge}
+              </span>
+            )}
+            <span aria-hidden="true" className="text-[#8C8273]">
+              ·
+            </span>
+            <span className="text-[#E2C792]">
+              {povChip.focusLabel
+                ? 'Back to Odysseus'
+                : povChip.isPanned
+                  ? 'Recenter'
+                  : 'Reset'}
+            </span>
+          </button>
+        </div>
       )}
 
       {/* Opt-in Development-Only Great Hall GLB Character Test Controls (Zero Production Footprint) */}

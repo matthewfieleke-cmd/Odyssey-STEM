@@ -57,6 +57,21 @@ export interface WildlifeCameraContext {
   /** Unit XZ horizontal forward direction of camera. */
   readonly fwdX: number;
   readonly fwdZ: number;
+  /** Active optical telephoto zoom factor (`1.0 .. 4.0`) so zoomed-in distant wildlife animates at full 60 Hz. */
+  readonly opticalZoomFactor?: number;
+}
+
+export interface InspectableWildlifeDescriptor {
+  readonly id: string;
+  readonly label: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  /** Generous world pick radius (meters) so tiny robins & squirrels are effortless to tap on touch screens. */
+  readonly pickRadiusM: number;
+  readonly idealDistM: number;
+  readonly minDistM: number;
+  readonly maxDistM: number;
 }
 
 export type WildlifeAnimLodMode = 'full' | 'half' | 'paused';
@@ -103,6 +118,10 @@ export interface CourtyardWildlifeRuntime {
   isPeacockInsideHall: () => boolean;
   isLoaded: () => boolean;
   getLoadedCount: () => number;
+  /** Returns all currently visible courtyard/hall wildlife actors for Tap-to-Focus picking. */
+  getInspectableTargets: () => InspectableWildlifeDescriptor[];
+  /** Returns the latest live world center of a focused wildlife actor by ID, or null if not visible. */
+  getTargetPositionById: (id: string) => { x: number; y: number; z: number } | null;
   dispose: () => void;
 }
 
@@ -443,14 +462,16 @@ export function createCourtyardWildlifeRuntime(
     const forwardDot =
       horizDist > 1e-3 ? (dx * cameraCtx.fwdX + dz * cameraCtx.fwdZ) / horizDist : 1;
 
-    // Distance-cull distant non-hero wildlife beyond 46m to avoid wasted skinned draw calls
-    if (!isHero && distM > 46) {
+    // Distance-cull distant non-hero wildlife beyond 46m (or higher when optically zoomed in)
+    const zoomScale = Math.max(1, cameraCtx.opticalZoomFactor ?? 1);
+    if (!isHero && distM > 46 * Math.min(2, zoomScale)) {
       actor.root.visible = false;
       return;
     }
     actor.root.visible = true;
 
-    const lod = computeWildlifeAnimLodMode(distM, forwardDot, isHero);
+    const effectiveLodDist = distM / zoomScale;
+    const lod = computeWildlifeAnimLodMode(effectiveLodDist, forwardDot, isHero);
     if (lod === 'full') {
       const stepDt = simDt + actor.accumDtSec;
       actor.accumDtSec = 0;
@@ -518,6 +539,85 @@ export function createCourtyardWildlifeRuntime(
     group.visible = lastOutdoorVisible || isPeacockInsideHall();
   };
 
+  const getInspectableTargets = (): InspectableWildlifeDescriptor[] => {
+    const out: InspectableWildlifeDescriptor[] = [];
+    if (peacockActor && peacockActor.root.visible) {
+      out.push({
+        id: 'wildlife:peacock',
+        label: 'Indian Peacock',
+        x: peacockState.x,
+        y: peacockState.y + 0.54,
+        z: peacockState.z,
+        pickRadiusM: 0.92,
+        idealDistM: 2.25,
+        minDistM: 1.0,
+        maxDistM: 7.5,
+      });
+    }
+    if (lastOutdoorVisible) {
+      for (let i = 0; i < squirrelActors.length; i++) {
+        if (!squirrelActors[i].root.visible) continue;
+        const sq = squirrelStates[i];
+        out.push({
+          id: `wildlife:squirrel:${sq.id}`,
+          label: 'Eurasian Red Squirrel',
+          x: sq.x,
+          y: sq.y + 0.16,
+          z: sq.z,
+          pickRadiusM: 0.46,
+          idealDistM: 1.05,
+          minDistM: 0.44,
+          maxDistM: 5.5,
+        });
+      }
+      for (let i = 0; i < songbirdActors.length; i++) {
+        if (!songbirdActors[i].root.visible) continue;
+        const b = songbirdStates[i];
+        out.push({
+          id: `wildlife:songbird:${b.id}`,
+          label: 'European Robin',
+          x: b.x,
+          y: b.y + 0.12,
+          z: b.z,
+          pickRadiusM: 0.40,
+          idealDistM: 0.78,
+          minDistM: 0.36,
+          maxDistM: 4.5,
+        });
+      }
+    }
+    return out;
+  };
+
+  const getTargetPositionById = (id: string): { x: number; y: number; z: number } | null => {
+    if (id === 'wildlife:peacock') {
+      if (!peacockActor || !peacockActor.root.visible) return null;
+      return { x: peacockState.x, y: peacockState.y + 0.54, z: peacockState.z };
+    }
+    if (!lastOutdoorVisible) return null;
+    if (id.startsWith('wildlife:squirrel:')) {
+      const sqId = id.slice('wildlife:squirrel:'.length);
+      for (let i = 0; i < squirrelActors.length; i++) {
+        if (squirrelStates[i].id === sqId && squirrelActors[i].root.visible) {
+          const sq = squirrelStates[i];
+          return { x: sq.x, y: sq.y + 0.16, z: sq.z };
+        }
+      }
+      return null;
+    }
+    if (id.startsWith('wildlife:songbird:')) {
+      const bId = id.slice('wildlife:songbird:'.length);
+      for (let i = 0; i < songbirdActors.length; i++) {
+        if (songbirdStates[i].id === bId && songbirdActors[i].root.visible) {
+          const b = songbirdStates[i];
+          return { x: b.x, y: b.y + 0.12, z: b.z };
+        }
+      }
+      return null;
+    }
+    return null;
+  };
+
   const dispose = () => {
     disposed = true;
     releaseLoadedActors();
@@ -536,6 +636,8 @@ export function createCourtyardWildlifeRuntime(
     isPeacockInsideHall,
     isLoaded: () => loaded,
     getLoadedCount,
+    getInspectableTargets,
+    getTargetPositionById,
     dispose,
   };
 }

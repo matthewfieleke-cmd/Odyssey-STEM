@@ -90,14 +90,20 @@ import {
   TAKEOFF_FIRST_STEP_PHASE_FRAC,
   PORTAL_VISTA_CANVAS_H,
   PORTAL_VISTA_CANVAS_W,
+  applyGreatHallCameraPanDelta,
+  applyGreatHallCameraZoomDelta,
   applyGreatHallLookDelta,
   applyGreatHallScrollThrust,
   applyGreatHallStickMove,
   clampHall,
   computePortalVistaCoverCrop,
   createGreatHallNavigationState,
+  dampHall,
   engageArchwayAutoGlide,
+  engageGreatHallCameraFocus,
+  ensureGreatHallCameraPov,
   getArchwayBySubjectId,
+  recenterGreatHallCamera,
   setGreatHallCursorSteer,
   steerGoalAroundCentralMonuments,
   stepGreatHallState,
@@ -109,6 +115,15 @@ import {
   type PortalNeonIconId,
   type V4GreatHallTravelAdapter,
 } from './greatHallMath';
+import {
+  isCameraPovSettling,
+  notifyCameraPovWalkingStarted,
+  pickInspectableScreenCandidate,
+  updateCameraFocusTargetWorldPos,
+  type CameraFocusTarget,
+  type CameraPovHudSnapshot,
+  type InspectableScreenCandidate,
+} from './cameraPovMath';
 import { createCelestialCompassMedallionTextures } from './greatHallFloorMedallion';
 import { createStairwellFloatingCandlesSystem } from './greatHallFloatingCandles';
 import {
@@ -240,6 +255,8 @@ export interface GreatHallFrameTelemetry {
   wildlifeLoaded?: boolean;
   /** Number of active 3D wildlife actors currently mounted in the courtyard (Peacock + Squirrels + Robins). */
   wildlifeCount?: number;
+  /** Minimal transient camera POV inspection state (only shown when focused, panned, or optically zoomed). */
+  cameraPovHud?: CameraPovHudSnapshot;
   /** Present in development builds when the opt-in Great Hall GLB test panel is active. */
   devGlb?: HallGlbRuntimeSnapshot | null;
 }
@@ -299,6 +316,17 @@ export interface GreatHallWebglStageHandle {
     sprintHeld?: boolean
   ) => void;
   applyLookDelta: (dYawRad: number, dPitchRad: number) => void;
+  /** Smoothly adjusts POV zoom (`> 0` zooms in toward Close -> First-Person -> 4x Telephoto, `< 0` zooms out). */
+  applyZoomDelta: (zoomDelta: number) => void;
+  /** Smoothly pans the camera pivot in normalized screen space (or hands off from Tap-to-Focus to Free Pan). */
+  applyPanDelta: (dxNorm: number, dyNorm: number) => void;
+  /** Ray/screen-picks wildlife or landmarks at client coordinates to engage Tap-to-Focus (tapping empty space exits focus). */
+  tapInspectAtClientPoint: (clientX: number, clientY: number) => boolean;
+  /** Smoothly glides camera focus/pan back onto Odysseus (optionally resetting zoom to default). */
+  recenterCamera: (options?: {
+    resetZoomToDefault?: boolean;
+    easeTelephotoToFirstPerson?: boolean;
+  }) => void;
   setCursorSteer: (normX: number | null, normY: number | null) => void;
   setParallax: (px: number, py: number) => void;
   enterArchway: (subjectId: SubjectId) => void;
@@ -353,6 +381,10 @@ export interface OdysseyReviewWindowHook {
   getReleaseReport: () => Readonly<BundledOdysseusReleaseReport>;
   openEntranceDoor?: (open?: boolean) => boolean;
   sitOnBench?: (benchId?: string) => boolean;
+  setCameraPovZoom?: (zoomLevel: number) => void;
+  panCamera?: (dxNorm: number, dyNorm: number) => void;
+  focusTargetById?: (targetId: string) => boolean;
+  recenterCamera?: (resetZoom?: boolean) => void;
   setCourtyardPose?: (
     x: number,
     z: number,
@@ -5271,7 +5303,8 @@ export function mountGreatHallWebglStage(
       navState.targetWizardZ - navState.wizardZ
     ) > 0.006 ||
     Math.abs(navState.targetGazeYaw - navState.gazeYaw) > 0.004 ||
-    Math.abs(navState.targetGazePitch - navState.gazePitch) > 0.004;
+    Math.abs(navState.targetGazePitch - navState.gazePitch) > 0.004 ||
+    isCameraPovSettling(ensureGreatHallCameraPov(navState));
 
   const isNavMotionActive = () =>
     Boolean(devGlbRuntime?.isContinuousAnimationActive()) ||
@@ -6049,6 +6082,31 @@ export function mountGreatHallWebglStage(
       }
     }
 
+    // Sync seated eye level, temporary First-Person pull-back during scripted oak door opening,
+    // and live world tracking whenever Tap-to-Focus is inspecting a moving robin, squirrel, or peacock.
+    navState.isSeatedOnBench =
+      benchSitState !== null &&
+      (benchSitState.phase === 'sit-idle' || benchSitState.phase === 'sit-down');
+    const targetSuppressFp = doorChoreography !== null ? 1 : 0;
+    navState.suppressFirstPerson01 =
+      simDtSec > 1e-5
+        ? dampHall(navState.suppressFirstPerson01 ?? 0, targetSuppressFp, 6.5, simDtSec)
+        : targetSuppressFp;
+    const activePov = ensureGreatHallCameraPov(navState);
+    if (activePov.focusTarget && activePov.focusTarget.id.startsWith('wildlife:')) {
+      const liveWildlifePos = wildlifeRuntime.getTargetPositionById(activePov.focusTarget.id);
+      if (liveWildlifePos) {
+        updateCameraFocusTargetWorldPos(
+          activePov,
+          liveWildlifePos.x,
+          liveWildlifePos.y,
+          liveWildlifePos.z
+        );
+      } else {
+        recenterGreatHallCamera(navState);
+      }
+    }
+
     let frameMovedDist = 0;
     let res: ReturnType<typeof stepGreatHallState>;
     if (courtyardScriptedPose) {
@@ -6473,7 +6531,7 @@ export function mountGreatHallWebglStage(
         transfigureSpread01: live3DWizardSpread01,
         odie01: live3DOdie01,
         effectClockSec: navState.timeSec,
-        onStage: camHeadDist >= 0.68,
+        onStage: !res.hideAvatarForFirstPerson && camHeadDist >= 0.68,
         courtyardAction: activeCourtyardAction,
       });
       devGlbSnapshot = glbTick.snapshot;
@@ -6617,6 +6675,7 @@ export function mountGreatHallWebglStage(
           camZ: activeCameraPose.camZ,
           fwdX: lookDx / lookLen,
           fwdZ: lookDz / lookLen,
+          opticalZoomFactor: res.opticalZoomFactor,
         }
       );
     }
@@ -6672,7 +6731,8 @@ export function mountGreatHallWebglStage(
 
     const avatarReadyForFloor =
       (isExplorerV4 || (allowDevOverride && devGlbSnapshot?.status === 'loaded')) &&
-      live3DWizardSpread01 <= 0.45;
+      live3DWizardSpread01 <= 0.45 &&
+      !res.hideAvatarForFirstPerson;
     const onStairSlope =
       navState.floorLevel === 'stairs-lower' || navState.floorLevel === 'stairs-upper';
     odysseusContactShadowMesh.visible = avatarReadyForFloor && !onStairSlope;
@@ -6835,6 +6895,7 @@ export function mountGreatHallWebglStage(
       seatedBenchId: activeSeatedBenchId,
       wildlifeLoaded: wildlifeRuntime.isLoaded(),
       wildlifeCount: wildlifeRuntime.getLoadedCount(),
+      cameraPovHud: res.cameraPovHud,
       devGlb: import.meta.env.DEV ? devGlbSnapshot : null,
     });
   };
@@ -7153,6 +7214,32 @@ export function mountGreatHallWebglStage(
       ensureMotionLoop();
       requestRender();
     },
+    setCameraPovZoom: (zoomLevel: number) => {
+      const pov = ensureGreatHallCameraPov(navState);
+      pov.focusTarget = null;
+      pov.focusBlend01 = 0;
+      pov.panTargetX = 0;
+      pov.panTargetY = 0;
+      pov.panTargetZ = 0;
+      pov.panX = 0;
+      pov.panY = 0;
+      pov.panZ = 0;
+      pov.targetZoomLevel = clampHall(zoomLevel, -0.35, 2.0);
+      pov.zoomLevel = pov.targetZoomLevel;
+      ensureMotionLoop();
+      requestRender();
+    },
+    panCamera: (dxNorm: number, dyNorm: number) => {
+      applyGreatHallCameraPanDelta(navState, dxNorm, dyNorm);
+      ensureMotionLoop();
+      requestRender();
+    },
+    focusTargetById: (targetId: string) => focusInspectableTargetById(targetId),
+    recenterCamera: (resetZoom = false) => {
+      recenterGreatHallCamera(navState, { resetZoomToDefault: resetZoom });
+      ensureMotionLoop();
+      requestRender();
+    },
     getCourtyardStatus: () => ({
       doorOpen01: entranceDoorOpen01,
       activeLeaf: activeEntranceDoorLeaf,
@@ -7165,6 +7252,211 @@ export function mountGreatHallWebglStage(
       wizardZ: navState.wizardZ,
     }),
   };
+
+  interface StageInspectableEntry {
+    readonly target: CameraFocusTarget;
+    readonly pickRadiusM: number;
+    readonly preferredViewFromNormal?: { x: number; z: number } | null;
+  }
+
+  const collectInspectableEntries = (): StageInspectableEntry[] => {
+    const entries: StageInspectableEntry[] = [];
+    const wildlifeTargets = wildlifeRuntime.getInspectableTargets();
+    for (let i = 0; i < wildlifeTargets.length; i++) {
+      const w = wildlifeTargets[i];
+      entries.push({
+        target: {
+          id: w.id,
+          label: w.label,
+          category: 'wildlife',
+          x: w.x,
+          y: w.y,
+          z: w.z,
+          idealDistM: w.idealDistM,
+          minDistM: w.minDistM,
+          maxDistM: w.maxDistM,
+        },
+        pickRadiusM: w.pickRadiusM,
+      });
+    }
+
+    if (exteriorWorldGroup.visible) {
+      entries.push({
+        target: {
+          id: 'landmark:fountain',
+          label: 'Abbey Stone Fountain',
+          category: 'landmark',
+          x: COURTYARD_FOUNTAIN.x,
+          y: 1.35,
+          z: COURTYARD_FOUNTAIN.z,
+          idealDistM: 4.9,
+          minDistM: 2.35,
+          maxDistM: 11.5,
+        },
+        pickRadiusM: 2.65,
+      });
+      for (let i = 0; i < COURTYARD_BENCHES.length; i++) {
+        const b = COURTYARD_BENCHES[i];
+        entries.push({
+          target: {
+            id: `landmark:bench:${b.id}`,
+            label: b.label,
+            category: 'landmark',
+            x: b.x,
+            y: 0.56,
+            z: b.z,
+            idealDistM: 2.55,
+            minDistM: 1.05,
+            maxDistM: 7.0,
+          },
+          pickRadiusM: 1.15,
+        });
+      }
+    }
+
+    const showInteriorTargets =
+      navState.floorLevel !== 'courtyard' || entranceDoorOpen01 > 0.12;
+    if (showInteriorTargets) {
+      for (let i = 0; i < GREAT_HALL_CENTRAL_MONUMENTS.length; i++) {
+        const m = GREAT_HALL_CENTRAL_MONUMENTS[i];
+        entries.push({
+          target: {
+            id: `landmark:monument:${m.key}`,
+            label: `${m.label} Monument`,
+            category: 'landmark',
+            x: m.x,
+            y: 1.55,
+            z: m.z,
+            idealDistM: 3.15,
+            minDistM: 1.45,
+            maxDistM: 8.2,
+          },
+          pickRadiusM: 1.35,
+        });
+      }
+
+      const inStairOrGallery =
+        navState.floorLevel === 'stairs-lower' ||
+        navState.floorLevel === 'stairs-upper' ||
+        navState.floorLevel === 'gallery';
+      if (inStairOrGallery) {
+        for (let i = 0; i < GREAT_HALL_STAIRWELL_PORTRAITS.length; i++) {
+          const p = GREAT_HALL_STAIRWELL_PORTRAITS[i];
+          if (Math.hypot(p.x - navState.wizardX, p.z - navState.wizardZ) > 16) continue;
+          entries.push({
+            target: {
+              id: `landmark:portrait:${p.nodeName}`,
+              label: `Portrait of ${p.scientistName}`,
+              category: 'landmark',
+              x: p.x,
+              y: p.y,
+              z: p.z,
+              idealDistM: 2.15,
+              minDistM: 0.95,
+              maxDistM: 5.2,
+            },
+            pickRadiusM: 1.05,
+            preferredViewFromNormal: { x: p.wallNormalX, z: p.wallNormalZ },
+          });
+        }
+      }
+    }
+    return entries;
+  };
+
+  function focusInspectableTargetById(targetId: string): boolean {
+    const entries = collectInspectableEntries();
+    const found =
+      entries.find((e) => e.target.id === targetId) ??
+      entries.find((e) => e.target.id.startsWith(targetId));
+    if (!found) return false;
+    cancelReturnAutoWalk();
+    devGlbRuntime?.cancelReviewAction();
+    engageGreatHallCameraFocus(navState, found.target, {
+      preferredViewFromNormal: found.preferredViewFromNormal ?? null,
+      currentCamPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+    });
+    ensureMotionLoop();
+    requestRender();
+    return true;
+  }
+
+  const tapInspectAtClientPoint = (clientX: number, clientY: number): boolean => {
+    if (
+      live3DReturnActive &&
+      live3DReturnElapsedSec / LIVE_3D_HALL_RETURN_DURATION_SEC < 0.80
+    ) {
+      return false;
+    }
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return false;
+    const tapNdcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const tapNdcY = -(((clientY - rect.top) / rect.height) * 2 - 1);
+
+    camera.updateMatrixWorld();
+    const tanHalfFov = Math.tan((camera.fov * Math.PI) / 360);
+    const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const entries = collectInspectableEntries();
+    const candidates: InspectableScreenCandidate[] = [];
+    const entryById = new Map<string, StageInspectableEntry>();
+
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const t = entry.target;
+      const toX = t.x - camera.position.x;
+      const toY = t.y - camera.position.y;
+      const toZ = t.z - camera.position.z;
+      const depthAlongFwd = toX * camFwd.x + toY * camFwd.y + toZ * camFwd.z;
+      if (depthAlongFwd <= 0.15) continue;
+
+      _projVec.set(t.x, t.y, t.z).project(camera);
+      if (_projVec.z < -1 || _projVec.z > 1) continue;
+
+      const camDistM = Math.hypot(toX, toY, toZ);
+      const projectedRadiusPx =
+        (entry.pickRadiusM / Math.max(0.45, depthAlongFwd)) * ((rect.height * 0.5) / tanHalfFov);
+      const minHaloPx = t.category === 'wildlife' ? 38 : 28;
+      const hitRadiusPx = clampHall(projectedRadiusPx, minHaloPx, 110);
+
+      candidates.push({
+        target: t,
+        ndcX: _projVec.x,
+        ndcY: _projVec.y,
+        cameraDistM: camDistM,
+        hitRadiusPx,
+      });
+      entryById.set(t.id, entry);
+    }
+
+    const picked = pickInspectableScreenCandidate(
+      candidates,
+      tapNdcX,
+      tapNdcY,
+      rect.width,
+      rect.height
+    );
+    if (picked) {
+      cancelReturnAutoWalk();
+      devGlbRuntime?.cancelReviewAction();
+      const matchedEntry = entryById.get(picked.id);
+      engageGreatHallCameraFocus(navState, picked, {
+        preferredViewFromNormal: matchedEntry?.preferredViewFromNormal ?? null,
+        currentCamPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+      });
+      ensureMotionLoop();
+      requestRender();
+      return true;
+    }
+
+    // Tapping empty ground/sky cleanly exits an active Tap-to-Focus inspection back to Odysseus
+    if (ensureGreatHallCameraPov(navState).focusTarget !== null) {
+      recenterGreatHallCamera(navState);
+      ensureMotionLoop();
+      requestRender();
+    }
+    return false;
+  };
+
   if (typeof window !== 'undefined') {
     (window as Window & { __odysseyReview?: OdysseyReviewWindowHook }).__odysseyReview =
       reviewWindowHook;
@@ -7190,6 +7482,7 @@ export function mountGreatHallWebglStage(
         finishLive3DReturnIfActive(true);
       }
       if (Math.abs(thrustUnits) > 1e-4) {
+        notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(navState));
         cancelReturnAutoWalk();
         devGlbRuntime?.cancelReviewAction();
         if (doorChoreography?.phase === 'walk-to' || doorChoreography?.phase === 'turn-to') {
@@ -7242,6 +7535,7 @@ export function mountGreatHallWebglStage(
         finishLive3DReturnIfActive(true);
       }
       if (Math.hypot(moveRight, moveForward) > 0.02) {
+        notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(navState));
         cancelReturnAutoWalk();
         devGlbRuntime?.cancelReviewAction();
         if (doorChoreography?.phase === 'walk-to' || doorChoreography?.phase === 'turn-to') {
@@ -7286,6 +7580,41 @@ export function mountGreatHallWebglStage(
       applyGreatHallLookDelta(navState, dYawRad, dPitchRad);
       ensureMotionLoop();
     },
+    applyZoomDelta(zoomDelta: number) {
+      if (
+        live3DReturnActive &&
+        live3DReturnElapsedSec / LIVE_3D_HALL_RETURN_DURATION_SEC < 0.80
+      ) {
+        return;
+      }
+      if (Math.abs(zoomDelta) > 1e-4) {
+        cancelReturnAutoWalk();
+      }
+      applyGreatHallCameraZoomDelta(navState, zoomDelta);
+      ensureMotionLoop();
+    },
+    applyPanDelta(dxNorm: number, dyNorm: number) {
+      if (
+        live3DReturnActive &&
+        live3DReturnElapsedSec / LIVE_3D_HALL_RETURN_DURATION_SEC < 0.80
+      ) {
+        return;
+      }
+      if (Math.hypot(dxNorm, dyNorm) > 1e-4) {
+        cancelReturnAutoWalk();
+      }
+      applyGreatHallCameraPanDelta(navState, dxNorm, dyNorm);
+      ensureMotionLoop();
+    },
+    tapInspectAtClientPoint,
+    recenterCamera(recenterOpts?: {
+      resetZoomToDefault?: boolean;
+      easeTelephotoToFirstPerson?: boolean;
+    }) {
+      recenterGreatHallCamera(navState, recenterOpts);
+      ensureMotionLoop();
+      requestRender();
+    },
     setCursorSteer(normX: number | null, normY: number | null) {
       setGreatHallCursorSteer(navState, normX, normY);
       if (
@@ -7303,6 +7632,7 @@ export function mountGreatHallWebglStage(
       requestRender();
     },
     enterArchway(subjectId: SubjectId) {
+      notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(navState));
       doorChoreography = null;
       requestStandUpFromBench(true);
       cancelReturnAutoWalk();
@@ -7327,6 +7657,7 @@ export function mountGreatHallWebglStage(
     },
     aimAtArchway(subjectId: SubjectId) {
       if (navState.crossingSubjectId) return;
+      notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(navState));
       doorChoreography = null;
       requestStandUpFromBench(true);
       cancelReturnAutoWalk();
@@ -7362,6 +7693,7 @@ export function mountGreatHallWebglStage(
     },
     resetToIntroFraming() {
       finishLive3DReturnIfActive(false);
+      recenterGreatHallCamera(navState, { resetZoomToDefault: true });
       doorChoreography = null;
       benchSitState = null;
       activeSeatedBenchId = null;
@@ -7415,6 +7747,7 @@ export function mountGreatHallWebglStage(
         finishLive3DReturnIfActive(true);
       }
       if (Math.abs(signedModelMeters) > 1e-4) {
+        notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(navState));
         cancelReturnAutoWalk();
         devGlbRuntime.cancelReviewAction();
         if (doorChoreography?.phase === 'walk-to' || doorChoreography?.phase === 'turn-to') {
@@ -7466,6 +7799,7 @@ export function mountGreatHallWebglStage(
       if (live3DReturnActive) {
         finishLive3DReturnIfActive(true);
       }
+      notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(navState));
       cancelReturnAutoWalk();
       devGlbRuntime.cancelReviewAction();
       if (doorChoreography?.phase === 'walk-to' || doorChoreography?.phase === 'turn-to') {

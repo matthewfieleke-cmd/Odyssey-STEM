@@ -17,6 +17,21 @@ import {
   getEntranceDoorPassBoundsX,
   type EntranceDoorLeafSide,
 } from './greatHallCourtyardMath';
+import {
+  applyCameraPovPanDelta,
+  applyCameraPovZoomDelta,
+  createCameraPovState,
+  engageCameraFocusTarget,
+  evaluateCameraPovProfile,
+  getCameraPovHudSnapshot,
+  getCameraPovLookSensitivityScale,
+  notifyCameraPovWalkingStarted,
+  recenterCameraOnOdysseus,
+  stepCameraPovState,
+  type CameraFocusTarget,
+  type CameraPovHudSnapshot,
+  type CameraPovState,
+} from './cameraPovMath';
 
 export const WIZARD_TO_TERN_DURATION_MS = 3050;
 export const TERN_TO_WIZARD_DURATION_MS = 1950;
@@ -1284,6 +1299,12 @@ export interface GreatHallNavigationState {
   entranceDoorLeaf?: EntranceDoorLeafSide;
   /** Optional bench ID currently being exited right after StandUp (relaxes that single bench's OBB until clear). */
   exitingBenchId?: string | null;
+  /** Shared continuous POV zoom (Wide -> Default -> Close -> First-Person -> 4x Telephoto), Free Pan, & Tap-to-Focus state. */
+  cameraPov?: CameraPovState;
+  /** True while Odysseus is seated on a courtyard bench (lowers First-Person eye height naturally to 1.18m). */
+  isSeatedOnBench?: boolean;
+  /** Smooth `[0..1]` temporary suppression of First-Person during scripted hand-switch oak door opening. */
+  suppressFirstPerson01?: number;
 }
 
 export interface GreatHallCameraPose {
@@ -1323,9 +1344,25 @@ export interface GreatHallStepResult {
   crossingBloom01: number;
   /** Non-null once Odysseus completes gliding through an archway threshold (`crossingProgress01 >= 1`). */
   completedEntrySubjectId: SubjectId | null;
+  /** True when First-Person eye placement requires hiding Odysseus's 3D mesh so the lens never clips inside his head/hood. */
+  hideAvatarForFirstPerson: boolean;
+  /** Live optical telephoto magnification factor (`1.0 .. 4.0`, used to keep distant wildlife animating at 60 Hz when zoomed in). */
+  opticalZoomFactor: number;
+  /** Minimal transient HUD state (focus target label / panned state / optical zoom badge). */
+  cameraPovHud: CameraPovHudSnapshot;
 }
 
 export const TAKEOFF_FIRST_STEP_PHASE_FRAC = 0.74;
+
+/**
+ * Ensures `state.cameraPov` is initialized (backward-compatible with legacy test fixtures).
+ */
+export function ensureGreatHallCameraPov(state: GreatHallNavigationState): CameraPovState {
+  if (!state.cameraPov) {
+    state.cameraPov = createCameraPovState();
+  }
+  return state.cameraPov;
+}
 
 /**
  * Creates initial Great Hall navigation state. If `returningFromSubjectId` is supplied,
@@ -1375,6 +1412,7 @@ export function createGreatHallNavigationState(
       crossingStartX: returnX,
       crossingStartZ: returnZ,
       crossingStartYaw: gentleYaw,
+      cameraPov: createCameraPovState(),
     };
   }
 
@@ -1414,6 +1452,7 @@ export function createGreatHallNavigationState(
     crossingStartX: 0,
     crossingStartZ: HALL_START_Z,
     crossingStartYaw: 0,
+    cameraPov: createCameraPovState(),
   };
 }
 
@@ -1425,6 +1464,7 @@ export function beginArchwayWalkThrough(
   subjectId: SubjectId
 ): void {
   if (state.crossingSubjectId === subjectId) return;
+  notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(state));
   state.autoGlideSubjectId = null;
   state.desktopWheelSteerSign = 0;
   state.crossingSubjectId = subjectId;
@@ -1462,6 +1502,7 @@ export function engageArchwayAutoGlide(
   subjectId: SubjectId
 ): void {
   if (state.crossingSubjectId || state.floorLevel !== 'main') return;
+  notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(state));
   const arch = getArchwayBySubjectId(subjectId);
   const distToArch = Math.hypot(arch.worldX - state.wizardX, arch.worldZ - state.wizardZ);
   state.cursorSteerX = null;
@@ -1497,6 +1538,7 @@ export function applyGreatHallScrollThrust(
   }
 ): void {
   if (!Number.isFinite(thrustUnits) || Math.abs(thrustUnits) < 1e-4) return;
+  notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(state));
 
   if (options?.sprintHeld !== undefined) {
     state.sprintHeld = options.sprintHeld;
@@ -1643,6 +1685,8 @@ export function applyGreatHallStickMove(
     return;
   }
 
+  notifyCameraPovWalkingStarted(ensureGreatHallCameraPov(state));
+
   // Any manual stick movement immediately overrides scripted CTA auto-glide so player stays in direct control
   if (state.autoGlideSubjectId) {
     state.autoGlideSubjectId = null;
@@ -1702,19 +1746,23 @@ export function applyGreatHallLookDelta(
   dPitchRad: number
 ): void {
   if (state.crossingSubjectId) return;
-  if (state.autoGlideSubjectId && (Math.abs(dYawRad) > 0.015 || Math.abs(dPitchRad) > 0.015)) {
+  const pov = ensureGreatHallCameraPov(state);
+  const sens = getCameraPovLookSensitivityScale(pov);
+  const effYaw = dYawRad * sens;
+  const effPitch = dPitchRad * sens;
+  if (state.autoGlideSubjectId && (Math.abs(effYaw) > 0.015 || Math.abs(effPitch) > 0.015)) {
     state.autoGlideSubjectId = null;
     state.targetWizardX = state.wizardX;
     state.targetWizardZ = state.wizardZ;
   }
-  state.targetGazeYaw += dYawRad;
-  if (Math.abs(dYawRad) > 1e-4 || Math.abs(dPitchRad) > 1e-4) {
+  state.targetGazeYaw += effYaw;
+  if (Math.abs(effYaw) > 1e-4 || Math.abs(effPitch) > 1e-4) {
     state.manualLookIdleSec = 0;
   }
-  if (Math.abs(dPitchRad) > 1e-6) {
+  if (Math.abs(effPitch) > 1e-6) {
     state.pitchDrivenByCursor = false;
     state.targetGazePitch = clampHall(
-      state.targetGazePitch + dPitchRad,
+      state.targetGazePitch + effPitch,
       CAMERA_MIN_PITCH_RAD,
       CAMERA_MAX_PITCH_RAD
     );
@@ -1734,6 +1782,114 @@ export function setGreatHallCursorSteer(
   if (normY !== null) {
     state.pitchDrivenByCursor = true;
   }
+}
+
+/**
+ * Adjusts the continuous POV zoom axis (`Wide -> Default -> Close Over-the-Shoulder ->
+ * First-Person -> 4x Optical Telephoto`), or zooms around an active Tap-to-Focus subject.
+ */
+export function applyGreatHallCameraZoomDelta(
+  state: GreatHallNavigationState,
+  zoomDelta: number
+): void {
+  if (state.crossingSubjectId) return;
+  applyCameraPovZoomDelta(ensureGreatHallCameraPov(state), zoomDelta);
+}
+
+/**
+ * Pans the camera pivot smoothly off Odysseus (or hands off from Tap-to-Focus into Free Pan).
+ */
+export function applyGreatHallCameraPanDelta(
+  state: GreatHallNavigationState,
+  dxNorm: number,
+  dyNorm: number
+): void {
+  if (state.crossingSubjectId) return;
+  const pov = ensureGreatHallCameraPov(state);
+  const sens = getCameraPovLookSensitivityScale(pov);
+  const panScaleM = Math.max(2.2, 6.2 * sens);
+  state.manualLookIdleSec = 0;
+  state.pitchDrivenByCursor = false;
+  applyCameraPovPanDelta(
+    pov,
+    dxNorm,
+    dyNorm,
+    state.gazeYaw,
+    state.gazePitch,
+    state.wizardX,
+    (state.wizardY ?? 0) + 1.5,
+    state.wizardZ,
+    panScaleM
+  );
+}
+
+/**
+ * Engages Tap-to-Focus inspection on a courtyard wildlife actor or architectural landmark,
+ * aligning gaze smoothly toward the subject (or facing a wall-mounted portrait cleanly head-on).
+ */
+export function engageGreatHallCameraFocus(
+  state: GreatHallNavigationState,
+  target: CameraFocusTarget,
+  options?: {
+    /** Outward wall normal (e.g., for stairwell portraits) so the camera frames the front cleanly. */
+    preferredViewFromNormal?: { x: number; z: number } | null;
+    /** Current world camera position used to choose the shortest gentle approach angle. */
+    currentCamPos?: { x: number; y: number; z: number } | null;
+  }
+): void {
+  if (state.crossingSubjectId) return;
+  const pov = ensureGreatHallCameraPov(state);
+  state.autoGlideSubjectId = null;
+  state.cursorSteerX = null;
+  state.cursorSteerY = null;
+  state.pitchDrivenByCursor = false;
+  state.manualLookIdleSec = 0;
+
+  engageCameraFocusTarget(pov, target);
+
+  // Choose an unobtrusive, natural approach angle looking into the target
+  let desiredYaw = state.gazeYaw;
+  let desiredPitch = -0.14;
+
+  const wallNormal = options?.preferredViewFromNormal;
+  if (wallNormal && Math.hypot(wallNormal.x, wallNormal.z) > 0.1) {
+    // Camera stands along `+wallNormal` looking toward `-wallNormal` (`fwd = (-sin(yaw), -cos(yaw)) = (-nx, -nz)`)
+    desiredYaw = Math.atan2(wallNormal.x, wallNormal.z);
+    desiredPitch = -0.04;
+  } else {
+    const camPos = options?.currentCamPos;
+    const fromX = camPos ? camPos.x : state.wizardX;
+    const fromY = camPos ? camPos.y : (state.wizardY ?? 0) + 1.55;
+    const fromZ = camPos ? camPos.z : state.wizardZ;
+    const toTargetX = target.x - fromX;
+    const toTargetZ = target.z - fromZ;
+    const horizDist = Math.hypot(toTargetX, toTargetZ);
+    if (horizDist > 0.15) {
+      desiredYaw = Math.atan2(-toTargetX, -toTargetZ);
+      const dy = target.y - fromY;
+      // Gently frame looking slightly down at ground/bench wildlife, or slightly up at tree-branch squirrels
+      const rawPitch = Math.atan2(dy, Math.max(0.8, horizDist));
+      desiredPitch = clampHall(rawPitch, -0.42, 0.58);
+      if (target.category === 'wildlife' && target.y < 1.35) {
+        desiredPitch = clampHall(Math.min(desiredPitch, -0.12), -0.34, 0.15);
+      }
+    }
+  }
+
+  state.targetGazeYaw = state.gazeYaw + shortestAngleDelta(state.gazeYaw, desiredYaw);
+  state.targetGazePitch = clampHall(desiredPitch, CAMERA_MIN_PITCH_RAD, CAMERA_MAX_PITCH_RAD);
+}
+
+/**
+ * Smoothly returns camera focus/pan back onto Odysseus (optionally resetting zoom as well).
+ */
+export function recenterGreatHallCamera(
+  state: GreatHallNavigationState,
+  options?: { resetZoomToDefault?: boolean; easeTelephotoToFirstPerson?: boolean }
+): void {
+  const pov = ensureGreatHallCameraPov(state);
+  recenterCameraOnOdysseus(pov, options);
+  state.manualLookIdleSec = 0;
 }
 
 /**
@@ -2013,14 +2169,20 @@ export function stepGreatHallState(
     }
   } else {
     const prevGazeYaw = state.gazeYaw;
+    const povForLook = ensureGreatHallCameraPov(state);
+    const povLockedOnInspect =
+      povForLook.focusTarget !== null ||
+      Math.hypot(povForLook.panTargetX, povForLook.panTargetY, povForLook.panTargetZ) > 0.12;
+    const lookSens = getCameraPovLookSensitivityScale(povForLook);
     // 1. Seamless unbounded 360° desktop cursor turning & full floor-to-vault vertical look
-    if (state.cursorSteerX !== null) {
-      const turnRate = computeDesktopCursorTurnRate(state.cursorSteerX);
+    //    (paused while inspecting a tapped target or free-panned so cursor movement never spins the view!)
+    if (!povLockedOnInspect && state.cursorSteerX !== null) {
+      const turnRate = computeDesktopCursorTurnRate(state.cursorSteerX) * lookSens;
       if (Math.abs(turnRate) > 1e-4) {
         state.targetGazeYaw += turnRate * dt;
       }
     }
-    if (state.pitchDrivenByCursor && state.cursorSteerY !== null) {
+    if (!povLockedOnInspect && state.pitchDrivenByCursor && state.cursorSteerY !== null) {
       const desiredPitch = computeDesktopCursorPitchTarget(state.cursorSteerY, 0.025);
       state.targetGazePitch = dampHall(state.targetGazePitch, desiredPitch, 3.6, dt);
     }
@@ -2359,11 +2521,58 @@ export function stepGreatHallState(
   } else {
     state.camFollowDistSmoothed = dampHall(state.camFollowDistSmoothed, targetFollowDist, 4.5, dt);
   }
-  const baseFollowDist = state.camFollowDistSmoothed;
+  const pov = ensureGreatHallCameraPov(state);
+  stepCameraPovState(pov, dt);
+
+  const baseFov = isPortrait ? 66 : 46;
+  const povProfile = evaluateCameraPovProfile(
+    pov.zoomLevel,
+    state.camFollowDistSmoothed,
+    baseFov,
+    {
+      isSeated: state.isSeatedOnBench,
+      suppressFirstPerson01: state.suppressFirstPerson01,
+    }
+  );
+  const baseFollowDist = Math.max(0.01, povProfile.followDistM);
   const baseCamHeight = isPortrait ? 1.72 : 1.52;
   const walkCamBob = reducedMotion
     ? 0
     : Math.abs(Math.sin(state.stridePhaseRad)) * (0.022 + state.sprintBlend01 * 0.014) * strideAmplitude01;
+
+  const hasPanOffset = Math.hypot(pov.panX, pov.panY, pov.panZ) > 1e-4;
+  const wizardYBase = state.wizardY ?? 0;
+  let panAnchorX = state.wizardX;
+  let panAnchorY = wizardYBase;
+  let panAnchorZ = state.wizardZ;
+  if (hasPanOffset) {
+    const rawPanX = state.wizardX + pov.panX;
+    const rawPanY = wizardYBase + pov.panY;
+    const rawPanZ = state.wizardZ + pov.panZ;
+    if (onCourtyard) {
+      panAnchorX = clampHall(rawPanX, -19.8, 19.8);
+      panAnchorZ = clampHall(rawPanZ, -45.2, 37.8);
+      panAnchorY = clampHall(rawPanY, -1.05, 6.2);
+    } else if (!onUpperOrStairs) {
+      panAnchorX = clampHall(rawPanX, -6.2, 6.2);
+      panAnchorZ = clampHall(rawPanZ, HALL_MIN_Z - 1.2, doorPassable ? 12.0 : 3.05);
+      panAnchorY = clampHall(rawPanY, -1.05, 6.2);
+    } else {
+      panAnchorX = clampHall(rawPanX, -11.4, 11.4);
+      panAnchorZ = clampHall(rawPanZ, HALL_GALLERY_MIN_Z - 0.35, 3.22);
+      panAnchorY = clampHall(rawPanY, Math.max(-0.5, wizardYBase - 1.2), wizardYBase + 4.5);
+    }
+  }
+
+  // Gentle right-shoulder offset in close third-person range (`~1.6..3.5m`) so Odysseus frames the left third
+  const shoulderDx =
+    povProfile.shoulderRightOffsetM > 1e-4
+      ? Math.cos(state.gazeYaw) * povProfile.shoulderRightOffsetM
+      : 0;
+  const shoulderDz =
+    povProfile.shoulderRightOffsetM > 1e-4
+      ? -Math.sin(state.gazeYaw) * povProfile.shoulderRightOffsetM
+      : 0;
 
   const maxCamAbsX = state.crossingSubjectId ? 6.45 : 5.72;
   let sphericalCam: Omit<GreatHallCameraPose, 'fovDeg'>;
@@ -2371,9 +2580,9 @@ export function stepGreatHallState(
   if (!onUpperOrStairs) {
     // ── Unified AAA Ground-Level, Doorway Portal & Exterior Buttress Spring-Arm Camera ─────────
     const rawCam = computeTotkSphericalCamera({
-      anchorX: state.wizardX,
-      anchorY: state.wizardY ?? 0,
-      anchorZ: state.wizardZ,
+      anchorX: panAnchorX + shoulderDx,
+      anchorY: panAnchorY,
+      anchorZ: panAnchorZ + shoulderDz,
       yawRad: state.gazeYaw,
       pitchRad: state.gazePitch,
       baseFollowDist,
@@ -2383,10 +2592,9 @@ export function stepGreatHallState(
       parallaxY: state.parallaxY,
     });
 
-    const wizardY = state.wizardY ?? 0;
-    const pivotX = state.wizardX;
-    const pivotY = wizardY + 1.50;
-    const pivotZ = state.wizardZ;
+    const pivotX = panAnchorX;
+    const pivotY = panAnchorY + 1.50;
+    const pivotZ = panAnchorZ;
     const arm = computeGreatHallGroundCameraSpringArmT({
       pivotX,
       pivotY,
@@ -2422,6 +2630,9 @@ export function stepGreatHallState(
       arm.outerBounds.maxZ
     );
     let camY = pivotY + (rawCam.camY - pivotY) * Math.max(0.58, armScale);
+    if (hasPanOffset) {
+      camY = Math.max(0.26, camY);
+    }
 
     if (onCourtyard || arm.inDoorPortalCorridor) {
       const safe3d = applyCourtyardFountainCamera3DGuard(camX, camY, camZ);
@@ -2451,9 +2662,9 @@ export function stepGreatHallState(
     // ── AAA Spring-Arm Stairwell & 2nd-Level Gallery Camera ────────────────────────────────────
     // 1. Compute desired unclipped third-person spherical pose
     const rawCam = computeTotkSphericalCamera({
-      anchorX: state.wizardX,
-      anchorY: state.wizardY ?? 0,
-      anchorZ: state.wizardZ,
+      anchorX: panAnchorX + shoulderDx * 0.65,
+      anchorY: panAnchorY,
+      anchorZ: panAnchorZ + shoulderDz * 0.65,
       yawRad: state.gazeYaw,
       pitchRad: state.gazePitch,
       baseFollowDist,
@@ -2463,10 +2674,10 @@ export function stepGreatHallState(
       parallaxY: state.parallaxY,
     });
 
-    const wizardY = state.wizardY ?? 0;
-    const pivotX = state.wizardX;
+    const wizardY = panAnchorY;
+    const pivotX = panAnchorX;
     const pivotY = wizardY + 1.48;
-    const pivotZ = state.wizardZ;
+    const pivotZ = panAnchorZ;
     const corridorSide: -1 | 1 =
       (state.stairSide ?? 0) !== 0
         ? (state.stairSide as -1 | 1)
@@ -2489,7 +2700,7 @@ export function stepGreatHallState(
       // Smoothly allow camera to remain inside the nave when stepping through the ground-floor stair arch
       const entryNaveBlend =
         level === 'stairs-lower' && state.wizardZ < -3.6
-          ? smoothstepHall01(1 - clampHall(wizardY / 1.15, 0, 1))
+          ? smoothstepHall01(1 - clampHall(wizardYBase / 1.15, 0, 1))
           : 0;
       let uMin = lerpHall(7.82, 3.2, entryNaveBlend);
       let uMax = 11.58;
@@ -2498,7 +2709,7 @@ export function stepGreatHallState(
       if (level === 'stairs-lower' && state.wizardZ < 1.55) {
         const midBlend = smoothstepHall01((state.wizardZ - 0.95) / 0.65);
         uMax = lerpHall(9.42, 11.58, midBlend);
-      } else if (level === 'stairs-upper' && state.wizardZ < 1.55 && wizardY < 7.75) {
+      } else if (level === 'stairs-upper' && state.wizardZ < 1.55 && wizardYBase < 7.75) {
         const endBlend = Math.max(
           smoothstepHall01((state.wizardZ - 0.95) / 0.65),
           smoothstepHall01((-3.65 - state.wizardZ) / 0.90)
@@ -2532,7 +2743,7 @@ export function stepGreatHallState(
     let camY = pivotY + (rawCam.camY - pivotY) * Math.max(0.55, tHit);
 
     // 3. Stair-Surface & Overhead Soffit Elevation Safety (NEVER goes beneath uphill stairs or above ceiling!)
-    let minSafeCamY = wizardY + 0.42;
+    let minSafeCamY = wizardYBase + 0.42;
     let maxSafeCamY = onRearMezzanine ? 17.6 : 12.22;
     if (!onRearMezzanine) {
       const surface = sampleStairwellSurfaceProfile(camX * corridorSide, camZ, level);
@@ -2542,17 +2753,17 @@ export function stepGreatHallState(
       const midSurface = sampleStairwellSurfaceProfile(midU, midZ, level);
       const effectiveFloorY = Math.max(surface.floorY, midSurface.floorY - 0.18);
       const effectiveCeilY = Math.min(surface.ceilingY, midSurface.ceilingY + 0.15);
-      minSafeCamY = Math.max(wizardY + 0.42, effectiveFloorY + 0.68);
+      minSafeCamY = Math.max(wizardYBase + 0.42, effectiveFloorY + 0.68);
       maxSafeCamY = Math.max(minSafeCamY + 0.15, effectiveCeilY - 0.34);
     }
     const liftedByFloor = camY < minSafeCamY;
     camY = clampHall(camY, minSafeCamY, maxSafeCamY);
 
-    // 4. Minimum Head Clearance Guarantee (`>= 0.96m` so camera NEVER enters Odysseus's head/beard in corners!)
-    const headY = wizardY + 1.66;
-    const minHeadDist = 0.96;
+    // 4. Minimum Head Clearance Guarantee (`>= 0.96m` in 3rd-person, relaxing cleanly to 0 in First-Person!)
+    const headY = wizardYBase + 1.66;
+    const minHeadDist = 0.96 * (1 - povProfile.firstPerson01);
     const headDistNow = Math.hypot(camX - pivotX, camY - headY, camZ - pivotZ);
-    if (headDistNow < minHeadDist) {
+    if (minHeadDist > 0.05 && headDistNow < minHeadDist) {
       // Shift gently along whichever lateral/Z direction inside the box has the most room + slight vertical lift
       const roomRight = boxMaxX - camX;
       const roomLeft = camX - boxMinX;
@@ -2578,7 +2789,7 @@ export function stepGreatHallState(
       // Final floor safety re-check after corner escape nudge
       if (!onRearMezzanine) {
         const postSurf = sampleStairwellSurfaceProfile(camX * corridorSide, camZ, level);
-        const postMinY = Math.max(wizardY + 0.42, postSurf.floorY + 0.68);
+        const postMinY = Math.max(wizardYBase + 0.42, postSurf.floorY + 0.68);
         const postMaxY = Math.max(postMinY + 0.12, postSurf.ceilingY - 0.34);
         camY = clampHall(camY, postMinY, postMaxY);
       }
@@ -2603,10 +2814,131 @@ export function stepGreatHallState(
     sphericalCam = { camX, camY, camZ, lookX, lookY, lookZ };
   }
 
-  const baseFov = isPortrait ? 66 : 46;
-  const speedFovKick = clampHall(state.walkSpeedMps * 0.55, 0, 3.2) + state.sprintBlend01 * 3.8;
+  // ── Seamless First-Person ("Odysseus's Eyes") Blend ─────────────────────────────────────────
+  if (povProfile.firstPerson01 > 1e-4) {
+    let fpEyeX = panAnchorX;
+    let fpEyeY = Math.max(0.24, panAnchorY + povProfile.eyeHeightM + walkCamBob * 0.72);
+    let fpEyeZ = panAnchorZ;
+    if (onCourtyard && hasPanOffset) {
+      const safeFp = applyCourtyardFountainCamera3DGuard(fpEyeX, fpEyeY, fpEyeZ);
+      fpEyeX = safeFp.x;
+      fpEyeY = safeFp.y;
+      fpEyeZ = safeFp.z;
+    }
+    const fpPitch = clampHall(state.gazePitch + 0.03, CAMERA_MIN_PITCH_RAD, CAMERA_MAX_PITCH_RAD);
+    const fpCosP = Math.cos(fpPitch);
+    const fpSinP = Math.sin(fpPitch);
+    const fpRayDist = 15.85;
+    const fpLookX = fpEyeX - Math.sin(state.gazeYaw) * fpCosP * fpRayDist;
+    const fpLookY = fpEyeY + fpSinP * fpRayDist;
+    const fpLookZ = fpEyeZ - Math.cos(state.gazeYaw) * fpCosP * fpRayDist;
+
+    const fp = povProfile.firstPerson01;
+    sphericalCam = {
+      camX: lerpHall(sphericalCam.camX, fpEyeX, fp),
+      camY: lerpHall(sphericalCam.camY, fpEyeY, fp),
+      camZ: lerpHall(sphericalCam.camZ, fpEyeZ, fp),
+      lookX: lerpHall(sphericalCam.lookX, fpLookX, fp),
+      lookY: lerpHall(sphericalCam.lookY, fpLookY, fp),
+      lookZ: lerpHall(sphericalCam.lookZ, fpLookZ, fp),
+    };
+  }
+
+  // ── Tap-to-Focus Inspection Orbit (Wildlife, Benches, Fountain, Statues & Portraits) ────────
+  const focusBlendSmooth = smoothstepHall01(pov.focusBlend01);
+  if (focusBlendSmooth > 1e-4) {
+    const fx = pov.smoothedFocusX;
+    const fy = pov.smoothedFocusY;
+    const fz = pov.smoothedFocusZ;
+    const d = Math.max(0.32, pov.focusOrbitDist);
+    const fPitch = clampHall(state.gazePitch, -1.08, 1.15);
+    const fCosP = Math.cos(fPitch);
+    const fSinP = Math.sin(fPitch);
+
+    const rawFocusCamX = fx + Math.sin(state.gazeYaw) * fCosP * d;
+    const rawFocusCamY = Math.max(0.22, fy - fSinP * d);
+    const rawFocusCamZ = fz + Math.cos(state.gazeYaw) * fCosP * d;
+
+    const focusIsCourtyard = fz > 3.65 || Math.abs(fx) > 12.1 || (onCourtyard && fz > -46.0 && Math.abs(fx) > 7.5);
+    const focusIsStairwell =
+      !focusIsCourtyard && Math.abs(fx) >= 7.45 && Math.abs(fx) <= 12.05 && fz <= 3.7 && fy > 1.3;
+
+    let fCamX = rawFocusCamX;
+    let fCamY = rawFocusCamY;
+    let fCamZ = rawFocusCamZ;
+
+    if (focusIsStairwell) {
+      const fSide: -1 | 1 = fx < 0 ? -1 : 1;
+      const uMin = 7.82;
+      const uMax = 11.58;
+      const bMinX = fSide === 1 ? uMin : -uMax;
+      const bMaxX = fSide === 1 ? uMax : -uMin;
+      const bMinZ = -7.85;
+      const bMaxZ = 3.28;
+      fCamX = clampHall(rawFocusCamX, bMinX, bMaxX);
+      fCamZ = clampHall(rawFocusCamZ, bMinZ, bMaxZ);
+      fCamY = clampHall(rawFocusCamY, Math.max(0.45, wizardYBase + 0.42), 11.8);
+    } else {
+      const fArm = computeGreatHallGroundCameraSpringArmT({
+        pivotX: fx,
+        pivotY: fy,
+        pivotZ: fz,
+        rawCamX: rawFocusCamX,
+        rawCamY: rawFocusCamY,
+        rawCamZ: rawFocusCamZ,
+        onCourtyard: focusIsCourtyard,
+        maxInteriorAbsX: 6.35,
+        hallMinZ: HALL_MIN_Z - 1.5,
+        doorOpen01,
+        activeLeaf: activeDoorLeaf,
+      });
+      const fScale = clampHall(fArm.tHit, 0.12, 1.0);
+      fCamX = clampHall(
+        fx + (rawFocusCamX - fx) * fScale,
+        fArm.outerBounds.minX,
+        fArm.outerBounds.maxX
+      );
+      fCamZ = clampHall(
+        fz + (rawFocusCamZ - fz) * fScale,
+        fArm.outerBounds.minZ,
+        fArm.outerBounds.maxZ
+      );
+      fCamY = Math.max(0.22, fy + (rawFocusCamY - fy) * Math.max(0.55, fScale));
+      if (focusIsCourtyard || fArm.inDoorPortalCorridor) {
+        const safeFocus = applyCourtyardFountainCamera3DGuard(fCamX, fCamY, fCamZ);
+        fCamX = safeFocus.x;
+        fCamY = safeFocus.y;
+        fCamZ = safeFocus.z;
+      }
+    }
+
+    sphericalCam = {
+      camX: lerpHall(sphericalCam.camX, fCamX, focusBlendSmooth),
+      camY: lerpHall(sphericalCam.camY, fCamY, focusBlendSmooth),
+      camZ: lerpHall(sphericalCam.camZ, fCamZ, focusBlendSmooth),
+      lookX: lerpHall(sphericalCam.lookX, fx, focusBlendSmooth),
+      lookY: lerpHall(sphericalCam.lookY, fy, focusBlendSmooth),
+      lookZ: lerpHall(sphericalCam.lookZ, fz, focusBlendSmooth),
+    };
+  }
+
+  const speedFovKick =
+    (clampHall(state.walkSpeedMps * 0.55, 0, 3.2) + state.sprintBlend01 * 3.8) /
+    povProfile.opticalZoomFactor;
   const glideFovKick = crossingBloom01 * 4.5;
-  const fovDeg = baseFov + speedFovKick + glideFovKick;
+  const normalFovDeg = povProfile.fovDeg + speedFovKick + glideFovKick;
+  const focusOpticalFactor = Math.pow(2.5, clampHall(pov.focusOptical01, 0, 1));
+  const focusFovDeg = Math.max(14, baseFov / focusOpticalFactor);
+  const fovDeg = lerpHall(normalFovDeg, focusFovDeg, focusBlendSmooth);
+
+  const cameraPovHud = getCameraPovHudSnapshot(pov, povProfile);
+  const hideAvatarForFirstPerson =
+    povProfile.hideAvatar && focusBlendSmooth < 0.35 && !hasPanOffset;
+  const opticalZoomFactor = lerpHall(
+    povProfile.opticalZoomFactor,
+    focusOpticalFactor,
+    focusBlendSmooth
+  );
 
   const aimed = state.crossingSubjectId
     ? {
@@ -2633,6 +2965,9 @@ export function stepGreatHallState(
     sprintBlend01: state.sprintBlend01,
     crossingBloom01,
     completedEntrySubjectId,
+    hideAvatarForFirstPerson,
+    opticalZoomFactor,
+    cameraPovHud,
   };
 }
 
