@@ -12,6 +12,10 @@
  */
 
 import * as THREE from 'three';
+import {
+  ABBEY_LAWN_GROUND_REPEAT_M,
+  COURTYARD_LAWN_SLAB_Y,
+} from './courtyardLawnContactMath';
 import { disposeTextureAndImage } from './glbTextureBudget';
 import {
   STONE_TILES_PER_METER,
@@ -19,6 +23,7 @@ import {
   applyMetricCylinderUvs,
   mergeStaticGeometries,
 } from './greatHallCathedralGeometry';
+import type { AbbeyLawnGroundTextureSet } from './greatHallCourtyardLawnRuntime';
 import {
   CATHEDRAL_PIER_Z_LINES,
   COURTYARD_BENCHES,
@@ -56,11 +61,14 @@ export interface GreatHallCourtyardStageAssembly {
   setProceduralFlowersVisible: (visible: boolean) => void;
   setProceduralIvyVisible: (visible: boolean) => void;
   setProceduralShrubsVisible: (visible: boolean) => void;
+  setProceduralInteriorLawnVisible: (visible: boolean) => void;
+  applyAbbeyLawnGroundTextures: (textures: AbbeyLawnGroundTextureSet | null) => void;
   disposeProceduralTrees: () => void;
   disposeProceduralHedges: () => void;
   disposeProceduralFlowers: () => void;
   disposeProceduralIvy: () => void;
   disposeProceduralShrubs: () => void;
+  disposeProceduralInteriorLawn: () => void;
   update: (timeSec: number, cameraWorldPos: THREE.Vector3, reducedMotion: boolean) => void;
   dispose: () => void;
 }
@@ -2801,6 +2809,19 @@ export function createGreatHallCourtyardStageAssembly(
   }
   const barkTex = trackTex(createAgedOakBarkTexture(lowPoly || isMobile ? 128 : 256, maxAnisotropy));
 
+  const dummyLawnContactTex = trackTex(
+    new THREE.DataTexture(new Uint8Array([0, 127, 127, 0]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType)
+  );
+  if (dummyLawnContactTex) {
+    dummyLawnContactTex.colorSpace = THREE.NoColorSpace;
+    dummyLawnContactTex.flipY = false;
+    dummyLawnContactTex.needsUpdate = true;
+  }
+  const meadowContactUniforms = {
+    uLawnContactField: { value: dummyLawnContactTex as THREE.DataTexture | null },
+    uLawnContactRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uLawnContactEnabled: { value: 0.0 },
+  };
   const meadowMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: lawnTex ? 0xffffff : 0x455c35,
@@ -2811,6 +2832,45 @@ export function createGreatHallCourtyardStageAssembly(
       metalness: 0.0,
     })
   );
+  if (!lowPoly) {
+    meadowMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uLawnContactField = meadowContactUniforms.uLawnContactField;
+      shader.uniforms.uLawnContactRect = meadowContactUniforms.uLawnContactRect;
+      shader.uniforms.uLawnContactEnabled = meadowContactUniforms.uLawnContactEnabled;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec2 vMeadowWorldXZ;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+vMeadowWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec2 vMeadowWorldXZ;
+uniform sampler2D uLawnContactField;
+uniform vec4 uLawnContactRect;
+uniform float uLawnContactEnabled;`
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+if (uLawnContactEnabled > 0.5) {
+  vec2 lawnCUV = (vMeadowWorldXZ - uLawnContactRect.xy) / uLawnContactRect.zw;
+  if (all(greaterThanEqual(lawnCUV, vec2(0.0))) && all(lessThanEqual(lawnCUV, vec2(1.0)))) {
+    float lawnCAo = clamp(texture2D(uLawnContactField, lawnCUV).a, 0.0, 1.0);
+    diffuseColor.rgb *= mix(1.0, 0.62, lawnCAo);
+  }
+}`
+        );
+    };
+    meadowMat.customProgramCacheKey = () => 'abbey-meadow-ground-contact-v1';
+  }
   const outerPastureMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -3058,13 +3118,36 @@ diffuseColor.rgb *= grvTint;`
     g.translate((x0 + x1) * 0.5, yTop, (z0 + z1) * 0.5);
     target.push(g);
   };
+  // World-space continuous `uv = (worldX / 1.2, -worldZ / 1.2)` across all 4 joined interior lawn
+  // slabs so `abbey_lawn_{albedo,normal,orm}` align seamlessly with `AbbeyLawnGrass.glb` blades!
+  const pushWorldMetricLawnSlab = (
+    target: THREE.BufferGeometry[],
+    x0: number,
+    x1: number,
+    z0: number,
+    z1: number,
+    yTop: number
+  ) => {
+    const w = x1 - x0;
+    const d = z1 - z0;
+    const g = new THREE.PlaneGeometry(w, d);
+    g.rotateX(-Math.PI * 0.5);
+    g.translate((x0 + x1) * 0.5, yTop, (z0 + z1) * 0.5);
+    const pos = g.attributes.position;
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, pos.getX(i) / ABBEY_LAWN_GROUND_REPEAT_M, -pos.getZ(i) / ABBEY_LAWN_GROUND_REPEAT_M);
+    }
+    uv.needsUpdate = true;
+    target.push(g);
+  };
   const IN_HX = COURTYARD_WALL_HALF_X + 1.4; // 22.4m
   const IN_SZ = COURTYARD_SOUTH_WALL_Z + 1.6; // 40.6m
   const IN_NZ = COURTYARD_NORTH_WALL_Z - 1.5; // -48.0m
-  pushGroundSlab(lawnParts, -IN_HX, IN_HX, 3.95, IN_SZ, -0.018, 0.38); // South courtyard lawn
-  pushGroundSlab(lawnParts, -IN_HX, IN_HX, IN_NZ, -35.25, -0.018, 0.38); // North Apse orchard lawn
-  pushGroundSlab(lawnParts, -IN_HX, -12.16, -35.25, 3.95, -0.018, 0.38); // West cloister lawn
-  pushGroundSlab(lawnParts, 12.16, IN_HX, -35.25, 3.95, -0.018, 0.38); // East cloister lawn
+  pushWorldMetricLawnSlab(lawnParts, -IN_HX, IN_HX, 3.95, IN_SZ, COURTYARD_LAWN_SLAB_Y); // South courtyard lawn
+  pushWorldMetricLawnSlab(lawnParts, -IN_HX, IN_HX, IN_NZ, -35.25, COURTYARD_LAWN_SLAB_Y); // North Apse orchard lawn
+  pushWorldMetricLawnSlab(lawnParts, -IN_HX, -12.16, -35.25, 3.95, COURTYARD_LAWN_SLAB_Y); // West cloister lawn
+  pushWorldMetricLawnSlab(lawnParts, 12.16, IN_HX, -35.25, 3.95, COURTYARD_LAWN_SLAB_Y); // East cloister lawn
   const lawnGeo = trackGeo(mergeStaticGeometries(lawnParts));
   for (const p of lawnParts) p.dispose();
   const lawnMesh = new THREE.Mesh(lawnGeo, meadowMat);
@@ -3959,7 +4042,15 @@ diffuseColor.rgb *= grvTint;`
   proceduralIvyGroup.name = 'CourtyardProceduralIvyFallback';
   const proceduralShrubsGroup = new THREE.Group();
   proceduralShrubsGroup.name = 'CourtyardProceduralShrubsFallback';
-  rootGroup.add(proceduralHedgesGroup, proceduralFlowersGroup, proceduralIvyGroup, proceduralShrubsGroup);
+  const proceduralInteriorLawnGroup = new THREE.Group();
+  proceduralInteriorLawnGroup.name = 'CourtyardProceduralInteriorLawnFallback';
+  rootGroup.add(
+    proceduralHedgesGroup,
+    proceduralFlowersGroup,
+    proceduralIvyGroup,
+    proceduralShrubsGroup,
+    proceduralInteriorLawnGroup
+  );
 
   addMerged(ashlarParts, sharedMats.pierStoneMat, true);
   addMerged(trimParts, sharedMats.trimStoneMat, true);
@@ -4090,7 +4181,8 @@ diffuseColor.rgb *= grvTint;`
   const foxgloveMatrices: THREE.Matrix4[] = [];
   const fernMatrices: THREE.Matrix4[] = [];
   const grassMatrices: THREE.Matrix4[] = [];
-  const lawnGrassMatrices: THREE.Matrix4[] = [];
+  const interiorLawnGrassMatrices: THREE.Matrix4[] = [];
+  const outerLawnGrassMatrices: THREE.Matrix4[] = [];
   const ivyClimbMatrices: THREE.Matrix4[] = [];
   const ivyDrapeMatrices: THREE.Matrix4[] = [];
 
@@ -4268,7 +4360,11 @@ diffuseColor.rgb *= grvTint;`
       const scH = (0.82 + randFlora() * 0.48) * scaleBias;
       dummy.scale.set(scW, scH, scW);
       dummy.updateMatrix();
-      lawnGrassMatrices.push(dummy.matrix.clone());
+      if (outerTerrain) {
+        outerLawnGrassMatrices.push(dummy.matrix.clone());
+      } else {
+        interiorLawnGrassMatrices.push(dummy.matrix.clone());
+      }
     };
 
     const scatterLawnGrid = (
@@ -4504,7 +4600,8 @@ varying vec3 vBladeWorldPos;`
     proceduralFlowersGroup
   );
   void grassMatrices;
-  addInstancedCards(lawnBladeGeo, lawnBladeMat, lawnGrassMatrices);
+  addInstancedCards(lawnBladeGeo, lawnBladeMat, interiorLawnGrassMatrices, false, proceduralInteriorLawnGroup);
+  addInstancedCards(lawnBladeGeo, lawnBladeMat, outerLawnGrassMatrices);
   addInstancedCards(
     ivyClimbGeo,
     makeSwayFoliageMat(ivyClimbTex, 0x264121, 0.012, 0.32),
@@ -4561,7 +4658,7 @@ varying vec3 vBladeWorldPos;`
       if (obj instanceof THREE.Mesh) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
-          if (m && m !== hedgeCoreMat) localMats.add(m);
+          if (m && m !== hedgeCoreMat && m !== lawnBladeMat) localMats.add(m);
         }
       }
     });
@@ -4630,6 +4727,43 @@ varying vec3 vBladeWorldPos;`
   motePoints.frustumCulled = false;
   rootGroup.add(motePoints);
 
+  const applyAbbeyLawnGroundTextures = (textures: AbbeyLawnGroundTextureSet | null) => {
+    if (textures) {
+      meadowMat.color.setHex(0xffffff);
+      meadowMat.map = textures.map;
+      meadowMat.normalMap = textures.normalMap;
+      meadowMat.normalScale.set(0.78, 0.78);
+      meadowMat.aoMap = textures.ormMap;
+      meadowMat.roughnessMap = textures.ormMap;
+      meadowMat.metalnessMap = textures.ormMap;
+      meadowMat.bumpMap = null;
+      meadowMat.roughness = textures.ormMap ? 1.0 : 0.90;
+      meadowMat.metalness = 0.0;
+      if (textures.contactFieldTexture) {
+        meadowContactUniforms.uLawnContactField.value = textures.contactFieldTexture;
+        meadowContactUniforms.uLawnContactRect.value = textures.contactFieldRect;
+        meadowContactUniforms.uLawnContactEnabled.value = 1.0;
+      } else {
+        meadowContactUniforms.uLawnContactField.value = dummyLawnContactTex;
+        meadowContactUniforms.uLawnContactEnabled.value = 0.0;
+      }
+      meadowMat.needsUpdate = true;
+    } else {
+      meadowMat.color.setHex(lawnTex ? 0xffffff : 0x455c35);
+      meadowMat.map = lawnTex;
+      meadowMat.normalMap = null;
+      meadowMat.aoMap = null;
+      meadowMat.roughnessMap = null;
+      meadowMat.metalnessMap = null;
+      meadowMat.bumpMap = lawnTex;
+      meadowMat.roughness = 0.90;
+      meadowMat.metalness = 0.0;
+      meadowContactUniforms.uLawnContactField.value = dummyLawnContactTex;
+      meadowContactUniforms.uLawnContactEnabled.value = 0.0;
+      meadowMat.needsUpdate = true;
+    }
+  };
+
   return {
     rootGroup,
     skyDomeMesh: skyDome.mesh,
@@ -4648,6 +4782,10 @@ varying vec3 vBladeWorldPos;`
     setProceduralShrubsVisible: (visible: boolean) => {
       proceduralShrubsGroup.visible = visible;
     },
+    setProceduralInteriorLawnVisible: (visible: boolean) => {
+      proceduralInteriorLawnGroup.visible = visible;
+    },
+    applyAbbeyLawnGroundTextures,
     disposeProceduralTrees: () => {
       disposeFallbackGroup(proceduralTreesGroup, [oakLeafTex, cypressLeafTex, barkTex]);
     },
@@ -4666,6 +4804,9 @@ varying vec3 vBladeWorldPos;`
       shrubsFallbackDisposed = true;
       disposeFallbackGroup(proceduralShrubsGroup, []);
       maybeDisposeSharedHedgeCore();
+    },
+    disposeProceduralInteriorLawn: () => {
+      disposeFallbackGroup(proceduralInteriorLawnGroup, []);
     },
     update: (timeSec: number, cameraWorldPos: THREE.Vector3, reducedMotion: boolean) => {
       skyDome.mesh.position.copy(cameraWorldPos);

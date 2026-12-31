@@ -163,6 +163,13 @@ export interface CourtyardWildlifeRuntime {
   getTargetPositionById: (id: string) => { x: number; y: number; z: number } | null;
   /** Returns full live 3D kinematics (position, heading, pitch, flight state, FPS eye offset) for a focused animal. */
   getTargetKinematicsById: (id: string) => WildlifeTargetKinematics | null;
+  /** Returns live read-only wildlife state slices driving courtyard lawn blade contact deformation. */
+  getLawnContactActors: () => {
+    readonly rabbits: readonly RabbitAgentState[];
+    readonly squirrels: readonly SquirrelAgentState[];
+    readonly peacock: PeacockAgentState;
+    readonly songbirds: readonly SongbirdAgentState[];
+  };
   dispose: () => void;
 }
 
@@ -1677,6 +1684,12 @@ uniform float uBeeWingTime;`
     getInspectableTargets,
     getTargetPositionById,
     getTargetKinematicsById,
+    getLawnContactActors: () => ({
+      rabbits: rabbitStates,
+      squirrels: squirrelStates,
+      peacock: peacockState,
+      songbirds: songbirdStates,
+    }),
     dispose,
   };
 }

@@ -72,6 +72,7 @@ import {
 } from './greatHallCourtyardGeometry';
 import { createGreatHallCourtyardTreesRuntime } from './greatHallCourtyardTreesRuntime';
 import { createGreatHallCourtyardSculpturesRuntime } from './greatHallCourtyardSculpturesRuntime';
+import { createGreatHallCourtyardLawnRuntime } from './greatHallCourtyardLawnRuntime';
 import { createCourtyardWildlifeRuntime } from './greatHallWildlifeRuntime';
 import {
   GREAT_HALL_ARCHWAYS,
@@ -280,6 +281,7 @@ export interface GreatHallMaterialUrls {
   wildlifeBasePath?: string;
   treesBasePath?: string;
   courtyardModelsBasePath?: string;
+  courtyardTexturesBasePath?: string;
   gothicFiligreeStone?: string;
   gothicFlutedColumnStone?: string;
 }
@@ -4368,6 +4370,35 @@ export function mountGreatHallWebglStage(
     },
   });
   exteriorWorldGroup.add(courtyardSculpturesRuntime.group);
+  const courtyardLawnRuntime = createGreatHallCourtyardLawnRuntime({
+    modelsBasePath: hallTextureUrls.courtyardModelsBasePath ?? './assets/models/courtyard/',
+    texturesBasePath: hallTextureUrls.courtyardTexturesBasePath ?? './assets/textures/courtyard/',
+    dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
+    glbQueue: courtyardGlbQueue,
+    tier: quality.tier,
+    maxAnisotropy: maxAniso,
+    receiveShadows: useRealtimeShadows && !useLiteMode,
+    onGroundTexturesReady: (textures) => {
+      if (disposed) return;
+      courtyardAssembly.applyAbbeyLawnGroundTextures(textures);
+      // On Lite tier (no 3D blade GLB), retire coarse procedural interior clumps once the seamless ground bake mounts
+      if (quality.tier === 'lite') {
+        courtyardAssembly.disposeProceduralInteriorLawn();
+      }
+      requestRender();
+    },
+    on3DLawnReady: () => {
+      if (disposed) return;
+      courtyardAssembly.disposeProceduralInteriorLawn();
+      requestRender();
+    },
+    onUnloaded: () => {
+      if (disposed) return;
+      courtyardAssembly.applyAbbeyLawnGroundTextures(null);
+      requestRender();
+    },
+  });
+  exteriorWorldGroup.add(courtyardLawnRuntime.group);
   const wildlifeRuntime = createCourtyardWildlifeRuntime({
     basePath: hallTextureUrls.wildlifeBasePath ?? './assets/models/wildlife/',
     dracoDecoderPath: hallTextureUrls.dracoDecoderPath ?? './draco/',
@@ -6462,7 +6493,11 @@ export function mountGreatHallWebglStage(
     camera.position.set(activeCameraPose.camX, activeCameraPose.camY, activeCameraPose.camZ);
     camera.lookAt(activeCameraPose.lookX, activeCameraPose.lookY, activeCameraPose.lookZ);
     const targetCamNear =
-      activePov.focusTarget?.macroScale && activePov.focusBlend01 > 0.08 ? 0.008 : 0.18;
+      activePov.focusTarget?.macroScale && activePov.focusBlend01 > 0.08
+        ? 0.008
+        : preShowExterior && activeCameraPose.camY < 0.72
+          ? 0.025
+          : 0.18;
     const fovChanged = Math.abs(camera.fov - activeCameraPose.fovDeg) > 0.05;
     const nearChanged = Math.abs(camera.near - targetCamNear) > 0.002;
     if (fovChanged || nearChanged) {
@@ -6722,9 +6757,11 @@ export function mountGreatHallWebglStage(
     if (zoneStep.loadCourtyardFoliage) {
       courtyardTreesRuntime.startLoading();
       courtyardSculpturesRuntime.startLoading();
+      courtyardLawnRuntime.startLoading();
     } else if (zoneStep.unloadCourtyardFoliage) {
       courtyardTreesRuntime.unload();
       courtyardSculpturesRuntime.unload();
+      courtyardLawnRuntime.unload();
     }
     if (zoneStep.loadCourtyardWildlife) {
       wildlifeRuntime.ensureLoaded();
@@ -6737,6 +6774,31 @@ export function mountGreatHallWebglStage(
       courtyardAssembly.update(navState.timeSec, _camPosScratch, reduced);
       courtyardTreesRuntime.update(navState.timeSec, reduced);
       courtyardSculpturesRuntime.update(navState.timeSec, reduced);
+      const wildlifeContact = wildlifeRuntime.getLawnContactActors();
+      const lawnFocusX = focusedWildlifeKin ? focusedWildlifeKin.x : navState.wizardX;
+      const lawnFocusZ = focusedWildlifeKin ? focusedWildlifeKin.z : navState.wizardZ;
+      courtyardLawnRuntime.update(
+        navState.timeSec,
+        simDtSec,
+        camera,
+        { x: lawnFocusX, z: lawnFocusZ },
+        {
+          rabbits: wildlifeContact.rabbits,
+          squirrels: wildlifeContact.squirrels,
+          peacock: wildlifeContact.peacock,
+          songbirds: wildlifeContact.songbirds,
+          odysseus: {
+            x: navState.wizardX,
+            y: navState.wizardY,
+            z: navState.wizardZ,
+            yawRad: navState.wizardBodyYaw,
+            isMoving: Math.abs(navState.walkSpeedMps) > 0.08,
+            isSeated: activeSeatedBenchId !== null,
+            walkPhaseSec: navState.timeSec,
+          },
+        },
+        reduced
+      );
     }
 
     if (Math.abs(outdoorBlend01 - lastOutdoorBlend01) > 1e-3) {
@@ -7980,6 +8042,7 @@ export function mountGreatHallWebglStage(
       courtyardAssembly.dispose();
       courtyardTreesRuntime.dispose();
       courtyardSculpturesRuntime.dispose();
+      courtyardLawnRuntime.dispose();
       wildlifeRuntime.dispose();
       unloadInteriorGlbs();
       courtyardGlbQueue.dispose();
