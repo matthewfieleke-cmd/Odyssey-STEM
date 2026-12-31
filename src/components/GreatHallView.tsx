@@ -1128,7 +1128,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       setCourtyardAmbienceLevel(
         tel.outdoorBlend01 ?? 0,
         tel.distToFountainM ?? 99,
-        soundMutedRef.current
+        soundMutedRef.current,
+        tel.distToBrookM ?? 99,
+        tel.floorLevel === 'valley' && tel.valleyRegion === 'brook-cottage-interior' ? 1 : 0
       );
       const nextCourtyard = tel.floorLevel === 'courtyard' || tel.floorLevel === 'valley';
       if (nextCourtyard !== inCourtyardRef.current) {
@@ -1261,28 +1263,40 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         }
       }
 
-      // 1. Stone footsteps synced to Odysseus's left/right boot strikes (echoing indoors, crisp dry open-air outdoors!)
+      // 1. Stone / rug footsteps synced to Odysseus's left/right boot strikes:
+      //    • Great Hall interior: cathedral stone echo
+      //    • Brook Cottage braided rug: soft muffled wool footfalls (zero click, zero echo!)
+      //    • Brook Cottage stone flagstones: warm intimate dry footsteps (`0.78`, zero cathedral reverb!)
+      //    • Courtyard & Abbey Valley outdoors: crisp dry open-air footsteps
       if (
         tel.footstepSide &&
         (introStateRef.current === 'done' || introStateRef.current === 'dissolving') &&
         returnVideoStageRef.current !== 'playing'
       ) {
-        const outdoorFootstep01 =
-          tel.floorLevel === 'valley'
-            ? tel.valleyRegion === 'brook-cottage-interior'
-              ? 0.25
-              : 1
-            : tel.floorLevel === 'courtyard' &&
-                (tel.wizardZ >= 3.7 || Math.abs(tel.wizardX) > 12.2 || tel.wizardZ < -35.2)
-              ? 1
-              : tel.outdoorBlend01;
-        soundscapeRef.current?.playStoneFootstep(
-          tel.footstepSide,
-          tel.strideAmplitude01,
-          soundMutedRef.current,
-          tel.sprintBlend01,
-          outdoorFootstep01
-        );
+        if (tel.floorLevel === 'valley' && tel.valleySurface === 'cottage-rug') {
+          soundscapeRef.current?.playSoftRugFootstep(
+            tel.footstepSide,
+            tel.strideAmplitude01,
+            soundMutedRef.current
+          );
+        } else {
+          const outdoorFootstep01 =
+            tel.floorLevel === 'valley'
+              ? tel.valleyRegion === 'brook-cottage-interior'
+                ? 0.78
+                : 1
+              : tel.floorLevel === 'courtyard' &&
+                  (tel.wizardZ >= 3.7 || Math.abs(tel.wizardX) > 12.2 || tel.wizardZ < -35.2)
+                ? 1
+                : tel.outdoorBlend01;
+          soundscapeRef.current?.playStoneFootstep(
+            tel.footstepSide,
+            tel.strideAmplitude01,
+            soundMutedRef.current,
+            tel.sprintBlend01,
+            outdoorFootstep01
+          );
+        }
       }
 
       // 2. Silky warm golden portal light bloom when gliding through an open Gothic portal

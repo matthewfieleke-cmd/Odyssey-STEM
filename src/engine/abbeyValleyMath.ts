@@ -565,7 +565,7 @@ export function isInsideBrookCottageFootprint(x: number, z: number, marginM = 0.
  * aligned cleanly with `integration/CottageSite.json` & `AbbeyValleyProps.meta.json`.
  */
 export const ABBEY_VALLEY_FORK = {
-  westLaneWallGapMinZ: 44.6,
+  westLaneWallGapMinZ: 43.6,
   westLaneWallGapMaxZ: 51.0,
   /** SW cross-pasture dry-stone wall stops well east of the footpath crossing at `(-17.4, 52.0)`. */
   pastureWallSplitEastEnd: [-13.2, 51.66] as const,
@@ -573,12 +573,33 @@ export const ABBEY_VALLEY_FORK = {
   pastureWallSplitWestStart: [-21.4, 53.35] as const,
   pastureGateCenter: [-16.2, 55.8] as const,
   pastureGateYawRad: 0.34,
-  /** Carved oak 3-blade fingerpost standing cleanly inside the opened west lane corner just north of `fork-gate`. */
-  fingerpostPos: [-1.65, 45.25] as const,
+  /** Carved oak 3-blade fingerpost tucked cleanly onto the grassy fork corner well clear of the gravel lane & gate posts! */
+  fingerpostPos: [-2.35, 44.65] as const,
+  /** Horizontal deflection radius clearing all 3 protruding oak sign blades (`1.012 m` reach + cloak/hat clearance). */
+  fingerpostColliderRadiusM: 1.42,
   /** Shingled Cotswold stone well on the sunny SE cottage garden lawn (clear of wall, footpath & brook!). */
   cottageWellPos: [-15.55, 64.55] as const,
   cottageWellRadiusM: 1.18,
 } as const;
+
+/**
+ * Exact oval geometry of the braided wool rug inside `CotswoldBrookCottage.glb` (cottage local meters),
+ * used to silence stone footstep clicks/echo and play warm muffled wool rug steps!
+ */
+export const BROOK_COTTAGE_RUG = {
+  centerLocalX: -0.09,
+  centerLocalZ: -0.22,
+  radiusX: 1.92,
+  radiusZ: 1.49,
+} as const;
+
+/** Returns `true` when world `(x, z)` lies on top of Brook Cottage's braided oval wool rug. */
+export function isInsideBrookCottageRug(x: number, z: number): boolean {
+  const cl = worldToAbbeyCottageLocal(x, z);
+  const nx = (cl.lx - BROOK_COTTAGE_RUG.centerLocalX) / BROOK_COTTAGE_RUG.radiusX;
+  const nz = (cl.lz - BROOK_COTTAGE_RUG.centerLocalZ) / BROOK_COTTAGE_RUG.radiusZ;
+  return nx * nx + nz * nz <= 1.0;
+}
 
 /**
  * Exact 17-waypoint Cotswold gravel footpath from `SouthGravelLane` (`Z = 47`) through `fork-gate`,
@@ -611,27 +632,98 @@ export const ABBEY_VALLEY_MAX_Z = 108.0;
 /** Minimum horizontal clearance from `CotswoldMeadowBrook` centerline when NOT on the stone bridge. */
 export const ABBEY_VALLEY_BROOK_SAFE_HALF_Z = 2.35;
 
+export interface AbbeyValleyBenchSpec {
+  readonly id: 'valley-brook-east' | 'valley-cottage-garden';
+  readonly label: string;
+  readonly x: number;
+  readonly z: number;
+  readonly facingYawRad: number;
+  /** Physical split-oak seat half-length (`2.16 m / 2 = 1.08 m`). */
+  readonly halfLengthM: number;
+  /** Physical split-oak seat half-depth (`0.48 m / 2 = 0.24 m`). */
+  readonly halfDepthM: number;
+}
+
 /**
- * Two scenic brookside resting benches (`2.16 × 0.48 m`, exact `0.480 m` seat height in `AbbeyValleyProps.glb`).
- * `facingYawRad` uses Odysseus's courtyard convention (`front = -Z`), so `BrooksideTimberBench` (`front = +Z`)
- * mounts at `rotation.y = facingYawRad + Math.PI`.
+ * Two scenic backless brookside resting benches (`2.16 × 0.48 m`, exact `0.480 m` seat height in `AbbeyValleyProps.glb`):
+ *   • `valley-brook-east`: nestled cleanly parallel to the west dry-stone lane wall (`67 cm` clear!) facing across the lane toward the stone bridge
+ *   • `valley-cottage-garden`: nestled cleanly on the sunny brookside lawn off the gravel path, open from both sides
  */
-export const ABBEY_VALLEY_BENCHES = [
+export const ABBEY_VALLEY_BENCHES: readonly AbbeyValleyBenchSpec[] = [
   {
     id: 'valley-brook-east',
     label: 'Meadow Brook Bench',
-    x: 4.15,
-    z: 74.6,
-    facingYawRad: Math.PI * 0.86,
+    x: 4.35,
+    z: 72.4,
+    facingYawRad: -Math.PI * 0.44,
+    halfLengthM: 1.08,
+    halfDepthM: 0.24,
   },
   {
     id: 'valley-cottage-garden',
     label: 'Brook Cottage Garden Bench',
-    x: -15.2,
-    z: 68.1,
-    facingYawRad: Math.PI * 0.96,
+    x: -14.3,
+    z: 68.35,
+    facingYawRad: Math.PI * 0.92,
+    halfLengthM: 1.08,
+    halfDepthM: 0.24,
   },
 ] as const;
+
+/**
+ * Finds the nearest walkable Abbey Valley bench within `maxDistM` of `(x, z)` for automatic `SitDown` / `SitIdle`.
+ * Because `BrooksideTimberBench` is backless, Odysseus can approach smoothly from either open side (`valley-brook-east`
+ * restricts sitting to the open road-facing front so he never clips into the stone wall behind it!).
+ */
+export function findNearestValleyBench(
+  x: number,
+  z: number,
+  maxDistM = 2.45
+): { readonly bench: AbbeyValleyBenchSpec; readonly distanceM: number } | null {
+  let best: AbbeyValleyBenchSpec | null = null;
+  let bestDist = maxDistM;
+  for (let i = 0; i < ABBEY_VALLEY_BENCHES.length; i++) {
+    const b = ABBEY_VALLEY_BENCHES[i];
+    const fx = -Math.sin(b.facingYawRad);
+    const fz = -Math.cos(b.facingYawRad);
+    const rx = Math.cos(b.facingYawRad);
+    const rz = -Math.sin(b.facingYawRad);
+    const dx = x - b.x;
+    const dz = z - b.z;
+    const localU = dx * rx + dz * rz;
+    const localV = dx * fx + dz * fz;
+    // Meadow Brook Bench sits in front of the roadside dry-stone wall -> only allow approaching from its open front side!
+    if (b.id === 'valley-brook-east' && localV < -0.05) continue;
+    if (Math.abs(localU) > b.halfLengthM + 1.15) continue;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      best = b;
+    }
+  }
+  return best ? { bench: best, distanceM: bestDist } : null;
+}
+
+/**
+ * Computes exact seated world pose for Odysseus on a backless valley timber bench (`0.480 m` seat height),
+ * choosing the side Odysseus approached from (or front side for `valley-brook-east`) so he NEVER walks through the timber slab!
+ */
+export function computeValleyBenchSitPose(
+  bench: AbbeyValleyBenchSpec,
+  actorX: number,
+  actorZ: number
+): { readonly sitX: number; readonly sitY: number; readonly sitZ: number; readonly facingYawRad: number } {
+  const fx = -Math.sin(bench.facingYawRad);
+  const fz = -Math.cos(bench.facingYawRad);
+  const localV = (actorX - bench.x) * fx + (actorZ - bench.z) * fz;
+  const sideSign = bench.id === 'valley-brook-east' ? 1 : localV >= 0 ? 1 : -1;
+  const facingYawRad = sideSign > 0 ? bench.facingYawRad : bench.facingYawRad + Math.PI;
+  // Root stands 0.400 m in front of bench center (matching CourtyardBenchSpec) so SitDown's -0.38 m hip drop lands squarely on the timber plank!
+  const sitX = bench.x + sideSign * fx * 0.4;
+  const sitZ = bench.z + sideSign * fz * 0.4;
+  const sitY = getOuterCountrysideY(bench.x, bench.z);
+  return { sitX, sitY, sitZ, facingYawRad };
+}
 
 // ── 3. Dynamic Phase 2 Runtime Configuration & Distance Helpers ──────────────────────────────
 
@@ -654,9 +746,17 @@ export interface AbbeyValleyWalkOptions {
   readonly bridgeInnerHalfWidthSamples?: readonly BridgeHalfWidthSample[] | null;
   /** True once `AbbeyValleyProps.glb` well/benches/gates are mounted so Odysseus deflects around them. */
   readonly valleyPropsMounted?: boolean;
+  /** Optional bench ID temporarily ignored right as Odysseus stands up & steps clear of a valley bench. */
+  readonly ignoreBenchId?: string | null;
 }
 
-export type AbbeyValleySurfaceKind = 'flagstone' | 'gravel' | 'grass' | 'bridge' | 'cottage-floor';
+export type AbbeyValleySurfaceKind =
+  | 'flagstone'
+  | 'gravel'
+  | 'grass'
+  | 'bridge'
+  | 'cottage-floor'
+  | 'cottage-rug';
 
 export interface AbbeyValleySurfaceSample {
   readonly y: number;
@@ -730,7 +830,7 @@ export function sampleAbbeyValleySurface(
     if (inInner) {
       return {
         y: ABBEY_VALLEY_COTTAGE.baseY,
-        surface: 'cottage-floor',
+        surface: isInsideBrookCottageRug(x, z) ? 'cottage-rug' : 'cottage-floor',
         onBridge: false,
         insideCottage: true,
       };
@@ -844,6 +944,31 @@ function deflectCircleOutside2D(
   return { x: cx + dx * s, z: cz + dz * s };
 }
 
+function deflectOrientedBoxOutside2D(
+  x: number,
+  z: number,
+  cx: number,
+  cz: number,
+  facingYawRad: number,
+  halfRightM: number,
+  halfFrontM: number
+): { x: number; z: number } {
+  const fx = -Math.sin(facingYawRad);
+  const fz = -Math.cos(facingYawRad);
+  const rx = Math.cos(facingYawRad);
+  const rz = -Math.sin(facingYawRad);
+  const dx = x - cx;
+  const dz = z - cz;
+  const u = dx * rx + dz * rz;
+  const v = dx * fx + dz * fz;
+  const d = deflectBoxOutside2D(u, v, -halfRightM, halfRightM, -halfFrontM, halfFrontM);
+  if (d.x === u && d.z === v) return { x, z };
+  return {
+    x: cx + d.x * rx + d.z * fx,
+    z: cz + d.x * rz + d.z * fz,
+  };
+}
+
 export interface AbbeyValleyClampResult {
   readonly x: number;
   readonly y: number;
@@ -888,8 +1013,10 @@ export function clampToAbbeyValleyWalkable(
     Boolean(opts?.cottageInteriorReady) && !doorMoving && (opts?.cottageDoorOpen01 ?? 0) >= 0.92;
   const cLocalRaw = worldToAbbeyCottageLocal(rawX, rawZ);
   const innerBounds = opts?.cottageInteriorBounds ?? ABBEY_VALLEY_COTTAGE.defaultInteriorBounds;
-  const passMinX = (opts?.cottageDoorPassRangeX?.[0] ?? ABBEY_VALLEY_COTTAGE.defaultDoorway.passMinX) + 0.38;
-  const passMaxX = (opts?.cottageDoorPassRangeX?.[1] ?? ABBEY_VALLEY_COTTAGE.defaultDoorway.passMaxX) - 0.38;
+  // 0.72 m interior wall standoff keeps Odysseus's outstretched right arm & SunStaff strictly clear of plaster walls & window sills!
+  const wallMargin = 0.72;
+  const passMinX = (opts?.cottageDoorPassRangeX?.[0] ?? ABBEY_VALLEY_COTTAGE.defaultDoorway.passMinX) + 0.36;
+  const passMaxX = (opts?.cottageDoorPassRangeX?.[1] ?? ABBEY_VALLEY_COTTAGE.defaultDoorway.passMaxX) - 0.36;
   const doorSafeMinX = Math.min(passMinX, passMaxX);
   const doorSafeMaxX = Math.max(passMinX, passMaxX);
 
@@ -900,36 +1027,47 @@ export function clampToAbbeyValleyWalkable(
       cLocalRaw.lz >= innerBounds.minZ - 0.08 &&
       cLocalRaw.lz <= innerBounds.maxZ + 0.08) ||
       (doorPassable &&
-        cLocalRaw.lx >= doorSafeMinX - 0.34 &&
-        cLocalRaw.lx <= doorSafeMaxX + 0.34 &&
-        cLocalRaw.lz >= innerBounds.maxZ - 0.25 &&
-        cLocalRaw.lz <= ABBEY_VALLEY_COTTAGE.exteriorHalfZ + ABBEY_VALLEY_COTTAGE.exteriorCollisionMarginM + 0.15));
+        cLocalRaw.lx >= doorSafeMinX - 0.38 &&
+        cLocalRaw.lx <= doorSafeMaxX + 0.38 &&
+        cLocalRaw.lz >= innerBounds.maxZ - 0.95 &&
+        cLocalRaw.lz <= ABBEY_VALLEY_COTTAGE.exteriorHalfZ + ABBEY_VALLEY_COTTAGE.exteriorCollisionMarginM + 0.16));
 
   if (inCottageRoomOrDoor) {
     let lx = cLocalRaw.lx;
     let lz = cLocalRaw.lz;
+    // Engage the open doorway exit corridor well inside `innerBounds.maxZ - wallMargin` (1.81 m -> trigger at 1.60 m!)
+    // so there is ZERO dead zone when walking straight out the open Brook Cottage door!
+    const doorEntryTriggerZ = innerBounds.maxZ - (wallMargin + 0.22);
     const inDoorBand =
       doorPassable &&
-      lx >= doorSafeMinX - 0.28 &&
-      lx <= doorSafeMaxX + 0.28 &&
-      lz >= innerBounds.maxZ - 0.2;
+      lx >= doorSafeMinX - 0.34 &&
+      lx <= doorSafeMaxX + 0.34 &&
+      lz >= doorEntryTriggerZ;
     if (inDoorBand) {
-      lx = clampV(lx, doorSafeMinX, doorSafeMaxX);
-      lz = Math.max(innerBounds.minZ + 0.42, lz);
+      // Smoothly funnel from room opening width into exact doorway jamb clearance as Odysseus crosses the threshold
+      const funnelT = smoothstepV01((lz - doorEntryTriggerZ) / 0.55);
+      const minXHere = lerpV(doorSafeMinX - 0.26, doorSafeMinX, funnelT);
+      const maxXHere = lerpV(doorSafeMaxX + 0.26, doorSafeMaxX, funnelT);
+      lx = clampV(lx, minXHere, maxXHere);
+      lz = Math.max(innerBounds.minZ + wallMargin, lz);
     } else {
-      lx = clampV(lx, innerBounds.minX + 0.42, innerBounds.maxX - 0.42);
-      lz = clampV(lz, innerBounds.minZ + 0.42, innerBounds.maxZ - 0.42);
+      lx = clampV(lx, innerBounds.minX + wallMargin, innerBounds.maxX - wallMargin);
+      lz = clampV(lz, innerBounds.minZ + wallMargin, innerBounds.maxZ - wallMargin);
     }
     const furn = opts?.cottageFurnitureObstacles;
     if (furn) {
       for (let i = 0; i < furn.length; i++) {
         const b = furn[i];
-        const p = deflectBoxOutside2D(lx, lz, b.minX - 0.44, b.maxX + 0.44, b.minZ - 0.44, b.maxZ + 0.44);
+        const p = deflectBoxOutside2D(lx, lz, b.minX - 0.52, b.maxX + 0.52, b.minZ - 0.52, b.maxZ + 0.52);
         lx = p.x;
         lz = p.z;
       }
-      lx = clampV(lx, innerBounds.minX + 0.42, innerBounds.maxX - 0.42);
-      if (!inDoorBand) lz = clampV(lz, innerBounds.minZ + 0.42, innerBounds.maxZ - 0.42);
+      if (!inDoorBand) {
+        lx = clampV(lx, innerBounds.minX + wallMargin, innerBounds.maxX - wallMargin);
+        lz = clampV(lz, innerBounds.minZ + wallMargin, innerBounds.maxZ - wallMargin);
+      } else {
+        lx = clampV(lx, doorSafeMinX - 0.26, doorSafeMaxX + 0.26);
+      }
     }
     const wPos = abbeyCottageLocalToWorld(lx, lz);
     const surf = sampleAbbeyValleySurface(wPos.x, wPos.z, opts);
@@ -1012,7 +1150,7 @@ export function clampToAbbeyValleyWalkable(
   {
     const yx = clampV(rawX, -28.8, -9.8);
     const brookMaxZ = getOuterMeadowBrookZ(yx) - ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
-    const yz = clampV(rawZ, 54.2, Math.min(68.8, brookMaxZ));
+    const yz = clampV(rawZ, 54.2, Math.min(71.5, brookMaxZ));
     candidates.push({ x: yx, z: yz, inside: yx === rawX && yz === rawZ });
   }
 
@@ -1080,7 +1218,7 @@ export function clampToAbbeyValleyWalkable(
     }
   }
 
-  // 5. Deflect cleanly around mounted Phase 2 trail props (stone well, fingerpost, brookside benches & pasture gate posts!)
+  // 5. Deflect cleanly around mounted Phase 2 trail props (stone well, fingerpost blades, brookside benches & pasture gate posts!)
   if (opts?.valleyPropsMounted) {
     const wellP = deflectCircleOutside2D(
       cx,
@@ -1097,14 +1235,24 @@ export function clampToAbbeyValleyWalkable(
       cz,
       ABBEY_VALLEY_FORK.fingerpostPos[0],
       ABBEY_VALLEY_FORK.fingerpostPos[1],
-      0.68
+      ABBEY_VALLEY_FORK.fingerpostColliderRadiusM
     );
     cx = signP.x;
     cz = signP.z;
 
     for (let i = 0; i < ABBEY_VALLEY_BENCHES.length; i++) {
       const b = ABBEY_VALLEY_BENCHES[i];
-      const bp = deflectCircleOutside2D(cx, cz, b.x, b.z, 1.15);
+      if (opts.ignoreBenchId === b.id) continue;
+      // Full oriented bounding box (`2.16 x 0.48 m` + cloak/staff standoff) so Odysseus NEVER clips into bench ends!
+      const bp = deflectOrientedBoxOutside2D(
+        cx,
+        cz,
+        b.x,
+        b.z,
+        b.facingYawRad,
+        b.halfLengthM + 0.48,
+        b.halfDepthM + 0.46
+      );
       cx = bp.x;
       cz = bp.z;
     }

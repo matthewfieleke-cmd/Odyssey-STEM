@@ -511,6 +511,73 @@ export class GreatHallSoundscapeController {
   }
 
   /**
+   * Soft, muffled, completely echo-free woven wool rug footstep inside Brook Cottage:
+   * gentle cushioned low sole thump + warm wool-weave brush (ZERO heel click, ZERO cathedral echo!).
+   */
+  public playSoftRugFootstep(
+    side: 'left' | 'right',
+    speedNorm01: number,
+    muted: boolean
+  ): void {
+    if (muted || !this.isUnlocked()) return;
+    const ctx = getCtx(false);
+    if (!ctx) return;
+    this.footstepDispatcher.dispatch(ctx, () => {
+      const now = ctx.currentTime + 0.004;
+      const vel = Math.max(0.42, Math.min(1.0, 0.35 + speedNorm01 * 0.6));
+      const jitter = 0.96 + Math.random() * 0.08;
+      const pink = getPinkNoise(ctx);
+
+      const dryBus = ctx.createGain();
+      dryBus.gain.setValueAtTime(0.46, now);
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(side === 'left' ? -0.10 : 0.10, now);
+        dryBus.connect(panner);
+        panner.connect(ctx.destination);
+      } else {
+        dryBus.connect(ctx.destination);
+      }
+
+      // Layer 1: Soft muffled wool-cushioned sole thump (`86 -> 36 Hz`, low-passed <= 175 Hz)
+      const thud = ctx.createOscillator();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime((side === 'left' ? 84 : 90) * jitter, now);
+      thud.frequency.exponentialRampToValueAtTime(36, now + 0.105);
+      const thudLp = ctx.createBiquadFilter();
+      thudLp.type = 'lowpass';
+      thudLp.frequency.value = 175;
+      const thudEnv = ctx.createGain();
+      thudEnv.gain.setValueAtTime(0.0001, now);
+      thudEnv.gain.linearRampToValueAtTime(0.20 * vel, now + 0.012);
+      thudEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.115);
+      thud.connect(thudLp);
+      thudLp.connect(thudEnv);
+      thudEnv.connect(dryBus);
+      thud.start(now);
+      thud.stop(now + 0.13);
+
+      // Layer 2: Subtle woven wool fabric brush (`380 -> 190 Hz`, broad Q = 0.9)
+      const brush = ctx.createBufferSource();
+      brush.buffer = pink;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 0.9;
+      bp.frequency.setValueAtTime((side === 'left' ? 370 : 410) * jitter, now + 0.004);
+      bp.frequency.exponentialRampToValueAtTime(180, now + 0.095);
+      const bEnv = ctx.createGain();
+      bEnv.gain.setValueAtTime(0.0001, now + 0.004);
+      bEnv.gain.linearRampToValueAtTime(0.09 * vel, now + 0.018);
+      bEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.105);
+      brush.connect(bp);
+      bp.connect(bEnv);
+      bEnv.connect(dryBus);
+      brush.start(now + 0.004, side === 'left' ? 0.3 : 1.1, 0.12);
+      brush.stop(now + 0.125);
+    });
+  }
+
+  /**
    * Warm arcane doorway resonance when stepping through an open Gothic subject portal.
    */
   public playArchwayThresholdChime(muted: boolean): void {
@@ -1682,10 +1749,14 @@ let courtyardAmbienceNodes: {
   fountainRibbonGain: GainNode;
   splashBus: GainNode;
   breezeGain: GainNode;
+  hearthBus: GainNode;
+  hearthRumbleGain: GainNode;
   masterGain: GainNode;
   splashTimer: number | null;
+  hearthTimer: number | null;
   currentOutdoor: number;
   currentProx: number;
+  currentHearth: number;
 } | null = null;
 
 function scheduleNextFountainSplashlet(): void {
@@ -1710,7 +1781,7 @@ function scheduleNextFountainSplashlet(): void {
   const now = ctx.currentTime;
   const intensity = Math.max(0.18, Math.min(1, activeLevel));
 
-  // Synthesize 1–2 purely organic filtered-noise water splashlets hitting the stone basin pool
+  // Synthesize 1–2 purely organic filtered-noise water splashlets hitting the stone basin or brook pebbles
   // (ZERO sine oscillators — pure broad-band water-on-water splash bursts so it NEVER beeps!).
   const burstCount = Math.random() < 0.45 ? 2 : 1;
   for (let b = 0; b < burstCount; b++) {
@@ -1719,7 +1790,7 @@ function scheduleNextFountainSplashlet(): void {
     const src = ctx.createBufferSource();
     src.buffer = noise;
 
-    // Gentle randomized bandpass in the natural stone-fountain splash register (`580..1850 Hz`, low Q = zero pitch/beep!)
+    // Gentle randomized bandpass in the natural stone-fountain/brook splash register (`580..1850 Hz`, low Q = zero pitch/beep!)
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
     const centerHz = 580 + Math.random() * 1250;
@@ -1755,30 +1826,86 @@ function scheduleNextFountainSplashlet(): void {
     src.start(startT, Math.random() * maxOffset, dur + 0.02);
   }
 
-  // Organic varied cadence (~75..190ms) for continuous gentle fountain water lapping
+  // Organic varied cadence (~75..190ms) for continuous gentle water lapping
   const delayMs = Math.round((75 + Math.random() * 115) / (0.72 + 0.45 * intensity));
   nodes.splashTimer = window.setTimeout(scheduleNextFountainSplashlet, delayMs);
 }
 
+function scheduleNextHearthCrackle(): void {
+  const nodes = courtyardAmbienceNodes;
+  if (!nodes || !hallAudioCtx || hallAudioCtx.state !== 'running') {
+    if (nodes) nodes.hearthTimer = null;
+    return;
+  }
+  if (nodes.currentHearth <= 0.04) {
+    nodes.hearthTimer = null;
+    return;
+  }
+
+  const ctx = hallAudioCtx;
+  const noise = getPinkNoise(ctx);
+  if (!noise) {
+    nodes.hearthTimer = null;
+    return;
+  }
+
+  const now = ctx.currentTime;
+  const level = Math.max(0.15, Math.min(1, nodes.currentHearth));
+  // 1–2 tiny dry-oak ember crackles (very brief warm filtered snaps, strictly gentle & cozy!)
+  const pops = Math.random() < 0.35 ? 2 : 1;
+  for (let p = 0; p < pops; p++) {
+    const t = now + p * (0.04 + Math.random() * 0.09);
+    const dur = 0.008 + Math.random() * 0.016;
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1150 + Math.random() * 1200, t);
+    bp.Q.value = 1.8;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime((0.026 + Math.random() * 0.028) * level, t + 0.002);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(bp);
+    bp.connect(env);
+    env.connect(nodes.hearthBus);
+    const maxOff = Math.max(0.05, noise.duration - dur - 0.05);
+    src.start(t, Math.random() * maxOff, dur + 0.012);
+  }
+
+  const delayMs = Math.round(180 + Math.random() * 480);
+  nodes.hearthTimer = window.setTimeout(scheduleNextHearthCrackle, delayMs);
+}
+
 /**
- * Smoothly modulates peaceful outdoor courtyard ambience:
- *   • Authentic tiered stone garden fountain (uncorrelated dual-band filtered pink-noise trickle +
- *     organic broad-band water splashlets — ZERO waterfall roar and ZERO electronic/sine beeps!)
+ * Smoothly modulates peaceful outdoor courtyard/valley ambience & cozy Brook Cottage fireplace:
+ *   • Authentic tiered stone garden fountain & meandering Cotswold pebble brook trickle
+ *     (uncorrelated dual-band filtered pink-noise + organic splashlets — ZERO waterfall roar or beeps!)
  *   • Whisper-soft late-afternoon Cotswold garden breeze
+ *   • Warm, quiet stone hearth crackle when standing inside Brook Cottage
  */
 export function setCourtyardAmbienceLevel(
   outdoorBlend01: number,
   distToFountainM: number,
-  muted: boolean
+  muted: boolean,
+  distToBrookM = 99,
+  insideCottageHearth01 = 0
 ): void {
   const clampedOut = muted ? 0 : Math.max(0, Math.min(1, outdoorBlend01));
-  if (clampedOut <= 0.01) {
+  const clampedHearth = muted ? 0 : Math.max(0, Math.min(1, insideCottageHearth01));
+  const activeOverall = Math.max(clampedOut, clampedHearth);
+  if (activeOverall <= 0.01) {
     if (courtyardAmbienceNodes && hallAudioCtx) {
       courtyardAmbienceNodes.currentOutdoor = 0;
       courtyardAmbienceNodes.currentProx = 0;
+      courtyardAmbienceNodes.currentHearth = 0;
       if (courtyardAmbienceNodes.splashTimer !== null) {
         window.clearTimeout(courtyardAmbienceNodes.splashTimer);
         courtyardAmbienceNodes.splashTimer = null;
+      }
+      if (courtyardAmbienceNodes.hearthTimer !== null) {
+        window.clearTimeout(courtyardAmbienceNodes.hearthTimer);
+        courtyardAmbienceNodes.hearthTimer = null;
       }
       const now = hallAudioCtx.currentTime;
       courtyardAmbienceNodes.masterGain.gain.setTargetAtTime(0.0001, now, 0.22);
@@ -1793,7 +1920,7 @@ export function setCourtyardAmbienceLevel(
     const noise = getPinkNoise(ctx);
     if (!noise) return;
 
-    // Source 1: Warm stone-basin water body (strictly high-passed > 360 Hz to remove waterfall rumble!)
+    // Source 1: Warm stone-basin & brook water body (strictly high-passed > 360 Hz to remove waterfall rumble!)
     const source = ctx.createBufferSource();
     source.buffer = noise;
     source.loop = true;
@@ -1858,6 +1985,15 @@ export function setCourtyardAmbienceLevel(
     const breezeGain = ctx.createGain();
     breezeGain.gain.value = 0.0001;
 
+    // Cozy Brook Cottage stone hearth warmth (gentle muffled ember bed rumble + sparse dry-oak crackles)
+    const hearthLp = ctx.createBiquadFilter();
+    hearthLp.type = 'lowpass';
+    hearthLp.frequency.value = 175;
+    const hearthRumbleGain = ctx.createGain();
+    hearthRumbleGain.gain.value = 0.0001;
+    const hearthBus = ctx.createGain();
+    hearthBus.gain.value = 0.0001;
+
     const masterGain = ctx.createGain();
     masterGain.gain.value = 0.0001;
 
@@ -1879,6 +2015,11 @@ export function setCourtyardAmbienceLevel(
     breezeFilter.connect(breezeGain);
     breezeGain.connect(masterGain);
 
+    ribbonSource.connect(hearthLp);
+    hearthLp.connect(hearthRumbleGain);
+    hearthRumbleGain.connect(masterGain);
+    hearthBus.connect(masterGain);
+
     masterGain.connect(ctx.destination);
     source.start(0, 0);
     ribbonSource.start(0, noise.duration * 0.47);
@@ -1894,27 +2035,41 @@ export function setCourtyardAmbienceLevel(
       fountainRibbonGain,
       splashBus,
       breezeGain,
+      hearthBus,
+      hearthRumbleGain,
       masterGain,
       splashTimer: null,
+      hearthTimer: null,
       currentOutdoor: 0,
       currentProx: 0,
+      currentHearth: 0,
     };
   }
 
   const now = ctx.currentTime;
-  // Gentle, natural courtyard fountain rolloff: calm & pleasant up close at the stone rim, fades across the gardens
-  const linearProx = Math.max(0, Math.min(1, 1 - Math.max(0, distToFountainM - 4.0) / 18.0));
-  const fountainProx = linearProx * linearProx;
-  courtyardAmbienceNodes.currentOutdoor = clampedOut;
-  courtyardAmbienceNodes.currentProx = fountainProx;
-  courtyardAmbienceNodes.fountainBasinGain.gain.setTargetAtTime(0.0115 * fountainProx, now, 0.18);
-  courtyardAmbienceNodes.fountainRibbonGain.gain.setTargetAtTime(0.0082 * fountainProx, now, 0.18);
-  courtyardAmbienceNodes.splashBus.gain.setTargetAtTime(0.46 * fountainProx, now, 0.16);
-  courtyardAmbienceNodes.breezeGain.gain.setTargetAtTime(0.0075, now, 0.28);
-  courtyardAmbienceNodes.masterGain.gain.setTargetAtTime(clampedOut, now, 0.22);
+  const linearFountain = Math.max(0, Math.min(1, 1 - Math.max(0, distToFountainM - 4.0) / 18.0));
+  const fountainProx = linearFountain * linearFountain;
+  const linearBrook = Math.max(0, Math.min(1, 1 - Math.max(0, distToBrookM - 2.8) / 12.5));
+  const brookProx = linearBrook * linearBrook * (1 - clampedHearth * 0.85);
+  const waterProx = Math.max(fountainProx, brookProx * 0.78);
 
-  if (clampedOut * fountainProx > 0.04 && courtyardAmbienceNodes.splashTimer === null) {
+  courtyardAmbienceNodes.currentOutdoor = clampedOut * (1 - clampedHearth * 0.75);
+  courtyardAmbienceNodes.currentProx = waterProx;
+  courtyardAmbienceNodes.currentHearth = clampedHearth;
+
+  courtyardAmbienceNodes.fountainBasinGain.gain.setTargetAtTime(0.0115 * waterProx, now, 0.18);
+  courtyardAmbienceNodes.fountainRibbonGain.gain.setTargetAtTime(0.0082 * waterProx, now, 0.18);
+  courtyardAmbienceNodes.splashBus.gain.setTargetAtTime(0.46 * waterProx, now, 0.16);
+  courtyardAmbienceNodes.breezeGain.gain.setTargetAtTime(0.0075 * (1 - clampedHearth * 0.85), now, 0.28);
+  courtyardAmbienceNodes.hearthRumbleGain.gain.setTargetAtTime(0.018 * clampedHearth, now, 0.25);
+  courtyardAmbienceNodes.hearthBus.gain.setTargetAtTime(0.75 * clampedHearth, now, 0.22);
+  courtyardAmbienceNodes.masterGain.gain.setTargetAtTime(activeOverall, now, 0.22);
+
+  if (courtyardAmbienceNodes.currentOutdoor * waterProx > 0.04 && courtyardAmbienceNodes.splashTimer === null) {
     scheduleNextFountainSplashlet();
+  }
+  if (clampedHearth > 0.04 && courtyardAmbienceNodes.hearthTimer === null) {
+    scheduleNextHearthCrackle();
   }
 }
 
@@ -1923,6 +2078,9 @@ export function stopCourtyardAmbience(): void {
   try {
     if (courtyardAmbienceNodes.splashTimer !== null) {
       window.clearTimeout(courtyardAmbienceNodes.splashTimer);
+    }
+    if (courtyardAmbienceNodes.hearthTimer !== null) {
+      window.clearTimeout(courtyardAmbienceNodes.hearthTimer);
     }
     courtyardAmbienceNodes.source.stop();
     courtyardAmbienceNodes.ribbonSource.stop();

@@ -3205,8 +3205,12 @@ diffuseColor.rgb *= grvTint;`
     outerMesh.receiveShadow = !lowPoly;
     rootGroup.add(outerMesh);
 
-    // Glistening Animated English Cotswold Meadow Brook winding across the sunlit South valley!
-    // Concentrated through the Stone Brook Bridge (`x ∈ [-2..18]`) and blended to `worldWaterY = 0.111 m`!
+    // Crystal-Clear Animated English Cotswold Meadow Brook winding across the sunlit South valley!
+    // Built with 3 cohesive layers for up-close realism:
+    //   1. Sculpted concave wet limestone-pebble streambed (`CotswoldBrookBed`) visible through the clear water
+    //   2. Natural mossy river cobbles & bank stones anchoring both meandering stream edges into the meadow grass
+    //   3. Flowing translucent Cotswold stream water (`CotswoldMeadowBrook`) with directional ripples, golden caustics,
+    //      shallow pebble transparency, deep mossy teal center, and late-afternoon sun glints (ZERO chalky grey strip!)
     {
       const brookXs: number[] = [];
       const pushSpan = (a: number, b: number, steps: number, includeEnd: boolean) => {
@@ -3214,16 +3218,116 @@ diffuseColor.rgb *= grvTint;`
           brookXs.push(a + ((b - a) * k) / steps);
         }
       };
-      pushSpan(-114, -2, lowPoly ? 22 : 30, false);
-      pushSpan(-2, 18, lowPoly ? 16 : 24, false);
-      pushSpan(18, 114, lowPoly ? 20 : 28, true);
+      pushSpan(-114, -30, lowPoly ? 14 : 20, false);
+      pushSpan(-30, 26, lowPoly ? 32 : 52, false);
+      pushSpan(26, 114, lowPoly ? 16 : 22, true);
+
+      // 1. Procedural wet Cotswold limestone river-pebble & sand streambed texture (1 texture, 0 external files)
+      let brookBedTex: THREE.CanvasTexture | null = null;
+      const bedTexSize = isMobile || lowPoly ? 256 : 512;
+      const bedCanvasWrap = makeCanvas(bedTexSize, bedTexSize);
+      if (bedCanvasWrap) {
+        const { canvas, ctx } = bedCanvasWrap;
+        const rBed = seededRand(8821);
+        // Damp warm Cotswold river silt & golden limestone sand base
+        ctx.fillStyle = '#4c412d';
+        ctx.fillRect(0, 0, bedTexSize, bedTexSize);
+
+        // Subtle sunlit river sand current ripples
+        for (let s = 0; s < 48; s++) {
+          const sy = rBed() * bedTexSize;
+          ctx.fillStyle = s % 2 === 0 ? 'rgba(116, 98, 66, 0.16)' : 'rgba(38, 34, 24, 0.18)';
+          ctx.fillRect(0, sy, bedTexSize, 3 + rBed() * 7);
+        }
+
+        // Hundreds of smooth tumbled limestone & slate stream pebbles (wrapped seamlessly across edges)
+        const pebbleCount = bedTexSize >= 512 ? 950 : 380;
+        for (let p = 0; p < pebbleCount; p++) {
+          const px = rBed() * bedTexSize;
+          const py = rBed() * bedTexSize;
+          const rx = (bedTexSize / 512) * (4.5 + rBed() * 12.5);
+          const ry = rx * (0.58 + rBed() * 0.42);
+          const rot = rBed() * Math.PI;
+          const kind = rBed();
+          let fill: string;
+          if (kind < 0.36) {
+            // Warm honey Cotswold limestone pebble
+            const l = 112 + Math.floor(rBed() * 44);
+            fill = `rgb(${l + 18}, ${l + 6}, ${Math.floor(l * 0.72)})`;
+          } else if (kind < 0.68) {
+            // Wet ochre-tan river cobble
+            const l = 84 + Math.floor(rBed() * 34);
+            fill = `rgb(${l + 14}, ${l + 4}, ${Math.floor(l * 0.74)})`;
+          } else if (kind < 0.88) {
+            // Cool weathered river slate pebble
+            const l = 62 + Math.floor(rBed() * 30);
+            fill = `rgb(${l}, ${l + 4}, ${l + 8})`;
+          } else {
+            // Moss-tinged river stone
+            const l = 68 + Math.floor(rBed() * 26);
+            fill = `rgb(${l}, ${l + 18}, ${Math.floor(l * 0.68)})`;
+          }
+
+          for (const ox of [-bedTexSize, 0, bedTexSize]) {
+            for (const oy of [-bedTexSize, 0, bedTexSize]) {
+              const cx = px + ox;
+              const cy = py + oy;
+              if (cx + rx < 0 || cx - rx > bedTexSize || cy + ry < 0 || cy - ry > bedTexSize) continue;
+              ctx.save();
+              ctx.translate(cx, cy);
+              ctx.rotate(rot);
+              // Subtle dark riverbed crevice shadow under each stone
+              ctx.fillStyle = 'rgba(20, 18, 12, 0.36)';
+              ctx.beginPath();
+              ctx.ellipse(1.2, 1.4, rx, ry, 0, 0, Math.PI * 2);
+              ctx.fill();
+              // Smooth tumbled stone face
+              ctx.fillStyle = fill;
+              ctx.beginPath();
+              ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+              ctx.fill();
+              // Subtle wet sunlit top glint on larger cobbles
+              if (rx > 7) {
+                ctx.fillStyle = 'rgba(235, 224, 195, 0.16)';
+                ctx.beginPath();
+                ctx.ellipse(-rx * 0.2, -ry * 0.22, rx * 0.42, ry * 0.32, 0, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              ctx.restore();
+            }
+          }
+        }
+        brookBedTex = trackTex(wrapRepeatTexture(canvas, 1, 1, maxAnisotropy));
+      }
+
+      // 2. Build concave pebble streambed (`CotswoldBrookBed`) + clear flowing water ribbon (`CotswoldMeadowBrook`)
+      const bedVerts: number[] = [];
+      const bedUvs: number[] = [];
+      const bedCols: number[] = [];
+      const bedIdx: number[] = [];
 
       const bVerts: number[] = [];
       const bUvs: number[] = [];
       const bIdx: number[] = [];
+
+      const bankStoneParts: THREE.BufferGeometry[] = [];
+      const randBankStone = seededRand(4917);
+
       let bArc = 0;
       let prevZ = getOuterMeadowBrookZ(brookXs[0]!);
       let prevX = brookXs[0]!;
+      const bedCross = [-1.14, -0.82, -0.35, 0.35, 0.82, 1.14] as const;
+      const bedDepthOff = [-0.08, -0.04, -0.24, -0.24, -0.04, -0.08] as const;
+      const bedShade = [
+        [0.64, 0.72, 0.48], // mossy damp bank transition
+        [0.98, 0.94, 0.84], // sunlit wet shallow shore pebbles
+        [0.54, 0.60, 0.52], // deeper shaded center channel pebbles
+        [0.54, 0.60, 0.52],
+        [0.98, 0.94, 0.84],
+        [0.64, 0.72, 0.48],
+      ] as const;
+      const waterCross = [-1.0, -0.36, 0.36, 1.0] as const;
+
       for (let i = 0; i < brookXs.length; i++) {
         const bx = brookXs[i]!;
         const bz = getOuterMeadowBrookZ(bx);
@@ -3236,21 +3340,144 @@ diffuseColor.rgb *= grvTint;`
         if (i > 0) bArc += Math.hypot(bx - prevX, bz - prevZ);
         prevX = bx;
         prevZ = bz;
-        const halfW = 2.05 + Math.sin(bx * 0.09 + 1.2) * 0.45;
+        const halfW = 1.98 + Math.sin(bx * 0.09 + 1.2) * 0.40;
         // Blend brook water level cleanly to `0.111 m` across the stone bridge vault (`0.66 m` arch clearance!)
         const rawWaterY = getOuterCountrysideY(bx, bz) + 0.34;
         const waterY = sampleBridgeBrookWaterY(bx, bz, rawWaterY);
-        for (const side of [-1, 1] as const) {
-          bVerts.push(bx + nx * side * halfW, waterY, bz + nz * side * halfW);
-          bUvs.push(side < 0 ? 0 : 1, bArc * 0.16);
+
+        for (let c = 0; c < bedCross.length; c++) {
+          const cf = bedCross[c]!;
+          const vx = bx + nx * cf * halfW;
+          const vz = bz + nz * cf * halfW;
+          const terrainAt = getOuterCountrysideY(vx, vz);
+          // Outer edge blends slightly beneath surrounding meadow grass; inner floor carves clean pebble trough!
+          const vy =
+            c === 0 || c === bedCross.length - 1
+              ? Math.min(waterY + 0.04, terrainAt - 0.04)
+              : waterY + bedDepthOff[c]!;
+          bedVerts.push(vx, vy, vz);
+          bedUvs.push((cf + 1.14) * 0.95, bArc * 0.38);
+          bedCols.push(bedShade[c]![0], bedShade[c]![1], bedShade[c]![2]);
         }
         if (i < brookXs.length - 1) {
-          const r0 = i * 2;
-          const r1 = (i + 1) * 2;
-          // Wind both brook triangles toward +Y for the single-sided water surface.
-          bIdx.push(r0, r0 + 1, r1, r0 + 1, r1 + 1, r1);
+          const r0 = i * bedCross.length;
+          const r1 = (i + 1) * bedCross.length;
+          for (let c = 0; c < bedCross.length - 1; c++) {
+            bedIdx.push(r0 + c, r0 + c + 1, r1 + c, r0 + c + 1, r1 + c + 1, r1 + c);
+          }
+        }
+
+        for (let c = 0; c < waterCross.length; c++) {
+          const wf = waterCross[c]!;
+          bVerts.push(bx + nx * wf * halfW, waterY, bz + nz * wf * halfW);
+          bUvs.push((wf + 1) * 0.5, bArc * 0.22);
+        }
+        if (i < brookXs.length - 1) {
+          const r0 = i * waterCross.length;
+          const r1 = (i + 1) * waterCross.length;
+          for (let c = 0; c < waterCross.length - 1; c++) {
+            // Wind all brook triangles toward +Y for the single-sided water surface.
+            bIdx.push(r0 + c, r0 + c + 1, r1 + c, r0 + c + 1, r1 + c + 1, r1 + c);
+          }
+        }
+
+        // 3. Scatter organic weathered Cotswold river rocks & mossy bank stones along walkable valley margins
+        if (!lowPoly && bx >= -34 && bx <= 26 && i > 0) {
+          for (const side of [-1, 1] as const) {
+            const countHere = randBankStone() < 0.68 ? (randBankStone() < 0.4 ? 2 : 1) : 0;
+            for (let s = 0; s < countHere; s++) {
+              const alongJitter = (randBankStone() - 0.5) * 1.15;
+              const edgeFrac = 0.88 + randBankStone() * 0.22;
+              const sx = bx + tx * alongJitter + nx * side * halfW * edgeFrac;
+              const sz = bz + tz * alongJitter + nz * side * halfW * edgeFrac;
+              // Skip stones inside the stone bridge vault & abutments cleanly!
+              const blS = worldToAbbeyBridgeLocal(sx, sz);
+              if (Math.abs(blS.lx) <= ABBEY_VALLEY_BRIDGE.halfSpanX + 0.8 && Math.abs(blS.lz) <= 4.2) {
+                continue;
+              }
+              const r = 0.09 + randBankStone() * 0.13;
+              const flat = 0.36 + randBankStone() * 0.22;
+              const cobble = new THREE.IcosahedronGeometry(r, 1);
+              const posA = cobble.getAttribute('position') as THREE.BufferAttribute;
+              const seedA = randBankStone() * 17.3;
+              const seedB = randBankStone() * 29.1;
+              // Sculpt irregular chipped limestone rock facets so stones NEVER read as smooth spheres/eggs
+              for (let vi = 0; vi < posA.count; vi++) {
+                const px = posA.getX(vi);
+                const py = posA.getY(vi);
+                const pz = posA.getZ(vi);
+                const crag =
+                  0.82 +
+                  0.18 * Math.sin(px * 19.0 + seedA) * Math.cos(pz * 17.0 + seedB) +
+                  0.12 * Math.sin(py * 23.0 + seedB);
+                posA.setXYZ(vi, px * crag, py * crag, pz * crag);
+              }
+              cobble.scale(1.12 + randBankStone() * 0.42, flat, 0.82 + randBankStone() * 0.38);
+              cobble.rotateY(randBankStone() * Math.PI * 2);
+              cobble.rotateZ((randBankStone() - 0.5) * 0.24);
+              const sy = waterY - r * flat * 0.42 + (edgeFrac - 0.96) * 0.14;
+              cobble.translate(sx, sy, sz);
+              cobble.computeVertexNormals();
+              // Linear-space weathered Cotswold river stone & damp moss tint (matches riverbed pebbles naturally!)
+              const cols = new Float32Array(posA.count * 3);
+              const mossy = randBankStone() < 0.45;
+              const baseR = mossy ? 0.14 + randBankStone() * 0.07 : 0.24 + randBankStone() * 0.09;
+              const baseG = mossy ? 0.20 + randBankStone() * 0.08 : 0.22 + randBankStone() * 0.08;
+              const baseB = mossy ? 0.10 + randBankStone() * 0.04 : 0.16 + randBankStone() * 0.06;
+              for (let vi = 0; vi < posA.count; vi++) {
+                const wy = posA.getY(vi);
+                const wetDark = wy < waterY + 0.06 ? 0.62 : 1.0;
+                const topMoss = wy > sy + r * flat * 0.28 && mossy ? 1.12 : 1.0;
+                cols[vi * 3] = baseR * wetDark;
+                cols[vi * 3 + 1] = baseG * wetDark * topMoss;
+                cols[vi * 3 + 2] = baseB * wetDark;
+              }
+              cobble.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+              bankStoneParts.push(cobble);
+            }
+          }
         }
       }
+
+      const bedGeo = trackGeo(new THREE.BufferGeometry());
+      bedGeo.setAttribute('position', new THREE.Float32BufferAttribute(bedVerts, 3));
+      bedGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bedUvs, 2));
+      bedGeo.setAttribute('color', new THREE.Float32BufferAttribute(bedCols, 3));
+      bedGeo.setIndex(bedIdx);
+      bedGeo.computeVertexNormals();
+      const bedMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          ...(brookBedTex ? { map: brookBedTex } : {}),
+          color: 0xffffff,
+          vertexColors: true,
+          roughness: 0.74,
+          metalness: 0.04,
+        })
+      );
+      const bedMesh = new THREE.Mesh(bedGeo, bedMat);
+      bedMesh.name = 'CotswoldBrookBed';
+      bedMesh.receiveShadow = !lowPoly;
+      rootGroup.add(bedMesh);
+
+      if (bankStoneParts.length > 0) {
+        const bankStoneGeo = trackGeo(mergeStaticGeometries(bankStoneParts));
+        for (const p of bankStoneParts) p.dispose();
+        const bankStoneMat = trackMat(
+          new THREE.MeshStandardMaterial({
+            ...(brookBedTex ? { map: brookBedTex } : {}),
+            color: 0xffffff,
+            vertexColors: true,
+            roughness: 0.9,
+            metalness: 0.02,
+            flatShading: true,
+          })
+        );
+        const bankStoneMesh = new THREE.Mesh(bankStoneGeo, bankStoneMat);
+        bankStoneMesh.name = 'CotswoldBrookBankStones';
+        bankStoneMesh.receiveShadow = !lowPoly;
+        rootGroup.add(bankStoneMesh);
+      }
+
       const brookGeo = trackGeo(new THREE.BufferGeometry());
       brookGeo.setAttribute('position', new THREE.Float32BufferAttribute(bVerts, 3));
       brookGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bUvs, 2));
@@ -3279,21 +3506,75 @@ diffuseColor.rgb *= grvTint;`
             uniform vec3 uSunDir;
             varying vec2 vUv;
             varying vec3 vWorldPos;
+
+            float hash21(vec2 p) {
+              p = fract(p * vec2(123.34, 456.21));
+              p += dot(p, p + 45.32);
+              return fract(p.x * p.y);
+            }
+
+            float vNoise(vec2 p) {
+              vec2 i = floor(p);
+              vec2 f = fract(p);
+              vec2 u = f * f * (3.0 - 2.0 * f);
+              return mix(
+                mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+                mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+                u.y
+              );
+            }
+
             void main() {
-              float bankFade = smoothstep(0.0, 0.20, vUv.x) * (1.0 - smoothstep(0.80, 1.0, vUv.x));
-              float rip1 = sin(vUv.y * 14.0 - uTime * 2.2 + sin(vUv.x * 8.0) * 1.4);
-              float rip2 = cos(vUv.y * 23.0 - uTime * 3.1 - vUv.x * 11.0);
-              float rip = rip1 * 0.55 + rip2 * 0.45;
+              // Subtle natural wavy shoreline edge hugging the pebble banks (zero ruler-straight blur!)
+              float shoreWarp = (vNoise(vec2(vUv.y * 3.5, 1.7)) - 0.5) * 0.09;
+              float distFromEdge = min(vUv.x, 1.0 - vUv.x) + shoreWarp;
+              float bankMask = smoothstep(0.01, 0.14, distFromEdge);
+              float depth01 = smoothstep(0.06, 0.44, distFromEdge);
+
+              // Faster mid-stream current creating natural parabolic English brook flow lines
+              float flowSpeed = 0.72 + depth01 * 0.48;
+              vec2 flowUv1 = vec2(vUv.x * 4.6, vUv.y * 5.2 - uTime * 0.92 * flowSpeed);
+              vec2 flowUv2 = vec2(vUv.x * 8.4 + 2.1, vUv.y * 9.6 - uTime * 1.38 * flowSpeed);
+              float n1 = vNoise(flowUv1);
+              float n2 = vNoise(flowUv2);
+              float ripWave = sin(vUv.y * 19.0 - uTime * 2.9 * flowSpeed + (n1 - 0.5) * 4.5 + sin(vUv.x * 9.5) * 1.2);
+              float crossWave = cos(vUv.y * 28.0 - uTime * 3.7 * flowSpeed - vUv.x * 13.0 + n2 * 3.2);
+
               vec3 viewDir = normalize(cameraPosition - vWorldPos);
-              vec3 nrm = normalize(vec3(rip * 0.09, 1.0, (rip1 - rip2) * 0.07));
-              float fresnel = pow(1.0 - max(dot(viewDir, nrm), 0.0), 3.0);
-              vec3 deepCol = vec3(0.14, 0.28, 0.30);
-              vec3 skyReflect = vec3(0.54, 0.68, 0.78);
+              vec3 nrm = normalize(vec3(
+                (n1 - 0.5) * 0.22 + ripWave * 0.08,
+                1.0,
+                (n2 - 0.5) * 0.22 + crossWave * 0.08
+              ));
+
+              // True shallow-to-deep optical water color: clear sunlit olive-amber shallows -> rich mossy Cotswold brook teal
+              vec3 shallowTint = vec3(0.19, 0.28, 0.18);
+              vec3 deepTint = vec3(0.05, 0.17, 0.18);
+              vec3 waterBody = mix(shallowTint, deepTint, depth01);
+
+              // Sunlit underwater caustic shimmer streaks dancing across the shallow pebble floor
+              float caustic = pow(clamp(n1 * n2 * 1.95, 0.0, 1.0), 3.2) * (0.45 + 0.55 * (1.0 - depth01));
+              waterBody += vec3(0.32, 0.34, 0.20) * caustic * 0.72;
+
+              // Restrained crisp sky Fresnel & golden late-afternoon solar glints (ZERO milky white-grey washout!)
+              float fresnel = pow(1.0 - max(dot(viewDir, nrm), 0.0), 4.0);
+              vec3 skyReflect = vec3(0.30, 0.45, 0.58);
+              vec3 col = mix(waterBody, skyReflect, clamp(0.08 + fresnel * 0.46, 0.0, 0.54));
+
               vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-              float spec = pow(max(dot(nrm, halfVec), 0.0), 48.0);
-              vec3 col = mix(deepCol, skyReflect, clamp(0.28 + fresnel * 0.68, 0.0, 0.92));
-              col += vec3(1.0, 0.88, 0.62) * spec * 0.95;
-              gl_FragColor = vec4(col, bankFade * 0.90);
+              float specSharp = pow(max(dot(nrm, halfVec), 0.0), 96.0);
+              float specBroad = pow(max(dot(nrm, halfVec), 0.0), 22.0);
+              col += vec3(1.0, 0.86, 0.58) * (specSharp * 1.15 + specBroad * 0.16);
+
+              // Subtle wispy current riffle highlights along faster water threads & stone bank ripples
+              float riffle = smoothstep(0.68, 0.90, n1 * 0.55 + n2 * 0.45 + max(0.0, ripWave) * 0.24);
+              float edgeLap = (1.0 - smoothstep(0.04, 0.16, distFromEdge)) * smoothstep(0.01, 0.06, distFromEdge) * smoothstep(0.45, 0.75, n2);
+              col = mix(col, vec3(0.84, 0.89, 0.88), clamp(riffle * 0.24 + edgeLap * 0.22, 0.0, 0.32));
+
+              // Translucent shallows let the pebble bed shine through clearly; deeper center richer & more reflective
+              float alpha = bankMask * mix(0.36, 0.80, depth01);
+              alpha = clamp(alpha + specSharp * 0.28 + riffle * 0.10, 0.0, 0.92);
+              gl_FragColor = vec4(col, alpha);
               #include <tonemapping_fragment>
               #include <colorspace_fragment>
             }

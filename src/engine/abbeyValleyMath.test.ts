@@ -13,6 +13,7 @@ import {
   ABBEY_VALLEY_FORK,
   ABBEY_VALLEY_MAX_Z,
   ABBEY_VALLEY_PASTURE_GATES,
+  BROOK_COTTAGE_RUG,
   COTTAGE_FOOTPATH_WAYPOINTS,
   abbeyBridgeLocalToWorld,
   abbeyCottageLocalToWorld,
@@ -20,12 +21,15 @@ import {
   clampToAbbeyValleyWalkable,
   classifyAbbeyValleyRegion,
   computeSafeCottageDoorStandPos,
+  computeValleyBenchSitPose,
   evaluateCottageDoorProximity,
+  findNearestValleyBench,
   getAbbeyBridgeInnerHalfWidthZ,
   getOuterCountrysideY,
   getOuterMeadowBrookZ,
   getSouthLaneCenterX,
   isInsideBrookCottageFootprint,
+  isInsideBrookCottageRug,
   isInsideCottageDoorSweepArc,
   isNearCottageFootpath,
   isWithinSouthGatePassageX,
@@ -307,7 +311,7 @@ test('Cottage footpath fork, 360-deg cottage exterior, closed/open oak door, int
   );
   const bench0 = ABBEY_VALLEY_BENCHES[0];
   const benchHit = clampToAbbeyValleyWalkable(bench0.x, bench0.z, { valleyPropsMounted: true });
-  assert.ok(Math.hypot(benchHit.x - bench0.x, benchHit.z - bench0.z) >= 1.13);
+  assert.ok(Math.hypot(benchHit.x - bench0.x, benchHit.z - bench0.z) >= bench0.halfDepthM + 0.44);
 });
 
 test('Camera spring-arm tracks smoothly across open South Gate and valley camera guard preserves negative cottage elevations & indoor ceiling clearance', () => {
@@ -674,5 +678,184 @@ test('Brook Cottage outward -100° oak door detects sweep-arc overlap, computes 
     'Resting open oak door leaf must deflect Odysseus rather than letting him walk through the panel'
   );
 });
+
+test('Abbey Valley polish pass: seamless cottage walk-out, 0.72m wall clearance, wool rug audio surface, OBB valley benches & sitting, fingerpost blade standoff, brook layers, and stay-at-South-Gate transition', () => {
+  const openOpts = {
+    cottageInteriorReady: true,
+    cottageDoorOpen01: 1.0,
+    cottageDoorMoving: false,
+    valleyPropsMounted: true,
+  };
+
+  // 1. Incremental walk OUT of Brook Cottage (from interior center -> open doorway -> porch) never gets trapped!
+  let cur = abbeyCottageLocalToWorld(0.0, 0.0);
+  for (let step = 0; step < 30; step++) {
+    const cl = worldToAbbeyCottageLocal(cur.x, cur.z);
+    if (cl.lz >= 4.6) break;
+    const nextTry = abbeyCottageLocalToWorld(0.0, cl.lz + 0.22);
+    const res = clampToAbbeyValleyWalkable(nextTry.x, nextTry.z, openOpts);
+    const nextLocal = worldToAbbeyCottageLocal(res.x, res.z);
+    assert.ok(
+      nextLocal.lz > cl.lz + 0.05,
+      `Cottage exit walk stalled at step ${step} (prev lz=${cl.lz.toFixed(3)}, next lz=${nextLocal.lz.toFixed(3)})`
+    );
+    cur = { x: res.x, z: res.z };
+  }
+  const exitedLocal = worldToAbbeyCottageLocal(cur.x, cur.z);
+  assert.ok(
+    exitedLocal.lz >= 4.5,
+    `Odysseus must walk seamlessly out of Brook Cottage onto the sunny porch (ended at lz=${exitedLocal.lz.toFixed(3)})`
+  );
+
+  // 2. Interior walls keep >= 0.70 m standoff so Odysseus's outstretched right arm & SunStaff never poke into plaster walls or window sills
+  const b = ABBEY_VALLEY_COTTAGE.defaultInteriorBounds;
+  for (const [tx, tz] of [
+    [b.minX + 0.05, 0.0],
+    [b.maxX - 0.05, 0.0],
+    [1.8, b.minZ + 0.05],
+    [2.4, b.maxZ - 0.05],
+  ] as const) {
+    const wTry = abbeyCottageLocalToWorld(tx, tz);
+    const res = clampToAbbeyValleyWalkable(wTry.x, wTry.z, openOpts);
+    const loc = worldToAbbeyCottageLocal(res.x, res.z);
+    assert.ok(
+      loc.lx >= b.minX + 0.7 &&
+        loc.lx <= b.maxX - 0.7 &&
+        loc.lz >= b.minZ + 0.7 &&
+        loc.lz <= b.maxZ - 0.7,
+      `Interior wall standoff at (${tx}, ${tz}) must stay >= 0.70m inside bounds (got lx=${loc.lx.toFixed(2)}, lz=${loc.lz.toFixed(2)})`
+    );
+  }
+
+  // 3. Braided wool rug surface returns 'cottage-rug' while stone perimeter returns 'cottage-floor'
+  const rugCenter = abbeyCottageLocalToWorld(
+    BROOK_COTTAGE_RUG.centerLocalX,
+    BROOK_COTTAGE_RUG.centerLocalZ
+  );
+  assert.equal(isInsideBrookCottageRug(rugCenter.x, rugCenter.z), true);
+  assert.equal(sampleAbbeyValleySurface(rugCenter.x, rugCenter.z, openOpts).surface, 'cottage-rug');
+  const stoneCorner = abbeyCottageLocalToWorld(3.4, 1.2);
+  assert.equal(isInsideBrookCottageRug(stoneCorner.x, stoneCorner.z), false);
+  assert.equal(sampleAbbeyValleySurface(stoneCorner.x, stoneCorner.z, openOpts).surface, 'cottage-floor');
+
+  // 4. Both valley benches are cleanly sited, deflect across full OBB ends, respect ignoreBenchId, and compute grounded SitDown poses
+  const meadowBench = ABBEY_VALLEY_BENCHES.find((vb) => vb.id === 'valley-brook-east')!;
+  const gardenBench = ABBEY_VALLEY_BENCHES.find((vb) => vb.id === 'valley-cottage-garden')!;
+  // All 4 corners of Meadow Brook Bench stay >= 0.40 m clear in front of the west roadside dry-stone wall inner face
+  {
+    const fx = -Math.sin(meadowBench.facingYawRad);
+    const fz = -Math.cos(meadowBench.facingYawRad);
+    const rx = Math.cos(meadowBench.facingYawRad);
+    const rz = -Math.sin(meadowBench.facingYawRad);
+    for (const su of [-1, 1] as const) {
+      for (const sv of [-1, 1] as const) {
+        const cx = meadowBench.x + su * meadowBench.halfLengthM * rx + sv * meadowBench.halfDepthM * fx;
+        const cz = meadowBench.z + su * meadowBench.halfLengthM * rz + sv * meadowBench.halfDepthM * fz;
+        const lcx = getSouthLaneCenterX(cz);
+        const lcxN = getSouthLaneCenterX(cz + 0.5);
+        const nx = 0.5 / Math.hypot(lcxN - lcx, 0.5);
+        const wallOff = 3.65 + Math.sin(cz * 0.08) * 0.24;
+        const westWallInnerX = lcx - nx * wallOff + 0.25;
+        assert.ok(
+          cx - westWallInnerX >= 0.4,
+          `Meadow Brook Bench corner (${cx.toFixed(2)}, ${cz.toFixed(2)}) must clear west dry-stone wall (${westWallInnerX.toFixed(2)}) by >= 0.40m`
+        );
+      }
+    }
+  }
+  // Brook Cottage Garden Bench stays cleanly clear of the gravel footpath & brook
+  assert.equal(
+    isNearCottageFootpath(gardenBench.x, gardenBench.z, 1.2),
+    false,
+    'Brook Cottage Garden Bench must sit off the gravel footpath'
+  );
+  assert.ok(
+    Math.abs(gardenBench.z - getOuterMeadowBrookZ(gardenBench.x)) >= 3.5,
+    'Brook Cottage Garden Bench must sit cleanly north of CotswoldMeadowBrook'
+  );
+
+  for (const vb of ABBEY_VALLEY_BENCHES) {
+    const fx = -Math.sin(vb.facingYawRad);
+    const fz = -Math.cos(vb.facingYawRad);
+    const rx = Math.cos(vb.facingYawRad);
+    const rz = -Math.sin(vb.facingYawRad);
+    // Test bench END collision (+0.95 m along timber length): must deflect cleanly outside full OBB!
+    const endHit = clampToAbbeyValleyWalkable(vb.x + rx * 0.95, vb.z + rz * 0.95, {
+      valleyPropsMounted: true,
+    });
+    const endLocalU = Math.abs((endHit.x - vb.x) * rx + (endHit.z - vb.z) * rz);
+    const endLocalV = Math.abs((endHit.x - vb.x) * fx + (endHit.z - vb.z) * fz);
+    assert.ok(
+      endLocalU >= vb.halfLengthM + 0.45 || endLocalV >= vb.halfDepthM + 0.44,
+      `Bench '${vb.id}' OBB must deflect around timber ends (got u=${endLocalU.toFixed(2)}, v=${endLocalV.toFixed(2)})`
+    );
+
+    // Nearest bench detection & grounded sit pose (0.400 m in front of bench center!)
+    const approachX = vb.x + fx * 1.1;
+    const approachZ = vb.z + fz * 1.1;
+    const near = findNearestValleyBench(approachX, approachZ, 2.45);
+    assert.equal(near?.bench.id, vb.id);
+    const pose = computeValleyBenchSitPose(vb, approachX, approachZ);
+    assert.ok(Math.abs(Math.hypot(pose.sitX - vb.x, pose.sitZ - vb.z) - 0.4) < 1e-4);
+    assert.ok(Math.abs(pose.sitY - getOuterCountrysideY(vb.x, vb.z)) < 1e-6);
+
+    // Stand-up escape (`ignoreBenchId`) permits leaving smoothly without collider snap
+    const standStep = clampToAbbeyValleyWalkable(pose.sitX, pose.sitZ, {
+      valleyPropsMounted: true,
+      ignoreBenchId: vb.id,
+    });
+    assert.ok(Math.hypot(standStep.x - pose.sitX, standStep.z - pose.sitZ) < 0.05);
+  }
+  // Meadow Brook Bench refuses sitting from behind the stone wall side!
+  const behindMeadow = findNearestValleyBench(
+    meadowBench.x + Math.sin(meadowBench.facingYawRad) * 0.8,
+    meadowBench.z + Math.cos(meadowBench.facingYawRad) * 0.8,
+    2.45
+  );
+  assert.equal(behindMeadow, null, 'Meadow Brook Bench must not trigger sitting from behind the dry-stone wall');
+
+  // 5. Valley fingerpost deflects Odysseus at >= 1.40 m so hat/shoulders never clip head-height sign blades
+  const signHit = clampToAbbeyValleyWalkable(
+    ABBEY_VALLEY_FORK.fingerpostPos[0] + 0.5,
+    ABBEY_VALLEY_FORK.fingerpostPos[1] + 0.2,
+    { valleyPropsMounted: true }
+  );
+  assert.ok(
+    Math.hypot(
+      signHit.x - ABBEY_VALLEY_FORK.fingerpostPos[0],
+      signHit.z - ABBEY_VALLEY_FORK.fingerpostPos[1]
+    ) >= ABBEY_VALLEY_FORK.fingerpostColliderRadiusM - 0.02,
+    'Fingerpost collider must keep Odysseus clear of 1.012 m protruding sign blades'
+  );
+
+  // 6. Upgraded 3-layer brook assembly builds pebble bed, cobble bank stones, and upward-wound stream surface
+  const stubMat = new THREE.MeshBasicMaterial();
+  const stage = createGreatHallCourtyardStageAssembly(
+    {
+      pierStoneMat: stubMat,
+      trimStoneMat: stubMat,
+      flagstoneMat: stubMat,
+      englishOakMat: stubMat,
+      englishOakTrimMat: stubMat,
+      forgedIronMat: stubMat,
+      antiqueBrassMat: stubMat,
+    },
+    { lowPoly: false, isMobile: false, maxAnisotropy: 4 }
+  );
+  const brookBed = stage.rootGroup.getObjectByName('CotswoldBrookBed') as THREE.Mesh | undefined;
+  const bankStones = stage.rootGroup.getObjectByName('CotswoldBrookBankStones') as THREE.Mesh | undefined;
+  assert.ok(brookBed && brookBed.isMesh, 'CotswoldBrookBed pebble streambed mesh must exist');
+  assert.ok(bankStones && bankStones.isMesh, 'CotswoldBrookBankStones mossy bank cobble mesh must exist');
+  stage.dispose();
+  stubMat.dispose();
+
+  // 7. Staying at South Gate push stance (-0.36, 38.94) once open transitions smoothly to valley with zero pull-back!
+  const stayAtGate = clampToGreatHallWalkable(-0.36, 38.94, 'courtyard', 0, 1, 'left', null, true);
+  assert.equal(stayAtGate.floorLevel, 'valley');
+  assert.ok(Math.abs(stayAtGate.x - -0.36) < 0.02);
+  assert.ok(Math.abs(stayAtGate.z - 38.94) < 0.02);
+  assert.ok(Math.abs(stayAtGate.y) < 0.05);
+});
+
 
 

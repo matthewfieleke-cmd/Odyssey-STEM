@@ -53,6 +53,7 @@ import {
 import {
   COURTYARD_BENCHES,
   COURTYARD_FOUNTAIN,
+  COURTYARD_SOUTH_WALL_Z,
   ENTRANCE_DOOR_MAX_SWING_RAD,
   ENTRANCE_DOOR_THRESHOLD_Z,
   computeBenchSitPose,
@@ -106,11 +107,17 @@ import {
   type SouthGateRigMutableState,
 } from './southGatePlaybackRuntime';
 import {
+  ABBEY_VALLEY_BENCHES,
   classifyAbbeyValleyRegion,
   computeSafeCottageDoorStandPos,
+  computeValleyBenchSitPose,
   evaluateCottageDoorProximity,
+  findNearestValleyBench,
+  getOuterMeadowBrookZ,
   isInsideCottageDoorSweepArc,
   sampleAbbeyValleySurface,
+  type AbbeyValleyBenchSpec,
+  type AbbeyValleySurfaceKind,
 } from './abbeyValleyMath';
 import { createAbbeyValleyRuntime } from './abbeyValleyRuntime';
 import {
@@ -324,6 +331,10 @@ export interface GreatHallFrameTelemetry {
     | 'stone-bridge'
     | 'south-meadow'
     | null;
+  /** Phase 2 Abbey Valley current walkable surface kind (drives muffled wool rug footsteps inside Brook Cottage). */
+  valleySurface?: AbbeyValleySurfaceKind | null;
+  /** Shortest Z-distance from Odysseus to the flowing Cotswold meadow brook (meters, drives gentle brook ambience). */
+  distToBrookM?: number;
   /** Interactive proximity & swing state of the walkable Brook Cottage front door (when hero cottage GLB loads). */
   cottageDoor?: {
     near: boolean;
@@ -4611,8 +4622,10 @@ export function mountGreatHallWebglStage(
   // `walk-to` (facing path) -> `turn-to` (calm full-stop pivot) -> unhurried `sit-down` (2.35s) -> `sit-idle` -> `stand-up`
   interface BenchSitState {
     phase: 'walk-to' | 'turn-to' | 'sit-down' | 'sit-idle' | 'stand-up';
-    bench: CourtyardBenchSpec;
+    benchId: string;
+    floorLevel: 'courtyard' | 'valley';
     sitX: number;
+    sitY: number;
     sitZ: number;
     facingYawRad: number;
     startX: number;
@@ -5715,13 +5728,7 @@ export function mountGreatHallWebglStage(
       guardTime: 0,
     },
     { kind: 'clip', clipName: 'PushSouthGateRight', stanceX: -0.36, stanceZ: 38.94, stanceYaw: Math.PI },
-    {
-      kind: 'walk',
-      toX: SOUTH_GATE_SAFE_APPROACH.x,
-      toZ: SOUTH_GATE_SAFE_APPROACH.z,
-      toYaw: SOUTH_GATE_SAFE_APPROACH.yawRad,
-      speedMps: 1.35,
-    },
+    // Stay right at the open gateway facing Abbey Valley (no backing up!) while the right heavy iron wing finishes its glide to 75°.
   ];
 
   interface SouthGateChoreoState {
@@ -6011,7 +6018,7 @@ export function mountGreatHallWebglStage(
         }
       }
       restoreSteadyKeyAndGateFromProgress();
-      if (navState.floorLevel === 'courtyard' && navState.wizardZ > 37.04) {
+      if (!syncedProgress.southGateOpen && navState.floorLevel === 'courtyard' && navState.wizardZ > 37.04) {
         navState.wizardX = SOUTH_GATE_SAFE_APPROACH.x;
         navState.wizardZ = SOUTH_GATE_SAFE_APPROACH.z;
         navState.targetWizardX = SOUTH_GATE_SAFE_APPROACH.x;
@@ -6179,7 +6186,11 @@ export function mountGreatHallWebglStage(
     Boolean(devGlbRuntime?.isReviewActionActive()) ||
     isCoreHallLocomotionOrCameraActive();
 
-  const beginBenchSit = (bench: CourtyardBenchSpec): boolean => {
+  const startBenchSitChoreo = (
+    benchId: string,
+    floorLevel: 'courtyard' | 'valley',
+    pose: { readonly sitX: number; readonly sitY: number; readonly sitZ: number; readonly facingYawRad: number }
+  ): boolean => {
     if (
       disposed ||
       !devGlbRuntime?.hasCourtyardAction('SitDown') ||
@@ -6194,7 +6205,6 @@ export function mountGreatHallWebglStage(
     v4Travel.reset();
     v4Mode = 'stop';
     v4GoalTarget = null;
-    const pose = computeBenchSitPose(bench);
     const dx = pose.sitX - navState.wizardX;
     const dz = pose.sitZ - navState.wizardZ;
     const dist = Math.hypot(dx, dz);
@@ -6213,8 +6223,10 @@ export function mountGreatHallWebglStage(
     activeSeatedBenchId = null;
     benchSitState = {
       phase: needsWalk ? 'walk-to' : turnDurationSec > 0 ? 'turn-to' : 'sit-down',
-      bench,
+      benchId,
+      floorLevel,
       sitX: pose.sitX,
+      sitY: pose.sitY,
       sitZ: pose.sitZ,
       facingYawRad: pose.facingYawRad,
       startX: navState.wizardX,
@@ -6229,6 +6241,16 @@ export function mountGreatHallWebglStage(
     ensureMotionLoop();
     requestRender();
     return true;
+  };
+
+  const beginBenchSit = (bench: CourtyardBenchSpec): boolean => {
+    const pose = computeBenchSitPose(bench);
+    return startBenchSitChoreo(bench.id, 'courtyard', { ...pose, sitY: 0 });
+  };
+
+  const beginValleyBenchSit = (bench: AbbeyValleyBenchSpec): boolean => {
+    const pose = computeValleyBenchSitPose(bench, navState.wizardX, navState.wizardZ);
+    return startBenchSitChoreo(bench.id, 'valley', pose);
   };
 
   /**
@@ -6733,15 +6755,20 @@ export function mountGreatHallWebglStage(
         const easeU = u * u * (3 - 2 * u);
         const nextX = bs.startX + (bs.sitX - bs.startX) * easeU;
         const nextZ = bs.startZ + (bs.sitZ - bs.startZ) * easeU;
+        const nextY =
+          bs.floorLevel === 'valley'
+            ? sampleAbbeyValleySurface(nextX, nextZ, navState.valleyWalkOptions).y
+            : 0;
         // Face naturally along travel direction while walking calmly up to the bench
         const turnToPath01 = Math.min(1, u * 3.0);
         const nextYaw = lerpAngleShortest(bs.startYaw, bs.walkYaw, turnToPath01);
         const movedDist = Math.hypot(nextX - prevScriptX, nextZ - prevScriptZ);
         courtyardScriptedPose = {
           x: nextX,
+          y: nextY,
           z: nextZ,
           yaw: nextYaw,
-          floorLevel: 'courtyard',
+          floorLevel: bs.floorLevel,
           movedDist,
         };
         if (u >= 1 - 1e-4) {
@@ -6758,9 +6785,10 @@ export function mountGreatHallWebglStage(
         const nextYaw = lerpAngleShortest(bs.startYaw, bs.facingYawRad, easeU);
         courtyardScriptedPose = {
           x: bs.sitX,
+          y: bs.sitY,
           z: bs.sitZ,
           yaw: nextYaw,
-          floorLevel: 'courtyard',
+          floorLevel: bs.floorLevel,
           movedDist: 0,
         };
         if (u >= 1 - 1e-4) {
@@ -6776,9 +6804,10 @@ export function mountGreatHallWebglStage(
         const w = Math.min(1, bs.elapsedSec / 0.30);
         courtyardScriptedPose = {
           x: bs.sitX,
+          y: bs.sitY,
           z: bs.sitZ,
           yaw: bs.facingYawRad,
-          floorLevel: 'courtyard',
+          floorLevel: bs.floorLevel,
           movedDist: 0,
         };
         activeCourtyardAction = {
@@ -6789,16 +6818,17 @@ export function mountGreatHallWebglStage(
         if (bs.elapsedSec >= sitDownWallDur - 1e-4) {
           bs.phase = 'sit-idle';
           bs.elapsedSec = 0;
-          activeSeatedBenchId = bs.bench.id;
+          activeSeatedBenchId = bs.benchId;
         }
       } else if (bs.phase === 'sit-idle') {
         bs.elapsedSec += simDtSec;
-        activeSeatedBenchId = bs.bench.id;
+        activeSeatedBenchId = bs.benchId;
         courtyardScriptedPose = {
           x: bs.sitX,
+          y: bs.sitY,
           z: bs.sitZ,
           yaw: bs.facingYawRad,
-          floorLevel: 'courtyard',
+          floorLevel: bs.floorLevel,
           movedDist: 0,
         };
         activeCourtyardAction = {
@@ -6814,9 +6844,10 @@ export function mountGreatHallWebglStage(
         activeSeatedBenchId = null;
         courtyardScriptedPose = {
           x: bs.sitX,
+          y: bs.sitY,
           z: bs.sitZ,
           yaw: bs.facingYawRad,
-          floorLevel: 'courtyard',
+          floorLevel: bs.floorLevel,
           movedDist: 0,
         };
         activeCourtyardAction = {
@@ -6825,7 +6856,7 @@ export function mountGreatHallWebglStage(
           weight01: fadeOut * fadeOut * (3 - 2 * fadeOut),
         };
         if (bs.elapsedSec >= standUpDur - 1e-4) {
-          navState.exitingBenchId = bs.bench.id;
+          navState.exitingBenchId = bs.benchId;
           benchSitState = null;
         }
       }
@@ -7135,12 +7166,35 @@ export function mountGreatHallWebglStage(
     }
 
     if (navState.exitingBenchId) {
-      const exitBench = COURTYARD_BENCHES.find((b) => b.id === navState.exitingBenchId);
-      if (
-        !exitBench ||
-        navState.floorLevel !== 'courtyard' ||
-        Math.hypot(navState.wizardX - exitBench.x, navState.wizardZ - exitBench.z) > 0.90
-      ) {
+      if (navState.floorLevel === 'courtyard') {
+        const exitBench = COURTYARD_BENCHES.find((b) => b.id === navState.exitingBenchId);
+        if (
+          !exitBench ||
+          Math.hypot(navState.wizardX - exitBench.x, navState.wizardZ - exitBench.z) > 0.90
+        ) {
+          navState.exitingBenchId = null;
+        }
+      } else if (navState.floorLevel === 'valley') {
+        const exitValleyBench = ABBEY_VALLEY_BENCHES.find((b) => b.id === navState.exitingBenchId);
+        if (!exitValleyBench) {
+          navState.exitingBenchId = null;
+        } else {
+          const fx = -Math.sin(exitValleyBench.facingYawRad);
+          const fz = -Math.cos(exitValleyBench.facingYawRad);
+          const rx = Math.cos(exitValleyBench.facingYawRad);
+          const rz = -Math.sin(exitValleyBench.facingYawRad);
+          const dx = navState.wizardX - exitValleyBench.x;
+          const dz = navState.wizardZ - exitValleyBench.z;
+          const localU = Math.abs(dx * rx + dz * rz);
+          const localV = Math.abs(dx * fx + dz * fz);
+          if (
+            localU > exitValleyBench.halfLengthM + 0.56 ||
+            localV > exitValleyBench.halfDepthM + 0.54
+          ) {
+            navState.exitingBenchId = null;
+          }
+        }
+      } else {
         navState.exitingBenchId = null;
       }
     }
@@ -7217,7 +7271,10 @@ export function mountGreatHallWebglStage(
 
     abbeyValleyRuntime.update(simDtSec, navState.wizardX, navState.wizardZ);
     navState.southGateOpen = syncedProgress.southGateOpen === true;
-    navState.valleyWalkOptions = abbeyValleyRuntime.getWalkOptions();
+    const baseValleyWalkOpts = abbeyValleyRuntime.getWalkOptions();
+    navState.valleyWalkOptions = navState.exitingBenchId
+      ? { ...baseValleyWalkOpts, ignoreBenchId: navState.exitingBenchId }
+      : baseValleyWalkOpts;
 
     let frameMovedDist = 0;
     let res: ReturnType<typeof stepGreatHallState>;
@@ -7522,12 +7579,21 @@ export function mountGreatHallWebglStage(
 
     camera.position.set(activeCameraPose.camX, activeCameraPose.camY, activeCameraPose.camZ);
     camera.lookAt(activeCameraPose.lookX, activeCameraPose.lookY, activeCameraPose.lookZ);
+    const camGroundY =
+      navState.floorLevel === 'valley' || activeCameraPose.camZ > COURTYARD_SOUTH_WALL_Z
+        ? sampleAbbeyValleySurface(
+            activeCameraPose.camX,
+            activeCameraPose.camZ,
+            navState.valleyWalkOptions
+          ).y
+        : 0;
+    const camHeightAboveGround = activeCameraPose.camY - camGroundY;
     const targetCamNear =
       activePov.focusTarget?.macroScale && activePov.focusBlend01 > 0.08
         ? 0.008
         : activePov.focusTarget?.category === 'wildlife' && activePov.focusBlend01 > 0.05
           ? 0.02
-          : preShowExterior && activeCameraPose.camY < 0.72
+          : preShowExterior && camHeightAboveGround < 0.72
             ? 0.025
             : 0.18;
     const fovChanged = Math.abs(camera.fov - activeCameraPose.fovDeg) > 0.05;
@@ -7762,9 +7828,10 @@ export function mountGreatHallWebglStage(
       }
 
       // Automatic Bench-Sitting Idle Gesture: when Odysseus stands peacefully beside any of the
-      // 6 carved limestone/oak garden benches for ~5.5s, he naturally sits down (`SitDown` -> `SitIdle`)!
+      // 6 carved limestone/oak courtyard benches or 2 brookside Abbey Valley timber benches for ~5.5s,
+      // he naturally sits down (`SitDown` -> `SitIdle`)!
       if (
-        navState.floorLevel === 'courtyard' &&
+        (navState.floorLevel === 'courtyard' || navState.floorLevel === 'valley') &&
         !doorChoreography &&
         !benchSitState &&
         !cottageDoorStepBack &&
@@ -7778,15 +7845,27 @@ export function mountGreatHallWebglStage(
         navState.walkSpeedMps < 0.04 &&
         devGlbRuntime.hasCourtyardAction('SitDown')
       ) {
-        // Trigger ONLY when Odysseus stands calmly in FRONT of a bench (`requireFrontApproach = true`, <= 2.25m!)
-        const nearBench = findNearestCourtyardBench(navState.wizardX, navState.wizardZ, 2.25, true);
-        if (nearBench) {
-          benchIdleTimerSec += simDtSec;
-          if (benchIdleTimerSec >= 5.5) {
-            beginBenchSit(nearBench.bench);
+        if (navState.floorLevel === 'courtyard') {
+          // Trigger ONLY when Odysseus stands calmly in FRONT of a bench (`requireFrontApproach = true`, <= 2.25m!)
+          const nearBench = findNearestCourtyardBench(navState.wizardX, navState.wizardZ, 2.25, true);
+          if (nearBench) {
+            benchIdleTimerSec += simDtSec;
+            if (benchIdleTimerSec >= 5.5) {
+              beginBenchSit(nearBench.bench);
+            }
+          } else {
+            benchIdleTimerSec = 0;
           }
         } else {
-          benchIdleTimerSec = 0;
+          const nearValleyBench = findNearestValleyBench(navState.wizardX, navState.wizardZ, 2.45);
+          if (nearValleyBench) {
+            benchIdleTimerSec += simDtSec;
+            if (benchIdleTimerSec >= 5.5) {
+              beginValleyBenchSit(nearValleyBench.bench);
+            }
+          } else {
+            benchIdleTimerSec = 0;
+          }
         }
       } else if (!benchSitState) {
         benchIdleTimerSec = 0;
@@ -8009,6 +8088,9 @@ export function mountGreatHallWebglStage(
       sunKeyLight.intensity = baseSun + 0.72 * outdoorBlend01;
 
       if (useRealtimeShadows) {
+        // Wide outdoor shadow frustum (33 m across vs 9.2 m indoors) needs proportional normalBias to prevent diagonal self-shadow acne on cottage corner quoins & stone well courses!
+        sunKeyLight.shadow.normalBias = 0.015 + 0.025 * outdoorBlend01;
+        sunKeyLight.shadow.bias = -0.0003 - 0.00025 * outdoorBlend01;
         const halfSpan = outdoorBlend01 > 0.35 ? 16.5 : 4.6;
         const vertSpan = outdoorBlend01 > 0.35 ? 16.5 : 5.6;
         if (Math.abs(sunKeyLight.shadow.camera.right - halfSpan) > 0.1) {
@@ -8181,7 +8263,9 @@ export function mountGreatHallWebglStage(
     const nearestBench =
       navState.floorLevel === 'courtyard' && !southGateNear
         ? findNearestCourtyardBench(navState.wizardX, navState.wizardZ, 2.8)
-        : null;
+        : navState.floorLevel === 'valley'
+          ? findNearestValleyBench(navState.wizardX, navState.wizardZ, 2.8)
+          : null;
 
     const valleyWalkOpts = navState.valleyWalkOptions;
     const cottageDoorState = abbeyValleyRuntime.getCottageDoorState();
@@ -8193,6 +8277,14 @@ export function mountGreatHallWebglStage(
       navState.floorLevel === 'valley'
         ? classifyAbbeyValleyRegion(navState.wizardX, navState.wizardZ, valleyWalkOpts)
         : null;
+    const valleySurface =
+      navState.floorLevel === 'valley'
+        ? sampleAbbeyValleySurface(navState.wizardX, navState.wizardZ, valleyWalkOpts).surface
+        : null;
+    const distToBrookM =
+      navState.floorLevel === 'valley'
+        ? Math.abs(navState.wizardZ - getOuterMeadowBrookZ(navState.wizardX))
+        : 99;
 
     onFrame({
       portals: portalsBuffer,
@@ -8253,6 +8345,8 @@ export function mountGreatHallWebglStage(
           syncedProgress.keyEarned !== true,
       },
       valleyRegion,
+      valleySurface,
+      distToBrookM,
       cottageDoor: {
         near: cottageDoorProx.near,
         side: cottageDoorProx.side,
@@ -8539,6 +8633,24 @@ export function mountGreatHallWebglStage(
       return open;
     },
     sitOnBench: (benchId?: string) => {
+      const explicitValley = benchId
+        ? ABBEY_VALLEY_BENCHES.find((b) => b.id === benchId) ?? null
+        : null;
+      if (explicitValley || (!benchId && navState.floorLevel === 'valley')) {
+        const targetValley =
+          explicitValley ??
+          findNearestValleyBench(navState.wizardX, navState.wizardZ, 100)?.bench ??
+          ABBEY_VALLEY_BENCHES[0];
+        if (!targetValley) return false;
+        navState.floorLevel = 'valley';
+        navState.stairSide = 0;
+        navState.wizardY = sampleAbbeyValleySurface(
+          navState.wizardX,
+          navState.wizardZ,
+          navState.valleyWalkOptions
+        ).y;
+        return beginValleyBenchSit(targetValley);
+      }
       const targetBench =
         (benchId ? COURTYARD_BENCHES.find((b) => b.id === benchId) : null) ??
         findNearestCourtyardBench(navState.wizardX, navState.wizardZ, 100)?.bench ??
@@ -8559,7 +8671,10 @@ export function mountGreatHallWebglStage(
       v4GoalTarget = null;
       navState.floorLevel = floorLevel;
       navState.stairSide = 0;
-      navState.wizardY = 0;
+      navState.wizardY =
+        floorLevel === 'valley'
+          ? sampleAbbeyValleySurface(x, z, navState.valleyWalkOptions).y
+          : 0;
       navState.wizardX = x;
       navState.wizardZ = z;
       navState.targetWizardX = x;
