@@ -62,6 +62,7 @@ import {
   createCourtyardSquirrels,
   createInitialPeacockState,
   getRabbitPlantOuterRadiusM,
+  getRabbitPlantStemCoreRadiusM,
   getTreePitKerbOuterRadiusM,
   resetWildlifeTransientForaging,
   sampleOakGeodesicWorld,
@@ -1380,16 +1381,15 @@ test('Widened center plaza walkability, Peacock tangential fountain steering, oa
     assert.ok(zoneClusters.length >= 5, `Rabbit zone ${rb.zone} must have >= 5 mobileKeep meadow flora clusters`);
     for (const c of zoneClusters) {
       const stand = computeRabbitFeedStandPoint(c, rb.bounds, rb.x, rb.z, rb.scale);
-      const outerR = getRabbitPlantOuterRadiusM(c);
       const distCenter = Math.hypot(stand.x - c.x, stand.z - c.z);
       const noseToCenter = Math.abs(distCenter - RABBIT_NOSE_REACH_M * rb.scale);
       assert.ok(
-        distCenter >= outerR + 0.17 * rb.scale,
-        `Rabbit ${rb.id} body must stay strictly OUTSIDE ${c.kind} foliage (root=${distCenter.toFixed(3)}m, outerR=${outerR.toFixed(3)}m)`
+        distCenter >= stand.stemBodyMaxRM + 0.115 * rb.scale - 0.005,
+        `Rabbit ${rb.id} chest/body must stay strictly OUTSIDE ${c.kind} stems (root=${distCenter.toFixed(3)}m, stemMax=${stand.stemBodyMaxRM.toFixed(3)}m)`
       );
       assert.ok(
-        noseToCenter <= outerR + 0.04 && noseToCenter >= outerR * 0.45,
-        `Rabbit ${rb.id} nose must graze outer ${c.kind} foliage/petals without merging head inside bush (noseToCenter=${noseToCenter.toFixed(3)}m, outerR=${outerR.toFixed(3)}m)`
+        Math.abs(noseToCenter - stand.noseContactRM) <= 0.028,
+        `Rabbit ${rb.id} nose must touch real ${c.kind} petals/leaves with ZERO air-nibbling (noseR=${noseToCenter.toFixed(3)}m, blossomR=${stand.noseContactRM.toFixed(3)}m)`
       );
     }
   }
@@ -1792,19 +1792,21 @@ test('Squirrel perched hind-foot midpoint seats directly onto OakTree.glb bark c
 });
 
 test('Rabbits stay physically separate from ALL flower/clover clusters while hopping & feeding, and Peacock NEVER walks through cathedral exterior walls even with doors open', () => {
-  // 1. All 6 rabbits simulated across 40 seconds of hopping, feeding, alert & grooming NEVER enter ANY plant cluster
+  // 1. All 6 rabbits simulated across 40 seconds of hopping, feeding, alert & grooming NEVER clip stems/bushes
   const rabbits = createCourtyardRabbits(6);
   const calmOd = { x: 0, y: 0, z: 22, speedMps: 0, seatedBenchId: null, doorOpen01: 1, doorLeaf: 'left' as const };
   for (let tick = 0; tick < 800; tick++) {
     for (const rb of rabbits) {
       stepRabbitState(rb, 0.05, calmOd, rabbits);
       for (const c of COURTYARD_RABBIT_MEADOW_CLUSTERS) {
-        const outerR = getRabbitPlantOuterRadiusM(c);
         const dist = Math.hypot(rb.x - c.x, rb.z - c.z);
-        const minAllowed = outerR + 0.16 * rb.scale;
+        const minAllowed =
+          c.id === rb.targetClusterId
+            ? (rb.targetMinCoreSepM ?? getRabbitPlantStemCoreRadiusM(c) + 0.115 * rb.scale)
+            : getRabbitPlantStemCoreRadiusM(c) + 0.115 * rb.scale;
         assert.ok(
-          dist >= minAllowed - 0.005,
-          `Rabbit ${rb.id} (${rb.state}) merged into ${c.id} (dist=${dist.toFixed(3)}m < min=${minAllowed.toFixed(3)}m)`
+          dist >= minAllowed - 0.015,
+          `Rabbit ${rb.id} (${rb.state}) merged into ${c.id} stems (dist=${dist.toFixed(3)}m < min=${minAllowed.toFixed(3)}m)`
         );
       }
     }

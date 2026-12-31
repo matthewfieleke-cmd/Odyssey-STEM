@@ -3520,6 +3520,8 @@ export interface RabbitAgentState {
   feedLookZ: number;
   targetClusterId: string;
   targetFeedClip: 'GrazeGrass' | 'NibbleFlower';
+  /** Target-cluster stem-core separation (metres) matched to the active blossom feeding slot. */
+  targetMinCoreSepM?: number;
   clusterCursor: number;
   cycleCount: number;
 }
@@ -3529,8 +3531,8 @@ export const RABBIT_HOP_SPEED_MPS = 1.15;
 export const RABBIT_BOUND_RUN_SPEED_MPS = 2.45;
 export const RABBIT_STAND_ALERT_DURATION_SEC = 2.60;
 export const RABBIT_GROOM_FACE_DURATION_SEC = 2.80;
-/** Forward nose reach (`Rb_Nose` from root origin) during `GrazeGrass` & `NibbleFlower` at scale 1.0. */
-export const RABBIT_NOSE_REACH_M = 0.23;
+/** Forward snout mouth contact reach (`Rb_Nose` bone `0.2075m` .. snout tip `0.224m`) at scale 1.0. */
+export const RABBIT_NOSE_REACH_M = 0.22;
 
 // Ordered so first 4 cover ALL 4 cathedral sides (South, East Flank, North Apse, West Flank)
 // and 6 desktop rabbits add symmetric South-NE Tower & South-SW Gate rabbits!
@@ -3596,12 +3598,73 @@ export function getRabbitPlantOuterRadiusM(cluster: CourtyardRabbitMeadowCluster
   return cluster.radiusM * cluster.scale;
 }
 
+export interface RabbitFloraFeedingSlot {
+  /** Local XZ direction (`atan2(z, x)`) in `RabbitGardenFlora.glb` space facing a lush outer blossom or clover mound. */
+  readonly angLocalRad: number;
+  /** Dense 85th-percentile petal/clover surface radius (m, at scale 1.0) at exact `Rb_Nose` feeding height. */
+  readonly noseSolidRM: number;
+  /** Maximum upright stem/leaf radius (m, at scale 1.0, `y >= 0.055m`) inside the rabbit's chest/head approach cone. */
+  readonly stemBodyMaxRM: number;
+}
+
 /**
- * Computes a clean, non-overlapping feeding stand position outside `cluster` so:
- *   • `Rb_Nose` (`0.23 m * scale` ahead of root) gently touches the OUTERMOST flower petals / clover leaves
- *     (`~88–95%` of `outerR` — zero air-nibbling!),
- *   • `Rb_Head`, ears (`0.15 m * scale`), torso, and hindquarters stay 100% OUTSIDE `cluster` AND outside
- *     every neighboring plant cluster (strictly separate physical entities, ZERO leaves piercing the rabbit!).
+ * Exact 3D mesh-measured zero-air / zero-stem-clipping feeding slots extracted directly from
+ * `RabbitGardenFlora.glb` across all 5 meadow species at `Rabbit.glb`'s exact `GrazeGrass`
+ * (`Rb_Nose y = 0.023..0.031m`) and `NibbleFlower` (`Rb_Nose y = 0.175..0.214m`) heights:
+ *   • Snout tip (`0.224m * scale`) touches `~1.2cm` into the dense outer petals / clover leaves (ZERO air-nibbling!)
+ *   • Chest/forepaws (`0.115m * scale`), head (`0.142m * scale`), ears (`0.126m * scale`), and torso
+ *     sit `+2.0 .. +8.5cm` strictly OUTSIDE `stemBodyMaxRM` (ZERO stems poking through body!).
+ */
+export const RABBIT_FLORA_FEEDING_SLOTS: Readonly<
+  Record<RabbitMeadowFloraKind, readonly RabbitFloraFeedingSlot[]>
+> = {
+  clover: [
+    { angLocalRad: -1.222, noseSolidRM: 0.346, stemBodyMaxRM: 0.303 },
+    { angLocalRad: 0.175, noseSolidRM: 0.359, stemBodyMaxRM: 0.316 },
+    { angLocalRad: 2.967, noseSolidRM: 0.327, stemBodyMaxRM: 0.305 },
+    { angLocalRad: 1.92, noseSolidRM: 0.35, stemBodyMaxRM: 0.331 },
+    { angLocalRad: -2.356, noseSolidRM: 0.332, stemBodyMaxRM: 0.354 },
+  ],
+  dandelion: [
+    { angLocalRad: -2.182, noseSolidRM: 0.201, stemBodyMaxRM: 0.268 },
+    { angLocalRad: -0.524, noseSolidRM: 0.185, stemBodyMaxRM: 0.219 },
+    { angLocalRad: 1.833, noseSolidRM: 0.194, stemBodyMaxRM: 0.251 },
+    { angLocalRad: 0.436, noseSolidRM: 0.222, stemBodyMaxRM: 0.238 },
+  ],
+  chamomile: [
+    { angLocalRad: 1.658, noseSolidRM: 0.313, stemBodyMaxRM: 0.38 },
+    { angLocalRad: -2.793, noseSolidRM: 0.272, stemBodyMaxRM: 0.326 },
+    { angLocalRad: -1.484, noseSolidRM: 0.284, stemBodyMaxRM: 0.331 },
+  ],
+  calendula: [
+    { angLocalRad: -0.785, noseSolidRM: 0.249, stemBodyMaxRM: 0.308 },
+    { angLocalRad: 0.349, noseSolidRM: 0.216, stemBodyMaxRM: 0.24 },
+    { angLocalRad: -1.833, noseSolidRM: 0.212, stemBodyMaxRM: 0.246 },
+    { angLocalRad: 2.88, noseSolidRM: 0.206, stemBodyMaxRM: 0.237 },
+    { angLocalRad: 1.309, noseSolidRM: 0.225, stemBodyMaxRM: 0.293 },
+  ],
+  nasturtium: [
+    { angLocalRad: -0.698, noseSolidRM: 0.257, stemBodyMaxRM: 0.284 },
+    { angLocalRad: 1.484, noseSolidRM: 0.259, stemBodyMaxRM: 0.333 },
+    { angLocalRad: 2.967, noseSolidRM: 0.251, stemBodyMaxRM: 0.327 },
+    { angLocalRad: 0.262, noseSolidRM: 0.281, stemBodyMaxRM: 0.352 },
+  ],
+};
+
+/** Tight upright stem-core radius (metres) of a meadow cluster for chest/body separation. */
+export function getRabbitPlantStemCoreRadiusM(cluster: CourtyardRabbitMeadowClusterSpec): number {
+  const slots = RABBIT_FLORA_FEEDING_SLOTS[cluster.kind];
+  let sum = 0;
+  for (let i = 0; i < slots.length; i++) sum += slots[i].stemBodyMaxRM;
+  return (sum / Math.max(1, slots.length)) * cluster.scale;
+}
+
+/**
+ * Selects the cleanest mesh-verified outer blossom/clover feeding slot around `cluster`
+ * (rotated into world XZ by Three.js `rotation.y = cluster.yawRad` -> `angWorld = angLocal - yawRad`):
+ *   • `Rb_Nose` (`0.2075m * scale`) sits `3–18mm` on the real 3D petals / clover leaves (ZERO air-nibbling!)
+ *   • Chest, forepaws, head, ears, torso, and hindquarters stay strictly OUTSIDE `stemBodyMaxRM`
+ *     AND outside every neighboring plant cluster (ZERO stems poking through body!).
  */
 export function computeRabbitFeedStandPoint(
   cluster: CourtyardRabbitMeadowClusterSpec,
@@ -3609,24 +3672,32 @@ export function computeRabbitFeedStandPoint(
   fromX: number,
   fromZ: number,
   scale = 1.04
-): { x: number; z: number } {
-  const outerR = getRabbitPlantOuterRadiusM(cluster);
-  const standDist = outerR + (cluster.kind === 'clover' ? 0.19 : 0.21) * scale;
-  const baseAng =
-    Math.hypot(fromX - cluster.x, fromZ - cluster.z) > 1e-3
-      ? Math.atan2(fromZ - cluster.z, fromX - cluster.x)
-      : Math.PI * 0.5;
-
-  let bestX = clampNum(cluster.x + Math.cos(baseAng) * standDist, bounds.minX, bounds.maxX);
-  let bestZ = clampNum(cluster.z + Math.sin(baseAng) * standDist, bounds.minZ, bounds.maxZ);
+): {
+  x: number;
+  z: number;
+  minCoreSepM: number;
+  noseContactRM: number;
+  stemBodyMaxRM: number;
+} {
+  const slots = RABBIT_FLORA_FEEDING_SLOTS[cluster.kind];
+  let bestX = cluster.x;
+  let bestZ = cluster.z;
+  let bestMinCoreSepM = getRabbitPlantStemCoreRadiusM(cluster) + 0.115 * scale;
+  let bestNoseContactRM = slots[0].noseSolidRM * cluster.scale;
+  let bestStemBodyMaxRM = slots[0].stemBodyMaxRM * cluster.scale;
   let bestScore = -1e9;
 
-  // Sweep 16 evenly spaced approach angles around the bush, picking the closest clear side inside `bounds`
-  for (let i = 0; i < 16; i++) {
-    const stepIdx = i === 0 ? 0 : i % 2 === 1 ? Math.ceil(i / 2) : -Math.ceil(i / 2);
-    const ang = baseAng + (stepIdx / 16) * Math.PI * 2;
-    const rawX = cluster.x + Math.cos(ang) * standDist;
-    const rawZ = cluster.z + Math.sin(ang) * standDist;
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i];
+    // Exact Three.js rotation.y = cluster.yawRad mapping: (cos(a), 0, sin(a)) -> (cos(a - yaw), 0, sin(a - yaw))
+    const angWorld = slot.angLocalRad - cluster.yawRad;
+    const noseSolidR = slot.noseSolidRM * cluster.scale;
+    const stemBodyMaxR = slot.stemBodyMaxRM * cluster.scale;
+    const minCoreSepM = stemBodyMaxR + 0.115 * scale;
+    const standDist = Math.max(noseSolidR + 0.205 * scale, minCoreSepM + 0.01);
+
+    const rawX = cluster.x + Math.cos(angWorld) * standDist;
+    const rawZ = cluster.z + Math.sin(angWorld) * standDist;
     const cx = clampNum(rawX, bounds.minX, bounds.maxX);
     const cz = clampNum(rawZ, bounds.minZ, bounds.maxZ);
     const clampErr = Math.hypot(cx - rawX, cz - rawZ);
@@ -3637,24 +3708,35 @@ export function computeRabbitFeedStandPoint(
     for (let j = 0; j < COURTYARD_RABBIT_MEADOW_CLUSTERS.length; j++) {
       const other = COURTYARD_RABBIT_MEADOW_CLUSTERS[j];
       if (other.id === cluster.id) continue;
-      const minClear = getRabbitPlantOuterRadiusM(other) + 0.22 * scale;
+      const minClear = getRabbitPlantOuterRadiusM(other) + 0.18 * scale;
       const dOther = Math.hypot(cx - other.x, cz - other.z);
       if (dOther < minClear) {
         neighborOverlap += minClear - dOther;
       }
     }
 
+    const chestClearM = standDist - 0.115 * scale - stemBodyMaxR;
     const distErr = Math.abs(distSelf - standDist);
     const travelDist = Math.hypot(cx - fromX, cz - fromZ);
-    const score = -neighborOverlap * 40 - clampErr * 18 - distErr * 22 - travelDist * 0.15;
+    const score =
+      chestClearM * 5.0 - neighborOverlap * 42 - clampErr * 28 - distErr * 24 - travelDist * 0.15;
     if (score > bestScore) {
       bestScore = score;
       bestX = cx;
       bestZ = cz;
+      bestMinCoreSepM = minCoreSepM;
+      bestNoseContactRM = noseSolidR;
+      bestStemBodyMaxRM = stemBodyMaxR;
     }
   }
 
-  return { x: bestX, z: bestZ };
+  return {
+    x: bestX,
+    z: bestZ,
+    minCoreSepM: bestMinCoreSepM,
+    noseContactRM: bestNoseContactRM,
+    stemBodyMaxRM: bestStemBodyMaxRM,
+  };
 }
 
 export function createCourtyardRabbits(count: number): RabbitAgentState[] {
@@ -3707,6 +3789,7 @@ export function createCourtyardRabbits(count: number): RabbitAgentState[] {
       feedLookZ: startFeeding ? startCluster.z : nextCluster.z,
       targetClusterId: startFeeding ? startCluster.id : nextCluster.id,
       targetFeedClip: nextCluster.kind === 'clover' ? 'GrazeGrass' : 'NibbleFlower',
+      targetMinCoreSepM: startFeeding ? startStand.minCoreSepM : nextStand.minCoreSepM,
       clusterCursor: startFeeding ? 0 : 1,
       cycleCount: i,
     });
@@ -3766,6 +3849,7 @@ export function stepRabbitState(
       rb.feedLookZ = bestCluster.z;
       rb.targetClusterId = bestCluster.id;
       rb.targetFeedClip = bestCluster.kind === 'clover' ? 'GrazeGrass' : 'NibbleFlower';
+      rb.targetMinCoreSepM = stand.minCoreSepM;
       setMode('bound-run', 'BoundRun', 6.5);
       return;
     } else if (rb.state !== 'stand-alert') {
@@ -3821,6 +3905,7 @@ export function stepRabbitState(
       rb.feedLookZ = next.z;
       rb.targetClusterId = next.id;
       rb.targetFeedClip = next.kind === 'clover' ? 'GrazeGrass' : 'NibbleFlower';
+      rb.targetMinCoreSepM = stand.minCoreSepM;
       const hopDist = Math.hypot(stand.x - rb.x, stand.z - rb.z);
       setMode('hop', 'Hop', clampNum(hopDist / RABBIT_HOP_SPEED_MPS + 3.2, 5.0, 15.0));
     }
@@ -3837,7 +3922,7 @@ export function stepRabbitState(
     if (rb.state === 'bound-run') {
       setMode('stand-alert', 'StandAlert', RABBIT_STAND_ALERT_DURATION_SEC);
     } else if (dist < 0.22) {
-      // Arrived cleanly at the outer-petal stand point -> seat right on exact contact point & face plant!
+      // Arrived cleanly at the mesh-verified blossom slot -> seat right on exact contact point & face plant!
       rb.x = rb.targetX;
       rb.z = rb.targetZ;
       rb.yawRad = yawFacing(rb.x, rb.z, rb.feedLookX, rb.feedLookZ);
@@ -3856,13 +3941,14 @@ export function stepRabbitState(
   let steerX = dx / Math.max(1e-4, dist);
   let steerZ = dz / Math.max(1e-4, dist);
 
-  // Smooth tangential steering around every flower/clover bush so rabbits hop AROUND plants instead of through them!
+  // Smooth tangential steering around every flower/clover bush so rabbits hop AROUND stems instead of through them!
   for (let i = 0; i < COURTYARD_RABBIT_MEADOW_CLUSTERS.length; i++) {
     const c = COURTYARD_RABBIT_MEADOW_CLUSTERS[i];
-    const outerR = getRabbitPlantOuterRadiusM(c);
     const isTarget = c.id === rb.targetClusterId;
-    const hardR = outerR + (isTarget ? 0.17 : 0.20) * rb.scale;
-    const avoidR = hardR + 0.24;
+    const hardR = isTarget
+      ? (rb.targetMinCoreSepM ?? getRabbitPlantStemCoreRadiusM(c) + 0.115 * rb.scale)
+      : getRabbitPlantStemCoreRadiusM(c) + 0.115 * rb.scale;
+    const avoidR = hardR + (isTarget && dist < 0.24 ? 0.04 : 0.22);
     const px = rb.x - c.x;
     const pz = rb.z - c.z;
     const pd = Math.hypot(px, pz);
@@ -3870,8 +3956,8 @@ export function stepRabbitState(
       const rx = px / pd;
       const rz = pz / pd;
       const inwardDot = -(steerX * rx + steerZ * rz);
-      if (inwardDot > 0.05 || pd < hardR + 0.05) {
-        const w = clampNum((avoidR - pd) / (avoidR - hardR), 0.15, 1.0);
+      if (inwardDot > 0.05 || pd < hardR + 0.04) {
+        const w = clampNum((avoidR - pd) / Math.max(0.02, avoidR - hardR), 0.15, 1.0);
         const cross = rx * steerZ - rz * steerX;
         const orbSign = cross >= 0 ? 1 : -1;
         const tangX = -rz * orbSign;
@@ -3891,11 +3977,14 @@ export function stepRabbitState(
   let nx = rb.x + steerX * step;
   let nz = rb.z + steerZ * step;
 
-  // Hard physical separation from EVERY meadow flower & clover cluster (guarantees rabbit & plant NEVER merge!)
+  // Hard physical separation from EVERY meadow flower & clover stem core (keeps chest/paws/body strictly outside
+  // every plant's stems with zero sudden radius jump when leaving a flower to hop to the next!)
   for (let i = 0; i < COURTYARD_RABBIT_MEADOW_CLUSTERS.length; i++) {
     const c = COURTYARD_RABBIT_MEADOW_CLUSTERS[i];
-    const outerR = getRabbitPlantOuterRadiusM(c);
-    const minSep = outerR + (c.id === rb.targetClusterId ? 0.17 : 0.20) * rb.scale;
+    const minSep =
+      c.id === rb.targetClusterId
+        ? (rb.targetMinCoreSepM ?? getRabbitPlantStemCoreRadiusM(c) + 0.115 * rb.scale)
+        : getRabbitPlantStemCoreRadiusM(c) + 0.115 * rb.scale;
     const px = nx - c.x;
     const pz = nz - c.z;
     const pd = Math.hypot(px, pz);
@@ -3907,6 +3996,16 @@ export function stepRabbitState(
         nx = c.x + minSep;
       }
     }
+  }
+
+  // Cap single-tick realized displacement to stride-matched `speed * dt` so tangential slides never exceed 1.15 m/s
+  const slideDx = nx - rb.x;
+  const slideDz = nz - rb.z;
+  const slideLen = Math.hypot(slideDx, slideDz);
+  const maxStep = speed * dt;
+  if (slideLen > maxStep && slideLen > 1e-5) {
+    nx = rb.x + (slideDx / slideLen) * maxStep;
+    nz = rb.z + (slideDz / slideLen) * maxStep;
   }
 
   // Keep clean separation from Odysseus & sibling rabbits while staying strictly inside open meadow lawn!
