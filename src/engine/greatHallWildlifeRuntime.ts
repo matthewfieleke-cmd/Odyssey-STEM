@@ -21,17 +21,20 @@ import {
 } from './glbTextureBudget';
 import {
   createCourtyardAcorns,
+  createCourtyardBees,
   createCourtyardRabbits,
   createCourtyardSongbirds,
   createCourtyardSquirrels,
   createInitialPeacockState,
   resetWildlifeTransientForaging,
   stepCourtyardAcorns,
+  stepCourtyardBees,
   stepPeacockState,
   stepRabbitState,
   stepSongbirdState,
   stepSquirrelState,
   type CourtyardAcornState,
+  type CourtyardBeeState,
   type PeacockAgentState,
   type RabbitAgentState,
   type SongbirdAgentState,
@@ -51,6 +54,7 @@ export interface CourtyardWildlifeRuntimeOptions {
   readonly squirrelCount?: number;
   readonly rabbitCount?: number;
   readonly songbirdCount?: number;
+  readonly beeCount?: number;
   readonly peacockColorCap?: number;
   readonly peacockDetailCap?: number;
   readonly smallWildlifeColorCap?: number;
@@ -91,6 +95,8 @@ export interface WildlifeTargetKinematics {
   readonly yawRad: number;
   readonly pitchRad: number;
   readonly isFlying: boolean;
+  /** True when the focused Peacock or interior-touring Robin is currently inside the Great Hall nave. */
+  readonly isInsideHall?: boolean;
   /** Eye height above the target's anchor center when in Animal First-Person. */
   readonly eyeOffsetY: number;
   /** Forward offset along animal heading so Animal First-Person sits cleanly at the eyes/beak. */
@@ -143,6 +149,8 @@ export interface CourtyardWildlifeRuntime {
   /** Hides a specific wildlife actor's mesh while keeping its AI & kinematics live (used in Animal First-Person). */
   setHiddenTargetId: (id: string | null) => void;
   isPeacockInsideHall: () => boolean;
+  /** True while any European Robin is flying through the open doorway or touring inside the Great Hall. */
+  hasBirdInsideHall: () => boolean;
   isLoaded: () => boolean;
   getLoadedCount: () => number;
   /** Returns all currently visible courtyard/hall wildlife actors for Tap-to-Focus picking. */
@@ -571,10 +579,11 @@ export function createCourtyardWildlifeRuntime(
   group.name = 'CourtyardActiveWildlife';
 
   const basePath = (opts.basePath ?? './assets/models/wildlife/').replace(/\/?$/, '/');
-  // Equal roster of Squirrels & European Wild Rabbits (`4 desktop / 3 mobile / 2 Fire TV`)!
-  const squirrelCount = opts.squirrelCount ?? (opts.isFireTv ? 2 : opts.isMobile ? 3 : 4);
+  // Equal roster of Squirrels & European Wild Rabbits (`6 desktop / 4 mobile / 2 Fire TV`) + 24/14/8 Bumblebees!
+  const squirrelCount = opts.squirrelCount ?? (opts.isFireTv ? 2 : opts.isMobile ? 4 : 6);
   const rabbitCount = opts.rabbitCount ?? squirrelCount;
   const songbirdCount = opts.songbirdCount ?? (opts.isFireTv ? 3 : opts.isMobile ? 4 : 6);
+  const beeCount = opts.beeCount ?? (opts.isFireTv ? 8 : opts.isMobile ? 14 : 24);
   const peacockColorCap = opts.peacockColorCap ?? (opts.isFireTv ? 512 : opts.isMobile ? 1024 : 2048);
   const peacockDetailCap = opts.peacockDetailCap ?? (opts.isFireTv ? 0 : opts.isMobile ? 256 : 2048);
   const smallWildlifeColorCap = opts.smallWildlifeColorCap ?? (opts.isFireTv ? 256 : opts.isMobile ? 512 : 2048);
@@ -587,6 +596,7 @@ export function createCourtyardWildlifeRuntime(
   const rabbitStates: RabbitAgentState[] = createCourtyardRabbits(rabbitCount);
   const acornStates: CourtyardAcornState[] = createCourtyardAcorns();
   const songbirdStates: SongbirdAgentState[] = createCourtyardSongbirds(songbirdCount);
+  const beeStates: CourtyardBeeState[] = createCourtyardBees(beeCount);
 
   let peacockActor: AnimatedActorInstance<PeacockAgentState['clip']> | null = null;
   const squirrelActors: Array<AnimatedActorInstance<SquirrelAgentState['clip']>> = [];
@@ -601,6 +611,17 @@ export function createCourtyardWildlifeRuntime(
   let wormGeo: THREE.BufferGeometry | null = null;
   let wormMat: THREE.MeshStandardMaterial | null = null;
   const acornDummy = new THREE.Object3D();
+
+  // GPU-Instanced Pollinating Bumblebee Swarm (`Bumblebee.glb` — STRICTLY 2 draw calls total: Body + Wings!)
+  let beeBodyMesh: THREE.InstancedMesh | null = null;
+  let beeWingsMesh: THREE.InstancedMesh | null = null;
+  let beeBodyGeo: THREE.BufferGeometry | null = null;
+  let beeWingsGeo: THREE.BufferGeometry | null = null;
+  let beeBodyMat: THREE.MeshStandardMaterial | null = null;
+  let beeWingsMat: THREE.MeshStandardMaterial | null = null;
+  const beeWingTimeUniform = { value: 0 };
+  const beeDummy = new THREE.Object3D();
+  beeDummy.rotation.order = 'YXZ';
 
   let hiddenTargetId: string | null = null;
   let loadStarted = false;
@@ -619,7 +640,6 @@ export function createCourtyardWildlifeRuntime(
 
   const syncAcornInstances = () => {
     if (!acornMesh) return;
-    // Match `OakAcorn.glb` to squirrel scale (~1.58) so built-in `Sq_Acorn` handoff at 0.460s has zero size pop!
     const visibleScale = acornFromGlb ? 1.58 : 1.38;
     for (let i = 0; i < acornStates.length; i++) {
       const a = acornStates[i];
@@ -634,6 +654,162 @@ export function createCourtyardWildlifeRuntime(
       acornMesh.setMatrixAt(i, acornDummy.matrix);
     }
     acornMesh.instanceMatrix.needsUpdate = true;
+  };
+
+  const syncBeeInstances = () => {
+    if (!beeBodyMesh && !beeWingsMesh) return;
+    for (let i = 0; i < beeStates.length; i++) {
+      const bee = beeStates[i];
+      beeDummy.position.set(bee.x, bee.y, bee.z);
+      beeDummy.rotation.set(bee.pitchRad, bee.yawRad, 0);
+      beeDummy.scale.setScalar(bee.scale);
+      beeDummy.updateMatrix();
+      beeBodyMesh?.setMatrixAt(i, beeDummy.matrix);
+      beeWingsMesh?.setMatrixAt(i, beeDummy.matrix);
+    }
+    if (beeBodyMesh) beeBodyMesh.instanceMatrix.needsUpdate = true;
+    if (beeWingsMesh) beeWingsMesh.instanceMatrix.needsUpdate = true;
+  };
+
+  const disposeBeeResources = () => {
+    if (beeBodyMesh) {
+      if (beeBodyMesh.parent) beeBodyMesh.parent.remove(beeBodyMesh);
+      beeBodyMesh.dispose();
+      beeBodyMesh = null;
+    }
+    if (beeWingsMesh) {
+      if (beeWingsMesh.parent) beeWingsMesh.parent.remove(beeWingsMesh);
+      beeWingsMesh.dispose();
+      beeWingsMesh = null;
+    }
+    beeBodyGeo?.dispose();
+    beeBodyGeo = null;
+    beeWingsGeo?.dispose();
+    beeWingsGeo = null;
+    for (const mat of [beeBodyMat, beeWingsMat]) {
+      if (!mat) continue;
+      for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.aoMap]) {
+        if (tex) disposeTextureAndImage(tex);
+      }
+      mat.dispose();
+    }
+    beeBodyMat = null;
+    beeWingsMat = null;
+  };
+
+  const attachBumblebeeWingBuzzShader = (mat: THREE.MeshStandardMaterial) => {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uBeeWingTime = beeWingTimeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+#ifndef USE_UV1
+attribute vec2 uv1;
+#endif
+uniform float uBeeWingTime;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+            float beeSeed = instanceMatrix[3][0] * 11.7 + instanceMatrix[3][2] * 7.3;
+          #else
+            float beeSeed = 0.0;
+          #endif
+          float wingSpanT = clamp(uv1.x, 0.0, 1.0);
+          float sideSign = mix(-1.0, 1.0, step(0.5, uv1.y));
+          float stroke = sin(uBeeWingTime * 112.0 + beeSeed);
+          float flapAng = stroke * 0.78 * wingSpanT;
+          float cA = cos(flapAng);
+          float sA = sin(flapAng);
+          float hx = transformed.x;
+          float hy = transformed.y;
+          transformed.x = hx * cA - hy * sA * sideSign;
+          transformed.y = hx * sA * sideSign + hy * cA;
+          transformed.z += cos(uBeeWingTime * 112.0 + beeSeed) * 0.0026 * wingSpanT;`
+        );
+    };
+    mat.customProgramCacheKey = () => 'abbey-bumblebee-uv1-wing-buzz-v1';
+  };
+
+  const mountBumblebeeSwarmFromGlb = (beeGltf: GLTF) => {
+    if (beeStates.length === 0) return;
+    beeGltf.scene.updateMatrixWorld(true);
+    let bodySrc: THREE.Mesh | null = null;
+    let wingsSrc: THREE.Mesh | null = null;
+    beeGltf.scene.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.name.includes('Wing') || obj.name.includes('wing')) {
+        wingsSrc = obj;
+      } else if (!bodySrc || obj.name.includes('Body')) {
+        bodySrc = obj;
+      }
+    });
+    if (!bodySrc && !wingsSrc) return;
+    disposeBeeResources();
+
+    const prepBeeMat = (srcMat: THREE.Material | THREE.Material[], isWings: boolean): THREE.MeshStandardMaterial => {
+      const raw = Array.isArray(srcMat) ? srcMat[0] : srcMat;
+      const mat =
+        raw instanceof THREE.MeshStandardMaterial
+          ? raw.clone()
+          : new THREE.MeshStandardMaterial({
+              color: isWings ? 0xeef6ff : 0xd8a62a,
+              roughness: isWings ? 0.16 : 0.78,
+              metalness: 0.0,
+            });
+      if (mat.map) {
+        mat.map.colorSpace = THREE.SRGBColorSpace;
+        mat.map.anisotropy = Math.min(8, maxAniso);
+      }
+      // Lock AO strictly to UV0 so TEXCOORD_1 (`uv1`) drives wing stroke exclusively!
+      if (mat.aoMap) {
+        mat.aoMap.channel = 0;
+      }
+      if (isWings) {
+        mat.transparent = true;
+        mat.depthWrite = false;
+        mat.side = THREE.DoubleSide;
+        // CRITICAL per Cotswold-Field-Guide.pdf: keep transparent DoubleSide wings strictly 1 draw call!
+        (mat as THREE.MeshStandardMaterial & { forceSinglePass?: boolean }).forceSinglePass = true;
+        attachBumblebeeWingBuzzShader(mat);
+      }
+      mat.needsUpdate = true;
+      return mat;
+    };
+
+    if (bodySrc) {
+      const src = bodySrc as THREE.Mesh;
+      const geo = src.geometry.clone();
+      if (!src.matrixWorld.equals(new THREE.Matrix4())) geo.applyMatrix4(src.matrixWorld);
+      beeBodyGeo = geo;
+      beeBodyMat = prepBeeMat(src.material, false);
+      beeBodyMesh = new THREE.InstancedMesh(beeBodyGeo, beeBodyMat, beeStates.length);
+      beeBodyMesh.name = 'CourtyardBumblebeeBodies';
+      beeBodyMesh.castShadow = false;
+      beeBodyMesh.receiveShadow = false;
+      beeBodyMesh.frustumCulled = false;
+      beeBodyMesh.visible = lastOutdoorVisible;
+      group.add(beeBodyMesh);
+    }
+
+    if (wingsSrc) {
+      const src = wingsSrc as THREE.Mesh;
+      const geo = src.geometry.clone();
+      if (!src.matrixWorld.equals(new THREE.Matrix4())) geo.applyMatrix4(src.matrixWorld);
+      beeWingsGeo = geo;
+      beeWingsMat = prepBeeMat(src.material, true);
+      beeWingsMesh = new THREE.InstancedMesh(beeWingsGeo, beeWingsMat, beeStates.length);
+      beeWingsMesh.name = 'CourtyardBumblebeeWings';
+      beeWingsMesh.castShadow = false;
+      beeWingsMesh.receiveShadow = false;
+      beeWingsMesh.frustumCulled = false;
+      beeWingsMesh.visible = lastOutdoorVisible;
+      group.add(beeWingsMesh);
+    }
+
+    syncBeeInstances();
   };
 
   const disposeAcornResources = () => {
@@ -773,6 +949,7 @@ export function createCourtyardWildlifeRuntime(
     for (const a of songbirdActors) a.mixer.stopAllAction();
     songbirdActors.length = 0;
     disposeAcornResources();
+    disposeBeeResources();
     wormGeo?.dispose();
     wormGeo = null;
     wormMat?.dispose();
@@ -788,14 +965,14 @@ export function createCourtyardWildlifeRuntime(
     (peacockActor ? 1 : 0) +
     squirrelActors.length +
     rabbitActors.length +
-    songbirdActors.length;
+    songbirdActors.length +
+    (beeBodyMesh ? beeStates.length : 0);
 
   const ensureLoaded = () => {
     if (loadStarted || disposed) return;
     loadStarted = true;
     const gen = ++loadGen;
 
-    // Sculpted 3D fallen oak acorns appear right away under the oaks even before OakAcorn.glb streams in!
     ensureAcornMeshCreated();
 
     void (async () => {
@@ -832,7 +1009,7 @@ export function createCourtyardWildlifeRuntime(
         opts.onLoaded?.();
       }
 
-      // 2. Hero Fallen Oak Acorn (`OakAcorn.glb`, 195 KB — matching Squirrel.glb v2's nut geometry & textures!)
+      // 2. Hero Fallen Oak Acorn (`OakAcorn.glb`)
       const acornGltf = await loadModelWithKtx2Fallback('OakAcorn', 13, false);
       if (disposed || gen !== loadGen) {
         if (acornGltf) disposeGltfResources(acornGltf);
@@ -846,11 +1023,10 @@ export function createCourtyardWildlifeRuntime(
           disableMipmaps,
         });
         upgradeAcornMeshFromGlb(acornGltf);
-        // Dispose template geometry/materials while keeping cloned textures now owned by `acornMat`
         disposeGltfResources(acornGltf, false);
       }
 
-      // 3. Eurasian Red Squirrels (`Squirrel.glb` v2 — bypass old v1 `.ktx2.glb` so all 8 clips & symmetrical right arm load on mobile + desktop!)
+      // 3. Eurasian Red Squirrels (`Squirrel.glb` v2)
       const squirrelGltf = await loadModelWithKtx2Fallback('Squirrel', 14, false);
       if (disposed || gen !== loadGen) {
         if (squirrelGltf) disposeGltfResources(squirrelGltf);
@@ -864,7 +1040,6 @@ export function createCourtyardWildlifeRuntime(
           maxAnisotropy: maxAniso,
           disableMipmaps,
         });
-        // Auto-steps aside on clean v2 `Squirrel.glb` (maxAsym = 0.04° and all 8 native clips present!)
         repairSquirrelForageRightArm(squirrelGltf.animations);
         ensureSquirrelAcornCarryClips(squirrelGltf.animations);
         loadedGltfs.push(squirrelGltf);
@@ -880,7 +1055,11 @@ export function createCourtyardWildlifeRuntime(
           actor.root.name = sq.id;
           actor.root.rotation.order = 'YXZ';
           actor.root.position.set(sq.x, sq.y, sq.z);
-          actor.root.rotation.set(sq.pitchRad, sq.yawRad, 0);
+          if (sq.hasSurfaceQuat) {
+            actor.root.quaternion.set(sq.qx, sq.qy, sq.qz, sq.qw);
+          } else {
+            actor.root.rotation.set(sq.pitchRad, sq.yawRad, 0);
+          }
           actor.root.scale.setScalar(sq.scale);
           switchActorClip(actor, sq.clip, 0);
           group.add(actor.root);
@@ -891,7 +1070,7 @@ export function createCourtyardWildlifeRuntime(
         opts.onLoaded?.();
       }
 
-      // 4. European Wild Rabbits (`Rabbit.glb`, 8 clips: Idle, Hop, BoundRun, GrazeGrass, NibbleFlower, StandAlert, GroomFace, LoafRest)
+      // 4. European Wild Rabbits (`Rabbit.glb`)
       const rabbitGltf = await loadModelWithKtx2Fallback('Rabbit', 15, false);
       if (disposed || gen !== loadGen) {
         if (rabbitGltf) disposeGltfResources(rabbitGltf);
@@ -929,7 +1108,7 @@ export function createCourtyardWildlifeRuntime(
         opts.onLoaded?.();
       }
 
-      // 5. European Robins (`Songbird.glb` v2 — bypass old v1 `.ktx2.glb` so all 10 clips & rigged `Robin_Worm` load on mobile + desktop!)
+      // 5. European Robins (`Songbird.glb` v2)
       const songbirdGltf = await loadModelWithKtx2Fallback('Songbird', 16, false);
       if (disposed || gen !== loadGen) {
         if (songbirdGltf) disposeGltfResources(songbirdGltf);
@@ -966,7 +1145,6 @@ export function createCourtyardWildlifeRuntime(
           actor.root.rotation.order = 'YXZ';
           actor.root.position.set(b.x, b.y, b.z);
           actor.root.rotation.set(b.pitchRad, b.yawRad, b.bankRad);
-          // Fallback procedural earthworm only if native v2 `Robin_Worm` is absent
           if (!hasNativeWorm && wormGeo && wormMat) {
             const skull = actor.root.getObjectByName('Skull') ?? actor.root;
             const worm = new THREE.Mesh(wormGeo, wormMat);
@@ -984,12 +1162,28 @@ export function createCourtyardWildlifeRuntime(
         }
       }
 
+      // 6. Pollinating Bumblebee Swarm (`Bumblebee.glb` — 308 KB, strictly 2 GPU instanced draws!)
+      const beeGltf = await loadModelWithKtx2Fallback('Bumblebee', 17, false);
+      if (disposed || gen !== loadGen) {
+        if (beeGltf) disposeGltfResources(beeGltf);
+        return;
+      }
+      if (beeGltf) {
+        applyGlbTextureBudget(beeGltf.scene, {
+          maxColorSize: Math.min(512, smallWildlifeColorCap),
+          maxDetailSize: Math.min(512, smallWildlifeDetailCap),
+          maxAnisotropy: maxAniso,
+          disableMipmaps,
+        });
+        mountBumblebeeSwarmFromGlb(beeGltf);
+        disposeGltfResources(beeGltf, false);
+      }
+
       loaded = getLoadedCount() > 0;
       if (loaded) {
         setOutdoorVisible(lastOutdoorVisible);
         opts.onLoaded?.();
       } else {
-        // Allow retry if a transient network/sandbox error blocked asset downloads
         window.setTimeout(() => {
           if (!disposed && !loaded && gen === loadGen) {
             loadStarted = false;
@@ -1001,13 +1195,15 @@ export function createCourtyardWildlifeRuntime(
 
   let lastOutdoorVisible = false;
   const isPeacockInsideHall = () => peacockState.z < 3.55;
+  const hasBirdInsideHall = () =>
+    songbirdStates.some((b) => b.isInsideCathedral || b.doorFlightStage !== null);
+
   const setOutdoorVisible = (outdoorVisible: boolean) => {
-    // On courtyard exit (`true -> false`), cleanly reset in-flight worm/acorn pickups so returning to the courtyard
-    // never leaves a lingering worm or duplicated/missing acorn!
     if (lastOutdoorVisible && !outdoorVisible) {
       resetWildlifeTransientForaging(squirrelStates, acornStates, songbirdStates, rabbitStates);
       syncAcornInstances();
       for (let i = 0; i < songbirdActors.length; i++) {
+        if (songbirdStates[i].isInsideCathedral || songbirdStates[i].doorFlightStage !== null) continue;
         switchSongbirdClip(songbirdActors[i], songbirdStates[i].clip);
         if (songbirdActors[i].wormMesh) songbirdActors[i].wormMesh!.visible = false;
       }
@@ -1023,6 +1219,12 @@ export function createCourtyardWildlifeRuntime(
     if (acornMesh) {
       acornMesh.visible = outdoorVisible;
     }
+    if (beeBodyMesh) {
+      beeBodyMesh.visible = outdoorVisible;
+    }
+    if (beeWingsMesh) {
+      beeWingsMesh.visible = outdoorVisible;
+    }
     for (let i = 0; i < squirrelActors.length; i++) {
       const id = `wildlife:squirrel:${squirrelStates[i].id}`;
       squirrelActors[i].root.visible = outdoorVisible && hiddenTargetId !== id;
@@ -1032,10 +1234,12 @@ export function createCourtyardWildlifeRuntime(
       rabbitActors[i].root.visible = outdoorVisible && hiddenTargetId !== id;
     }
     for (let i = 0; i < songbirdActors.length; i++) {
-      const id = `wildlife:songbird:${songbirdStates[i].id}`;
-      songbirdActors[i].root.visible = outdoorVisible && hiddenTargetId !== id;
+      const b = songbirdStates[i];
+      const id = `wildlife:songbird:${b.id}`;
+      const birdInside = b.isInsideCathedral || b.doorFlightStage !== null;
+      songbirdActors[i].root.visible = (outdoorVisible || birdInside) && hiddenTargetId !== id;
     }
-    group.visible = outdoorVisible || isPeacockInsideHall();
+    group.visible = outdoorVisible || isPeacockInsideHall() || hasBirdInsideHall();
   };
 
   const setHiddenTargetId = (id: string | null) => {
@@ -1060,7 +1264,6 @@ export function createCourtyardWildlifeRuntime(
       return;
     }
     if (forceHiddenForFps) {
-      // Keep the hidden animal's mesh invisible during Animal First-Person while AI stays live!
       actor.root.visible = false;
       return;
     }
@@ -1077,7 +1280,6 @@ export function createCourtyardWildlifeRuntime(
     const forwardDot =
       horizDist > 1e-3 ? (dx * cameraCtx.fwdX + dz * cameraCtx.fwdZ) / horizDist : 1;
 
-    // Distance-cull distant non-hero wildlife beyond 46m (or higher when optically zoomed in)
     const zoomScale = Math.max(1, cameraCtx.opticalZoomFactor ?? 1);
     if (!isHero && distM > 46 * Math.min(2, zoomScale)) {
       actor.root.visible = false;
@@ -1098,7 +1300,6 @@ export function createCourtyardWildlifeRuntime(
         actor.accumDtSec = 0;
       }
     } else {
-      // Off-camera or very far: skip skeletal bone uploads until back in view
       actor.accumDtSec = 0;
     }
   };
@@ -1142,7 +1343,11 @@ export function createCourtyardWildlifeRuntime(
         const actor = squirrelActors[i];
         stepSquirrelState(sq, simDt, odysseus, squirrelStates, acornStates);
         actor.root.position.set(sq.x, sq.y, sq.z);
-        actor.root.rotation.set(sq.pitchRad, sq.yawRad, 0);
+        if (sq.hasSurfaceQuat) {
+          actor.root.quaternion.set(sq.qx, sq.qy, sq.qz, sq.qw);
+        } else {
+          actor.root.rotation.set(sq.pitchRad, sq.yawRad, 0);
+        }
         switchActorClip(actor, sq.clip, 0.14);
         stepActorMixerWithLod(
           actor,
@@ -1182,39 +1387,57 @@ export function createCourtyardWildlifeRuntime(
         syncAcornInstances();
       }
 
-      for (let i = 0; i < songbirdActors.length; i++) {
-        const b = songbirdStates[i];
-        const actor = songbirdActors[i];
-        stepSongbirdState(b, simDt, odysseus, i, songbirdStates);
-        actor.root.position.set(b.x, b.y, b.z);
-        const rollRad = b.state === 'forage-listen' ? b.listenTiltRad : b.bankRad;
-        actor.root.rotation.set(b.pitchRad, b.yawRad, rollRad);
-        switchSongbirdClip(actor, b.clip);
-        if (actor.wormMesh) {
-          if (b.wormVisible01 > 0.02) {
-            actor.wormMesh.visible = true;
-            const lenS = 0.25 + b.wormVisible01 * 0.95;
-            actor.wormMesh.scale.set(1.0, lenS, 1.0);
-            actor.wormMesh.rotation.z = Math.sin(wormWiggleTime * 16.5 + i * 2.1) * 0.34;
-            actor.wormMesh.rotation.x = Math.cos(wormWiggleTime * 11.2 + i) * 0.18;
-          } else {
-            actor.wormMesh.visible = false;
-          }
-        }
-        stepActorMixerWithLod(
-          actor,
-          b.x,
-          b.y,
-          b.z,
-          simDt,
-          cameraCtx,
-          false,
-          true,
-          hiddenTargetId === `wildlife:songbird:${b.id}`
-        );
+      if (beeBodyMesh || beeWingsMesh) {
+        beeWingTimeUniform.value += simDt;
+        stepCourtyardBees(beeStates, simDt);
+        if (beeBodyMesh) beeBodyMesh.visible = true;
+        if (beeWingsMesh) beeWingsMesh.visible = true;
+        syncBeeInstances();
       }
+    } else {
+      if (beeBodyMesh) beeBodyMesh.visible = false;
+      if (beeWingsMesh) beeWingsMesh.visible = false;
     }
-    group.visible = lastOutdoorVisible || isPeacockInsideHall();
+
+    // Step outdoor songbirds when courtyard is visible AND always keep indoor-touring robins alive!
+    for (let i = 0; i < songbirdActors.length; i++) {
+      const b = songbirdStates[i];
+      const actor = songbirdActors[i];
+      const birdInside = b.isInsideCathedral || b.doorFlightStage !== null;
+      if (!lastOutdoorVisible && !birdInside) {
+        actor.root.visible = false;
+        continue;
+      }
+      stepSongbirdState(b, simDt, odysseus, i, songbirdStates);
+      actor.root.position.set(b.x, b.y, b.z);
+      const rollRad = b.state === 'forage-listen' ? b.listenTiltRad : b.bankRad;
+      actor.root.rotation.set(b.pitchRad, b.yawRad, rollRad);
+      switchSongbirdClip(actor, b.clip);
+      if (actor.wormMesh) {
+        if (b.wormVisible01 > 0.02) {
+          actor.wormMesh.visible = true;
+          const lenS = 0.25 + b.wormVisible01 * 0.95;
+          actor.wormMesh.scale.set(1.0, lenS, 1.0);
+          actor.wormMesh.rotation.z = Math.sin(wormWiggleTime * 16.5 + i * 2.1) * 0.34;
+          actor.wormMesh.rotation.x = Math.cos(wormWiggleTime * 11.2 + i) * 0.18;
+        } else {
+          actor.wormMesh.visible = false;
+        }
+      }
+      stepActorMixerWithLod(
+        actor,
+        b.x,
+        b.y,
+        b.z,
+        simDt,
+        cameraCtx,
+        birdInside,
+        lastOutdoorVisible || birdInside,
+        hiddenTargetId === `wildlife:songbird:${b.id}`
+      );
+    }
+
+    group.visible = lastOutdoorVisible || isPeacockInsideHall() || hasBirdInsideHall();
   };
 
   const getInspectableTargets = (): InspectableWildlifeDescriptor[] => {
@@ -1265,23 +1488,26 @@ export function createCourtyardWildlifeRuntime(
           maxDistM: 5.5,
         });
       }
-      for (let i = 0; i < songbirdActors.length; i++) {
-        const b = songbirdStates[i];
-        const targetId = `wildlife:songbird:${b.id}`;
-        if (!songbirdActors[i].root.visible && hiddenTargetId !== targetId) continue;
-        out.push({
-          id: targetId,
-          label: 'European Robin',
-          x: b.x,
-          y: b.y + 0.11,
-          z: b.z,
-          pickRadiusM: 0.44,
-          // Keep chase camera strictly ~2.5 ft (0.76m) from the robin even throughout scenic flights!
-          idealDistM: 0.76,
-          minDistM: 0.42,
-          maxDistM: 4.2,
-        });
-      }
+    }
+    // Robins are focusable outdoors AND while touring inside the Great Hall!
+    for (let i = 0; i < songbirdActors.length; i++) {
+      const b = songbirdStates[i];
+      const targetId = `wildlife:songbird:${b.id}`;
+      const birdInside = b.isInsideCathedral || b.doorFlightStage !== null;
+      if (!lastOutdoorVisible && !birdInside) continue;
+      if (!songbirdActors[i].root.visible && hiddenTargetId !== targetId) continue;
+      out.push({
+        id: targetId,
+        label: 'European Robin',
+        x: b.x,
+        y: b.y + 0.11,
+        z: b.z,
+        pickRadiusM: 0.44,
+        // Keep chase camera strictly ~2.5 ft (0.76m) from the robin even throughout scenic flights!
+        idealDistM: 0.76,
+        minDistM: 0.42,
+        maxDistM: 4.2,
+      });
     }
     return out;
   };
@@ -1289,7 +1515,8 @@ export function createCourtyardWildlifeRuntime(
   const getTargetKinematicsById = (id: string): WildlifeTargetKinematics | null => {
     if (id === 'wildlife:peacock') {
       if (!peacockActor) return null;
-      if (!lastOutdoorVisible && !isPeacockInsideHall()) return null;
+      const inside = isPeacockInsideHall();
+      if (!lastOutdoorVisible && !inside) return null;
       return {
         x: peacockState.x,
         y: peacockState.y + 0.54,
@@ -1297,9 +1524,32 @@ export function createCourtyardWildlifeRuntime(
         yawRad: peacockState.yawRad,
         pitchRad: 0,
         isFlying: false,
+        isInsideHall: inside,
         eyeOffsetY: 0.24,
         eyeForwardM: 0.22,
       };
+    }
+    if (id.startsWith('wildlife:songbird:')) {
+      const bId = id.slice('wildlife:songbird:'.length);
+      for (let i = 0; i < songbirdActors.length; i++) {
+        if (songbirdStates[i].id === bId) {
+          const b = songbirdStates[i];
+          const birdInside = b.isInsideCathedral || b.doorFlightStage !== null;
+          if (!lastOutdoorVisible && !birdInside) return null;
+          return {
+            x: b.x,
+            y: b.y + 0.11,
+            z: b.z,
+            yawRad: b.yawRad,
+            pitchRad: b.pitchRad,
+            isFlying: b.state === 'fly' || b.state === 'takeoff',
+            isInsideHall: b.isInsideCathedral,
+            eyeOffsetY: 0.05,
+            eyeForwardM: 0.08,
+          };
+        }
+      }
+      return null;
     }
     if (!lastOutdoorVisible) return null;
     if (id.startsWith('wildlife:squirrel:')) {
@@ -1314,6 +1564,7 @@ export function createCourtyardWildlifeRuntime(
             yawRad: sq.yawRad,
             pitchRad: sq.pitchRad,
             isFlying: false,
+            isInsideHall: false,
             eyeOffsetY: 0.08,
             eyeForwardM: 0.12,
           };
@@ -1333,27 +1584,9 @@ export function createCourtyardWildlifeRuntime(
             yawRad: rb.yawRad,
             pitchRad: 0,
             isFlying: false,
+            isInsideHall: false,
             eyeOffsetY: 0.08,
             eyeForwardM: 0.14,
-          };
-        }
-      }
-      return null;
-    }
-    if (id.startsWith('wildlife:songbird:')) {
-      const bId = id.slice('wildlife:songbird:'.length);
-      for (let i = 0; i < songbirdActors.length; i++) {
-        if (songbirdStates[i].id === bId) {
-          const b = songbirdStates[i];
-          return {
-            x: b.x,
-            y: b.y + 0.11,
-            z: b.z,
-            yawRad: b.yawRad,
-            pitchRad: b.pitchRad,
-            isFlying: b.state === 'fly' || b.state === 'takeoff',
-            eyeOffsetY: 0.05,
-            eyeForwardM: 0.08,
           };
         }
       }
@@ -1384,6 +1617,7 @@ export function createCourtyardWildlifeRuntime(
     setOutdoorVisible,
     setHiddenTargetId,
     isPeacockInsideHall,
+    hasBirdInsideHall,
     isLoaded: () => loaded,
     getLoadedCount,
     getInspectableTargets,

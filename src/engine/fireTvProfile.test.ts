@@ -466,7 +466,9 @@ test('4-tier Graphics Quality engine selects optimal VRAM-safe tiers per device,
   assert.equal(macDesktop.autoTier, 'ultra');
   assert.equal(macDesktop.heroGlbColorCap, 2048);
   assert.equal(macDesktop.shadowMapSize, 2048);
-  assert.equal(macDesktop.squirrelCount, 8);
+  assert.equal(macDesktop.squirrelCount, 6);
+  assert.equal(macDesktop.rabbitCount, 6);
+  assert.equal(macDesktop.beeCount, 24);
   assert.equal(macDesktop.isConstrainedVram, false);
 
   const iphoneAuto = resolveGraphicsQualityProfile({

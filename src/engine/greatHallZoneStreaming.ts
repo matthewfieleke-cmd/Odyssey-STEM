@@ -30,6 +30,12 @@ export interface ZoneStreamingInput {
   readonly outdoorBlend01: number;
   readonly showExteriorWorld: boolean;
   readonly peacockInsideHall: boolean;
+  /** True while any European Robin is flying through the open doorway or touring inside the Great Hall. */
+  readonly birdInsideHall?: boolean;
+  /** True when the active wildlife/focus camera is inside the Great Hall nave (e.g. riding a robin indoors). */
+  readonly cameraInsideHall?: boolean;
+  /** When true, preloads courtyard foliage, trees, and wildlife BEFORE opening the oak entrance doors! */
+  readonly preloadCourtyard?: boolean;
 }
 
 export interface ZoneStreamingStepResult {
@@ -80,11 +86,14 @@ export function stepZoneStreamingState(
   input: ZoneStreamingInput
 ): ZoneStreamingStepResult {
   const dt = Number.isFinite(input.dtSec) && input.dtSec > 0 ? Math.min(0.25, input.dtSec) : 0;
-  const interiorDetailVisible = computeInteriorDetailVisible(
-    input.wizardZ,
-    input.entranceDoorOpen01,
-    input.outdoorBlend01
-  );
+  const cameraInside = Boolean(input.cameraInsideHall);
+  const interiorDetailVisible =
+    cameraInside ||
+    computeInteriorDetailVisible(
+      input.wizardZ,
+      input.entranceDoorOpen01,
+      input.outdoorBlend01
+    );
 
   let loadInterior = false;
   let unloadInterior = false;
@@ -93,8 +102,9 @@ export function stepZoneStreamingState(
   let loadCourtyardWildlife = false;
   let unloadCourtyardWildlife = false;
 
-  // 1. Exterior load trigger (always lazy until courtyard becomes visible / doors open)
-  if (input.showExteriorWorld) {
+  // 1. Exterior load trigger: pre-generates trees, flora, countryside & wildlife BEFORE opening doors
+  //    when `preloadCourtyard` is enabled, AND always loads whenever exterior becomes visible!
+  if (input.showExteriorWorld || input.preloadCourtyard) {
     if (!state.courtyardFoliageLoaded) {
       state.courtyardFoliageLoaded = true;
       loadCourtyardFoliage = true;
@@ -105,8 +115,9 @@ export function stepZoneStreamingState(
     }
   }
 
-  // 2. Interior reload trigger (ensure statues & portraits are back BEFORE Odysseus re-enters)
+  // 2. Interior reload trigger (ensure statues & portraits are back BEFORE Odysseus or focused bird enters)
   const nearingInteriorReturn =
+    cameraInside ||
     input.wizardZ < 9.5 ||
     input.entranceDoorOpen01 > 0.05 ||
     !input.showExteriorWorld;
@@ -132,8 +143,9 @@ export function stepZoneStreamingState(
 
   // 3. Evict heavy interior-only GLBs (marble statues + portraits) when clearly out in the courtyard
   const safelyOutsideInCourtyard =
-    (input.wizardZ > 11.5 && input.entranceDoorOpen01 < 0.05) ||
-    input.wizardZ > 16.5;
+    !cameraInside &&
+    ((input.wizardZ > 11.5 && input.entranceDoorOpen01 < 0.05) ||
+      input.wizardZ > 16.5);
 
   if (safelyOutsideInCourtyard) {
     state.outsidePersistSec += dt;
@@ -148,6 +160,7 @@ export function stepZoneStreamingState(
   // 4. Evict courtyard GLBs when Odysseus returns deep inside the Great Hall with doors closed
   const safelyDeepInsideHall =
     !input.showExteriorWorld &&
+    !input.preloadCourtyard &&
     input.wizardZ < -9.0 &&
     input.entranceDoorOpen01 < 0.05;
 
@@ -158,8 +171,8 @@ export function stepZoneStreamingState(
         state.courtyardFoliageLoaded = false;
         unloadCourtyardFoliage = true;
       }
-      // Never evict wildlife while the curious Peacock is actively visiting inside the Great Hall!
-      if (state.courtyardWildlifeLoaded && !input.peacockInsideHall) {
+      // Never evict wildlife while the Peacock OR an interior-touring Robin is actively visiting inside!
+      if (state.courtyardWildlifeLoaded && !input.peacockInsideHall && !input.birdInsideHall) {
         state.courtyardWildlifeLoaded = false;
         unloadCourtyardWildlife = true;
       }

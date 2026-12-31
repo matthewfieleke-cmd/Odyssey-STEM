@@ -70,8 +70,8 @@ export const COURTYARD_FOUNTAIN = {
   basinRimY: 0.72,
   waterSurfaceY: 0.56,
   totalHeightM: 3.45,
-  /** Walkable collision radius (`outerStepRadiusM + 0.80m` full hat/cloak/staff clearance). */
-  collisionRadiusM: 4.45,
+  /** Walkable collision radius (`outerStepRadiusM + 0.40m` clean cloak/staff clearance without pinching plaza walks). */
+  collisionRadiusM: 4.05,
 } as const;
 
 // ── 4. Four-Quadrant Botanical Parterre Beds (Walkable Paths Run Between & Around All Four) ──
@@ -87,12 +87,12 @@ export interface CourtyardParterreBedSpec {
 }
 
 export const COURTYARD_PARTERRE_BEDS: readonly CourtyardParterreBedSpec[] = [
-  // North-West & North-East parterres (flanking the axial walk from the Great Hall steps to the Fountain)
-  { id: 'nw-parterre', minX: -15.6, maxX: -6.4, minZ: 9.2, maxZ: 15.8, hedgeHeightM: 0.62, palette: 'lavender-rose' },
-  { id: 'ne-parterre', minX: 6.4, maxX: 15.6, minZ: 9.2, maxZ: 15.8, hedgeHeightM: 0.62, palette: 'apricot-sage' },
+  // North-West & North-East parterres (`|x| = 7.60..15.60` leaves a generous 15.2m central plaza & zero bench pinch!)
+  { id: 'nw-parterre', minX: -15.6, maxX: -7.6, minZ: 9.2, maxZ: 15.8, hedgeHeightM: 0.62, palette: 'lavender-rose' },
+  { id: 'ne-parterre', minX: 7.6, maxX: 15.6, minZ: 9.2, maxZ: 15.8, hedgeHeightM: 0.62, palette: 'apricot-sage' },
   // South-West & South-East parterres (framing the Fountain plaza toward the South wrought-iron vista gate)
-  { id: 'sw-parterre', minX: -15.6, maxX: -6.4, minZ: 24.2, maxZ: 31.8, hedgeHeightM: 0.62, palette: 'ivory-foxglove' },
-  { id: 'se-parterre', minX: 6.4, maxX: 15.6, minZ: 24.2, maxZ: 31.8, hedgeHeightM: 0.62, palette: 'golden-rosemary' },
+  { id: 'sw-parterre', minX: -15.6, maxX: -7.6, minZ: 24.2, maxZ: 31.8, hedgeHeightM: 0.62, palette: 'ivory-foxglove' },
+  { id: 'se-parterre', minX: 7.6, maxX: 15.6, minZ: 24.2, maxZ: 31.8, hedgeHeightM: 0.62, palette: 'golden-rosemary' },
 ] as const;
 
 // ── 5. Six Carved Limestone & Weathered Oak Garden Benches (EXACT `0.480m` Seat Height Spec!) ─
@@ -139,17 +139,18 @@ function makeBenchSpec(
     facingYawRad,
     approachX: Number((x + fwdX * 0.88).toFixed(3)),
     approachZ: Number((z + fwdZ * 0.88).toFixed(3)),
-    collisionRadiusM: 1.32,
+    collisionRadiusM: 1.24,
   };
 }
 
 export const COURTYARD_BENCHES: readonly CourtyardBenchSpec[] = [
   // 1 & 2. Pair flanking the main processional walkway angled gently toward the Fountain & Great Hall
-  makeBenchSpec('fountain-nw', 'North-West Fountain Bench', -4.65, 16.45, -Math.PI * 0.72),
-  makeBenchSpec('fountain-ne', 'North-East Fountain Bench', 4.65, 16.45, Math.PI * 0.72),
-  // 3 & 4. Pair along the Fountain east/west cross-axis looking straight at the shimmering stone basin
-  makeBenchSpec('fountain-west', 'West Fountain Bench', -5.75, 20.0, -Math.PI * 0.5),
-  makeBenchSpec('fountain-east', 'East Fountain Bench', 5.75, 20.0, Math.PI * 0.5),
+  //        (`>= 1.72m` clear to Fountain AND `>= 1.31m` clear behind to NW/NE Parterre beds!)
+  makeBenchSpec('fountain-nw', 'North-West Fountain Bench', -4.60, 15.65, -Math.PI * 0.72),
+  makeBenchSpec('fountain-ne', 'North-East Fountain Bench', 4.60, 15.65, Math.PI * 0.72),
+  // 3 & 4. Pair along the Fountain east/west cross-axis (`>= 1.44m` clear to Fountain AND `>= 2.46m` clear to parterres!)
+  makeBenchSpec('fountain-west', 'West Fountain Bench', -6.05, 20.0, -Math.PI * 0.5),
+  makeBenchSpec('fountain-east', 'East Fountain Bench', 6.05, 20.0, Math.PI * 0.5),
   // 5. Grand South Vista Bench centered on the axial garden terrace admiring the entire Great Hall & Rose Window!
   makeBenchSpec('south-vista', 'Cathedral Vista Bench', 0.0, 34.4, 0.0),
   // 6. Quiet North Orchard Bench tucked cleanly into a dedicated North stone alcove overlooking the Tri-Lancet Apse!
@@ -644,60 +645,65 @@ export function clampToGreatHallCourtyard(
     cz = p.z;
   }
 
-  // 3. Deflect around the Central Carved Stone Fountain (`x = 0, z = +20.0m, r = 4.45m`)
-  const fnt = deflectFromCircle(
-    cx,
-    cz,
-    COURTYARD_FOUNTAIN.x,
-    COURTYARD_FOUNTAIN.z,
-    COURTYARD_FOUNTAIN.collisionRadiusM
-  );
-  cx = fnt.x;
-  cz = fnt.z;
-
-  // 4. Deflect around the 4 trimmed Boxwood Parterre Flowerbeds (`+0.62m` robe & staff margin)
-  for (let i = 0; i < COURTYARD_PARTERRE_BEDS.length; i++) {
-    const bed = COURTYARD_PARTERRE_BEDS[i];
-    const p = deflectFromRectOutside(
+  // 3–5. Two-pass smooth deflection around the Central Fountain, 4 Parterre Flowerbeds, and 6 Garden Benches!
+  //      Running 2 passes guarantees zero dead-end wedging between adjacent obstacles, and tight cloak/staff
+  //      margins (`0.42m` parterre, `1.32m × 0.56m` bench OBB) leave >= 1.3m walkable corridors everywhere!
+  for (let pass = 0; pass < 2; pass++) {
+    // 3. Deflect around the Central Carved Stone Fountain (`x = 0, z = +20.0m, r = 4.05m`)
+    const fnt = deflectFromCircle(
       cx,
       cz,
-      bed.minX - 0.62,
-      bed.maxX + 0.62,
-      bed.minZ - 0.62,
-      bed.maxZ + 0.62
+      COURTYARD_FOUNTAIN.x,
+      COURTYARD_FOUNTAIN.z,
+      COURTYARD_FOUNTAIN.collisionRadiusM
     );
-    cx = p.x;
-    cz = p.z;
-  }
+    cx = fnt.x;
+    cz = fnt.z;
 
-  // 5. Deflect around all 6 Carved Limestone & Weathered Oak Garden Benches using an exact local-space OBB:
-  //    Full robe & SunStaff clearance (`halfW = 1.62m`, `halfD = 0.78m`) while walking freely, relaxing
-  //    strictly on `ignoreBenchId` to `0.38m` while Odysseus smoothly walks away right after StandUp!
-  for (let i = 0; i < COURTYARD_BENCHES.length; i++) {
-    const b = COURTYARD_BENCHES[i];
-    const fwdX = -Math.sin(b.facingYawRad);
-    const fwdZ = -Math.cos(b.facingYawRad);
-    const rightX = Math.cos(b.facingYawRad);
-    const rightZ = -Math.sin(b.facingYawRad);
-    const relX = cx - b.x;
-    const relZ = cz - b.z;
-    const localR = relX * rightX + relZ * rightZ;
-    const localF = relX * fwdX + relZ * fwdZ;
-    const exitingThisBench = ignoreBenchId !== null && b.id === ignoreBenchId;
-    const halfW = exitingThisBench ? 1.34 : 1.62;
-    const halfD = exitingThisBench ? 0.38 : 0.78;
-    if (Math.abs(localR) < halfW && Math.abs(localF) < halfD) {
-      const penR = halfW - Math.abs(localR);
-      const penF = halfD - Math.abs(localF);
-      let adjR = localR;
-      let adjF = localF;
-      if (penF <= penR) {
-        adjF = localF >= 0 ? halfD : -halfD;
-      } else {
-        adjR = localR >= 0 ? halfW : -halfW;
+    // 4. Deflect around the 4 trimmed Boxwood Parterre Flowerbeds (`+0.42m` clean robe & staff margin)
+    for (let i = 0; i < COURTYARD_PARTERRE_BEDS.length; i++) {
+      const bed = COURTYARD_PARTERRE_BEDS[i];
+      const p = deflectFromRectOutside(
+        cx,
+        cz,
+        bed.minX - 0.42,
+        bed.maxX + 0.42,
+        bed.minZ - 0.42,
+        bed.maxZ + 0.42
+      );
+      cx = p.x;
+      cz = p.z;
+    }
+
+    // 5. Deflect around all 6 Carved Limestone & Weathered Oak Garden Benches using an exact local-space OBB:
+    //    Accurate cloak & SunStaff clearance (`halfW = 1.32m`, `halfD = 0.56m`), relaxing strictly on
+    //    `ignoreBenchId` to `0.36m` while Odysseus walks away smoothly right after StandUp!
+    for (let i = 0; i < COURTYARD_BENCHES.length; i++) {
+      const b = COURTYARD_BENCHES[i];
+      const fwdX = -Math.sin(b.facingYawRad);
+      const fwdZ = -Math.cos(b.facingYawRad);
+      const rightX = Math.cos(b.facingYawRad);
+      const rightZ = -Math.sin(b.facingYawRad);
+      const relX = cx - b.x;
+      const relZ = cz - b.z;
+      const localR = relX * rightX + relZ * rightZ;
+      const localF = relX * fwdX + relZ * fwdZ;
+      const exitingThisBench = ignoreBenchId !== null && b.id === ignoreBenchId;
+      const halfW = exitingThisBench ? 1.18 : 1.32;
+      const halfD = exitingThisBench ? 0.36 : 0.56;
+      if (Math.abs(localR) < halfW && Math.abs(localF) < halfD) {
+        const penR = halfW - Math.abs(localR);
+        const penF = halfD - Math.abs(localF);
+        let adjR = localR;
+        let adjF = localF;
+        if (penF <= penR) {
+          adjF = localF >= 0 ? halfD : -halfD;
+        } else {
+          adjR = localR >= 0 ? halfW : -halfW;
+        }
+        cx = b.x + adjR * rightX + adjF * fwdX;
+        cz = b.z + adjR * rightZ + adjF * fwdZ;
       }
-      cx = b.x + adjR * rightX + adjF * fwdX;
-      cz = b.z + adjR * rightZ + adjF * fwdZ;
     }
   }
 
@@ -832,8 +838,56 @@ export function applyCourtyardFountainCamera3DGuard(
 }
 
 /**
+ * Tree-trunk 3D camera guard keeping the third-person & wildlife chase camera lens cleanly
+ * outside every hollow backface-culled Courtyard Oak & Cypress trunk so orbiting or chasing
+ * a climbing squirrel NEVER slips inside the oak bark cylinder (`photo-6`)!
+ */
+export function applyCourtyardTreeTrunkCameraGuard(
+  camX: number,
+  camY: number,
+  camZ: number
+): { x: number; y: number; z: number } {
+  let x = camX;
+  const y = camY;
+  let z = camZ;
+
+  for (let i = 0; i < COURTYARD_TREES.length; i++) {
+    const tree = COURTYARD_TREES[i];
+    if (tree.kind === 'oak') {
+      // Oak root buttress (`0.82m` at ground) tapers smoothly to `0.56m` at the `2.85m` crown fork;
+      // add `0.26m` camera near-plane clearance so lens always stays outside bark!
+      if (y < 3.45) {
+        const tH = clampNum(y / 3.45, 0, 1);
+        const minR = 1.06 - tH * 0.22; // 1.06m near roots -> 0.84m near fork
+        const dx = x - tree.x;
+        const dz = z - tree.z;
+        const d = Math.hypot(dx, dz);
+        if (d < minR) {
+          const p = deflectFromCircle(x, z, tree.x, tree.z, minR);
+          x = p.x;
+          z = p.z;
+        }
+      }
+    } else if (y < 6.8) {
+      // Slender Tuscan cypress trunk/foliage core guard
+      const minR = 0.72;
+      const dx = x - tree.x;
+      const dz = z - tree.z;
+      const d = Math.hypot(dx, dz);
+      if (d < minR) {
+        const p = deflectFromCircle(x, z, tree.x, tree.z, minR);
+        x = p.x;
+        z = p.z;
+      }
+    }
+  }
+  return { x, y, z };
+}
+
+/**
  * Close-up-friendly 3D outdoor camera guard:
  *   • Allows orbiting right up next to and over the shimmering Stone Fountain basin & water jets,
+ *   • Keeps the lens cleanly outside hollow oak/cypress trunks,
  *   • While strictly preventing the camera lens from ever penetrating the solid central stone pedestal,
  *     the lower/upper scalloped limestone bowls, or the octagonal stone rim coping!
  */
@@ -845,7 +899,8 @@ export function clampCourtyardCamera3D(
   activeLeaf: EntranceDoorLeafSide = 'left'
 ): { x: number; y: number; z: number } {
   const xz = clampCourtyardCameraXZ(camX, camZ, doorOpen01, activeLeaf);
-  return applyCourtyardFountainCamera3DGuard(xz.x, camY, xz.z);
+  const f = applyCourtyardFountainCamera3DGuard(xz.x, camY, xz.z);
+  return applyCourtyardTreeTrunkCameraGuard(f.x, f.y, f.z);
 }
 
 /**

@@ -409,6 +409,7 @@ export function mergeStaticGeometries(geometries: THREE.BufferGeometry[]): THREE
   const prepared: THREE.BufferGeometry[] = [];
   let totalVerts = 0;
 
+  let hasColor = false;
   for (const src of geometries) {
     const g = src.index ? src.toNonIndexed() : src.clone();
     if (!g.attributes.normal) {
@@ -423,6 +424,9 @@ export function mergeStaticGeometries(geometries: THREE.BufferGeometry[]): THREE
       const dummyUv = new Float32Array(pos.count * 2);
       g.setAttribute('uv', new THREE.BufferAttribute(dummyUv, 2));
     }
+    if (g.attributes.color) {
+      hasColor = true;
+    }
     totalVerts += pos.count;
     prepared.push(g);
   }
@@ -430,12 +434,14 @@ export function mergeStaticGeometries(geometries: THREE.BufferGeometry[]): THREE
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
   const uvs = new Float32Array(totalVerts * 2);
+  const colors = hasColor ? new Float32Array(totalVerts * 3) : null;
 
   let vOffset = 0;
   for (const g of prepared) {
     const pos = g.attributes.position;
     const norm = g.attributes.normal;
     const uv = g.attributes.uv;
+    const col = g.attributes.color;
     const count = pos.count;
 
     for (let i = 0; i < count; i++) {
@@ -451,6 +457,18 @@ export function mergeStaticGeometries(geometries: THREE.BufferGeometry[]): THREE
 
       uvs[p2] = uv.getX(i);
       uvs[p2 + 1] = uv.getY(i);
+
+      if (colors) {
+        if (col) {
+          colors[p3] = col.getX(i);
+          colors[p3 + 1] = col.getY(i);
+          colors[p3 + 2] = col.getZ(i);
+        } else {
+          colors[p3] = 1;
+          colors[p3 + 1] = 1;
+          colors[p3 + 2] = 1;
+        }
+      }
     }
     vOffset += count;
     g.dispose();
@@ -460,6 +478,9 @@ export function mergeStaticGeometries(geometries: THREE.BufferGeometry[]): THREE
   merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  if (colors) {
+    merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
   merged.computeBoundingBox();
   merged.computeBoundingSphere();
   return merged;

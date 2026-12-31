@@ -12,6 +12,7 @@ import type { Point2D, RectBox, TernPose } from './birdFlightMath';
 import {
   ENTRANCE_DOOR_OPEN_PASS_MIN_01,
   applyCourtyardFountainCamera3DGuard,
+  applyCourtyardTreeTrunkCameraGuard,
   computeGreatHallGroundCameraSpringArmT,
   clampToGreatHallCourtyard,
   getEntranceDoorPassBoundsX,
@@ -2664,7 +2665,8 @@ export function stepGreatHallState(
     }
 
     if (onCourtyard || arm.inDoorPortalCorridor) {
-      const safe3d = applyCourtyardFountainCamera3DGuard(camX, camY, camZ);
+      const safeF = applyCourtyardFountainCamera3DGuard(camX, camY, camZ);
+      const safe3d = applyCourtyardTreeTrunkCameraGuard(safeF.x, safeF.y, safeF.z);
       camX = safe3d.x;
       camY = safe3d.y;
       camZ = safe3d.z;
@@ -2897,6 +2899,11 @@ export function stepGreatHallState(
       (onCourtyard && fz > -46.0 && Math.abs(fx) > 7.5);
     const focusIsStairwell =
       !focusIsCourtyard && Math.abs(fx) >= 7.45 && Math.abs(fx) <= 12.05 && fz <= 3.7 && fy > 1.3;
+    const focusIsInteriorBird =
+      !focusIsCourtyard &&
+      !focusIsStairwell &&
+      pov.focusTarget?.category === 'wildlife' &&
+      (Boolean(pov.focusTarget?.isFlying) || fy > 1.85);
     const focusIsAirborneSky =
       focusIsCourtyard && (Boolean(pov.focusTarget?.isFlying) || fy > 4.2);
 
@@ -2906,11 +2913,17 @@ export function stepGreatHallState(
 
     if (focusIsAirborneSky) {
       // Open Abbey sky clearance: keep camera strictly 2–3 ft from flying birds without snagging on
-      // ground-level walkways/benches, while gently skirting solid cathedral masonry & stone fountain spire!
+      // ground-level walkways/benches, while cleanly allowing open-doorway entry & skirting cathedral walls!
       fCamX = clampHall(rawFocusCamX, -23.5, 23.5);
       fCamZ = clampHall(rawFocusCamZ, -48.5, 42.5);
       fCamY = Math.max(0.32, rawFocusCamY);
-      if (fCamY < 19.8 && Math.abs(fCamX) < 12.65 && fCamZ > -35.8 && fCamZ < 5.35) {
+      const inOpenBirdDoorway =
+        doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01 &&
+        Math.abs(fCamX) < 2.25 &&
+        fCamZ > 1.0 &&
+        fCamZ < 6.2 &&
+        fCamY < 4.9;
+      if (!inOpenBirdDoorway && fCamY < 24.6 && Math.abs(fCamX) < 12.65 && fCamZ > -35.8 && fCamZ < 5.35) {
         const dL = fCamX - -12.65;
         const dR = 12.65 - fCamX;
         const dN = fCamZ - -35.8;
@@ -2923,10 +2936,22 @@ export function stepGreatHallState(
       }
       if (fCamY < 5.4) {
         const safeAir = applyCourtyardFountainCamera3DGuard(fCamX, fCamY, fCamZ);
-        fCamX = safeAir.x;
-        fCamY = safeAir.y;
-        fCamZ = safeAir.z;
+        const safeTree = applyCourtyardTreeTrunkCameraGuard(safeAir.x, safeAir.y, safeAir.z);
+        fCamX = safeTree.x;
+        fCamY = safeTree.y;
+        fCamZ = safeTree.z;
       }
+    } else if (focusIsInteriorBird) {
+      // Sweeping vaulted Great Hall nave chase camera for the Robin's sequential 5-stop cathedral tour!
+      const inOpenBirdDoorway =
+        doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01 &&
+        Math.abs(rawFocusCamX) < 2.25 &&
+        rawFocusCamZ > 1.2 &&
+        rawFocusCamZ < 6.2 &&
+        rawFocusCamY < 4.9;
+      fCamX = clampHall(rawFocusCamX, -7.25, 7.25);
+      fCamY = clampHall(rawFocusCamY, 0.45, 17.6);
+      fCamZ = clampHall(rawFocusCamZ, -34.35, inOpenBirdDoorway ? 6.0 : 3.25);
     } else if (focusIsStairwell) {
       const fSide: -1 | 1 = fx < 0 ? -1 : 1;
       const uMin = 7.82;
@@ -2966,9 +2991,10 @@ export function stepGreatHallState(
       fCamY = Math.max(0.18, fy + (rawFocusCamY - fy) * Math.max(0.55, fScale));
       if (focusIsCourtyard || fArm.inDoorPortalCorridor) {
         const safeFocus = applyCourtyardFountainCamera3DGuard(fCamX, fCamY, fCamZ);
-        fCamX = safeFocus.x;
-        fCamY = safeFocus.y;
-        fCamZ = safeFocus.z;
+        const safeTree = applyCourtyardTreeTrunkCameraGuard(safeFocus.x, safeFocus.y, safeFocus.z);
+        fCamX = safeTree.x;
+        fCamY = safeTree.y;
+        fCamZ = safeTree.z;
       }
     }
 

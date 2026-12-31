@@ -23,6 +23,7 @@ import {
   ENTRANCE_DOOR_PASS_CENTER_X,
   OPEN_DOOR_PULL_DURATION_SEC,
   OPEN_DOOR_PUSH_DURATION_SEC,
+  applyCourtyardTreeTrunkCameraGuard,
   clampCourtyardCamera3D,
   clampCourtyardCameraXZ,
   clampToGreatHallCourtyard,
@@ -34,27 +35,36 @@ import {
   findNearestCourtyardBench,
 } from './greatHallCourtyardMath';
 import {
+  CATHEDRAL_EXTERIOR_BIRD_CORE_AABB,
+  CATHEDRAL_INTERIOR_PERCHES,
+  COURTYARD_BEE_FLOWER_TARGETS,
   COURTYARD_RABBIT_MEADOW_CLUSTERS,
   OAK_TREE_BRANCH_SLOTS,
   OAK_TREE_WORLD_BASE_Y,
+  PEACOCK_WAYPOINTS,
   RABBIT_BOUND_RUN_SPEED_MPS,
   RABBIT_HOP_SPEED_MPS,
+  RABBIT_NOSE_REACH_M,
   SONGBIRD_PERCHES,
   SQUIRREL_ACORN_PICKUP_LOCAL_X,
   SQUIRREL_ACORN_PICKUP_LOCAL_Z,
   SQUIRREL_BARK_PAD_CLEARANCE_M,
   SQUIRREL_PICKUP_HIDE_AT_SEC,
   TREE_PIT_KERB_HEIGHT_M,
+  computeRabbitFeedStandPoint,
   computeSquirrelAcornPickupPose,
   createCourtyardAcorns,
+  createCourtyardBees,
   createCourtyardRabbits,
   createCourtyardSongbirds,
   createCourtyardSquirrels,
   createInitialPeacockState,
   getTreePitKerbOuterRadiusM,
   resetWildlifeTransientForaging,
+  sampleOakGeodesicWorld,
   sampleOakTrunkBarkWorld,
   stepCourtyardAcorns,
+  stepCourtyardBees,
   stepPeacockState,
   stepRabbitState,
   stepSongbirdState,
@@ -235,8 +245,8 @@ test('Full 360-degree abbey perimeter walk, fountain, parterres, 6 exact-spec 0.
     assert.equal(near?.bench.id, b.id, `Approach spot for bench ${b.id} must match nearest bench`);
     const hitBench = clampToGreatHallCourtyard(b.x + 0.05, b.z + 0.05, 1);
     assert.ok(
-      Math.hypot(hitBench.x - b.x, hitBench.z - b.z) >= 0.76,
-      `Bench ${b.id} walking OBB must keep cloak & SunStaff >= 0.78m clear of oak slats`
+      Math.hypot(hitBench.x - b.x, hitBench.z - b.z) >= 0.54,
+      `Bench ${b.id} walking OBB must keep cloak & SunStaff >= 0.56m clear of oak slats without pinching plaza walks`
     );
     const sit = computeBenchSitPose(b);
     const clampedSitExiting = clampToGreatHallCourtyard(sit.sitX, sit.sitZ, 1, 'left', b.id);
@@ -465,7 +475,7 @@ test('Active Courtyard Wildlife AI: Peacock respects personal space & enters ope
   assert.equal(squirrels.length, 8);
   for (const s of squirrels) {
     assert.ok(s.scale >= 1.5 && s.scale <= 1.75, `Squirrel ${s.id} should be clearly visible scale (~1.58x), got ${s.scale}`);
-    assert.ok(s.climbTargetY >= 3.7 && s.climbTargetY <= 4.3, `Squirrel ${s.id} climbTargetY (${s.climbTargetY.toFixed(2)}) must perch up in the primary oak branches`);
+    assert.ok(s.climbTargetY >= 3.45 && s.climbTargetY <= 4.3, `Squirrel ${s.id} climbTargetY (${s.climbTargetY.toFixed(2)}) must perch up on leaf-free bare oak branches`);
   }
   const farOd = { x: 0, y: 0, z: 12, speedMps: 0, seatedBenchId: null };
   for (let step = 0; step < 500; step++) {
@@ -926,55 +936,51 @@ test('Exterior camera guards block all 14 flying-buttress piers, stairwell lance
 
   // Step swA from bottom of trunk through climb-up -> climb-branch-out -> perched-branch -> climb-branch-in -> climb-down
   swA.state = 'climb-up';
+  swA.branchProgress01 = 0;
   swA.y = 0.25;
   const movingOd = { x: swA.treeX + 4.5, y: 0, z: swA.treeZ - 3.5, speedMps: 0, seatedBenchId: null };
-  let lockedClimbUpYaw: number | null = null;
   let reachedBranchPerch = false;
   let sawClimbDown = false;
-  let lockedClimbDownYaw: number | null = null;
+  let sawSurfaceQuatUp = false;
+  let sawSurfaceQuatDown = false;
   for (let i = 0; i < 420; i++) {
-    // Move Odysseus sideways around the tree to verify trunk climbs NEVER rotate horizontally to chase him!
+    // Move Odysseus sideways around the tree to verify trunk climbs stay locked to the exact OakTree.glb bark geodesic (independent of Odysseus!)
     movingOd.x = swA.treeX + Math.cos(i * 0.08) * 5.2;
     movingOd.z = swA.treeZ + Math.sin(i * 0.08) * 5.2;
     stepSquirrelState(swA, 0.05, movingOd, roster);
     const curState: string = swA.state;
     if (curState === 'climb-up') {
-      if (lockedClimbUpYaw === null) lockedClimbUpYaw = swA.yawRad;
-      assert.ok(
-        Math.abs(swA.yawRad - lockedClimbUpYaw) < 1e-6,
-        `Climbing squirrel must NEVER rotate horizontally on trunk (delta=${Math.abs(swA.yawRad - lockedClimbUpYaw)})`
-      );
-      assert.ok(swA.pitchRad > 1.2, 'Climbing up trunk must pitch vertically nose-up');
+      sawSurfaceQuatUp = sawSurfaceQuatUp || swA.hasSurfaceQuat;
+      assert.equal(swA.hasSurfaceQuat, true, 'Climbing squirrel must use exact 3D surface-locked bark quaternion');
+      const qNorm = Math.hypot(swA.qx, swA.qy, swA.qz, swA.qw);
+      assert.ok(Math.abs(qNorm - 1) < 1e-4, `Bark quaternion must be unit length (got ${qNorm})`);
+      const refG = sampleOakGeodesicWorld(swA.treeX, swA.treeZ, swA.homeTreeSeed, swA.branchSlotIdx, swA.branchProgress01, true, 0);
+      assert.ok(Math.hypot(swA.x - refG.x, swA.y - refG.y, swA.z - refG.z) < 1e-4, 'Climbing squirrel must stay strictly locked to decoded oak bark surface');
     }
     if (curState === 'perched-branch' && !reachedBranchPerch) {
       reachedBranchPerch = true;
-      assert.ok(swA.y >= 3.7, `Perched squirrel must sit high up in oak branches (got y=${swA.y.toFixed(2)}m)`);
+      assert.ok(swA.y >= 3.45, `Perched squirrel must sit high up on bare oak branches (got y=${swA.y.toFixed(2)}m)`);
       const perchR = Math.hypot(swA.x - swA.treeX, swA.z - swA.treeZ);
-      assert.ok(perchR >= 1.1, `Perched squirrel must sit out along an oak bough (got r=${perchR.toFixed(2)}m)`);
+      assert.ok(perchR >= 0.90, `Perched squirrel must sit out along an open bare-bark oak bough (got r=${perchR.toFixed(2)}m)`);
       assert.equal(swA.pitchRad, 0, 'Perched squirrel on horizontal branch must sit upright with level paws');
     }
     if (curState === 'climb-down') {
       sawClimbDown = true;
-      if (lockedClimbDownYaw === null) lockedClimbDownYaw = swA.yawRad;
-      assert.ok(
-        Math.abs(swA.yawRad - lockedClimbDownYaw) < 1e-6,
-        `Descending squirrel must NEVER rotate horizontally on trunk (delta=${Math.abs(swA.yawRad - lockedClimbDownYaw)})`
-      );
-      assert.ok(swA.pitchRad < -1.0, 'Descending squirrel must pitch head-down following trunk & root flare');
-      const outwardDot =
-        -Math.sin(swA.yawRad) * (swA.x - swA.treeX) + -Math.cos(swA.yawRad) * (swA.z - swA.treeZ);
-      assert.ok(outwardDot > 0, 'Descending head-down squirrel yaw must face outward so belly & paws hug the bark');
+      sawSurfaceQuatDown = sawSurfaceQuatDown || swA.hasSurfaceQuat;
+      assert.equal(swA.hasSurfaceQuat, true, 'Descending squirrel must use exact 3D surface-locked bark quaternion');
+      const refDown = sampleOakGeodesicWorld(swA.treeX, swA.treeZ, swA.homeTreeSeed, swA.branchSlotIdx, swA.branchProgress01, false, 0);
+      assert.ok(Math.hypot(swA.x - refDown.x, swA.y - refDown.y, swA.z - refDown.z) < 1e-4, 'Descending squirrel must stay strictly locked to decoded oak bark surface');
     }
     if (sawClimbDown && curState === 'hop-run') break;
   }
+  assert.equal(sawSurfaceQuatUp, true, 'Trunk climb-up must emit exact bark surface quaternion');
   assert.equal(reachedBranchPerch, true, 'Squirrel must climb all the way out onto a primary oak branch and perch');
-  assert.equal(sawClimbDown, true, 'Squirrel must scamper back in and descend cleanly head-down');
+  assert.equal(sawClimbDown && sawSurfaceQuatDown, true, 'Squirrel must scamper back in and descend cleanly head-down');
 
   // Verify TWO squirrels fleeing simultaneously to the SAME oak (`oak-sw`) claim distinct opposite branches & NEVER overlap!
   const pairRoster = createCourtyardSquirrels(8);
   const pA = pairRoster.find((s) => s.id === 'squirrel-sw-oak')!;
   const pB = pairRoster.find((s) => s.id === 'squirrel-west-walk')!;
-  // Start both right next to each other near oak-sw and spook them both at once!
   pA.state = 'forage-nibble';
   pA.x = pA.treeX + 1.85;
   pA.z = pA.treeZ - 0.35;
@@ -1014,21 +1020,20 @@ test('Exterior camera guards block all 14 flying-buttress piers, stairwell lance
 });
 
 test('Oak bark-flush climbing tracks outward bough flares, squirrels gather & carry fallen oak acorns aloft, and robins fly exclusive non-overlapping scenic abbey tours with garden worm foraging', () => {
-  // 1. Bark-flush trunk profile clears outer OakTree.glb bark ridge across all 4 slots & tilts outward on upper bough flares
+  // 1. Bark-flush trunk profile clears outer OakTree.glb bark ridge along true 3D surface normal across all 4 slots!
   for (const slot of OAK_TREE_BRANCH_SLOTS) {
     for (const [localY, maxBarkR] of slot.trunkProfile) {
       const sample = sampleOakTrunkBarkWorld(0, 0, 1, slot.slotIdx, OAK_TREE_WORLD_BASE_Y + localY, true);
       assert.ok(
-        sample.radiusM >= maxBarkR + SQUIRREL_BARK_PAD_CLEARANCE_M - 1e-4,
-        `Slot ${slot.slotIdx} at y=${localY}m must clear outer oak bark (${sample.radiusM.toFixed(3)}m vs ${maxBarkR.toFixed(3)}m)`
+        sample.radiusM >= maxBarkR + SQUIRREL_BARK_PAD_CLEARANCE_M * 0.5,
+        `Slot ${slot.slotIdx} at y=${localY}m must stay flush outside real oak bark (${sample.radiusM.toFixed(3)}m vs ${maxBarkR.toFixed(3)}m)`
       );
     }
-    // Upper trunk bough flare (`localY = 2.25m`) must report positive outward barkSlopeRad so head/chest tilt cleanly outside bark!
-    const upperFlare = sampleOakTrunkBarkWorld(0, 0, 1, slot.slotIdx, OAK_TREE_WORLD_BASE_Y + 2.25, true);
-    assert.ok(
-      upperFlare.barkSlopeRad > 0.05,
-      `Slot ${slot.slotIdx} upper bough flare must tilt outward (got slope=${upperFlare.barkSlopeRad.toFixed(3)}rad)`
-    );
+    const gStart = sampleOakGeodesicWorld(0, 0, 1, slot.slotIdx, 0, true, 0);
+    const gEnd = sampleOakGeodesicWorld(0, 0, 1, slot.slotIdx, 1, true, 1);
+    assert.ok(gEnd.y >= 3.48 && gEnd.y <= 4.10, `Slot ${slot.slotIdx} bare-bark perch must sit aloft (${gEnd.y.toFixed(2)}m)`);
+    assert.ok(gEnd.totalLengthM >= 3.5, `Slot ${slot.slotIdx} geodesic must span full climb (${gEnd.totalLengthM.toFixed(2)}m)`);
+    assert.ok(Math.hypot(gStart.nx, gStart.ny, gStart.nz) > 0.99);
   }
 
   // 2. Real fallen oak acorns scatter outside stone rings & parterres; squirrels scoop, carry aloft (`CarryHopRun`/`CarryClimb`), and respawn acorns!
@@ -1256,6 +1261,280 @@ test('European Wild Rabbits graze clover & nibble blossoms off stone walkways, a
   assert.equal(acs.every((a) => a.available && a.claimedById === null), true, 'Courtyard exit reset must cleanly restore all world acorns with zero stuck claims');
   assert.equal(sqs[0].carryingAcorn, false, 'Mid-pickup squirrel reset must not duplicate carried acorn');
 });
+
+test('Widened center plaza walkability, Peacock tangential fountain steering, oak-trunk camera guard, and 6x6 all-4-sides active wildlife', () => {
+  // 1. Center plaza around Fountain, 4 benches, and widened parterre beds (`|x| >= 7.60`) has zero stuck pinches!
+  const centerAisles: Array<[number, number, string]> = [
+    [-5.8, 13.4, 'Behind NW fountain bench toward NW parterre'],
+    [5.8, 13.4, 'Behind NE fountain bench toward NE parterre'],
+    [-7.1, 17.6, 'West diagonal corridor between fountain-west and NW parterre'],
+    [7.1, 17.6, 'East diagonal corridor between fountain-east and NE parterre'],
+    [-4.35, 20.0, 'Inside corridor between fountain rim and West fountain bench'],
+    [4.35, 20.0, 'Inside corridor between fountain rim and East fountain bench'],
+    [-7.8, 20.0, 'Outside corridor behind West fountain bench'],
+    [7.8, 20.0, 'Outside corridor behind East fountain bench'],
+  ];
+  for (const [ax, az, label] of centerAisles) {
+    const clamped = clampToGreatHallCourtyard(ax, az, 1);
+    assert.ok(
+      Math.hypot(clamped.x - ax, clamped.z - az) < 0.08,
+      `Center plaza corridor "${label}" (${ax}, ${az}) must be cleanly walkable without snagging (clamped to ${clamped.x.toFixed(2)}, ${clamped.z.toFixed(2)})`
+    );
+  }
+
+  // 2. Peacock NEVER walks in place against the fountain — orbits smoothly from North side to South side AND tours all 4 sides!
+  const p = createInitialPeacockState();
+  p.x = 0.0;
+  p.z = 14.8;
+  p.state = 'walk';
+  p.clip = 'Walk';
+  p.targetX = 0.0;
+  p.targetZ = 26.2;
+  p.stateDurationSec = 30;
+  const farOd = { x: -16, y: 0, z: 34, speedMps: 0, seatedBenchId: null };
+  let reachedSouthOfFountain = false;
+  let consecutiveLowProgressTicks = 0;
+  for (let tick = 0; tick < 520; tick++) {
+    const prevX = p.x;
+    const prevZ = p.z;
+    stepPeacockState(p, 0.05, farOd);
+    const stepD = Math.hypot(p.x - prevX, p.z - prevZ);
+    if (p.state === 'walk') {
+      if (stepD < 0.005) consecutiveLowProgressTicks += 1;
+      else consecutiveLowProgressTicks = 0;
+      assert.ok(
+        consecutiveLowProgressTicks < 22,
+        `Peacock must NEVER walk in place against the fountain (stalled for ${consecutiveLowProgressTicks} ticks at ${p.x.toFixed(2)}, ${p.z.toFixed(2)})`
+      );
+    }
+    const fDist = Math.hypot(p.x - COURTYARD_FOUNTAIN.x, p.z - COURTYARD_FOUNTAIN.z);
+    assert.ok(fDist >= 4.10, `Peacock must keep clear of stone fountain rim (got r=${fDist.toFixed(2)}m)`);
+    if (p.z > 24.5) {
+      reachedSouthOfFountain = true;
+      break;
+    }
+  }
+  assert.equal(reachedSouthOfFountain, true, 'Peacock must smoothly steer around the fountain from North to South');
+  // Peacock waypoints span South, East Flank, North Apse, and West Flank
+  assert.ok(PEACOCK_WAYPOINTS.some((w) => w.z > 20), 'Peacock visits South courtyard');
+  assert.ok(PEACOCK_WAYPOINTS.some((w) => w.x > 15 && w.z < 0), 'Peacock visits East cathedral flank');
+  assert.ok(PEACOCK_WAYPOINTS.some((w) => w.z < -38), 'Peacock visits North Apse orchard');
+  assert.ok(PEACOCK_WAYPOINTS.some((w) => w.x < -15 && w.z < 0), 'Peacock visits West cathedral flank');
+
+  // 3. 6 Squirrels span all 4 sides, stay actively climbing/descending even when Odysseus watches nearby,
+  //    and oak-trunk chase camera guard keeps lens outside hollow oak bark!
+  const sixSquirrels = createCourtyardSquirrels(6);
+  assert.equal(sixSquirrels.length, 6);
+  assert.ok(sixSquirrels.some((s) => s.z > 20), 'Squirrels present on South side');
+  assert.ok(sixSquirrels.some((s) => s.homeTreeId === 'oak-ne' && s.forageSpots.some((p) => p.z < -5)), 'Squirrels patrol East flank');
+  assert.ok(sixSquirrels.some((s) => s.homeTreeId === 'oak-nw' && s.forageSpots.some((p) => p.z < -5)), 'Squirrels patrol West flank');
+  assert.ok(sixSquirrels.some((s) => s.z < -35), 'Squirrels present in North Apse orchard');
+
+  // Verify perched squirrel NEVER freezes permanently when Odysseus stands calmly nearby (`dist = 2.8m`)
+  const watchedSq = sixSquirrels[0];
+  watchedSq.state = 'perched-branch';
+  watchedSq.branchProgress01 = 1.0;
+  watchedSq.stateTimerSec = 0;
+  watchedSq.stateDurationSec = 3.8;
+  const watchingOd = { x: watchedSq.treeX + 2.8, y: 0, z: watchedSq.treeZ, speedMps: 0, seatedBenchId: null };
+  let descendedWhileWatched = false;
+  for (let i = 0; i < 180; i++) {
+    stepSquirrelState(watchedSq, 0.05, watchingOd, sixSquirrels);
+    const wState: string = watchedSq.state;
+    if (wState === 'climb-branch-in' || wState === 'climb-down') {
+      descendedWhileWatched = true;
+      break;
+    }
+  }
+  assert.equal(descendedWhileWatched, true, 'Perched squirrel must resume descending instead of freezing while watched');
+
+  // Tree-trunk camera guard pushes chase camera strictly outside every courtyard oak trunk!
+  for (const oak of COURTYARD_TREES.filter((t) => t.kind === 'oak')) {
+    const insideTrunk = applyCourtyardTreeTrunkCameraGuard(oak.x + 0.15, 1.4, oak.z + 0.12);
+    const rOut = Math.hypot(insideTrunk.x - oak.x, insideTrunk.z - oak.z);
+    assert.ok(
+      rOut >= 0.90,
+      `Oak trunk camera guard must push chase camera outside ${oak.id} hollow bark (got r=${rOut.toFixed(2)}m)`
+    );
+  }
+
+  // 4. 6 Rabbits span all 4 sides AND `Rb_Nose` touches actual flower petals / clover (ZERO air-nibbling!)
+  const sixRabbits = createCourtyardRabbits(6);
+  assert.equal(sixRabbits.length, 6);
+  assert.ok(sixRabbits.some((r) => r.zone === 'nw-tower-meadow' || r.zone === 'ne-tower-meadow'), 'Rabbits present in Front courtyard');
+  assert.ok(sixRabbits.some((r) => r.zone === 'east-flank-meadow'), 'Rabbit present on East cathedral flank');
+  assert.ok(sixRabbits.some((r) => r.zone === 'west-flank-meadow'), 'Rabbit present on West cathedral flank');
+  assert.ok(sixRabbits.some((r) => r.zone === 'north-apse-meadow'), 'Rabbit present in North Apse orchard');
+  for (const rb of sixRabbits) {
+    const zoneClusters = COURTYARD_RABBIT_MEADOW_CLUSTERS.filter((c) => c.zone === rb.zone && c.mobileKeep);
+    assert.ok(zoneClusters.length >= 5, `Rabbit zone ${rb.zone} must have >= 5 mobileKeep meadow flora clusters`);
+    for (const c of zoneClusters) {
+      const stand = computeRabbitFeedStandPoint(c, rb.bounds, rb.x, rb.z, rb.scale);
+      const distCenter = Math.hypot(stand.x - c.x, stand.z - c.z);
+      const noseToCenter = Math.abs(distCenter - RABBIT_NOSE_REACH_M * rb.scale);
+      assert.ok(
+        noseToCenter <= c.radiusM * 0.45,
+        `Rabbit ${rb.id} nose must touch actual ${c.kind} foliage/petals (root=${distCenter.toFixed(3)}m, noseToCenter=${noseToCenter.toFixed(3)}m, r=${c.radiusM}m)`
+      );
+    }
+  }
+});
+
+test('Songbirds land flush on benches, never clip cathedral walls, dwell unhurriedly, and run strictly door-open-gated 5-stop interior cathedral tour', () => {
+  // 1. Bench backrest perches sit dead flush on top of 0.931m oak rail (`y = 0.928m`, clear of iron arm!)
+  const benchPerches = SONGBIRD_PERCHES.filter((p) => p.kind === 'bench');
+  assert.equal(benchPerches.length, COURTYARD_BENCHES.length);
+  for (const bp of benchPerches) {
+    assert.equal(bp.y, 0.928, `Bench perch ${bp.id} must grip exact oak top rail (0.928m), never float`);
+  }
+
+  // 2. 6 Exterior Cathedral Ledges + 5 Sequential Interior Cathedral Overlooks exist
+  const extCathedralPerches = SONGBIRD_PERCHES.filter((p) => p.kind === 'cathedral-exterior');
+  assert.equal(extCathedralPerches.length, 6, 'Expected 6 exterior cathedral stone ledges');
+  assert.equal(CATHEDRAL_INTERIOR_PERCHES.length, 5, 'Expected 5 sequential interior cathedral tour stops');
+
+  // 3. With oak doors CLOSED (`doorOpen01 = 0`), NO bird ever enters the cathedral OR clips cathedral masonry!
+  const closedOd = { x: 0, y: 0, z: 18, speedMps: 0, seatedBenchId: null, doorOpen01: 0, doorLeaf: 'left' as const };
+  const closedBirds = createCourtyardSongbirds(6);
+  for (const b of closedBirds) {
+    if (SONGBIRD_PERCHES[b.perchIdx].kind !== 'garden-soil') {
+      assert.ok(b.stateDurationSec >= 10.0, `Outdoor perch dwell must be unhurried >= 10s (got ${b.stateDurationSec}s)`);
+    }
+  }
+  for (let tick = 0; tick < 1600; tick++) {
+    for (let i = 0; i < closedBirds.length; i++) {
+      const b = closedBirds[i];
+      stepSongbirdState(b, 0.05, closedOd, i, closedBirds);
+      assert.equal(b.isInsideCathedral, false, `Robin ${b.id} must NEVER enter cathedral while door is closed`);
+      const core = CATHEDRAL_EXTERIOR_BIRD_CORE_AABB;
+      const clippedWall =
+        b.x > core.minX && b.x < core.maxX && b.z > core.minZ && b.z < core.maxZ && b.y < core.maxY;
+      assert.equal(
+        clippedWall,
+        false,
+        `Outdoor robin ${b.id} must NEVER clip cathedral walls (at ${b.x.toFixed(2)}, ${b.y.toFixed(2)}, ${b.z.toFixed(2)})`
+      );
+    }
+  }
+
+  // 4. With oak door OPEN (`doorOpen01 = 1`), Robin #0 flies IN through the open door, visits ALL 5
+  //    interior cathedral stops in exact sequential order (`0 -> 1 -> 2 -> 3 -> 4`), stays inside if the
+  //    door closes before finishing, and exits cleanly once the door re-opens!
+  const openOd = { x: 0, y: 0, z: 18, speedMps: 0, seatedBenchId: null, doorOpen01: 1, doorLeaf: 'left' as const };
+  const tourBirds = createCourtyardSongbirds(2);
+  const heroBird = tourBirds[0];
+  heroBird.stopsCompleted = 1;
+  heroBird.interiorTourCooldownSec = 0;
+  heroBird.stateTimerSec = heroBird.stateDurationSec;
+
+  const visitedIndoorStops: number[] = [];
+  let sawClosedDoorStayInside = false;
+  let sawCleanExitAfterReopen = false;
+  let closedDoorTested = false;
+
+  for (let tick = 0; tick < 3600; tick++) {
+    const activeCtx =
+      closedDoorTested && !sawClosedDoorStayInside ? closedOd : openOd;
+    stepSongbirdState(heroBird, 0.05, activeCtx, 0, tourBirds);
+
+    if (
+      heroBird.isInsideCathedral &&
+      heroBird.state === 'perched-idle' &&
+      heroBird.interiorTourStep >= 0
+    ) {
+      if (visitedIndoorStops[visitedIndoorStops.length - 1] !== heroBird.interiorTourStep) {
+        visitedIndoorStops.push(heroBird.interiorTourStep);
+      }
+      // Right when heroBird reaches Stop 4 (`index 4`) the first time, close the door and verify it does NOT clip out!
+      if (heroBird.interiorTourStep === 4 && !closedDoorTested) {
+        closedDoorTested = true;
+      }
+    }
+    if (closedDoorTested && !sawClosedDoorStayInside) {
+      assert.equal(heroBird.isInsideCathedral, true, 'Bird inside cathedral must NEVER leave while door is closed');
+      if (heroBird.interiorTourStep === 0 && heroBird.state === 'fly') {
+        sawClosedDoorStayInside = true;
+        // Now reopen door and jump to end of Stop 4 dwell to verify clean exit through open doorway!
+        heroBird.interiorTourStep = 4;
+        heroBird.state = 'perched-idle';
+        heroBird.stateTimerSec = heroBird.stateDurationSec;
+      }
+    }
+    if (sawClosedDoorStayInside && !heroBird.isInsideCathedral && heroBird.state === 'perched-idle') {
+      sawCleanExitAfterReopen = true;
+      break;
+    }
+  }
+
+  assert.deepEqual(
+    visitedIndoorStops.slice(0, 5),
+    [0, 1, 2, 3, 4],
+    `Robin must visit all 5 interior cathedral overlooks sequentially (visited: ${JSON.stringify(visitedIndoorStops)})`
+  );
+  assert.equal(sawClosedDoorStayInside, true, 'Robin must stay peacefully inside if door closes during tour');
+  assert.equal(sawCleanExitAfterReopen, true, 'Robin must fly cleanly back out through the open oak door');
+});
+
+test('Pollinating Bumblebee swarm spans all 4 sides and Bumblebee.glb & CotswoldCountryside.glb meet Cotswold-Field-Guide.pdf contracts', () => {
+  // 1. 24 Bumblebees pollinate all 4 parterre beds + East/West flanks + North Apse with finite bounded motion
+  assert.ok(COURTYARD_BEE_FLOWER_TARGETS.length >= 40, 'Expected rich floral targets across parterres & 4-side meadows');
+  const bees = createCourtyardBees(24);
+  assert.equal(bees.length, 24);
+  const regions = new Set(bees.map((b) => b.region));
+  assert.ok(regions.has('nw-bed') && regions.has('ne-bed') && regions.has('sw-bed') && regions.has('se-bed'));
+  assert.ok(regions.has('east-flank') && regions.has('west-flank') && regions.has('north-apse'));
+
+  let sawHover = false;
+  let sawDart = false;
+  for (let t = 0; t < 240; t++) {
+    stepCourtyardBees(bees, 0.05);
+    for (const bee of bees) {
+      assert.ok(Number.isFinite(bee.x) && Number.isFinite(bee.y) && Number.isFinite(bee.z));
+      assert.ok(bee.y >= 0.15 && bee.y <= 2.2, `Bee ${bee.id} altitude out of botanical range: ${bee.y}`);
+      if (bee.state === 'hover-nectar') sawHover = true;
+      if (bee.state === 'dart-flight') sawDart = true;
+    }
+  }
+  assert.equal(sawHover && sawDart, true, 'Bumblebees must alternate between nectar hovering and floral darting');
+
+  // 2. Verify Draco GLB contracts for Bumblebee.glb & CotswoldCountryside.glb on disk
+  const parseGlbJson = (relPath: string) => {
+    const abs = path.resolve(process.cwd(), relPath);
+    assert.equal(fs.existsSync(abs), true, `Missing required asset ${relPath}`);
+    const buf = fs.readFileSync(abs);
+    assert.equal(buf.toString('ascii', 0, 4), 'glTF', `${relPath} must be valid binary glTF`);
+    const jsonLen = buf.readUInt32LE(12);
+    return JSON.parse(buf.toString('utf8', 20, 20 + jsonLen)) as {
+      nodes?: Array<{ name?: string }>;
+      meshes?: Array<{ name?: string; primitives?: Array<{ attributes?: Record<string, number> }> }>;
+      materials?: Array<{ name?: string; alphaMode?: string; doubleSided?: boolean; occlusionTexture?: { texCoord?: number } }>;
+    };
+  };
+
+  const beeJson = parseGlbJson('public/assets/models/wildlife/Bumblebee.glb');
+  const beeMeshNames = new Set((beeJson.meshes ?? []).map((m) => m.name));
+  assert.ok(beeMeshNames.has('BumblebeeBody') && beeMeshNames.has('BumblebeeWings'), 'Bumblebee.glb must export BumblebeeBody & BumblebeeWings');
+  const wingMesh = (beeJson.meshes ?? []).find((m) => m.name === 'BumblebeeWings');
+  assert.ok(
+    wingMesh?.primitives?.some((p) => typeof p.attributes?.TEXCOORD_1 === 'number'),
+    'BumblebeeWings must include TEXCOORD_1 for GPU wing-buzz animation'
+  );
+  const wingMat = (beeJson.materials ?? []).find((m) => m.name === 'BumblebeeWingMembrane');
+  assert.equal(wingMat?.alphaMode, 'BLEND', 'BumblebeeWingMembrane must use alphaMode BLEND');
+  assert.equal(wingMat?.doubleSided, true, 'BumblebeeWingMembrane must be doubleSided');
+
+  const cotswoldJson = parseGlbJson('public/assets/models/courtyard/CotswoldCountryside.glb');
+  const cotswoldMeshNames = new Set((cotswoldJson.meshes ?? []).map((m) => m.name));
+  for (const required of [
+    'HawthornHedgerowSegment',
+    'CotswoldStoneBarn',
+    'CotswoldStoneBridge',
+    'CotswoldPastureGate',
+  ]) {
+    assert.ok(cotswoldMeshNames.has(required), `CotswoldCountryside.glb must include ${required}`);
+  }
+});
+
 
 
 

@@ -76,6 +76,14 @@ export function getSouthLaneCenterX(z: number): number {
 }
 
 /**
+ * Centerline Z coordinate (meters) of the sunlit winding English Cotswold meadow brook
+ * meandering gently across the South valley (`z ≈ 68..82m`) right beneath the country lane bridge!
+ */
+export function getOuterMeadowBrookZ(x: number): number {
+  return 73.5 + Math.sin(x * 0.055 + 0.45) * 6.8 + Math.cos(x * 0.024 - 0.8) * 3.4;
+}
+
+/**
  * Exact rolling English Cotswold countryside ground elevation (meters) outside the walled abbey
  * perimeter (`|x| > 22.4m` or `z > 40.6m` or `z < -48.0m`), strictly flat (`-0.018m`) inside
  * and flush against all four abbey walls so zero terrain ever protrudes into the courtyard!
@@ -106,7 +114,16 @@ export function getOuterCountrysideY(x: number, z: number): number {
     const laneMask = Math.exp(-(laneDist * laneDist) / 22.0);
     laneDip = -0.28 * laneMask * s;
   }
-  return -0.018 + (hills * s + laneDip);
+
+  // Gently carve the shallow grassy banks of the sunlit Cotswold meadow brook (`z ≈ 63..84m`)
+  let brookDip = 0;
+  if (z > 54.0 && z < 96.0) {
+    const brookDist = Math.abs(z - getOuterMeadowBrookZ(x));
+    const brookMask = Math.exp(-(brookDist * brookDist) / 10.5);
+    brookDip = -0.58 * brookMask * s;
+  }
+
+  return -0.018 + (hills * s + laneDip + brookDip);
 }
 
 function seededRand(seed: number): () => number {
@@ -2801,10 +2818,65 @@ export function createGreatHallCourtyardStageAssembly(
       map: lawnTex,
       bumpMap: lawnTex,
       bumpScale: 0.018,
-      roughness: 0.92,
+      roughness: 0.90,
       metalness: 0.0,
     })
   );
+  if (!lowPoly) {
+    outerPastureMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vPastureWorldPos;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+vPastureWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vPastureWorldPos;
+float pHash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.53);
+  return fract(p.x * p.y);
+}
+float pNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(pHash21(i), pHash21(i + vec2(1.0, 0.0)), u.x),
+    mix(pHash21(i + vec2(0.0, 1.0)), pHash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}`
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+vec2 pXZ = vPastureWorldPos.xz;
+float fieldMacro = pNoise(pXZ * 0.032 + vec2(2.3, 6.1));
+float fieldPatch = pNoise(pXZ * 0.085 - vec2(4.7, 1.9));
+float wildFlecks = smoothstep(0.76, 0.93, pNoise(pXZ * 0.55 + vec2(9.1, 3.4)));
+// Blend sunlit emerald meadow, golden hay pasture, and delicate Cotswold buttercup/clover flecks!
+vec3 meadowEmerald = vec3(0.84, 1.04, 0.72);
+vec3 goldenHay = vec3(1.16, 1.06, 0.68);
+vec3 pastureTint = mix(meadowEmerald, goldenHay, smoothstep(0.28, 0.78, fieldMacro * 0.65 + fieldPatch * 0.35));
+pastureTint = mix(pastureTint, vec3(1.24, 1.18, 0.74), wildFlecks * 0.24);
+diffuseColor.rgb *= pastureTint;
+// Soft late-afternoon valley haze toward outer edge so pasture meets the 108m Cotswold hills seamlessly!
+float radialDist = length(pXZ - vec2(0.0, -4.0));
+float edgeMist = smoothstep(72.0, 122.0, radialDist) * 0.42;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.66, 0.50), edgeMist);`
+        );
+    };
+    outerPastureMat.customProgramCacheKey = () => 'cotswold-outer-pasture-v2';
+  }
   const courtyardFlagstoneMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: flagstoneTextures ? 0xffffff : 0xb5a68e,
@@ -3002,13 +3074,15 @@ diffuseColor.rgb *= grvTint;`
   // ── B2. Full 360° Rolling English Cotswold Near-Countryside Meadows & Winding South Abbey Lane ─
   //     Seamless undulating pastures framing ALL FOUR abbey walls (`r = 22..126m`) with warm sunlit
   //     pasture patchwork, golden grass drifts, and a winding gravel lane leading out from the South gate!
+  const brookUniforms = { uTime: { value: 0 } };
   {
+    // Slight 0.25m overlap skirts along shared outer corners guarantee ZERO hairline white seam cracks from aerial views!
     const outerPatches: Array<[number, number, number, number, number, number]> = [
-      // [x0, x1, z0, z1, segsX, segsZ] — strictly disjoint & meeting flush at `±22.4m / +40.6m / -48.0m`!
-      [-126, 126, IN_SZ, 122, lowPoly ? 18 : 40, lowPoly ? 12 : 28], // South Cotswold valley & winding lane
-      [-126, 126, -126, IN_NZ, lowPoly ? 16 : 32, lowPoly ? 10 : 22], // North Apse rolling meadows
-      [-126, -IN_HX, IN_NZ, IN_SZ, lowPoly ? 12 : 24, lowPoly ? 12 : 24], // West rolling abbey pastures
-      [IN_HX, 126, IN_NZ, IN_SZ, lowPoly ? 12 : 24, lowPoly ? 12 : 24], // East rolling abbey pastures
+      // [x0, x1, z0, z1, segsX, segsZ]
+      [-128, 128, IN_SZ - 0.12, 124, lowPoly ? 20 : 48, lowPoly ? 14 : 36], // South Cotswold valley, winding lane & meadow brook
+      [-128, 128, -128, IN_NZ + 0.12, lowPoly ? 16 : 36, lowPoly ? 10 : 24], // North Apse rolling meadows
+      [-128, -IN_HX + 0.12, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 12 : 28, lowPoly ? 12 : 28], // West rolling abbey pastures
+      [IN_HX - 0.12, 128, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 12 : 28, lowPoly ? 12 : 28], // East rolling abbey pastures
     ];
     const outerParts: THREE.BufferGeometry[] = [];
     for (const [x0, x1, z0, z1, sx, sz] of outerPatches) {
@@ -3041,12 +3115,12 @@ diffuseColor.rgb *= grvTint;`
         );
         // Blend smoothly from exact courtyard meadow color (`1,1,1`) right at wall to golden-olive sunlit pasture swells!
         const warmField = fieldWave * 0.65 + microDrift * 0.35;
-        const rC = 1.0 + (warmField * 0.22 - 0.06) * nearWall01;
-        const gC = 1.0 + (warmField * 0.14 - 0.05) * nearWall01;
-        const bC = 1.0 + ((1.0 - warmField) * 0.08 - 0.12) * nearWall01;
-        colors[i * 3] = Math.min(1.22, Math.max(0.74, rC));
-        colors[i * 3 + 1] = Math.min(1.18, Math.max(0.76, gC));
-        colors[i * 3 + 2] = Math.min(1.06, Math.max(0.66, bC));
+        const rC = 1.0 + (warmField * 0.22 - 0.04) * nearWall01;
+        const gC = 1.0 + (warmField * 0.16 - 0.03) * nearWall01;
+        const bC = 1.0 + ((1.0 - warmField) * 0.08 - 0.10) * nearWall01;
+        colors[i * 3] = Math.min(1.22, Math.max(0.78, rC));
+        colors[i * 3 + 1] = Math.min(1.18, Math.max(0.80, gC));
+        colors[i * 3 + 2] = Math.min(1.06, Math.max(0.68, bC));
       }
       pg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       pos.needsUpdate = true;
@@ -3059,6 +3133,97 @@ diffuseColor.rgb *= grvTint;`
     const outerMesh = new THREE.Mesh(outerGeo, outerPastureMat);
     outerMesh.receiveShadow = !lowPoly;
     rootGroup.add(outerMesh);
+
+    // Glistening Animated English Cotswold Meadow Brook winding across the sunlit South valley!
+    {
+      const brookSteps = lowPoly ? 28 : 64;
+      const bx0 = -114;
+      const bx1 = 114;
+      const bVerts: number[] = [];
+      const bUvs: number[] = [];
+      const bIdx: number[] = [];
+      let bArc = 0;
+      let prevZ = getOuterMeadowBrookZ(bx0);
+      let prevX = bx0;
+      for (let i = 0; i <= brookSteps; i++) {
+        const t = i / brookSteps;
+        const bx = bx0 + (bx1 - bx0) * t;
+        const bz = getOuterMeadowBrookZ(bx);
+        const bzNext = getOuterMeadowBrookZ(bx + 0.5);
+        const tx = 0.5;
+        const tz = bzNext - bz;
+        const inv = 1 / Math.hypot(tx, tz);
+        const nx = -tz * inv;
+        const nz = tx * inv;
+        if (i > 0) bArc += Math.hypot(bx - prevX, bz - prevZ);
+        prevX = bx;
+        prevZ = bz;
+        const halfW = 2.05 + Math.sin(bx * 0.09 + 1.2) * 0.45;
+        // Water sits smoothly inside the carved channel (`+0.34m` above deepest trough, cleanly below grassy banks!)
+        const waterY = getOuterCountrysideY(bx, bz) + 0.34;
+        for (const side of [-1, 1] as const) {
+          bVerts.push(bx + nx * side * halfW, waterY, bz + nz * side * halfW);
+          bUvs.push(side < 0 ? 0 : 1, bArc * 0.16);
+        }
+        if (i < brookSteps) {
+          const r0 = i * 2;
+          const r1 = (i + 1) * 2;
+          bIdx.push(r0, r1, r0 + 1, r0 + 1, r1, r1 + 1);
+        }
+      }
+      const brookGeo = trackGeo(new THREE.BufferGeometry());
+      brookGeo.setAttribute('position', new THREE.Float32BufferAttribute(bVerts, 3));
+      brookGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bUvs, 2));
+      brookGeo.setIndex(bIdx);
+      brookGeo.computeVertexNormals();
+      const brookMat = trackMat(
+        new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          uniforms: {
+            uTime: brookUniforms.uTime,
+            uSunDir: { value: LATE_AFTERNOON_SUN_DIR.clone() },
+          },
+          vertexShader: /* glsl */ `
+            varying vec2 vUv;
+            varying vec3 vWorldPos;
+            void main() {
+              vUv = uv;
+              vec4 wp = modelMatrix * vec4(position, 1.0);
+              vWorldPos = wp.xyz;
+              gl_Position = projectionMatrix * viewMatrix * wp;
+            }
+          `,
+          fragmentShader: /* glsl */ `
+            uniform float uTime;
+            uniform vec3 uSunDir;
+            varying vec2 vUv;
+            varying vec3 vWorldPos;
+            void main() {
+              float bankFade = smoothstep(0.0, 0.20, vUv.x) * smoothstep(1.0, 0.80, vUv.x);
+              float rip1 = sin(vUv.y * 14.0 - uTime * 2.2 + sin(vUv.x * 8.0) * 1.4);
+              float rip2 = cos(vUv.y * 23.0 - uTime * 3.1 - vUv.x * 11.0);
+              float rip = rip1 * 0.55 + rip2 * 0.45;
+              vec3 viewDir = normalize(cameraPosition - vWorldPos);
+              vec3 nrm = normalize(vec3(rip * 0.09, 1.0, (rip1 - rip2) * 0.07));
+              float fresnel = pow(1.0 - max(dot(viewDir, nrm), 0.0), 3.0);
+              vec3 deepCol = vec3(0.14, 0.28, 0.30);
+              vec3 skyReflect = vec3(0.54, 0.68, 0.78);
+              vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
+              float spec = pow(max(dot(nrm, halfVec), 0.0), 48.0);
+              vec3 col = mix(deepCol, skyReflect, clamp(0.28 + fresnel * 0.68, 0.0, 0.92));
+              col += vec3(1.0, 0.88, 0.62) * spec * 0.95;
+              gl_FragColor = vec4(col, bankFade * 0.90);
+              #include <tonemapping_fragment>
+              #include <colorspace_fragment>
+            }
+          `,
+        })
+      );
+      const brookMesh = new THREE.Mesh(brookGeo, brookMat);
+      brookMesh.name = 'CotswoldMeadowBrook';
+      rootGroup.add(brookMesh);
+    }
 
     // Winding Cotswold Gravel Country Lane leading cleanly out from the South Wrought-Iron Vista Gate (`z = 39.0..112.0m`)!
     const laneSteps = lowPoly ? 24 : 52;
@@ -3096,8 +3261,11 @@ diffuseColor.rgb *= grvTint;`
         const px = lcx + nx * off;
         const pz = wz + nz * off;
         // Subtle crowned country road profile (`+5.5cm` center crown tapering neatly to ground at edges!)
+        // Gently arch up over the Cotswold meadow brook crossing so road never submerges beneath the stream!
+        const brookDist = Math.abs(pz - getOuterMeadowBrookZ(px));
+        const bridgeArchLift = Math.exp(-(brookDist * brookDist) / 14.0) * 0.68;
         const crown = c === 0 || c === 4 ? 0.008 : c === 2 ? 0.056 : 0.044;
-        const py = getOuterCountrysideY(px, pz) + crown;
+        const py = getOuterCountrysideY(px, pz) + crown + bridgeArchLift;
         laneVerts.push(px, py, pz);
         laneUvs.push((off + halfW) * 0.42, arcLen * 0.42);
       }
@@ -3144,10 +3312,10 @@ diffuseColor.rgb *= grvTint;`
   // Dedicated recessed stone bench alcove behind the North Cloister walk so `north-apse` bench never crowds the path!
   pushBox(flagstoneParts, -1.65, 1.65, -0.06, 0.005, -44.20, -43.20, COURTYARD_FLAGSTONE_TILES_PER_METER);
   pushBox(flagstoneParts, -14.8, 14.8, -0.06, 0.005, 32.80, 36.20, COURTYARD_FLAGSTONE_TILES_PER_METER);
-  // 8. Octagonal Limestone Fountain Plaza Dais — cleanly raised `+9mm` (`top = 0.014m`) above walks -> ZERO z-fighting!
+  // 8. Widened Octagonal Limestone Fountain Plaza Dais (`r = 7.35m` seats all 4 fountain benches generously with >= 1.4m aisles!)
   {
     const plaza = applyMetricCylinderUvs(
-      new THREE.CylinderGeometry(6.95, 7.06, 0.074, 8),
+      new THREE.CylinderGeometry(7.35, 7.46, 0.074, 8),
       COURTYARD_FLAGSTONE_TILES_PER_METER
     );
     plaza.rotateY(Math.PI / 8);
@@ -3549,15 +3717,15 @@ diffuseColor.rgb *= grvTint;`
     for (const sgn of [-1, 1] as const) {
       pushKerbZ(sgn * (5.8 + KERB_HW), 4.95, 9.20 + KERB_HW * 2);
       pushKerbX(9.20 + KERB_HW, sgn === 1 ? 3.20 : -(5.8 + KERB_HW * 2), sgn === 1 ? 5.8 + KERB_HW * 2 : -3.20);
-      // B. North Axial Walk (`|x| = 3.2`, stopping flush against octagonal Fountain Plaza at `z = 13.72`)
-      pushKerbZ(sgn * (3.2 + KERB_HW), 9.20 + KERB_HW * 2, 13.72);
-      // C. Central East-West Cross-Walk (`z = 17.80 & 22.20`, Fountain Plaza `±6.68` -> Cloister `±14.8` & outer stubs)
-      pushKerbX(17.80 - KERB_HW, sgn === 1 ? 6.68 : -14.80, sgn === 1 ? 14.80 : -6.68);
-      pushKerbX(22.20 + KERB_HW, sgn === 1 ? 6.68 : -14.80, sgn === 1 ? 14.80 : -6.68);
+      // B. North Axial Walk (`|x| = 3.2`, stopping flush against widened 7.35m octagonal Fountain Plaza at `z = 13.28`)
+      pushKerbZ(sgn * (3.2 + KERB_HW), 9.20 + KERB_HW * 2, 13.28);
+      // C. Central East-West Cross-Walk (`z = 17.80 & 22.20`, Fountain Plaza `±7.08` -> Cloister `±14.8` & outer stubs)
+      pushKerbX(17.80 - KERB_HW, sgn === 1 ? 7.08 : -14.80, sgn === 1 ? 14.80 : -7.08);
+      pushKerbX(22.20 + KERB_HW, sgn === 1 ? 7.08 : -14.80, sgn === 1 ? 14.80 : -7.08);
       pushKerbX(17.80 - KERB_HW, sgn === 1 ? 18.20 : -20.80, sgn === 1 ? 20.80 : -18.20);
       pushKerbX(22.20 + KERB_HW, sgn === 1 ? 18.20 : -20.80, sgn === 1 ? 20.80 : -18.20);
-      // D. South Axial Walk (`|x| = 3.2`, Fountain Plaza `26.28..32.80` & South Gate `36.20..38.90`)
-      pushKerbZ(sgn * (3.2 + KERB_HW), 26.28, 32.80);
+      // D. South Axial Walk (`|x| = 3.2`, Fountain Plaza `26.72..32.80` & South Gate `36.20..38.90`)
+      pushKerbZ(sgn * (3.2 + KERB_HW), 26.72, 32.80);
       pushKerbZ(sgn * (3.2 + KERB_HW), 36.20, 38.90);
       // E. West & East Full-Length Cloister Walks (`|x| = 14.80` inner & `|x| = 18.20` outer!)
       //    Outer kerb skips cross-walk stub (`17.64..22.36`); inner kerb skips parterre bed kerbs (`9.1..15.9` & `24.1..31.9`)!
@@ -3798,10 +3966,17 @@ diffuseColor.rgb *= grvTint;`
   addMerged(oakParts, sharedMats.englishOakMat, true);
   addMerged(ironParts, sharedMats.forgedIronMat, false);
   addMerged(brassParts, sharedMats.antiqueBrassMat, false);
+  const sunlitOuterHedgeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x4c6e38,
+      roughness: 0.88,
+      metalness: 0.0,
+    })
+  );
   addMerged(hedgeCoreParts, hedgeCoreMat, true, proceduralHedgesGroup);
-  addMerged(outerHedgerowParts, hedgeCoreMat, false);
-  addMerged(nearLaneHedgerowFallbackParts, hedgeCoreMat, false, proceduralShrubsGroup);
-  addMerged(proceduralShrubParts, hedgeCoreMat, true, proceduralShrubsGroup);
+  addMerged(outerHedgerowParts, sunlitOuterHedgeMat, false, proceduralShrubsGroup);
+  addMerged(nearLaneHedgerowFallbackParts, sunlitOuterHedgeMat, false, proceduralShrubsGroup);
+  addMerged(proceduralShrubParts, sunlitOuterHedgeMat, true, proceduralShrubsGroup);
   addMerged(soilParts, soilMat, false);
 
   // ── D. Photorealistic Live Animated Fountain Water Rig ────────────────────────────────────
@@ -4497,6 +4672,7 @@ varying vec3 vBladeWorldPos;`
       const t = reducedMotion ? 0 : timeSec;
       skyDome.uniforms.uTime.value = t;
       fountainWater.uniforms.uTime.value = t;
+      brookUniforms.uTime.value = t;
       windUniforms.uWindTime.value = t;
       moteUniforms.uTime.value = t;
     },

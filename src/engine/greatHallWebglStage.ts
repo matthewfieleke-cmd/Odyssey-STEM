@@ -4373,7 +4373,9 @@ export function mountGreatHallWebglStage(
     isMobile: quality.isConstrainedVram || mobileGpu.isMobileGpu,
     castShadows: useRealtimeShadows && quality.tier !== 'balanced',
     squirrelCount: quality.squirrelCount,
+    rabbitCount: quality.rabbitCount,
     songbirdCount: quality.songbirdCount,
+    beeCount: quality.beeCount,
     peacockColorCap: quality.heroGlbColorCap,
     peacockDetailCap: quality.heroGlbDetailCap,
     smallWildlifeColorCap: quality.smallWildlifeColorCap,
@@ -5290,6 +5292,7 @@ export function mountGreatHallWebglStage(
     Math.abs(entranceDoorTarget01 - entranceDoorOpen01) > 0.002 ||
     navState.floorLevel === 'courtyard' ||
     wildlifeRuntime.isPeacockInsideHall() ||
+    wildlifeRuntime.hasBirdInsideHall() ||
     v4TouchRoute.active ||
     (v4Mode === 'goal' && v4GoalTarget !== null) ||
     v4Mode === 'drive' ||
@@ -6105,7 +6108,11 @@ export function mountGreatHallWebglStage(
       navState.floorLevel === 'courtyard';
     wildlifeRuntime.setOutdoorVisible(preShowExterior);
     const activePov = ensureGreatHallCameraPov(navState);
-    if (preShowExterior || wildlifeRuntime.isPeacockInsideHall()) {
+    if (
+      preShowExterior ||
+      wildlifeRuntime.isPeacockInsideHall() ||
+      wildlifeRuntime.hasBirdInsideHall()
+    ) {
       const prevFwdX = -Math.sin(navState.gazeYaw);
       const prevFwdZ = -Math.cos(navState.gazeYaw);
       const prevOptZoom = activePov.focusTarget
@@ -6136,9 +6143,11 @@ export function mountGreatHallWebglStage(
       );
     }
 
+    let focusedWildlifeKin: ReturnType<typeof wildlifeRuntime.getTargetKinematicsById> = null;
     if (activePov.focusTarget && activePov.focusTarget.id.startsWith('wildlife:')) {
       const liveKin = wildlifeRuntime.getTargetKinematicsById(activePov.focusTarget.id);
       if (liveKin) {
+        focusedWildlifeKin = liveKin;
         updateCameraFocusTargetKinematics(activePov, liveKin);
       } else {
         recenterGreatHallCamera(navState);
@@ -6622,9 +6631,14 @@ export function mountGreatHallWebglStage(
     );
 
     // Smooth Late-Afternoon Golden-Hour Atmosphere Cross-Fade (`0` inside Hall -> `1` in sunlit courtyard!)
+    // When following a Robin or Peacock inside the Great Hall, sample atmosphere from the focused animal's
+    // live position so flying in through the open oak door smoothly transitions to candlelit cathedral warmth!
+    const useFocusedAnimalAtmos = Boolean(focusedWildlifeKin && activePov.focusBlend01 > 0.35);
+    const atmosSampleX = useFocusedAnimalAtmos ? focusedWildlifeKin!.x : navState.wizardX;
+    const atmosSampleZ = useFocusedAnimalAtmos ? focusedWildlifeKin!.z : navState.wizardZ;
     const outdoorBlend01 = computeOutdoorAtmosphereBlend01(
-      navState.wizardX,
-      navState.wizardZ,
+      atmosSampleX,
+      atmosSampleZ,
       entranceDoorOpen01
     );
     // Fade Odysseus's indoor cool-portal teal fill completely to 0 outdoors (prevents cyan spill onto nearby trees!)
@@ -6632,6 +6646,10 @@ export function mountGreatHallWebglStage(
     const indoorAvatarFill01 = Math.max(0, 1 - outdoorBlend01);
     odysseusTealFillLight.intensity = 1.35 * indoorAvatarFill01 * indoorAvatarFill01;
     odysseusBackRimLight.intensity = 1.75 * (1 - outdoorBlend01 * 0.86);
+
+    const cameraInsideHall =
+      Boolean(focusedWildlifeKin?.isInsideHall) ||
+      (activeCameraPose.camZ < 3.55 && Math.abs(activeCameraPose.camX) < 12.1);
 
     const showExteriorWorld =
       outdoorBlend01 > 0.008 ||
@@ -6642,18 +6660,26 @@ export function mountGreatHallWebglStage(
     wildlifeRuntime.setOutdoorVisible(showExteriorWorld);
     wildlifeRuntime.setHiddenTargetId(res.hiddenWildlifeId);
 
-    // Interior <-> Exterior Zone Streaming + Draw-Call Culling:
-    //   • Hides interior candles, statues, portraits & 8 interior PointLights when outside with doors shut
-    //   • On Balanced/Lite mobile tiers, evicts the inactive zone's heavy GLBs after hysteresis delay so
-    //     both worlds never sit concurrently in iOS Safari's Jetsam budget!
+    // Interior <-> Exterior Zone Streaming + Pre-Door Preloading + Draw-Call Culling:
+    //   • Desktop (Ultra / High): silently pre-generates courtyard trees, countryside, Peacock & wildlife
+    //     right after Great Hall boot (`timeSec >= 0.25`) so ZERO assets pop in when opening the oak doors!
+    //   • Mobile (Balanced / Lite): pre-warms courtyard as Odysseus approaches the south hall (`wizardZ > -3.2`)
+    //     well before clicking "Open Doors", while still evicting when deep north (`z < -9.0`) for Jetsam safety!
+    const enableZoneEviction = quality.tier === 'balanced' || quality.tier === 'lite';
+    const preloadCourtyard = enableZoneEviction
+      ? navState.wizardZ > -3.2
+      : navState.timeSec >= 0.25;
     const zoneStep = stepZoneStreamingState(zoneStreaming, {
-      enableEviction: quality.tier === 'balanced' || quality.tier === 'lite',
+      enableEviction: enableZoneEviction,
       dtSec: simDtSec,
       wizardZ: navState.wizardZ,
       entranceDoorOpen01,
       outdoorBlend01,
       showExteriorWorld,
       peacockInsideHall: wildlifeRuntime.isPeacockInsideHall(),
+      birdInsideHall: wildlifeRuntime.hasBirdInsideHall(),
+      cameraInsideHall,
+      preloadCourtyard,
     });
     setInteriorGlbsVisible(zoneStep.interiorDetailVisible);
     floatingFlamesMesh.visible = zoneStep.interiorDetailVisible;

@@ -492,10 +492,12 @@ export interface GraphicsQualityTierSpec {
   /** Max edge cap applied to loaded portrait textures (`1024` on Balanced cuts Portraits_Lite from 21MB -> 5.3MB). */
   readonly portraitTexCap: number;
   readonly squirrelCount: number;
+  readonly rabbitCount: number;
   readonly songbirdCount: number;
+  readonly beeCount: number;
   readonly courtyardProceduralTexSize: number;
   readonly courtyardFlagstoneTexSize: number;
-  /** Stride for distant outer Cotswold grove trees (`1` = all 22, `2` = ~14, `3` = ~10). */
+  /** Stride for distant outer Cotswold grove trees (`1` = all 54, `2` = ~27, `3` = ~18). */
   readonly courtyardOuterTreeStride: number;
   readonly medallionColorSize: number;
   readonly medallionDetailSize: number;
@@ -539,8 +541,10 @@ export const GRAPHICS_QUALITY_PRESETS: Readonly<Record<GraphicsQualityTier, Grap
       smallWildlifeDetailCap: 2048,
       portraitTier: 'detail',
       portraitTexCap: 2048,
-      squirrelCount: 8,
+      squirrelCount: 6,
+      rabbitCount: 6,
       songbirdCount: 6,
+      beeCount: 24,
       courtyardProceduralTexSize: 512,
       courtyardFlagstoneTexSize: 1024,
       courtyardOuterTreeStride: 1,
@@ -575,7 +579,9 @@ export const GRAPHICS_QUALITY_PRESETS: Readonly<Record<GraphicsQualityTier, Grap
       portraitTier: 'lite',
       portraitTexCap: 2048,
       squirrelCount: 6,
-      songbirdCount: 4,
+      rabbitCount: 6,
+      songbirdCount: 5,
+      beeCount: 20,
       courtyardProceduralTexSize: 512,
       courtyardFlagstoneTexSize: 512,
       courtyardOuterTreeStride: 1,
@@ -609,8 +615,10 @@ export const GRAPHICS_QUALITY_PRESETS: Readonly<Record<GraphicsQualityTier, Grap
       smallWildlifeDetailCap: 256,
       portraitTier: 'lite',
       portraitTexCap: 1024,
-      squirrelCount: 5,
+      squirrelCount: 4,
+      rabbitCount: 4,
       songbirdCount: 4,
+      beeCount: 14,
       courtyardProceduralTexSize: 256,
       courtyardFlagstoneTexSize: 512,
       courtyardOuterTreeStride: 2,
@@ -644,8 +652,10 @@ export const GRAPHICS_QUALITY_PRESETS: Readonly<Record<GraphicsQualityTier, Grap
       smallWildlifeDetailCap: 0,
       portraitTier: 'distance',
       portraitTexCap: 1024,
-      squirrelCount: 3,
+      squirrelCount: 2,
+      rabbitCount: 2,
       songbirdCount: 3,
+      beeCount: 8,
       courtyardProceduralTexSize: 256,
       courtyardFlagstoneTexSize: 256,
       courtyardOuterTreeStride: 3,

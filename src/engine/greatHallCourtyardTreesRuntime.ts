@@ -45,32 +45,64 @@ const OUTER_COUNTRYSIDE_TREES: ReadonlyArray<{
   readonly scale: number;
   readonly seed: number;
 }> = [
-  // South Cotswold valley lane flanks (`z = 46..84m` — frames the winding lane & dry-stone walls right through the gate!)
+  // South Cotswold valley lane flanks & meadow brook groves (`z = 45..104m`, open sightline along lane!)
   { kind: 'oak', x: -11.5, z: 48.0, scale: 1.12, seed: 211 },
   { kind: 'oak', x: 14.5, z: 51.0, scale: 1.18, seed: 223 },
-  { kind: 'oak', x: -4.8, z: 66.5, scale: 1.26, seed: 233 },
+  { kind: 'oak', x: -6.2, z: 65.5, scale: 1.24, seed: 233 },
   { kind: 'oak', x: -24.5, z: 62.0, scale: 1.18, seed: 227 },
   { kind: 'oak', x: 25.5, z: 68.0, scale: 1.22, seed: 229 },
   { kind: 'oak', x: 17.5, z: 82.0, scale: 1.26, seed: 239 },
+  { kind: 'oak', x: -18.0, z: 84.5, scale: 1.28, seed: 347 },
+  { kind: 'oak', x: -42.0, z: 74.0, scale: 1.32, seed: 349 },
+  { kind: 'oak', x: -56.0, z: 58.0, scale: 1.26, seed: 353 },
+  { kind: 'oak', x: 44.0, z: 54.0, scale: 1.24, seed: 359 },
+  { kind: 'oak', x: 54.0, z: 76.0, scale: 1.30, seed: 367 },
+  { kind: 'oak', x: -34.0, z: 96.0, scale: 1.34, seed: 373 },
+  { kind: 'oak', x: 32.0, z: 98.0, scale: 1.32, seed: 379 },
+  { kind: 'oak', x: -68.0, z: 86.0, scale: 1.38, seed: 383 },
+  { kind: 'oak', x: 70.0, z: 88.0, scale: 1.36, seed: 389 },
   { kind: 'cypress', x: -8.6, z: 45.2, scale: 1.00, seed: 241 },
   { kind: 'cypress', x: 10.6, z: 46.8, scale: 1.04, seed: 251 },
-  // West rolling abbey meadows (`x = -29..-48m` — crowns peeking gracefully over the West wall!)
+  { kind: 'cypress', x: -29.0, z: 50.5, scale: 1.08, seed: 397 },
+  { kind: 'cypress', x: 31.0, z: 52.0, scale: 1.10, seed: 401 },
+  // West rolling abbey meadows & layered woodland copses (`x = -29..-88m`)
   { kind: 'oak', x: -30.5, z: 26.5, scale: 1.10, seed: 257 },
   { kind: 'oak', x: -35.0, z: 6.5, scale: 1.16, seed: 263 },
-  { kind: 'oak', x: -32.0, z: -15.5, scale: 1.06, seed: 269 },
+  { kind: 'oak', x: -32.0, z: -15.5, scale: 1.08, seed: 269 },
   { kind: 'oak', x: -37.5, z: -38.0, scale: 1.18, seed: 271 },
+  { kind: 'oak', x: -52.0, z: 34.0, scale: 1.24, seed: 409 },
+  { kind: 'oak', x: -58.0, z: 12.0, scale: 1.28, seed: 419 },
+  { kind: 'oak', x: -54.0, z: -10.0, scale: 1.22, seed: 421 },
+  { kind: 'oak', x: -62.0, z: -34.0, scale: 1.30, seed: 431 },
+  { kind: 'oak', x: -78.0, z: 22.0, scale: 1.36, seed: 433 },
+  { kind: 'oak', x: -82.0, z: -22.0, scale: 1.34, seed: 439 },
   { kind: 'cypress', x: -28.0, z: -4.5, scale: 1.04, seed: 277 },
-  // East rolling abbey meadows (`x = +29..+48m` — crowns peeking gracefully over the East wall!)
+  { kind: 'cypress', x: -46.0, z: 20.0, scale: 1.12, seed: 443 },
+  { kind: 'cypress', x: -48.0, z: -26.0, scale: 1.08, seed: 449 },
+  // East rolling abbey meadows & layered woodland copses (`x = +29..+88m`)
   { kind: 'oak', x: 31.5, z: 28.0, scale: 1.12, seed: 281 },
   { kind: 'oak', x: 36.5, z: 8.5, scale: 1.18, seed: 283 },
   { kind: 'oak', x: 32.5, z: -14.0, scale: 1.08, seed: 293 },
   { kind: 'oak', x: 38.0, z: -39.5, scale: 1.20, seed: 307 },
+  { kind: 'oak', x: 52.0, z: 32.0, scale: 1.26, seed: 457 },
+  { kind: 'oak', x: 58.0, z: 10.0, scale: 1.28, seed: 461 },
+  { kind: 'oak', x: 54.0, z: -14.0, scale: 1.24, seed: 463 },
+  { kind: 'oak', x: 64.0, z: -36.0, scale: 1.30, seed: 467 },
+  { kind: 'oak', x: 78.0, z: 20.0, scale: 1.36, seed: 479 },
+  { kind: 'oak', x: 82.0, z: -24.0, scale: 1.34, seed: 487 },
   { kind: 'cypress', x: 28.5, z: -2.0, scale: 1.02, seed: 311 },
-  // North Apse distant orchard groves (`z = -56..-76m` — framing the North wall horizon!)
+  { kind: 'cypress', x: 46.0, z: 18.0, scale: 1.10, seed: 491 },
+  { kind: 'cypress', x: 48.0, z: -28.0, scale: 1.08, seed: 499 },
+  // North Apse distant orchard groves & rolling wooded downs (`z = -56..-96m`)
   { kind: 'oak', x: -20.5, z: -58.5, scale: 1.14, seed: 313 },
   { kind: 'oak', x: 6.5, z: -64.0, scale: 1.20, seed: 317 },
   { kind: 'oak', x: 24.5, z: -57.0, scale: 1.12, seed: 331 },
+  { kind: 'oak', x: -46.0, z: -66.0, scale: 1.26, seed: 503 },
+  { kind: 'oak', x: 48.0, z: -68.0, scale: 1.28, seed: 509 },
+  { kind: 'oak', x: -16.0, z: -84.0, scale: 1.32, seed: 521 },
+  { kind: 'oak', x: 22.0, z: -86.0, scale: 1.34, seed: 523 },
   { kind: 'cypress', x: -7.5, z: -56.5, scale: 0.98, seed: 337 },
+  { kind: 'cypress', x: 14.0, z: -55.5, scale: 1.04, seed: 541 },
 ];
 
 export interface GreatHallCourtyardTreesOptions {

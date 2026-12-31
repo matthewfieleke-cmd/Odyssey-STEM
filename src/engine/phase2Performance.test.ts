@@ -139,6 +139,54 @@ test('stepZoneStreamingState never evicts either zone when enableEviction is fal
   }
 });
 
+test('stepZoneStreamingState preloads courtyard assets before opening doors and keeps Great Hall lit for indoor-touring robins', () => {
+  const state = createZoneStreamingState(true);
+  // Preload fires BEFORE doors crack open (`showExteriorWorld = false`, `entranceDoorOpen01 = 0`)!
+  const preloadStep = stepZoneStreamingState(state, {
+    enableEviction: false,
+    dtSec: 0.05,
+    wizardZ: -5.6,
+    entranceDoorOpen01: 0,
+    outdoorBlend01: 0,
+    showExteriorWorld: false,
+    peacockInsideHall: false,
+    preloadCourtyard: true,
+  });
+  assert.equal(preloadStep.loadCourtyardFoliage, true, 'Courtyard trees & flora must preload before doors open');
+  assert.equal(preloadStep.loadCourtyardWildlife, true, 'Peacock & courtyard wildlife must preload before doors open');
+
+  // When riding a Robin inside the cathedral while Odysseus stays outside (`wizardZ = 18`), interior stays lit & loaded!
+  const indoorBirdCamStep = stepZoneStreamingState(state, {
+    enableEviction: true,
+    dtSec: 0.2,
+    wizardZ: 18.0,
+    entranceDoorOpen01: 0,
+    outdoorBlend01: 1,
+    showExteriorWorld: true,
+    peacockInsideHall: false,
+    birdInsideHall: true,
+    cameraInsideHall: true,
+  });
+  assert.equal(indoorBirdCamStep.interiorDetailVisible, true, 'Great Hall interior lights & statues must stay visible while following a Robin inside');
+  assert.equal(indoorBirdCamStep.unloadInterior, false);
+
+  // Even on constrained mobile tiers deep inside the hall, wildlife is NOT evicted while a Robin tours inside!
+  for (let i = 0; i < 45; i++) {
+    const keepStep = stepZoneStreamingState(state, {
+      enableEviction: true,
+      dtSec: 0.25,
+      wizardZ: -18.0,
+      entranceDoorOpen01: 0,
+      outdoorBlend01: 0,
+      showExteriorWorld: false,
+      peacockInsideHall: false,
+      birdInsideHall: true,
+      preloadCourtyard: false,
+    });
+    assert.equal(keepStep.unloadCourtyardWildlife, false, 'Must not evict wildlife while a Robin is touring inside the cathedral');
+  }
+});
+
 test('WebGL stage handoff barrier yields 2 frames only on constrained tiers right after disposal', () => {
   resetWebglStageHandoffForTests();
   assert.equal(computeRequiredHandoffFrames({ isConstrainedVram: true, nowMs: 1000 }), 0);

@@ -26,7 +26,11 @@ import {
   COURTYARD_WALL_HALF_X,
   type CourtyardParterreBedSpec,
 } from './greatHallCourtyardMath';
-import { getOuterCountrysideY, getSouthLaneCenterX } from './greatHallCourtyardGeometry';
+import {
+  getOuterCountrysideY,
+  getOuterMeadowBrookZ,
+  getSouthLaneCenterX,
+} from './greatHallCourtyardGeometry';
 import { EXTERIOR_PINNACLE_PLACEMENTS } from './greatHallExteriorGeometry';
 import {
   COURTYARD_RABBIT_MEADOW_CLUSTERS,
@@ -572,10 +576,10 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
     }
   }
 
-  // 5. Outer English Cotswold Countryside Hedgerows hugging the dry-stone walls outside the South wrought-iron gate!
-  //    Uses `EnglishLaurelShrub` + `WoodlandFernCluster` grounded strictly onto `getOuterCountrysideY(x, z)`!
-  const laneStep = isMobile ? 6.8 : 4.2;
-  for (let wz = 42.2; wz <= 76.0; wz += laneStep) {
+  // 5. Outer English Cotswold Countryside Hedgerows hugging BOTH the South country lane AND all
+  //    cross-pasture dry-stone walls so zero bare dark hedgerow blobs appear from bird's-eye altitude!
+  const laneStep = isMobile ? 6.4 : 4.0;
+  for (let wz = 42.2; wz <= 86.0; wz += laneStep) {
     const lcx = getSouthLaneCenterX(wz);
     const lcxN = getSouthLaneCenterX(wz + 0.5);
     const inv = 1 / Math.hypot(lcxN - lcx, 0.5);
@@ -585,9 +589,10 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
       const off = side * (4.75 + rand() * 0.70);
       const hx = lcx + nx * off + (rand() - 0.5) * 0.45;
       const hz = wz + nz * off + (rand() - 0.5) * 0.45;
+      // Keep clear of the sunlit Cotswold meadow brook channel
+      if (Math.abs(hz - getOuterMeadowBrookZ(hx)) < 3.6) continue;
       const hy = getOuterCountrysideY(hx, hz);
-      pushShrub(laurels, hx, hy - 0.02, hz, 1.02, 1.38, 0.92, 1.20);
-      // Lush fern tufts right along the near grassy verges visible through the wrought-iron gate (`z <= 56m`)
+      pushShrub(laurels, hx, hy - 0.02, hz, 1.06, 1.44, 0.92, 1.24);
       if (wz <= 56.0 && (!isMobile || side === 1)) {
         const fOff = side * 3.12;
         const fx = lcx + nx * fOff;
@@ -596,8 +601,130 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
       }
     }
   }
+  const outerWallRuns: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+    [[-3.7, 50.0], [-18.0, 52.5], [-36.0, 57.0], [-58.0, 61.0]],
+    [[9.8, 54.0], [24.0, 56.5], [44.0, 62.0], [66.0, 66.0]],
+    [[-29.5, 36.0], [-33.0, 12.0], [-38.0, -16.0], [-44.0, -44.0]],
+    [[29.5, 36.0], [34.0, 10.0], [39.0, -18.0], [44.0, -46.0]],
+    [[-44.0, -60.0], [-16.0, -62.5], [16.0, -61.5], [44.0, -59.0]],
+  ];
+  const wallHedgeStep = isMobile ? 7.2 : 4.2;
+  for (let wi = 0; wi < outerWallRuns.length; wi++) {
+    const pts = outerWallRuns[wi];
+    for (let si = 0; si < pts.length - 1; si++) {
+      const [x0, z0] = pts[si];
+      const [x1, z1] = pts[si + 1];
+      const segLen = Math.hypot(x1 - x0, z1 - z0);
+      const count = Math.max(1, Math.floor(segLen / wallHedgeStep));
+      const yaw = Math.atan2(x1 - x0, z1 - z0);
+      const perpX = Math.cos(yaw);
+      const perpZ = -Math.sin(yaw);
+      for (let k = 0; k < count; k++) {
+        const frac = (k + 0.5) / count;
+        const sideOff = (wi === 2 || wi === 4 ? -1 : 1) * (1.15 + rand() * 0.45);
+        const hx = x0 + (x1 - x0) * frac + perpX * sideOff;
+        const hz = z0 + (z1 - z0) * frac + perpZ * sideOff;
+        const hy = getOuterCountrysideY(hx, hz);
+        pushShrub(laurels, hx, hy - 0.04, hz, 1.12, 1.56, 0.90, 1.28);
+      }
+    }
+  }
 
   return { hydrangeas, laurels, ferns };
+}
+
+function buildCotswoldCountrysideMatrices(isMobile: boolean): {
+  hedgerows: THREE.Matrix4[];
+  barns: THREE.Matrix4[];
+  bridges: THREE.Matrix4[];
+  gates: THREE.Matrix4[];
+} {
+  const dummy = new THREE.Object3D();
+  const hedgerows: THREE.Matrix4[] = [];
+  const barns: THREE.Matrix4[] = [];
+  const bridges: THREE.Matrix4[] = [];
+  const gates: THREE.Matrix4[] = [];
+
+  // 1. Scenic Hawthorn Hedgerow runs along outer dry-stone walls & lane margins (`4.80m` segment spaced `4.5m` apart per Cotswold-Field-Guide.pdf!)
+  const wallRuns: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+    [[-6.0, 50.4], [-22.0, 53.5], [-46.0, 59.0]],
+    [[11.0, 54.4], [28.0, 57.6], [54.0, 63.6]],
+    [[-30.5, 34.0], [-34.0, 10.0], [-39.0, -18.0], [-44.5, -42.0]],
+    [[30.5, 34.0], [35.0, 8.0], [40.0, -20.0], [44.5, -44.0]],
+    [[-38.0, -60.5], [-12.0, -62.5], [14.0, -61.5], [38.0, -59.5]],
+  ];
+  const segStep = isMobile ? 7.6 : 4.5;
+  for (let wi = 0; wi < wallRuns.length; wi++) {
+    const pts = wallRuns[wi];
+    for (let si = 0; si < pts.length - 1; si++) {
+      const [x0, z0] = pts[si];
+      const [x1, z1] = pts[si + 1];
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const segLen = Math.hypot(dx, dz);
+      const count = Math.max(1, Math.round(segLen / segStep));
+      const yaw = Math.atan2(-dz, dx);
+      for (let k = 0; k < count; k++) {
+        const frac = (k + 0.5) / count;
+        const hx = x0 + dx * frac;
+        const hz = z0 + dz * frac;
+        if (Math.abs(hz - getOuterMeadowBrookZ(hx)) < 3.4) continue;
+        const hy = getOuterCountrysideY(hx, hz);
+        dummy.position.set(hx, hy, hz);
+        dummy.rotation.set(0, yaw, 0);
+        // Slightly widen X scale on mobile stride so segments still knit cleanly without gaps
+        dummy.scale.set(isMobile ? 1.62 : 1.04, 1.0 + ((k + wi) % 3) * 0.06, 1.04);
+        dummy.updateMatrix();
+        hedgerows.push(dummy.matrix.clone());
+      }
+    }
+  }
+
+  // 2. Historic Cotswold Stone Tithe Barn nestled beside the sunlit meadow brook & South country lane!
+  {
+    const bx = -20.5;
+    const bz = 62.0;
+    const by = getOuterCountrysideY(bx, bz);
+    dummy.position.set(bx, by, bz);
+    dummy.rotation.set(0, 0.34, 0);
+    dummy.scale.setScalar(1.0);
+    dummy.updateMatrix();
+    barns.push(dummy.matrix.clone());
+  }
+
+  // 3. Single-arch Cotswold Stone Bridge (`6.51m` span along local X!) spanning the meadow brook right where the South lane crosses!
+  {
+    let crossZ = 75.5;
+    for (let it = 0; it < 5; it++) {
+      crossZ = getOuterMeadowBrookZ(getSouthLaneCenterX(crossZ));
+    }
+    const crossX = getSouthLaneCenterX(crossZ);
+    const lcxN = getSouthLaneCenterX(crossZ + 0.5);
+    const laneYaw = Math.atan2(lcxN - crossX, 0.5);
+    // Align bridge base so brook water (`groundY + 0.34m`) glides cleanly beneath the arch & banks meet Y = 0.283m!
+    const bridgeY = getOuterCountrysideY(crossX, crossZ) + 0.14;
+    dummy.position.set(crossX, bridgeY, crossZ);
+    // Bridge spans 6.51m along local X -> rotate by (laneYaw - PI/2) so road crosses straight along the South lane!
+    dummy.rotation.set(0, laneYaw - Math.PI * 0.5, 0);
+    dummy.scale.setScalar(1.12);
+    dummy.updateMatrix();
+    bridges.push(dummy.matrix.clone());
+  }
+
+  // 4. Weathered 5-bar English Oak Pasture Gates (`3.60m` along X) framing Cotswold paddock entries
+  for (const [gx, gz, gyaw] of [
+    [-16.2, 55.8, 0.34],
+    [-28.5, 42.5, 0.22],
+    [29.5, 44.0, -0.28],
+  ] as const) {
+    dummy.position.set(gx, getOuterCountrysideY(gx, gz), gz);
+    dummy.rotation.set(0, gyaw, 0);
+    dummy.scale.setScalar(1.0);
+    dummy.updateMatrix();
+    gates.push(dummy.matrix.clone());
+  }
+
+  return { hedgerows, barns, bridges, gates };
 }
 
 function buildRabbitMeadowFloraMatrices(
@@ -1063,6 +1190,95 @@ export function createGreatHallCourtyardSculpturesRuntime(
               disposables.add(inst);
             }
             disposeGltfTemplate(gltf);
+          }
+        }
+      }
+
+      // 7. Optional Scenic Cotswold Countryside Pack (`CotswoldCountryside.glb` — activates automatically once added!)
+      {
+        const gltf = await glbQueue.load(`${basePath}CotswoldCountryside.glb`, 17);
+        if (disposed || gen !== loadGen) {
+          if (gltf) disposeGltfTemplate(gltf, true);
+          return;
+        }
+        if (gltf) {
+          applyGlbTextureBudget(gltf.scene, budgetOpts);
+          const matsByKind = buildCotswoldCountrysideMatrices(opts.isMobile);
+          const hedgeMesh = extractMeshUnderNode(gltf, 'HawthornHedgerowSegment');
+          const barnMesh = extractMeshUnderNode(gltf, 'CotswoldStoneBarn');
+          const bridgeMesh = extractMeshUnderNode(gltf, 'CotswoldStoneBridge');
+          const gateMesh = extractMeshUnderNode(gltf, 'CotswoldPastureGate');
+          let mountedAny = false;
+
+          if (hedgeMesh && matsByKind.hedgerows.length > 0) {
+            const geo = cloneBakedGeometry(hedgeMesh);
+            const mat = configureStandardMaterial(hedgeMesh.material, {
+              alphaTest: 0.45,
+              doubleSided: true,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0x3b5c2c,
+            });
+            trackMaterialTextures(mat);
+            if (geo.attributes.uv1) {
+              attachIndependentPlantWindShader(mat, windTimeUniform, 0.018, 0.016, 'cotswold-hawthorn-v1');
+            }
+            const depthMat = buildMaskedDepthMaterial(mat);
+            const inst = createInstancedLayer(
+              'CotswoldHawthornHedgerows',
+              geo,
+              mat,
+              matsByKind.hedgerows,
+              false,
+              receiveShadows,
+              depthMat
+            );
+            group.add(inst);
+            disposables.add(geo);
+            disposables.add(mat);
+            disposables.add(depthMat);
+            disposables.add(inst);
+            mountedAny = true;
+          }
+
+          const archSpecs: ReadonlyArray<{
+            mesh: THREE.Mesh | null;
+            mats: THREE.Matrix4[];
+            name: string;
+          }> = [
+            { mesh: barnMesh, mats: matsByKind.barns, name: 'CotswoldStoneBarn' },
+            { mesh: bridgeMesh, mats: matsByKind.bridges, name: 'CotswoldStoneBridge' },
+            { mesh: gateMesh, mats: matsByKind.gates, name: 'CotswoldPastureGates' },
+          ];
+          const firstArch = archSpecs.find((s) => s.mesh !== null)?.mesh ?? null;
+          if (firstArch) {
+            const sharedStoneMat = configureStandardMaterial(firstArch.material, {
+              alphaTest: 0,
+              doubleSided: false,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0xa8926e,
+            });
+            trackMaterialTextures(sharedStoneMat);
+            disposables.add(sharedStoneMat);
+            for (const s of archSpecs) {
+              if (!s.mesh || s.mats.length === 0) continue;
+              const geo = cloneBakedGeometry(s.mesh);
+              const inst = createInstancedLayer(
+                s.name,
+                geo,
+                sharedStoneMat,
+                s.mats,
+                castShadows,
+                receiveShadows
+              );
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+              mountedAny = true;
+            }
+          }
+          disposeGltfTemplate(gltf, !mountedAny);
+          if (mountedAny) {
+            opts.onShrubsReady?.();
           }
         }
       }
