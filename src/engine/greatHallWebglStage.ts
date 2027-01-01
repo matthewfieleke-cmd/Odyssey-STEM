@@ -235,6 +235,10 @@ import {
   createZoneStreamingState,
   stepZoneStreamingState,
 } from './greatHallZoneStreaming';
+import {
+  createExteriorGpuPrewarmer,
+  type ExteriorGpuPrewarmer,
+} from './exteriorGpuPrewarmer';
 import { notifyWebglStageDisposed } from './webglStageHandoff';
 import {
   createOdie3DRig,
@@ -4492,6 +4496,10 @@ export function mountGreatHallWebglStage(
     ktx2TranscoderPath: hallTextureUrls.ktx2TranscoderPath ?? './basis/',
     yieldBetweenLoads: true,
   });
+  let exteriorGpuPrewarmer: ExteriorGpuPrewarmer | null = null;
+  const markExteriorGpuWarmupDirty = () => {
+    exteriorGpuPrewarmer?.markDirty();
+  };
   const useCourtyardLowPoly = useLiteMode || !quality.useHeroCourtyardGlbs;
   const courtyardTreesRuntime = createGreatHallCourtyardTreesRuntime({
     treesBasePath: hallTextureUrls.treesBasePath ?? './assets/models/trees/',
@@ -4507,6 +4515,7 @@ export function mountGreatHallWebglStage(
     onReady: () => {
       if (disposed) return;
       courtyardAssembly.disposeProceduralTrees();
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
   });
@@ -4524,21 +4533,25 @@ export function mountGreatHallWebglStage(
     onIvyReady: () => {
       if (disposed) return;
       courtyardAssembly.disposeProceduralIvy();
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
     onHedgesReady: () => {
       if (disposed) return;
       courtyardAssembly.disposeProceduralHedges();
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
     onFlowersReady: () => {
       if (disposed) return;
       courtyardAssembly.disposeProceduralFlowers();
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
     onShrubsReady: () => {
       if (disposed) return;
       courtyardAssembly.disposeProceduralShrubs();
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
     onPinnaclesReady: () => {
@@ -4552,6 +4565,7 @@ export function mountGreatHallWebglStage(
       } catch {
         // Ignore
       }
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
     onWestworkTrimReady: () => {
@@ -4567,11 +4581,13 @@ export function mountGreatHallWebglStage(
           // Ignore
         }
       }
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
     onPathEdgingReady: () => {
       if (disposed) return;
       courtyardAssembly.disposeProceduralValleyPathKerbs();
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
   });
@@ -4591,16 +4607,19 @@ export function mountGreatHallWebglStage(
       if (quality.tier === 'lite') {
         courtyardAssembly.disposeProceduralInteriorLawn();
       }
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
     on3DLawnReady: () => {
       if (disposed) return;
       courtyardAssembly.disposeProceduralInteriorLawn();
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
     onUnloaded: () => {
       if (disposed) return;
       courtyardAssembly.applyAbbeyLawnGroundTextures(null);
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
   });
@@ -4630,16 +4649,21 @@ export function mountGreatHallWebglStage(
     onCottageLoaded: (loaded) => {
       if (disposed) return;
       courtyardSculpturesRuntime.setHeroCottageLoaded(loaded);
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
     onBridgeLoaded: (loaded) => {
       if (disposed) return;
       courtyardAssembly.setHeroBridgeLoaded(loaded);
       courtyardSculpturesRuntime.setHeroBridgeLoaded(loaded);
+      markExteriorGpuWarmupDirty();
       requestRender();
     },
     onPropsLoaded: () => {
-      if (!disposed) requestRender();
+      if (!disposed) {
+        markExteriorGpuWarmupDirty();
+        requestRender();
+      }
     },
   });
   exteriorWorldGroup.add(abbeyValleyRuntime.group);
@@ -4662,7 +4686,10 @@ export function mountGreatHallWebglStage(
     maxAnisotropy: maxAniso,
     disableMipmaps: useLiteMode,
     onLoaded: () => {
-      if (!disposed) requestRender();
+      if (!disposed) {
+        markExteriorGpuWarmupDirty();
+        requestRender();
+      }
     },
   });
   wildlifeRuntime.setOutdoorVisible(false);
@@ -4910,6 +4937,19 @@ export function mountGreatHallWebglStage(
     sunKeyLight.shadow.normalBias = 0.015;
   }
   scene.add(sunKeyLight);
+
+  // Incrementally upload textures, compile main & shadow-depth shaders off-thread, and pre-warm
+  // VBOs/PSOs for all asynchronously loaded courtyard, flora, lawn, valley, and wildlife GLBs
+  // while Odysseus is inside the Great Hall so opening the oak doors never freezes!
+  exteriorGpuPrewarmer = createExteriorGpuPrewarmer({
+    renderer,
+    scene,
+    camera,
+    shadowCamera: useRealtimeShadows ? sunKeyLight.shadow.camera : null,
+    useRealtimeShadows,
+    roots: [exteriorWorldGroup, courtyardAssembly.skyDomeMesh, wildlifeRuntime.group],
+    enabled: !isSoftwareGl && !fireTv.isFireTv,
+  });
 
   // Cool pale-limestone skylight cross-fill so right-side clustered piers, bevelled gables, and 2nd-level ribs sculpt crisply
   const coolFillLight = new THREE.DirectionalLight(0xc9ced6, fireTv.isFireTv ? 1.02 : 0.88);
@@ -8331,8 +8371,8 @@ export function mountGreatHallWebglStage(
     //     well before clicking "Open Doors", while still evicting when deep north (`z < -9.0`) for Jetsam safety!
     const enableZoneEviction = quality.tier === 'balanced' || quality.tier === 'lite';
     const preloadCourtyard = enableZoneEviction
-      ? navState.wizardZ > -3.2
-      : navState.timeSec >= 0.25;
+      ? navState.wizardZ > -5.0 || doorChoreography !== null
+      : navState.timeSec >= 0.15 || doorChoreography !== null;
     const zoneStep = stepZoneStreamingState(zoneStreaming, {
       enableEviction: enableZoneEviction,
       dtSec: simDtSec,
@@ -8378,11 +8418,13 @@ export function mountGreatHallWebglStage(
       courtyardTreesRuntime.startLoading();
       courtyardSculpturesRuntime.startLoading();
       courtyardLawnRuntime.startLoading();
+      markExteriorGpuWarmupDirty();
     } else if (zoneStep.unloadCourtyardFoliage) {
       courtyardTreesRuntime.unload();
       courtyardSculpturesRuntime.unload();
       courtyardLawnRuntime.unload();
       abbeyValleyRuntime.unload();
+      markExteriorGpuWarmupDirty();
     }
     // Defer Phase 2/3 Valley & Village GLB streaming until the South Gate is unlocked OR Odysseus approaches it,
     // preventing 5.6+ MB of distant village assets from competing with courtyard opening!
@@ -8399,8 +8441,10 @@ export function mountGreatHallWebglStage(
     }
     if (zoneStep.loadCourtyardWildlife) {
       wildlifeRuntime.ensureLoaded();
+      markExteriorGpuWarmupDirty();
     } else if (zoneStep.unloadCourtyardWildlife) {
       wildlifeRuntime.unload();
+      markExteriorGpuWarmupDirty();
     }
 
     if (showExteriorWorld) {
@@ -8571,6 +8615,31 @@ export function mountGreatHallWebglStage(
       }
     }
     renderer.render(scene, camera);
+
+    if (exteriorGpuPrewarmer && !isSoftwareGl && !fireTv.isFireTv && !contextRecovery.isLost()) {
+      const doorOpeningSoon = doorChoreography !== null && !showExteriorWorld;
+      exteriorGpuPrewarmer.step(
+        doorOpeningSoon
+          ? {
+              budgetMs: 5.0,
+              maxTextures: 4,
+              maxCompiles: 4,
+              maxDraws: 2,
+              compileToDrawFrameDelay: 2,
+              allowOffscreenDraw: true,
+              periodicScanInterval: 4,
+            }
+          : {
+              budgetMs: showExteriorWorld ? 1.4 : 2.4,
+              maxTextures: showExteriorWorld ? 1 : 2,
+              maxCompiles: showExteriorWorld ? 1 : 2,
+              maxDraws: showExteriorWorld ? 0 : 1,
+              compileToDrawFrameDelay: 3,
+              allowOffscreenDraw: !showExteriorWorld,
+              periodicScanInterval: showExteriorWorld ? 24 : 10,
+            }
+      );
+    }
 
     const hideFloorPortalPins = navState.floorLevel !== 'main' || navState.wizardY > 1.2;
     for (let i = 0; i < GREAT_HALL_ARCHWAYS.length; i++) {
@@ -8837,6 +8906,7 @@ export function mountGreatHallWebglStage(
       camera.updateProjectionMatrix();
       rebuildEnvironment();
       markSceneGpuResourcesNeedsUpdate(scene);
+      exteriorGpuPrewarmer?.reset();
       if (useRealtimeShadows) {
         renderer.shadowMap.needsUpdate = true;
       }
@@ -10030,6 +10100,8 @@ export function mountGreatHallWebglStage(
       wildlifeRuntime.dispose();
       unloadInteriorGlbs();
       courtyardGlbQueue.dispose();
+      exteriorGpuPrewarmer?.dispose();
+      exteriorGpuPrewarmer = null;
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }

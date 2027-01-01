@@ -740,26 +740,6 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     finishIntro();
   }, [finishIntro, introVideoSrc]);
 
-  const handleReplayIntro = useCallback(() => {
-    if (skipHideTimerRef.current) {
-      window.clearTimeout(skipHideTimerRef.current);
-      skipHideTimerRef.current = 0;
-    }
-    clearBackgroundPausedMarker(introVideoRef.current);
-    soundscapeRef.current?.stopAmbient();
-    soundscapeRef.current?.markUserUnlocked();
-    stageHandleRef.current?.setCursorSteer(null, null);
-    stageHandleRef.current?.resetToIntroFraming();
-    setSkipControlVisible(false);
-    hudAwakeRef.current = false;
-    setHudAwake(false);
-    if (typeof document !== 'undefined') {
-      document.body.dataset.state = 'title';
-    }
-    introStateRef.current = 'curtain';
-    setIntroState('curtain');
-  }, []);
-
   // Auto-focus "Begin Odyssey" on Fire TV when the Title Curtain is active for instant D-pad Select
   useEffect(() => {
     if (introState !== 'curtain' || !getFireTvProfile().isFireTv) return;
@@ -3312,23 +3292,6 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                       <span>{entranceDoorUi.open ? 'Close Doors' : 'Open Doors'}</span>
                     </button>
                   )}
-
-                  <button
-                    type="button"
-                    data-testid="hall-replay-intro"
-                    onClick={handleReplayIntro}
-                    aria-label="Replay 55-Second Odyssey Film"
-                    title="Replay 55-Second Odyssey Film"
-                    className={`inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-2.5 text-xs font-medium whitespace-nowrap text-[#E6DEC8] transition-colors hover:border-[#F3C979]/50 hover:bg-white/10 ${
-                      isMobileLandscape ? 'min-h-[36px]' : 'min-h-[38px] sm:min-h-[40px] sm:px-3'
-                    }`}
-                  >
-                    <Play className="h-3.5 w-3.5 shrink-0 text-[#F3C979]" aria-hidden="true" />
-                    <span className={isMobileLandscape ? 'hidden' : 'hidden sm:inline'}>
-                      Replay Film
-                    </span>
-                    <span className={isMobileLandscape ? 'inline' : 'sm:hidden'}>Film</span>
-                  </button>
 
                   {!inCourtyard && (
                     <button
