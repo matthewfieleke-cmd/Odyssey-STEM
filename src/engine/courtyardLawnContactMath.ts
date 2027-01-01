@@ -20,6 +20,7 @@ import {
   getOuterMeadowBrookZ,
   getSouthLaneCenterX,
   isInsideBrookCottageFootprint,
+  isInsideStrawberryPatch,
   isNearCottageFootpath,
   worldToAbbeyBridgeLocal,
 } from './abbeyValleyMath';
@@ -343,8 +344,8 @@ export function isPointOnAbbeyValleyMeadowLawn(
     return false;
   }
 
-  // 6. Exclude StrawberryPatch.glb mulched garden beds west of South Gravel Lane (`X ∈ [-9.6..2.6], Z ∈ [91.0..109.2]`)
-  if (x >= -9.6 - m && x <= 2.6 + m && z >= 91.0 - m && z <= 109.2 + m) {
+  // 6. Exclude StrawberryPatch.glb organic mulched garden core west of South Gravel Lane (soft rounded contour!)
+  if (isInsideStrawberryPatch(x, z, -0.45 + m)) {
     return false;
   }
 

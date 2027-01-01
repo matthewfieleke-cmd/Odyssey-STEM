@@ -2969,9 +2969,33 @@ export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
     findIdx('cath-west-merlon', 12),
     findIdx('bench-perch-fountain-se', 7),
   ];
+  const usedStart = new Set<number>();
+  const usedCoords: Array<{ x: number; y: number; z: number }> = [];
+  const pickUniqueStartIdx = (i: number): number => {
+    const preferred = startIndices[i];
+    if (preferred !== undefined && !usedStart.has(preferred)) {
+      const p = SONGBIRD_PERCHES[preferred];
+      if (usedCoords.every((c) => Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) >= 0.85)) {
+        return preferred;
+      }
+    }
+    for (let idx = 0; idx < SONGBIRD_PERCHES.length; idx++) {
+      if (usedStart.has(idx)) continue;
+      const p = SONGBIRD_PERCHES[idx];
+      if (usedCoords.every((c) => Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) >= 0.85)) {
+        return idx;
+      }
+    }
+    for (let idx = 0; idx < SONGBIRD_PERCHES.length; idx++) {
+      if (!usedStart.has(idx)) return idx;
+    }
+    return i % SONGBIRD_PERCHES.length;
+  };
   for (let i = 0; i < count; i++) {
-    const pIdx = startIndices[i % startIndices.length];
+    const pIdx = pickUniqueStartIdx(i);
+    usedStart.add(pIdx);
     const perch = SONGBIRD_PERCHES[pIdx];
+    usedCoords.push({ x: perch.x, y: perch.y, z: perch.z });
     out.push({
       id: `robin-${i + 1}`,
       x: perch.x,
@@ -3024,6 +3048,51 @@ export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
   return out;
 }
 
+const SONGBIRD_MIN_PERCH_SEPARATION_M = 0.85;
+
+function isOutdoorPerchClaimedByOther(other: SongbirdAgentState): boolean {
+  // Include birds actively exiting the cathedral (`doorFlightStage === 'exiting'`): their `isInsideCathedral`
+  // remains true until crossing the doorway, yet they have ALREADY reserved `other.perchIdx`!
+  return !other.isInsideCathedral || other.doorFlightStage === 'exiting';
+}
+
+function isPerchPositionConflicted(
+  px: number,
+  py: number,
+  pz: number,
+  self: SongbirdAgentState,
+  allBirds: readonly SongbirdAgentState[] | undefined,
+  perchIdx: number,
+  isInterior: boolean
+): boolean {
+  if (!allBirds) return false;
+  for (let i = 0; i < allBirds.length; i++) {
+    const o = allBirds[i];
+    if (o.id === self.id) continue;
+    if (isInterior) {
+      const oInsideOrEntering =
+        (o.isInsideCathedral || o.doorFlightStage === 'entering') && o.doorFlightStage !== 'exiting';
+      if (oInsideOrEntering && o.interiorTourStep >= 0 && o.interiorTourStep === perchIdx) {
+        return true;
+      }
+    } else if (isOutdoorPerchClaimedByOther(o) && o.doorFlightStage !== 'entering' && o.perchIdx === perchIdx) {
+      return true;
+    }
+    // Check 3D proximity to any perched/landing bird OR any airborne bird's target touchdown point!
+    if (o.state !== 'fly' && o.state !== 'takeoff') {
+      if (Math.hypot(o.x - px, o.y - py, o.z - pz) < SONGBIRD_MIN_PERCH_SEPARATION_M) {
+        return true;
+      }
+    } else if (
+      Math.hypot(o.flightEndX - px, o.flightEndY - py, o.flightEndZ - pz) <
+      SONGBIRD_MIN_PERCH_SEPARATION_M
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function pickExclusiveSongbirdPerchIdx(
   b: SongbirdAgentState,
   birdIndex: number,
@@ -3033,11 +3102,18 @@ function pickExclusiveSongbirdPerchIdx(
   const occupied = new Set<number>();
   if (allBirds) {
     for (let i = 0; i < allBirds.length; i++) {
-      if (allBirds[i].id !== b.id && !allBirds[i].isInsideCathedral) {
-        occupied.add(allBirds[i].perchIdx);
+      const o = allBirds[i];
+      if (o.id !== b.id && isOutdoorPerchClaimedByOther(o)) {
+        occupied.add(o.perchIdx);
       }
     }
   }
+
+  const isClear = (idx: number): boolean => {
+    if (idx === b.perchIdx || occupied.has(idx)) return false;
+    const cand = SONGBIRD_PERCHES[idx];
+    return !isPerchPositionConflicted(cand.x, cand.y, cand.z, b, allBirds, idx, false);
+  };
 
   const total = SONGBIRD_PERCHES.length;
   const startStep = (b.perchIdx + 3 + birdIndex * 2 + b.stopsCompleted) % total;
@@ -3045,7 +3121,7 @@ function pickExclusiveSongbirdPerchIdx(
   if (preferKind) {
     for (let offset = 0; offset < total; offset++) {
       const idx = (startStep + offset) % total;
-      if (idx === b.perchIdx || occupied.has(idx)) continue;
+      if (!isClear(idx)) continue;
       if (SONGBIRD_PERCHES[idx].kind === preferKind) return idx;
     }
   }
@@ -3053,14 +3129,21 @@ function pickExclusiveSongbirdPerchIdx(
   let fallbackIdx = -1;
   for (let offset = 0; offset < total; offset++) {
     const idx = (startStep + offset) % total;
-    if (idx === b.perchIdx || occupied.has(idx)) continue;
+    if (!isClear(idx)) continue;
     if (fallbackIdx < 0) fallbackIdx = idx;
     const cand = SONGBIRD_PERCHES[idx];
     if (Math.hypot(cand.x - b.x, cand.z - b.z) >= 6.5) {
       return idx;
     }
   }
-  return fallbackIdx >= 0 ? fallbackIdx : (b.perchIdx + 1) % total;
+  if (fallbackIdx >= 0) return fallbackIdx;
+
+  // Last-resort scan ignoring `idx === b.perchIdx` if somehow every other perch were occupied
+  for (let offset = 0; offset < total; offset++) {
+    const idx = (startStep + offset) % total;
+    if (!occupied.has(idx)) return idx;
+  }
+  return (b.perchIdx + 1) % total;
 }
 
 export function stepSongbirdState(
@@ -3210,6 +3293,14 @@ export function stepSongbirdState(
         if (o.id !== b.id && (o.isInsideCathedral || o.doorFlightStage === 'entering') && o.interiorTourStep >= 0) {
           occupied.add(o.interiorTourStep % total);
         }
+      }
+    }
+    for (let off = 0; off < total; off++) {
+      const cand = (preferredStep + off) % total;
+      if (occupied.has(cand)) continue;
+      const p = CATHEDRAL_INTERIOR_PERCHES[cand];
+      if (!isPerchPositionConflicted(p.x, p.y, p.z, b, allBirds, cand, true)) {
+        return cand;
       }
     }
     for (let off = 0; off < total; off++) {
@@ -3511,6 +3602,47 @@ export function stepSongbirdState(
     if (rawT >= 1) {
       b.bankRad = 0;
       b.pitchRad = 0;
+      const landingInside =
+        b.doorFlightStage === 'entering'
+          ? true
+          : b.doorFlightStage === 'exiting'
+            ? false
+            : b.isInsideCathedral;
+      const landingIdx = landingInside
+        ? b.interiorTourStep % CATHEDRAL_INTERIOR_PERCHES.length
+        : b.perchIdx;
+      const landingPerch = landingInside
+        ? CATHEDRAL_INTERIOR_PERCHES[Math.max(0, landingIdx)]
+        : SONGBIRD_PERCHES[b.perchIdx];
+
+      // Hard touchdown anti-overlap guard: if another bird is already perched, landing, or within
+      // `0.85 m` of this landing perch, smoothly wave off in mid-air to an unoccupied perch!
+      if (
+        landingPerch &&
+        isPerchPositionConflicted(
+          landingPerch.x,
+          landingPerch.y,
+          landingPerch.z,
+          b,
+          allBirds,
+          Math.max(0, landingIdx),
+          landingInside
+        )
+      ) {
+        if (landingInside) {
+          b.isInsideCathedral = true;
+          b.doorFlightStage = null;
+          launchToInteriorStop((Math.max(0, b.interiorTourStep) + 1) % CATHEDRAL_INTERIOR_PERCHES.length, true);
+        } else {
+          b.isInsideCathedral = false;
+          b.interiorTourStep = -1;
+          b.doorFlightStage = null;
+          const altIdx = pickExclusiveSongbirdPerchIdx(b, birdIndex, allBirds);
+          launchToOutdoorPerch(altIdx, false, true);
+        }
+        return;
+      }
+
       if (b.doorFlightStage === 'entering') {
         b.isInsideCathedral = true;
         b.doorFlightStage = null;
@@ -3651,9 +3783,10 @@ export function stepSongbirdState(
     const benchPerchIdx = SONGBIRD_PERCHES.findIndex(
       (p) => p.benchId === odysseus.seatedBenchId
     );
+    const benchPerch = benchPerchIdx >= 0 ? SONGBIRD_PERCHES[benchPerchIdx] : null;
     const benchOccupied =
-      benchPerchIdx >= 0 &&
-      Boolean(allBirds?.some((other) => other.id !== b.id && !other.isInsideCathedral && other.perchIdx === benchPerchIdx));
+      benchPerch !== null &&
+      isPerchPositionConflicted(benchPerch.x, benchPerch.y, benchPerch.z, b, allBirds, benchPerchIdx, false);
     if (benchPerchIdx >= 0 && !benchOccupied) {
       launchToOutdoorPerch(benchPerchIdx, false);
       return;

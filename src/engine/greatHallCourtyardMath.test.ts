@@ -2205,6 +2205,80 @@ test('OdysseyBirdGeometry builds clean open-backed stone reliefs, widened founta
   assert.ok(camRes.camera.camY >= 8.7 && camRes.camera.camY <= 12.2, `Gallery bird chase camera Y must stay under gallery vault (got ${camRes.camera.camY.toFixed(2)})`);
 });
 
+test('Courtyard & Cathedral songbirds maintain strict anti-overlap separation across 300 s simulation, exiting-door races, and >8 flocks', () => {
+  // 1. Even flocks larger than the 8 curated starting indices assign 100% distinct, >=0.85 m separated perches
+  const bigFlock = createCourtyardSongbirds(12);
+  const startSet = new Set(bigFlock.map((b) => b.perchIdx));
+  assert.equal(startSet.size, 12, 'All 12 initial songbirds must start on distinct perches');
+  for (let i = 0; i < bigFlock.length; i++) {
+    for (let j = i + 1; j < bigFlock.length; j++) {
+      const d = Math.hypot(
+        bigFlock[i].x - bigFlock[j].x,
+        bigFlock[i].y - bigFlock[j].y,
+        bigFlock[i].z - bigFlock[j].z
+      );
+      assert.ok(d >= 0.85, `Initial birds ${i} and ${j} overlapped (${d.toFixed(3)} m)`);
+    }
+  }
+
+  // 2. Exiting cathedral door race: Bird 0 exiting to fountain-rim-0 (still isInsideCathedral=true)
+  //    MUST reserve fountain-rim-0 so Bird 1 outdoors cannot pick it!
+  const pair = createCourtyardSongbirds(2);
+  const fountain0 = SONGBIRD_PERCHES.findIndex((p) => p.id === 'fountain-rim-0');
+  pair[0].isInsideCathedral = true;
+  pair[0].doorFlightStage = 'exiting';
+  pair[0].perchIdx = fountain0;
+  pair[0].state = 'fly';
+  pair[0].flightEndX = SONGBIRD_PERCHES[fountain0].x;
+  pair[0].flightEndY = SONGBIRD_PERCHES[fountain0].y;
+  pair[0].flightEndZ = SONGBIRD_PERCHES[fountain0].z;
+  pair[1].state = 'perched-idle';
+  pair[1].stateTimerSec = pair[1].stateDurationSec + 1;
+  pair[1].interiorTourCooldownSec = 999;
+  const od = { x: 0, y: 0, z: 22, speedMps: 0, seatedBenchId: null, doorOpen01: 1, doorLeaf: 'left' as const };
+  stepSongbirdState(pair[1], 0.05, od, 1, pair);
+  assert.notEqual(
+    pair[1].perchIdx,
+    fountain0,
+    'Outdoor bird must not reserve an outdoor perch already claimed by an exiting indoor bird'
+  );
+
+  // 3. Full 8-bird 300-second simulation (6,000 ticks) with open/closing cathedral door & seated bench companion
+  const flock = createCourtyardSongbirds(8);
+  for (let tick = 0; tick < 6000; tick++) {
+    const tSec = tick * 0.05;
+    const doorOpen01 = Math.floor(tSec / 45) % 2 === 0 ? 1 : 0;
+    const seatedBenchId = tSec >= 60 && tSec <= 120 ? COURTYARD_BENCHES[0].id : null;
+    const ctx = {
+      x: seatedBenchId ? COURTYARD_BENCHES[0].x : 0,
+      y: 0,
+      z: seatedBenchId ? COURTYARD_BENCHES[0].z : 24,
+      speedMps: 0,
+      seatedBenchId,
+      doorOpen01,
+      doorLeaf: 'left' as const,
+    };
+    for (let i = 0; i < flock.length; i++) {
+      stepSongbirdState(flock[i], 0.05, ctx, i, flock);
+    }
+    // Check EVERY pair of perched / landing / foraging birds for zero overlap!
+    for (let i = 0; i < flock.length; i++) {
+      const a = flock[i];
+      if (a.state === 'fly' || a.state === 'takeoff') continue;
+      for (let j = i + 1; j < flock.length; j++) {
+        const b = flock[j];
+        if (b.state === 'fly' || b.state === 'takeoff') continue;
+        const d3 = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+        assert.ok(
+          d3 >= 0.75,
+          `Overlap detected at t=${tSec.toFixed(2)}s between ${a.id} (${a.state}) and ${b.id} (${b.state}): dist=${d3.toFixed(3)}m`
+        );
+      }
+    }
+  }
+});
+
+
 
 
 

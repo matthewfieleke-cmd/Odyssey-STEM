@@ -276,6 +276,229 @@ export interface ChairRelaxGltfLike {
   };
 }
 
+const CHAIR_DEG = Math.PI / 180;
+
+const CHAIR_SEATED_CARRIAGE_OFFSET: Readonly<
+  Record<string, { readonly x: number; readonly y: number; readonly z: number }>
+> = {
+  Spine: { x: 2.6 * CHAIR_DEG, y: 0, z: 0 },
+  Chest: { x: 3.4 * CHAIR_DEG, y: 0, z: 0 },
+  Neck: { x: 0.9 * CHAIR_DEG, y: 0, z: 0 },
+  Head: { x: 1.3 * CHAIR_DEG, y: 0, z: 0 },
+  LeftClavicle: { x: 0, y: 0, z: -1.5 * CHAIR_DEG },
+  RightClavicle: { x: 0, y: 0, z: 1.5 * CHAIR_DEG },
+};
+
+const CHAIR_MANTLE_PARENT_BONE: Readonly<Record<string, string>> = {
+  Mantle_Spine: 'Spine',
+  Mantle_Chest: 'Chest',
+  Mantle_LeftClavicle: 'LeftClavicle',
+  Mantle_RightClavicle: 'RightClavicle',
+};
+
+function chairSmoothstep01(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+function getTrackBoneName(trackName: string): string | null {
+  if (!trackName.endsWith('.quaternion')) return null;
+  const stem = trackName.slice(0, -'.quaternion'.length);
+  const slash = stem.lastIndexOf('/');
+  return slash >= 0 ? stem.slice(slash + 1) : stem;
+}
+
+function sampleDeltaSeries(
+  times: ArrayLike<number>,
+  deltas: readonly (readonly [number, number, number])[],
+  t: number
+): readonly [number, number, number] {
+  const n = times.length;
+  if (n === 0 || deltas.length === 0) return [0, 0, 0];
+  if (n === 1 || t <= times[0]!) return deltas[0]!;
+  if (t >= times[n - 1]!) return deltas[n - 1]!;
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid]! <= t) lo = mid;
+    else hi = mid;
+  }
+  const dt = times[hi]! - times[lo]!;
+  const u = dt > 1e-6 ? (t - times[lo]!) / dt : 0;
+  const a = deltas[lo]!;
+  const b = deltas[hi]!;
+  return [
+    a[0] + (b[0] - a[0]) * u,
+    a[1] + (b[1] - a[1]) * u,
+    a[2] + (b[2] - a[2]) * u,
+  ];
+}
+
+/**
+ * Refines cloned `ChairSitDown`, `ChairSitRelaxIdle`, and `ChairStandUp` quaternion tracks so
+ * Odysseus carries a powerful, broad-shouldered, dignified, and deeply relaxed posture in The
+ * Sun & Owl's wingback armchair (eliminating the original `-34°` forward hunch during sit/stand
+ * and the `-13°` chin-to-chest slump + shoulder droop during the sigh), while keeping all
+ * standing/seated seam boundaries and matching `Mantle_*` cloak bones 100% locked.
+ */
+export function refineChairRelaxPostureTracks(clip: THREE.AnimationClip): void {
+  const clipName = clip.name;
+  const isTransition = clipName === 'ChairSitDown' || clipName === 'ChairStandUp';
+  const isIdle = clipName === 'ChairSitRelaxIdle';
+  if (!isTransition && !isIdle) return;
+
+  const qScratch = new THREE.Quaternion();
+  const prevQ = new THREE.Quaternion();
+  const eScratch = new THREE.Euler(0, 0, 0, 'XYZ');
+
+  // Record exact Euler deltas per primary body bone so matching `Mantle_*` cloak bones shift identically
+  const bodyDeltas = new Map<
+    string,
+    { readonly times: ArrayLike<number>; readonly deltas: Array<readonly [number, number, number]> }
+  >();
+
+  const applyEulerDeltasToTrack = (
+    track: THREE.KeyframeTrack,
+    getDeltaAtIndex: (i: number, t: number, ex: number, ey: number, ez: number) => readonly [number, number, number]
+  ): Array<readonly [number, number, number]> => {
+    const times = track.times;
+    const n = times.length;
+    const src = track.values;
+    const nextVals = new Float32Array(src.length);
+    const recorded: Array<readonly [number, number, number]> = new Array(n);
+
+    for (let i = 0; i < n; i++) {
+      const o = i * 4;
+      qScratch.set(src[o]!, src[o + 1]!, src[o + 2]!, src[o + 3]!);
+      eScratch.setFromQuaternion(qScratch, 'XYZ');
+      const [dx, dy, dz] = getDeltaAtIndex(i, times[i]!, eScratch.x, eScratch.y, eScratch.z);
+      recorded[i] = [dx, dy, dz];
+      eScratch.set(eScratch.x + dx, eScratch.y + dy, eScratch.z + dz, 'XYZ');
+      qScratch.setFromEuler(eScratch);
+      if (i > 0 && qScratch.dot(prevQ) < 0) {
+        qScratch.set(-qScratch.x, -qScratch.y, -qScratch.z, -qScratch.w);
+      }
+      prevQ.copy(qScratch);
+      nextVals[o] = qScratch.x;
+      nextVals[o + 1] = qScratch.y;
+      nextVals[o + 2] = qScratch.z;
+      nextVals[o + 3] = qScratch.w;
+    }
+    track.values = nextVals;
+    return recorded;
+  };
+
+  // Pass 1: Primary skeleton bones (`Pelvis`, `Spine`, `Chest`, `Neck`, `Head`, `LeftClavicle`, `RightClavicle`)
+  for (const track of clip.tracks) {
+    const bone = getTrackBoneName(track.name);
+    if (!bone || bone in CHAIR_MANTLE_PARENT_BONE) continue;
+    const isTorso = bone === 'Pelvis' || bone === 'Spine' || bone === 'Chest';
+    const isHeadNeck = bone === 'Neck' || bone === 'Head';
+    const isClavicle = bone === 'LeftClavicle' || bone === 'RightClavicle';
+    if (!isTorso && !isHeadNeck && !isClavicle) continue;
+
+    const times = track.times;
+    const n = times.length;
+    if (n === 0 || track.values.length < n * 4) continue;
+    const dur = times[n - 1]! > 1e-5 ? times[n - 1]! : Math.max(clip.duration, 1e-5);
+    const seatedOffset = CHAIR_SEATED_CARRIAGE_OFFSET[bone] ?? { x: 0, y: 0, z: 0 };
+
+    // Read endpoint Euler angles for exact seam-preserving baseline interpolation
+    qScratch.set(track.values[0]!, track.values[1]!, track.values[2]!, track.values[3]!);
+    eScratch.setFromQuaternion(qScratch, 'XYZ');
+    const startX = eScratch.x;
+    const startY = eScratch.y;
+    const startZ = eScratch.z;
+
+    const lastO = (n - 1) * 4;
+    qScratch.set(
+      track.values[lastO]!,
+      track.values[lastO + 1]!,
+      track.values[lastO + 2]!,
+      track.values[lastO + 3]!
+    );
+    eScratch.setFromQuaternion(qScratch, 'XYZ');
+    const endX = eScratch.x;
+    const endY = eScratch.y;
+    const endZ = eScratch.z;
+
+    const recorded = applyEulerDeltasToTrack(track, (_i, t, ex, ey, ez) => {
+      if (isTransition) {
+        const u = Math.max(0, Math.min(1, t / dur));
+        const seatedWeight =
+          clipName === 'ChairSitDown'
+            ? chairSmoothstep01((u - 0.52) / 0.48)
+            : 1 - chairSmoothstep01(u / 0.48);
+        const baseX = startX + (endX - startX) * u;
+        const baseY = startY + (endY - startY) * u;
+        const baseZ = startZ + (endZ - startZ) * u;
+
+        let dx = seatedOffset.x * seatedWeight;
+        let dy = seatedOffset.y * seatedWeight;
+        let dz = seatedOffset.z * seatedWeight;
+
+        if (isTorso) {
+          // Remove 62% of the frail forward stoop (`ex < baseX`) and 55% of sideways torso twist
+          const devX = ex - baseX;
+          if (devX < 0) dx += -0.62 * devX;
+          dy += -0.55 * (ey - baseY);
+          dz += -0.55 * (ez - baseZ);
+        } else if (isHeadNeck) {
+          // Keep neck & head steady and poised rather than craning upward/sideways during sit/stand
+          dx += -0.65 * (ex - baseX);
+          dy += -0.65 * (ey - baseY);
+          dz += -0.65 * (ez - baseZ);
+        }
+        return [dx, dy, dz];
+      }
+
+      // `ChairSitRelaxIdle`: regal, open-chested hearthside repose (`seatedWeight = 1`)
+      let dx = seatedOffset.x;
+      const dy = seatedOffset.y;
+      let dz = seatedOffset.z;
+
+      if (bone === 'Spine' || bone === 'Chest') {
+        const devX = ex - startX;
+        if (devX < 0) {
+          // Turn the sigh's forward slump into a calm, gentle settle-back into the wingback cushion
+          dx += -1.35 * devX;
+        }
+      } else if (isHeadNeck) {
+        const devX = ex - startX;
+        if (devX < 0) {
+          // Eliminate 82% of the chin-to-chest drop so Odysseus gazes calmly and proudly during his sigh
+          dx += -0.82 * devX;
+        } else {
+          // Temper the upward inhale tilt slightly for composed, unhurried nobility
+          dx += -0.3 * devX;
+        }
+      } else if (bone === 'LeftClavicle') {
+        const devZ = ez - startZ;
+        if (devZ > 0) dz += -0.68 * devZ;
+      } else if (bone === 'RightClavicle') {
+        const devZ = ez - startZ;
+        if (devZ < 0) dz += -0.68 * devZ;
+      }
+      return [dx, dy, dz];
+    });
+
+    bodyDeltas.set(bone, { times, deltas: recorded });
+  }
+
+  // Pass 2: Apply the exact same deltas to matching `Mantle_*` cloak bones so the mantle never separates
+  for (const track of clip.tracks) {
+    const bone = getTrackBoneName(track.name);
+    if (!bone || !(bone in CHAIR_MANTLE_PARENT_BONE)) continue;
+    const parentBone = CHAIR_MANTLE_PARENT_BONE[bone]!;
+    const parentSeries = bodyDeltas.get(parentBone);
+    if (!parentSeries) continue;
+    applyEulerDeltasToTrack(track, (_i, t) =>
+      sampleDeltaSeries(parentSeries.times, parentSeries.deltas, t)
+    );
+  }
+}
+
 /**
  * Returns freshly bound `ChairSitDown`, `ChairSitRelaxIdle`, and `ChairStandUp` clips for a mixer
  * on `actorScene` without mutating either the pinned actor GLB or the cached ChairRelax GLB:
@@ -305,6 +528,7 @@ export function bindChairRelaxClips(
 
   return chairGltf.animations.map((original) => {
     const clip = original.clone();
+    refineChairRelaxPostureTracks(clip);
     const morphEntries = source[clip.name] ?? [];
     for (const { node, rows, targetNames } of morphEntries) {
       const target = actorScene.getObjectByName(node) as THREE.Mesh | null;

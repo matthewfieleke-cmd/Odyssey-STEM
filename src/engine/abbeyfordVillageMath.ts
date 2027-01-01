@@ -304,7 +304,7 @@ export function isNearVillageInnReadingArmchair(
   const b = ABBEYFORD_VILLAGE_INN.interiorBounds;
   if (il.lx < b.minX || il.lx > b.maxX || il.lz < b.minZ || il.lz > b.maxZ) return false;
   const s = ABBEYFORD_VILLAGE_INN.readingArmchairSit;
-  if (il.lz > s.chairCenterLocalZ) return false;
+  if (il.lz > s.actorLocalZ + 0.18) return false;
   return Math.hypot(il.lx - s.actorLocalX, il.lz - s.actorLocalZ) <= maxDistM;
 }
 
@@ -697,25 +697,261 @@ export function applyAbbeyfordVillageTerrainY(wx: number, wz: number, currentY: 
   return y;
 }
 
+function sdBox2D(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): number {
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const hx = (maxX - minX) * 0.5;
+  const hz = (maxZ - minZ) * 0.5;
+  const dx = Math.abs(x - cx) - hx;
+  const dz = Math.abs(z - cz) - hz;
+  return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0);
+}
+
+function sminPoly2D(a: number, b: number, k: number): number {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.min(a, b) - h * h * k * 0.25;
+}
+
+/**
+ * Single-source-of-truth smooth signed distance field (meters, `< 0` inside gravel) for the
+ * unified Abbeyford Village Green Gravel Plaza (`Z ∈ [143.75..158.35]`).
+ * Shared identically by the 3D `AbbeyfordVillagePlaza` mesh, `CotswoldPathEdging.glb` kerbs,
+ * 3D meadow grass exclusion, flower/shrub placement guards, and gravel footstep audio!
+ */
+export function sampleAbbeyfordVillagePlazaSdf(wx: number, wz: number): number {
+  // 1. Central Market Cross rounded square (`center (11.4, 149.4), r = 5.65 m`)
+  let d = Math.hypot(wx - 11.4, wz - 149.4) - 5.65;
+  // 2. North lane join apron (`X ∈ [7.01..11.51], Z ∈ [143.75..148.2]`)
+  d = sminPoly2D(d, sdBox2D(wx, wz, 7.01, 11.51, 143.75, 148.2), 1.15);
+  // 3. West spur meeting "The Sun & Owl" front porch landing (`X ∈ [2.25..11.4], Z ∈ [143.75..148.0]`)
+  d = sminPoly2D(d, sdBox2D(wx, wz, 2.25, 11.4, 143.75, 148.0), 1.2);
+  // 4. East doorway apron reaching Weavers' House front door (`Z = 144.0`), leaving a lush curved south window garden bed!
+  d = sminPoly2D(d, sdBox2D(wx, wz, 11.5, 20.15, 143.75, 145.35), 0.95);
+  // 5. South-East Smithy Barn & Timber Cart gravel apron (`X ∈ [13.1..20.25], Z ∈ [149.6..156.25]`)
+  d = sminPoly2D(d, sdBox2D(wx, wz, 13.1, 20.25, 149.6, 156.25), 1.45);
+  // 6. South lane approach flowing smoothly right up to Flowering-Vine Cottage floral-arch step (`X ∈ [7.48..11.04], Z ∈ [153.4..158.35]`)
+  d = sminPoly2D(d, sdBox2D(wx, wz, 7.48, 11.04, 153.4, 158.35), 1.35);
+
+  // Hard trim along North seam (`Z >= 143.75`, flush with SouthGravelLane!) & South cottage step (`Z <= 158.35`)
+  d = Math.max(d, 143.75 - wz);
+  d = Math.max(d, wz - 158.35);
+  // Strictly trim out The Sun & Owl's rotated porch & stone shell (`il.lz < 6.08`)
+  const il = worldToVillageInnLocal(wx, wz);
+  if (Math.abs(il.lx) < 2.85) {
+    d = Math.max(d, 6.08 - il.lz);
+  }
+  // Strictly keep gravel outside VillageCottageEast main stone facade (`X <= 20.25`)
+  d = Math.max(d, wx - 20.25);
+  // Keep a clean rounded garden nook around VillageFlowerTrough (`(17.53, 146.05)`) & Weavers' south window bed
+  const troughCut = 1.25 - Math.hypot((wx - 18.6) * 0.68, (wz - 147.25) * 0.85);
+  d = Math.max(d, troughCut);
+  return d;
+}
+
+/** True when a plaza boundary point `(x, z)` lies across an open lane join, porch threshold, or building entrance (NO kerb!). */
+export function isAbbeyfordPlazaOpenThreshold(x: number, z: number): boolean {
+  // North SouthGravelLane join (`Z ≈ 143.75, X ∈ [6.85..11.68]`)
+  if (z <= 144.08 && x >= 6.85 && x <= 11.68) return true;
+  // The Sun & Owl rotated front porch threshold (`il.lz <= 6.50, |il.lx| <= 2.45`)
+  const il = worldToVillageInnLocal(x, z);
+  if (il.lz <= 6.52 && Math.abs(il.lx) <= 2.55) return true;
+  // Weavers' House (`VillageCottageEast`) front entrance step (`X >= 19.75, Z ∈ [143.5..145.6]`)
+  if (x >= 19.75 && z >= 143.4 && z <= 145.65) return true;
+  // Smithy Barn yard east opening (`X >= 19.75, Z ∈ [149.4..156.5]`)
+  if (x >= 19.75 && z >= 149.3 && z <= 156.6) return true;
+  // Flowering-Vine Cottage (`VillageCottageSouth`) floral-arch front step (`Z >= 157.85, X ∈ [7.15..11.45]`)
+  if (z >= 157.85 && x >= 7.15 && x <= 11.45) return true;
+  // VillageFlowerTrough stone planter clearance so kerb ends neatly beside it without clipping!
+  if (Math.hypot(x - ABBEYFORD_VILLAGE_PROPS.flowerTrough.x, z - ABBEYFORD_VILLAGE_PROPS.flowerTrough.z) <= 1.28) {
+    return true;
+  }
+  return false;
+}
+
+let cachedPlazaKerbPolylines: ReadonlyArray<ReadonlyArray<readonly [number, number]>> | null = null;
+
+/**
+ * Extracts exact smooth iso-contour kerb polylines along `sampleAbbeyfordVillagePlazaSdf(x, z) = 0`,
+ * breaking cleanly across every open lane join, porch threshold, and cottage doorway.
+ */
+export function getAbbeyfordVillagePlazaKerbPolylines(): ReadonlyArray<ReadonlyArray<readonly [number, number]>> {
+  if (cachedPlazaKerbPolylines) return cachedPlazaKerbPolylines;
+
+  const minX = 1.6;
+  const maxX = 21.0;
+  const minZ = 143.4;
+  const maxZ = 158.7;
+  const step = 0.25;
+  const cols = Math.round((maxX - minX) / step);
+  const rows = Math.round((maxZ - minZ) / step);
+  const stride = cols + 1;
+  const vals = new Float32Array((cols + 1) * (rows + 1));
+  for (let r = 0; r <= rows; r++) {
+    const z = minZ + r * step;
+    for (let c = 0; c <= cols; c++) {
+      vals[r * stride + c] = sampleAbbeyfordVillagePlazaSdf(minX + c * step, z);
+    }
+  }
+
+  const interp = (a: number, b: number, va: number, vb: number): number => {
+    const denom = vb - va;
+    if (Math.abs(denom) < 1e-6) return (a + b) * 0.5;
+    const t = clampN(-va / denom, 0, 1);
+    return a + (b - a) * t;
+  };
+
+  type Seg = readonly [[number, number], [number, number]];
+  const rawSegs: Seg[] = [];
+
+  for (let r = 0; r < rows; r++) {
+    const z0 = minZ + r * step;
+    const z1 = z0 + step;
+    for (let c = 0; c < cols; c++) {
+      const x0 = minX + c * step;
+      const x1 = x0 + step;
+      const v00 = vals[r * stride + c];
+      const v10 = vals[r * stride + c + 1];
+      const v11 = vals[(r + 1) * stride + c + 1];
+      const v01 = vals[(r + 1) * stride + c];
+      const mask =
+        (v00 < 0 ? 1 : 0) |
+        (v10 < 0 ? 2 : 0) |
+        (v11 < 0 ? 4 : 0) |
+        (v01 < 0 ? 8 : 0);
+      if (mask === 0 || mask === 15) continue;
+
+      const top: [number, number] = [interp(x0, x1, v00, v10), z0];
+      const right: [number, number] = [x1, interp(z0, z1, v10, v11)];
+      const bottom: [number, number] = [interp(x0, x1, v01, v11), z1];
+      const left: [number, number] = [x0, interp(z0, z1, v00, v01)];
+
+      const pushIfKerb = (p0: [number, number], p1: [number, number]) => {
+        const mx = (p0[0] + p1[0]) * 0.5;
+        const mz = (p0[1] + p1[1]) * 0.5;
+        if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 1e-4) return;
+        if (
+          isAbbeyfordPlazaOpenThreshold(p0[0], p0[1]) ||
+          isAbbeyfordPlazaOpenThreshold(mx, mz) ||
+          isAbbeyfordPlazaOpenThreshold(p1[0], p1[1])
+        ) {
+          return;
+        }
+        rawSegs.push([p0, p1]);
+      };
+
+      switch (mask) {
+        case 1: case 14: pushIfKerb(left, top); break;
+        case 2: case 13: pushIfKerb(top, right); break;
+        case 3: case 12: pushIfKerb(left, right); break;
+        case 4: case 11: pushIfKerb(right, bottom); break;
+        case 5: {
+          const vc = (v00 + v10 + v11 + v01) * 0.25;
+          if (vc < 0) { pushIfKerb(left, bottom); pushIfKerb(top, right); }
+          else { pushIfKerb(left, top); pushIfKerb(right, bottom); }
+          break;
+        }
+        case 6: case 9: pushIfKerb(top, bottom); break;
+        case 7: case 8: pushIfKerb(left, bottom); break;
+        case 10: {
+          const vc = (v00 + v10 + v11 + v01) * 0.25;
+          if (vc < 0) { pushIfKerb(left, top); pushIfKerb(right, bottom); }
+          else { pushIfKerb(left, bottom); pushIfKerb(top, right); }
+          break;
+        }
+      }
+    }
+  }
+
+  // Chain connected boundary segments into continuous polylines
+  const used = new Uint8Array(rawSegs.length);
+  const chains: Array<Array<[number, number]>> = [];
+  const epsSq = 0.04 * 0.04;
+  const close2 = (a: readonly [number, number], b: readonly [number, number]) => {
+    const dx = a[0] - b[0];
+    const dz = a[1] - b[1];
+    return dx * dx + dz * dz <= epsSq;
+  };
+
+  for (let i = 0; i < rawSegs.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const chain: Array<[number, number]> = [rawSegs[i][0], rawSegs[i][1]];
+    let extended = true;
+    while (extended) {
+      extended = false;
+      for (let j = 0; j < rawSegs.length; j++) {
+        if (used[j]) continue;
+        const [a, b] = rawSegs[j];
+        const tail = chain[chain.length - 1];
+        const head = chain[0];
+        if (close2(tail, a)) {
+          chain.push(b);
+          used[j] = 1;
+          extended = true;
+        } else if (close2(tail, b)) {
+          chain.push(a);
+          used[j] = 1;
+          extended = true;
+        } else if (close2(head, b)) {
+          chain.unshift(a);
+          used[j] = 1;
+          extended = true;
+        } else if (close2(head, a)) {
+          chain.unshift(b);
+          used[j] = 1;
+          extended = true;
+        }
+      }
+    }
+    if (chain.length < 3) continue;
+    // Two gentle Laplacian smoothing passes keeping exact start/end vertices anchored, then nudge +0.07 m outward along ∇sdf
+    for (let pass = 0; pass < 2; pass++) {
+      for (let k = 1; k < chain.length - 1; k++) {
+        chain[k] = [
+          chain[k - 1][0] * 0.25 + chain[k][0] * 0.5 + chain[k + 1][0] * 0.25,
+          chain[k - 1][1] * 0.25 + chain[k][1] * 0.5 + chain[k + 1][1] * 0.25,
+        ];
+      }
+    }
+    // Offset +0.06 m onto the grass rim so kerbstones frame the gravel edge crisply without cutting into gravel!
+    const epsG = 0.04;
+    const nudged: Array<readonly [number, number]> = chain
+      .map(([px, pz]) => {
+        const gx = sampleAbbeyfordVillagePlazaSdf(px + epsG, pz) - sampleAbbeyfordVillagePlazaSdf(px - epsG, pz);
+        const gz = sampleAbbeyfordVillagePlazaSdf(px, pz + epsG) - sampleAbbeyfordVillagePlazaSdf(px, pz - epsG);
+        const gLen = Math.hypot(gx, gz);
+        if (gLen < 1e-5) return [px, pz] as const;
+        return [px + (gx / gLen) * 0.06, pz + (gz / gLen) * 0.06] as const;
+      })
+      .filter(([px, pz]) => !isAbbeyfordPlazaOpenThreshold(px, pz));
+    // Keep only meaningful kerb runs (`>= 0.75 m`)
+    let len = 0;
+    for (let k = 1; k < nudged.length; k++) {
+      len += Math.hypot(nudged[k][0] - nudged[k - 1][0], nudged[k][1] - nudged[k - 1][1]);
+    }
+    if (len >= 0.75) {
+      chains.push(nudged as Array<[number, number]>);
+    }
+  }
+
+  cachedPlazaKerbPolylines = chains;
+  return chains;
+}
+
 /**
  * Returns `true` when `(x, z)` lies on the sunlit gravel plaza of Abbeyford Village Green
  * (connecting the extended South Gravel Lane through the Lychgate around the Market Cross,
  * straight to *The Sun & Owl* porch landing, South Garden Cottage porch, and East Cottage/Barn).
  */
 export function isOnAbbeyfordVillageGravelPlaza(x: number, z: number, marginM = 0): boolean {
-  if (z < 130.0 - marginM || z > 161.5 + marginM || x < 1.5 - marginM || x > 22.5 + marginM) {
+  if (z < 130.0 - marginM || z > 159.5 + marginM || x < 1.5 - marginM || x > 22.0 + marginM) {
     return false;
   }
-  // 1. Central octagonal Market Cross gravel square (`(11.98, 149.5)`, radius 5.3 m)
-  if (Math.hypot(x - 11.4, z - 149.2) <= 5.45 + marginM) return true;
-  // 2. Lane widening south of the Lychgate (`Z = 130..158.6`, `X = 9.26 ± 2.45`)
-  if (z >= 130.0 - marginM && z <= 158.8 + marginM && Math.abs(x - 9.26) <= 2.45 + marginM) return true;
-  // 3. West spur from Village Green directly onto "The Sun & Owl" porch landing (`(3.01, 145.28)`)
-  if (x >= 2.2 - marginM && x <= 11.2 + marginM && z >= 143.0 - marginM && z <= 148.2 + marginM) return true;
-  // 4. East spur to Weavers' House door & Timber Cart / Barn apron
-  if (x >= 11.5 - marginM && x <= 20.6 + marginM && z >= 142.8 - marginM && z <= 146.4 + marginM) return true;
-  if (x >= 14.0 - marginM && x <= 20.8 + marginM && z >= 149.2 - marginM && z <= 156.2 + marginM) return true;
-  return false;
+  // Lane widening south of the Lychgate (`Z = 130..143.75`, `X = 9.26 ± 2.45`)
+  if (z >= 130.0 - marginM && z <= 143.85 + marginM && Math.abs(x - 9.26) <= 2.45 + marginM) {
+    return true;
+  }
+  return sampleAbbeyfordVillagePlazaSdf(x, z) <= marginM;
 }
 
 /**
@@ -942,11 +1178,18 @@ export function clampInsideVillageInnIfApplicable(
     lz = lp.z;
   }
 
-  // Deflect smoothly around all 6 interior furniture obstacles (`+0.62 m` SunStaff/cloak margin!),
-  // skipping `ReadingArmchair` (index 3) while Odysseus steps clear after standing up!
+  // Deflect smoothly around all 6 interior furniture obstacles (`+0.62 m` SunStaff/cloak margin!).
+  // Even while `ignoreReadingArmchair` is active (stepping clear after standing up), keep the physical
+  // armchair seat & backrest 100% solid (`minZ - 0.11 = 2.6885` leaves `actorLocalZ = 2.627` unobstructed
+  // while guaranteeing Odysseus can NEVER walk backward into the chair cushion or armrests!).
   for (let i = 0; i < ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal.length; i++) {
-    if (i === 3 && state.ignoreReadingArmchair) continue;
     const ob = ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[i];
+    if (i === 3 && state.ignoreReadingArmchair) {
+      const p = deflectBox2D(lx, lz, ob.minX - 0.24, ob.maxX + 0.24, ob.minZ - 0.11, ob.maxZ + 0.24);
+      lx = p.x;
+      lz = p.z;
+      continue;
+    }
     const p = deflectBox2D(lx, lz, ob.minX - 0.62, ob.maxX + 0.62, ob.minZ - 0.62, ob.maxZ + 0.62);
     lx = p.x;
     lz = p.z;
@@ -1228,29 +1471,79 @@ function sampleProfileCurve(profile: readonly (readonly [number, number])[], tSe
 }
 
 /**
- * Exact 18 world-space centripetal Catmull-Rom flight knots from `ValleyEagle.meta.json`
- * spanning ~509 m over the Great Hall Cathedral, South Courtyard, Stone Brook Bridge,
- * Abbeyford Village Green & The Sun & Owl Inn, and Brook Cottage!
+ * Route 0 — Grand Harvest & Cathedral Circuit (~514 m) spanning the Great Hall Cathedral,
+ * East Apple Orchard, Stone Brook Bridge, golden Sunflower Field, Abbeyford Village Green,
+ * organic Strawberry Patch, and Brook Cottage!
  */
 export const VALLEY_EAGLE_CIRCUIT_KNOTS: readonly (readonly [number, number, number])[] = [
-  [18, 39, -41],
-  [33, 37, -7],
-  [21, 34, 30],
-  [9, 27, 59],
-  [7.99, 25, 78.9],
-  [12, 27, 105],
-  [22, 27, 130],
-  [13, 26, 151],
-  [6, 27, 171],
-  [-13, 27.5, 179],
-  [-25, 29, 157],
-  [-20, 28, 127],
-  [-14, 24, 95],
-  [-20.5, 22, 62],
-  [-11, 29, 36],
-  [-7, 40, -1],
-  [-10, 42, -25],
-  [-3, 42, -45],
+  [18, 37, -40],
+  [39, 22, -10],
+  [35, 19.5, 22],
+  [13, 21.5, 56],
+  [9, 19.8, 79],
+  [25, 19.5, 105],
+  [20, 23, 134],
+  [13, 24.5, 152],
+  [5, 25.5, 170],
+  [-12, 26.5, 175],
+  [-22, 25.5, 153],
+  [-14, 22, 126],
+  [-4.5, 19.0, 100],
+  [-20, 20.5, 64],
+  [-12, 27, 34],
+  [-7, 38, -2],
+  [-10, 41, -26],
+  [-2, 40, -44],
+] as const;
+
+/**
+ * Three distinct scenic Golden Eagle circuits that cycle smoothly after each panoramic perch
+ * so riders enjoy dramatic, close-up aerial views of the Apple Orchard, Strawberry Patch, and
+ * Sunflower Field from multiple directions and altitudes:
+ *   • Route 0: Grand Harvest & Cathedral Circuit (high spires -> orchard -> sunflower -> village -> berry -> cottage)
+ *   • Route 1: Orchard, Berry & Sunflower Low-Pass Ribbon (intimate 14.5–16.5 m valley sweep across all three crops)
+ *   • Route 2: Twin-Spire Counter-Sweep (west cottage -> berry -> sunflower west-to-east -> stone bridge -> full orchard climb)
+ */
+export const VALLEY_EAGLE_ROUTE_KNOTS: readonly (readonly (readonly [number, number, number])[])[] = [
+  VALLEY_EAGLE_CIRCUIT_KNOTS,
+  // Route 1: Orchard, Berry & Sunflower Low-Pass Ribbon (~530 m)
+  [
+    [20, 34, -36],
+    [45, 16.5, -16],
+    [45, 15.5, 16],
+    [22, 17.5, 48],
+    [10, 16.0, 74],
+    [-4, 14.5, 100],
+    [10, 15.0, 114],
+    [27, 15.0, 104],
+    [25, 19.0, 136],
+    [14, 21.5, 156],
+    [-6, 23.0, 166],
+    [-22, 22.0, 140],
+    [-24, 19.5, 96],
+    [-22, 18.5, 58],
+    [-15, 26.0, 26],
+    [-14, 34.0, -10],
+    [-6, 36.0, -38],
+  ],
+  // Route 2: Twin-Spire Counter-Sweep (~540 m, opposite West->East meadow crossing + Northbound orchard climb)
+  [
+    [-4, 38, -42],
+    [-14, 35, -10],
+    [-16, 24, 28],
+    [-21, 19, 62],
+    [-4, 15.5, 100],
+    [27, 16.0, 106],
+    [23, 21.0, 144],
+    [8, 22.5, 168],
+    [-14, 24.5, 164],
+    [-18, 22.5, 132],
+    [8, 18.5, 78],
+    [34, 17.5, 38],
+    [47, 16.5, 6],
+    [44, 18.5, -20],
+    [26, 32.0, -38],
+  ],
 ] as const;
 
 export const VALLEY_EAGLE_SPEC = {
@@ -1260,7 +1553,7 @@ export const VALLEY_EAGLE_SPEC = {
   perchFootOffsetY: 0.20257956,
   /** Conservative bounding-sphere radius during clip crossfades (`1.6 m`). */
   cullingRadiusM: 1.6,
-  /** Graceful panoramic soaring airspeed (`9.2 m/s`, ~55 s per grand world lap). */
+  /** Graceful panoramic soaring airspeed (`9.2 m/s`, ~56 s per grand world lap). */
   speedMps: 9.2,
   /** Local body follow anchor (`[0, 0.055, 0.015]`). */
   cameraFollowAnchor: [0, 0.055, 0.015] as const,
@@ -1271,6 +1564,11 @@ interface SampledCircuitPoint {
   readonly y: number;
   readonly z: number;
   readonly cumLen: number;
+}
+
+interface BakedEagleRouteTable {
+  readonly pts: readonly SampledCircuitPoint[];
+  readonly totalLen: number;
 }
 
 /** Evaluates a single centripetal Catmull-Rom segment (alpha = 0.5) at local `u ∈ [0..1]`. */
@@ -1309,9 +1607,7 @@ function evalCentripetalCR3(
   return lerp3(B1, B2, (t - t1) / (t2 - t1));
 }
 
-/** Pre-baked arc-length-parameterized closed 509 m eagle circuit table (1,080 samples, O(log N) lookup). */
-const EAGLE_CIRCUIT_TABLE: { readonly pts: readonly SampledCircuitPoint[]; readonly totalLen: number } = (() => {
-  const knots = VALLEY_EAGLE_CIRCUIT_KNOTS;
+function bakeEagleRouteTable(knots: readonly (readonly [number, number, number])[]): BakedEagleRouteTable {
   const n = knots.length;
   const subPerSeg = 60;
   const pts: SampledCircuitPoint[] = [];
@@ -1336,15 +1632,18 @@ const EAGLE_CIRCUIT_TABLE: { readonly pts: readonly SampledCircuitPoint[]; reado
     cumLen += Math.hypot(pts[0].x - prev[0], pts[0].y - prev[1], pts[0].z - prev[2]);
   }
   return { pts, totalLen: cumLen };
-})();
+}
 
-export const VALLEY_EAGLE_CIRCUIT_LENGTH_M = EAGLE_CIRCUIT_TABLE.totalLen;
+/** Pre-baked arc-length-parameterized closed circuit tables for all 3 scenic eagle routes (O(log N) lookup). */
+const EAGLE_ROUTE_TABLES: readonly BakedEagleRouteTable[] = VALLEY_EAGLE_ROUTE_KNOTS.map(bakeEagleRouteTable);
 
-/** Samples exact world position `(x, y, z)` at normalized arc-length `u ∈ [0..1)` along the eagle circuit. */
-export function sampleValleyEagleCircuitPoint(uRaw: number): { x: number; y: number; z: number } {
+export const VALLEY_EAGLE_ROUTE_COUNT = EAGLE_ROUTE_TABLES.length;
+export const VALLEY_EAGLE_CIRCUIT_LENGTH_M = EAGLE_ROUTE_TABLES[0].totalLen;
+
+function sampleBakedRoutePoint(table: BakedEagleRouteTable, uRaw: number): { x: number; y: number; z: number } {
   const u = ((uRaw % 1) + 1) % 1;
-  const targetLen = u * EAGLE_CIRCUIT_TABLE.totalLen;
-  const pts = EAGLE_CIRCUIT_TABLE.pts;
+  const targetLen = u * table.totalLen;
+  const pts = table.pts;
   let lo = 0;
   let hi = pts.length - 1;
   while (lo < hi) {
@@ -1354,14 +1653,27 @@ export function sampleValleyEagleCircuitPoint(uRaw: number): { x: number; y: num
   }
   const a = pts[lo];
   const b = pts[(lo + 1) % pts.length];
-  const segLen =
-    lo + 1 < pts.length ? b.cumLen - a.cumLen : EAGLE_CIRCUIT_TABLE.totalLen - a.cumLen;
+  const segLen = lo + 1 < pts.length ? b.cumLen - a.cumLen : table.totalLen - a.cumLen;
   const frac = segLen > 1e-6 ? clampN((targetLen - a.cumLen) / segLen, 0, 1) : 0;
   return {
     x: lerpN(a.x, b.x, frac),
     y: lerpN(a.y, b.y, frac),
     z: lerpN(a.z, b.z, frac),
   };
+}
+
+/** Samples exact world position `(x, y, z)` at normalized arc-length `u ∈ [0..1)` along any scenic eagle route. */
+export function sampleValleyEagleRoutePoint(
+  routeIndex: number,
+  uRaw: number
+): { x: number; y: number; z: number } {
+  const idx = ((Math.floor(routeIndex) % EAGLE_ROUTE_TABLES.length) + EAGLE_ROUTE_TABLES.length) % EAGLE_ROUTE_TABLES.length;
+  return sampleBakedRoutePoint(EAGLE_ROUTE_TABLES[idx], uRaw);
+}
+
+/** Samples exact world position `(x, y, z)` at normalized arc-length `u ∈ [0..1)` along Route 0 (primary circuit). */
+export function sampleValleyEagleCircuitPoint(uRaw: number): { x: number; y: number; z: number } {
+  return sampleBakedRoutePoint(EAGLE_ROUTE_TABLES[0], uRaw);
 }
 
 export type ValleyEaglePerchId = 'cathedral-east-belfry' | 'village-vine-cottage';
@@ -1470,9 +1782,39 @@ export const VALLEY_EAGLE_PERCHES: readonly [ValleyEaglePerchSpec, ValleyEaglePe
   }),
 ] as const;
 
+/** Pre-computed per-route `(triggerU, rejoinU)` windows for each perch so every route banks in & climbs out smoothly. */
+const EAGLE_ROUTE_PERCH_ANCHORS: readonly (readonly [
+  { readonly triggerU: number; readonly rejoinU: number },
+  { readonly triggerU: number; readonly rejoinU: number },
+])[] = EAGLE_ROUTE_TABLES.map((table) => {
+  const computeAnchor = (perch: ValleyEaglePerchSpec) => {
+    let bestU = perch.triggerU;
+    let bestDistSq = Infinity;
+    const samples = 240;
+    for (let i = 0; i < samples; i++) {
+      const u = i / samples;
+      const p = sampleBakedRoutePoint(table, u);
+      const dx = p.x - perch.supportX;
+      const dz = p.z - perch.supportZ;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestU = u;
+      }
+    }
+    return {
+      triggerU: (bestU - 0.05 + 1) % 1,
+      rejoinU: (bestU + 0.08) % 1,
+    };
+  };
+  return [computeAnchor(VALLEY_EAGLE_PERCHES[0]), computeAnchor(VALLEY_EAGLE_PERCHES[1])] as const;
+});
+
 export interface ValleyEagleState {
   elapsedSec: number;
   circuitU: number;
+  /** Active scenic route index (`0..VALLEY_EAGLE_ROUTE_COUNT - 1`), cycling cleanly on every perch takeoff. */
+  routeIndex: number;
   x: number;
   y: number;
   z: number;
@@ -1554,10 +1896,10 @@ function evalCubicBezierDeriv3(
   ];
 }
 
-function sampleCircuitTangent(u: number): [number, number, number] {
+function sampleRouteTangent(routeIndex: number, u: number): [number, number, number] {
   const du = 0.0025;
-  const prev = sampleValleyEagleCircuitPoint(u - du);
-  const next = sampleValleyEagleCircuitPoint(u + du);
+  const prev = sampleValleyEagleRoutePoint(routeIndex, u - du);
+  const next = sampleValleyEagleRoutePoint(routeIndex, u + du);
   const tx = next.x - prev.x;
   const ty = next.y - prev.y;
   const tz = next.z - prev.z;
@@ -1569,23 +1911,25 @@ function sampleCircuitTangent(u: number): [number, number, number] {
  * Creates the initial Golden Eagle state starting cleanly over the sunlit Abbey South Courtyard
  * looking toward the Valley & Village!
  * `initialPerchCountdownSec` defaults to `65 s` (1 full panoramic soaring lap before first perch);
- * runtime callers may pass a shorter countdown (e.g. `14 s`) so players witness perches promptly.
+ * runtime callers may pass a shorter countdown (e.g. `16 s`) so players witness perches & route variety promptly.
  */
 export function createValleyEagleState(
   initialU = 0.1,
   initialPerchCountdownSec = 65
 ): ValleyEagleState {
-  const lapSec = VALLEY_EAGLE_CIRCUIT_LENGTH_M / VALLEY_EAGLE_SPEC.speedMps;
+  const lapSec = EAGLE_ROUTE_TABLES[0].totalLen / VALLEY_EAGLE_SPEC.speedMps;
   const normU = ((initialU % 1) + 1) % 1;
   // Choose whichever perch arrives next along the flight loop once the initial soaring countdown elapses
   const futureU = (normU + initialPerchCountdownSec / lapSec) % 1;
-  const d0 = (VALLEY_EAGLE_PERCHES[0].triggerU - futureU + 1) % 1;
-  const d1 = (VALLEY_EAGLE_PERCHES[1].triggerU - futureU + 1) % 1;
+  const anchors = EAGLE_ROUTE_PERCH_ANCHORS[0];
+  const d0 = (anchors[0].triggerU - futureU + 1) % 1;
+  const d1 = (anchors[1].triggerU - futureU + 1) % 1;
   const firstPerchIdx: 0 | 1 = d0 <= d1 ? 0 : 1;
 
   const state: ValleyEagleState = {
     elapsedSec: normU * lapSec,
     circuitU: normU,
+    routeIndex: 0,
     x: 0,
     y: 34,
     z: 30,
@@ -1612,15 +1956,20 @@ export function createValleyEagleState(
 }
 
 /**
- * Advances the Soaring Golden Eagle along its 509 m world circuit AND its periodic panoramic
- * perches on the East four-pinnacled Cathedral Belfry Spire (gazing South toward the village)
- * and the Abbeyford Flowering-Vine Cottage roof ridge (gazing North toward the cathedral).
+ * Advances the Soaring Golden Eagle across its 3 rotating scenic world circuits (showcasing the
+ * East Apple Orchard, Sunflower Field, Strawberry Patch, Brook Cottage, and Abbeyford Village)
+ * AND its periodic panoramic perches on the East four-pinnacled Cathedral Belfry Spire (gazing
+ * South toward the village) and the Abbeyford Flowering-Vine Cottage roof ridge (gazing North).
  * Per `ValleyEagle.meta.json`: `BankLeft`, `BankRight`, and `DiveSwoop` already include
  * authored body roll & pitch — callers MUST apply ONLY `rotation.set(0, modelYawRad, 0)`!
  */
 export function stepValleyEagleState(state: ValleyEagleState, dtSec: number): void {
   const dt = clampN(dtSec, 0, 0.25);
-  const lapSec = VALLEY_EAGLE_CIRCUIT_LENGTH_M / VALLEY_EAGLE_SPEC.speedMps;
+  const activeRouteIdx =
+    ((Math.floor(state.routeIndex) % EAGLE_ROUTE_TABLES.length) + EAGLE_ROUTE_TABLES.length) %
+    EAGLE_ROUTE_TABLES.length;
+  const activeTable = EAGLE_ROUTE_TABLES[activeRouteIdx];
+  const lapSec = activeTable.totalLen / VALLEY_EAGLE_SPEC.speedMps;
 
   // ── 1. Glide Approach onto Pre-Landing Flare Point (`+1.40 m` above & `-1.6 m` behind perch) ─
   if (state.mode === 'approach') {
@@ -1752,22 +2101,26 @@ export function stepValleyEagleState(state: ValleyEagleState, dtSec: number): vo
     state.clip = 'TakeOff';
 
     if (state.phaseTimerSec >= state.phaseDurationSec) {
-      const rejoinPt = sampleValleyEagleCircuitPoint(perch.rejoinU);
-      const rejoinTan = sampleCircuitTangent(perch.rejoinU);
+      // Rotate smoothly onto the NEXT scenic route (`0 -> 1 -> 2 -> 0`) via our Bezier climb-out arc!
+      const nextRouteIdx = (activeRouteIdx + 1) % EAGLE_ROUTE_TABLES.length;
+      state.routeIndex = nextRouteIdx;
+      const rejoinU = EAGLE_ROUTE_PERCH_ANCHORS[nextRouteIdx][state.targetPerchIdx].rejoinU;
+      const rejoinPt = sampleValleyEagleRoutePoint(nextRouteIdx, rejoinU);
+      const rejoinTan = sampleRouteTangent(nextRouteIdx, rejoinU);
       state.mode = 'takeoff';
       state.activePerchId = null;
       state.phaseTimerSec = 0;
-      state.phaseDurationSec = 3.6;
+      state.phaseDurationSec = 3.8;
       state.curveP0 = [state.x, state.y, state.z];
       state.curveP1 = [
-        state.x + perch.gazeDirX * 7.5,
-        state.y + 3.6,
-        state.z + perch.gazeDirZ * 7.5,
+        state.x + perch.gazeDirX * 8.5,
+        state.y + 3.4,
+        state.z + perch.gazeDirZ * 8.5,
       ];
       state.curveP2 = [
-        rejoinPt.x - rejoinTan[0] * 9.5,
-        rejoinPt.y - rejoinTan[1] * 9.5,
-        rejoinPt.z - rejoinTan[2] * 9.5,
+        rejoinPt.x - rejoinTan[0] * 10.5,
+        rejoinPt.y - rejoinTan[1] * 10.5,
+        rejoinPt.z - rejoinTan[2] * 10.5,
       ];
       state.curveP3 = [rejoinPt.x, rejoinPt.y, rejoinPt.z];
       state.clip = 'SoarGlide';
@@ -1776,9 +2129,8 @@ export function stepValleyEagleState(state: ValleyEagleState, dtSec: number): vo
     return;
   }
 
-  // ── 3. Climbing Takeoff Rejoining the Grand Valley Circuit ──────────────────────────────────
+  // ── 3. Climbing Takeoff Rejoining the Active Scenic Valley Route ────────────────────────────
   if (state.mode === 'takeoff') {
-    const perch = VALLEY_EAGLE_PERCHES[state.targetPerchIdx];
     state.phaseTimerSec += dt;
     const rawT = clampN(state.phaseTimerSec / Math.max(0.1, state.phaseDurationSec), 0, 1);
     const s = Math.pow(rawT, 1.15);
@@ -1802,12 +2154,13 @@ export function stepValleyEagleState(state: ValleyEagleState, dtSec: number): vo
     state.clip = rawT < 0.62 ? 'WingBeat' : 'SoarGlide';
 
     if (rawT >= 1) {
+      const rejoinU = EAGLE_ROUTE_PERCH_ANCHORS[activeRouteIdx][state.targetPerchIdx].rejoinU;
       state.mode = 'soar';
-      state.circuitU = perch.rejoinU;
-      state.elapsedSec = perch.rejoinU * lapSec;
+      state.circuitU = rejoinU;
+      state.elapsedSec = rejoinU * lapSec;
       state.targetPerchIdx = state.targetPerchIdx === 0 ? 1 : 0;
-      // Soar gracefully across the valley (~16 s) before banking in to perch on the opposite landmark
-      state.perchCountdownSec = 16;
+      // Soar generously across the valley (~22 s) so viewers enjoy the Orchard, Sunflower Field & Strawberry Patch
+      state.perchCountdownSec = 22;
       state.phaseTimerSec = 0;
       state.phaseDurationSec = 0;
       state.clipHoldSec = 0.8;
@@ -1815,7 +2168,7 @@ export function stepValleyEagleState(state: ValleyEagleState, dtSec: number): vo
     return;
   }
 
-  // ── 4. Grand Panoramic Valley Circuit Soaring ───────────────────────────────────────────────
+  // ── 4. Panoramic Valley Circuit Soaring (Active Scenic Route) ───────────────────────────────
   const prevU = state.circuitU;
   state.elapsedSec += dt;
   state.perchCountdownSec = Math.max(0, state.perchCountdownSec - dt);
@@ -1823,10 +2176,10 @@ export function stepValleyEagleState(state: ValleyEagleState, dtSec: number): vo
   state.circuitU = u;
   state.activePerchId = null;
 
-  const du = 0.0025; // ~1.27 m look-ahead chord for silky curvature & vertical velocity
-  const cur = sampleValleyEagleCircuitPoint(u);
-  const next = sampleValleyEagleCircuitPoint(u + du);
-  const prev = sampleValleyEagleCircuitPoint(u - du);
+  const du = 0.0025; // ~1.3 m look-ahead chord for silky curvature & vertical velocity
+  const cur = sampleBakedRoutePoint(activeTable, u);
+  const next = sampleBakedRoutePoint(activeTable, u + du);
+  const prev = sampleBakedRoutePoint(activeTable, u - du);
 
   const tx = next.x - prev.x;
   const ty = next.y - prev.y;
@@ -1885,8 +2238,9 @@ export function stepValleyEagleState(state: ValleyEagleState, dtSec: number): vo
   // Trigger smooth approach onto the next panoramic perch once soaring cooldown expires & passing its trigger window
   if (dt > 0 && state.perchCountdownSec <= 0) {
     const perch = VALLEY_EAGLE_PERCHES[state.targetPerchIdx];
-    const distPast = (u - perch.triggerU + 1) % 1;
-    const prevDistPast = (prevU - perch.triggerU + 1) % 1;
+    const triggerU = EAGLE_ROUTE_PERCH_ANCHORS[activeRouteIdx][state.targetPerchIdx].triggerU;
+    const distPast = (u - triggerU + 1) % 1;
+    const prevDistPast = (prevU - triggerU + 1) % 1;
     const crossedTrigger = distPast < 0.035 && (prevDistPast > 0.5 || prevDistPast <= distPast);
     if (crossedTrigger) {
       const landEntryX = perch.supportX - perch.gazeDirX * 1.6;

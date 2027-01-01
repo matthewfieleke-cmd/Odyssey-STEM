@@ -636,6 +636,25 @@ export function isInsideBrookCottageFootprint(x: number, z: number, marginM = 0.
 }
 
 /**
+ * Natural undulating Cotswold meadow-garden contour for the Strawberry Patch west of South Gravel Lane
+ * (centered around `(-3.8, 99.6)`, soft rounded kidney silhouette — ZERO stark rectangular edges!).
+ */
+export function isInsideStrawberryPatch(x: number, z: number, marginM = 0): boolean {
+  const cx = -3.85;
+  const cz = 99.75;
+  const dx = x - cx;
+  const dz = z - cz;
+  if (Math.abs(dx) > 8.5 + marginM || Math.abs(dz) > 10.5 + marginM) return false;
+  const ang = Math.atan2(dz, dx);
+  // Soft multi-lobe organic contour radius (irregular rounded garden meadow clearing!)
+  const rx = 5.45 + Math.sin(ang * 2.0 + 0.6) * 0.68 + Math.cos(ang * 3.0 - 0.9) * 0.42 + marginM;
+  const rz = 7.75 + Math.cos(ang * 2.0 - 0.4) * 0.85 + Math.sin(ang * 3.0 + 1.1) * 0.52 + marginM;
+  const nx = dx / Math.max(0.5, rx);
+  const nz = dz / Math.max(0.5, rz);
+  return nx * nx + nz * nz <= 1.0;
+}
+
+/**
  * Shared footpath opening, dry-stone wall split, and verified landmark prop coordinates
  * aligned cleanly with `integration/CottageSite.json` & `AbbeyValleyProps.meta.json`.
  */
@@ -1301,18 +1320,33 @@ export function clampToAbbeyValleyWalkable(
     } else {
       const lz = clampV(rawZ, 41.2, ABBEY_VALLEY_MAX_Z);
       const lcx = getSouthLaneCenterX(lz);
-      const halfW = lz >= 103.5 ? 3.2 : 2.75;
-      const lx = clampV(rawX, lcx - halfW, lcx + halfW);
+      const lcxN = getSouthLaneCenterX(lz + 0.5);
+      const invLane = 1 / Math.hypot(lcxN - lcx, 0.5);
+      // Right normal `(laneNx, laneNz)` perpendicular to lane tangent, matching dry-stone lane walls (`wallOff = 3.65 + sin(z*0.08)*0.24`)
+      const laneNx = 0.5 * invLane;
+      const laneNz = -(lcxN - lcx) * invLane;
+      const wallOff = 3.65 + Math.sin(lz * 0.08) * 0.24;
+      // Inner coping face sits at `wallOff - 0.305 m`; keep >= 0.78 m cloak + SunStaff margin inside both walls along Z <= 126.0!
+      const wallSafeHalfW = lz <= 126.0 ? Math.min(2.62, wallOff - 1.08) : 3.2;
+      const perpOff = (rawX - lcx) * laneNx;
+      const clampedPerp = clampV(perpOff, -wallSafeHalfW, wallSafeHalfW);
+      const push = clampedPerp - perpOff;
+      let lx = rawX + laneNx * push;
+      let safeZ = clampV(lz + laneNz * push, 41.2, ABBEY_VALLEY_MAX_Z);
       // Do not allow the non-bridge lane candidate to step straight into the brook!
       const brookZ = getOuterMeadowBrookZ(lx);
-      let safeZ = lz;
       if (Math.abs(safeZ - brookZ) < ABBEY_VALLEY_BROOK_SAFE_HALF_Z) {
         safeZ =
           rawZ <= brookZ
             ? brookZ - ABBEY_VALLEY_BROOK_SAFE_HALF_Z
             : brookZ + ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
+        lx = clampV(lx, getSouthLaneCenterX(safeZ) - wallSafeHalfW, getSouthLaneCenterX(safeZ) + wallSafeHalfW);
       }
-      candidates.push({ x: lx, z: safeZ, inside: lx === rawX && safeZ === rawZ });
+      candidates.push({
+        x: lx,
+        z: safeZ,
+        inside: Math.abs(lx - rawX) < 1e-4 && Math.abs(safeZ - rawZ) < 1e-4,
+      });
     }
   }
 

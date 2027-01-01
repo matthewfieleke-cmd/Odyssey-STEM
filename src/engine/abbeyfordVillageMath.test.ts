@@ -11,6 +11,7 @@ import {
   ABBEYFORD_VILLAGE_PROPS,
   VALLEY_EAGLE_CIRCUIT_LENGTH_M,
   VALLEY_EAGLE_PERCHES,
+  VALLEY_EAGLE_ROUTE_COUNT,
   VALLEY_EAGLE_SPEC,
   clampInsideVillageInnIfApplicable,
   computeSafeVillageInnDoorStandPos,
@@ -18,13 +19,16 @@ import {
   createValleyEagleState,
   deflectOutdoorFromAbbeyfordVillage,
   evaluateVillageInnDoorProximity,
+  getAbbeyfordVillagePlazaKerbPolylines,
   isInsideAbbeyfordVillageOccupiedFootprint,
   isInsideVillageInnDoorSweepArc,
   isInsideVillageInnRug,
   isNearVillageInnReadingArmchair,
   isOnAbbeyfordVillageGravelPlaza,
   localToWorldY,
+  sampleAbbeyfordVillagePlazaSdf,
   sampleValleyEagleCircuitPoint,
+  sampleValleyEagleRoutePoint,
   stepValleyEagleState,
   villageInnLocalToWorld,
   worldToLocalY,
@@ -42,9 +46,15 @@ import {
   getOuterCountrysideY,
   getOuterMeadowBrookZ,
   getSouthLaneCenterX,
+  isInsideStrawberryPatch,
   sampleAbbeyValleySurface,
   sampleCotswoldBrookWaterY,
 } from './abbeyValleyMath';
+import {
+  createChimneySmokePlume,
+  stabilizeBrookCottageWindowSills,
+  trimInnPorchSlateIntrusion,
+} from './abbeyValleyRuntime';
 import {
   isPointOnAbbeyValleyMeadowLawn,
   scatterAbbeyValleyMeadowLawnPatches,
@@ -815,4 +825,262 @@ test('The Sun & Owl comfy ReadingArmchair idle computes exact world sit mark, by
   liteSkinGeo.dispose();
   liteTunicGeo.dispose();
 });
+
+test('Valley polish regressions: live brook & smoke uTime, smooth SDF plaza kerbs, organic strawberry contour, solid ReadingArmchair, cottage sills, Inn slate, regal ChairRelax posture, and 3 Eagle routes', () => {
+  // 1. Live CotswoldMeadowBrook uTime & ChimneySmoke uTime advance cleanly after UniformsUtils.merge
+  const stubMat = new THREE.MeshBasicMaterial();
+  const courtyard = createGreatHallCourtyardStageAssembly(
+    {
+      pierStoneMat: stubMat,
+      trimStoneMat: stubMat,
+      flagstoneMat: stubMat,
+      englishOakMat: stubMat,
+      englishOakTrimMat: stubMat,
+      forgedIronMat: stubMat,
+      antiqueBrassMat: stubMat,
+    },
+    { lowPoly: false, isMobile: false, maxAnisotropy: 4 }
+  );
+  courtyard.update(2.75, new THREE.Vector3(0, 3, 75), false);
+  const brookMesh = courtyard.rootGroup.getObjectByName('CotswoldMeadowBrook') as THREE.Mesh | undefined;
+  assert.ok(brookMesh, 'CotswoldMeadowBrook mesh must exist');
+  const brookMat = brookMesh.material as THREE.ShaderMaterial;
+  assert.ok(
+    brookMat.uniforms?.uTime && brookMat.uniforms.uTime.value >= 2.7,
+    `CotswoldMeadowBrook uTime must advance live (got ${brookMat.uniforms?.uTime?.value})`
+  );
+  courtyard.dispose();
+  stubMat.dispose();
+
+  const smoke = createChimneySmokePlume('TestChimneySmoke', [0, 8, 60], false);
+  smoke.update(4.25);
+  const smokeMat = smoke.mesh.material as THREE.ShaderMaterial;
+  assert.ok(
+    Math.abs((smokeMat.uniforms?.uTime?.value as number) - 4.25) < 1e-5,
+    `ChimneySmoke uTime must advance live after UniformsUtils.merge (got ${smokeMat.uniforms?.uTime?.value})`
+  );
+  smoke.dispose();
+
+  // 2. Smooth SDF AbbeyfordVillagePlaza kerbs clear VillageCottageSouth doorway, FlowerTrough, and Inn porch
+  const kerbRuns = getAbbeyfordVillagePlazaKerbPolylines();
+  assert.ok(kerbRuns.length >= 2, `Expected multiple SDF kerb runs (got ${kerbRuns.length})`);
+  const trough = ABBEYFORD_VILLAGE_PROPS.flowerTrough;
+  for (const run of kerbRuns) {
+    for (const [kx, kz] of run) {
+      assert.equal(
+        kz >= 157.85 && kx >= 7.15 && kx <= 11.45,
+        false,
+        `Kerb vertex (${kx.toFixed(2)}, ${kz.toFixed(2)}) must never cross VillageCottageSouth floral doorway`
+      );
+      assert.ok(
+        Math.hypot(kx - trough.x, kz - trough.z) >= 0.85,
+        `Kerb vertex (${kx.toFixed(2)}, ${kz.toFixed(2)}) must clear VillageFlowerTrough`
+      );
+    }
+  }
+  // Verify isOnAbbeyfordVillageGravelPlaza matches SDF outside lane strip & catches the old gravel hydrangea spot
+  assert.equal(isOnAbbeyfordVillageGravelPlaza(9.26, 150.0), sampleAbbeyfordVillagePlazaSdf(9.26, 150.0) <= 0);
+  assert.equal(
+    isOnAbbeyfordVillageGravelPlaza(19.6, 150.2),
+    true,
+    'Old offending village hydrangea spot (19.6, 150.2) lies on gravel plaza so flora guard excludes it'
+  );
+
+  // 3. Organic kidney Strawberry Patch contour drops stark rectangular grid corners
+  assert.equal(isInsideStrawberryPatch(-3.85, 99.75), true, 'Strawberry Patch center must be inside');
+  for (const [cx, cz] of [
+    [-9.8, 91.2],
+    [2.0, 91.2],
+    [-9.8, 108.3],
+    [2.0, 108.3],
+  ] as const) {
+    assert.equal(
+      isInsideStrawberryPatch(cx, cz),
+      false,
+      `Rectangular corner (${cx}, ${cz}) must stay outside organic Strawberry Patch`
+    );
+  }
+
+  // 4. ReadingArmchair remains solid even while ignoreReadingArmchair is true (preventing stepping into cushion)
+  const insideSeatWorld = villageInnLocalToWorld(3.853, 3.22);
+  const clampedSeat = clampInsideVillageInnIfApplicable(insideSeatWorld.x, insideSeatWorld.z, {
+    innReady: true,
+    innDoorOpen01: 1,
+    innDoorMoving: false,
+    clusterLoaded: true,
+    propsLoaded: true,
+    ignoreReadingArmchair: true,
+  });
+  assert.ok(clampedSeat, 'ReadingArmchair clamp must return valid Inn interior position');
+  const clampedLocal = worldToVillageInnLocal(clampedSeat.x, clampedSeat.z);
+  assert.ok(
+    clampedLocal.lz <= ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[3].minZ - 0.1 + 1e-3,
+    `Odysseus must never enter ReadingArmchair cushion even when ignoreReadingArmchair=true (got lz=${clampedLocal.lz.toFixed(3)})`
+  );
+
+  // 5. Brook Cottage windowsill helper lifts ONLY window sills (leaves non-window hearth vertex untouched)
+  const fakeCottage = new THREE.Group();
+  const dressedGeo = new THREE.BufferGeometry();
+  dressedGeo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [
+        0.0, 0.98645, -2.95, // back sill
+        0.0, 1.02645, 2.95,  // front sill
+        5.5, 1.15645, 0.0,   // side sill
+        5.5, 4.42645, 0.0,   // attic sill
+        0.0, 1.02645, 0.0,   // unrelated interior vertex (must NOT move!)
+      ],
+      3
+    )
+  );
+  const dressedMesh = new THREE.Mesh(dressedGeo);
+  dressedMesh.name = 'DressedStoneAndOak';
+  const intGeo = new THREE.BufferGeometry();
+  intGeo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [
+        0.0, 0.99295, -2.55, // back oak sill
+        0.0, 1.03295, 2.55,  // front oak sill
+        -5.05, 1.16295, 0.0, // side oak sill
+        5.05, 4.43295, 0.0,  // attic oak sill
+        -3.0, 1.03295, -1.3, // hearth mantle shelf (must NOT move!)
+      ],
+      3
+    )
+  );
+  const intMesh = new THREE.Mesh(intGeo);
+  intMesh.name = 'CottageInterior';
+  fakeCottage.add(dressedMesh, intMesh);
+  const sillRes = stabilizeBrookCottageWindowSills(fakeCottage);
+  assert.equal(sillRes.exteriorSillVertsLifted, 4);
+  assert.equal(sillRes.interiorSillVertsLifted, 4);
+  assert.ok(Math.abs((dressedGeo.getAttribute('position') as THREE.BufferAttribute).getY(4) - 1.02645) < 1e-6);
+  assert.ok(Math.abs((intGeo.getAttribute('position') as THREE.BufferAttribute).getY(4) - 1.03295) < 1e-6);
+  dressedGeo.dispose();
+  intGeo.dispose();
+
+  // 6. Inn porch slate trim pushes back valley vertices out of interior rafters cleanly onto exterior valley
+  const fakeInn = new THREE.Group();
+  const slateGeo = new THREE.BufferGeometry();
+  slateGeo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [
+        0.0, 5.758, 2.92,
+        0.0, 5.577, 2.92,
+        1.426, 4.261, 4.398,
+        -1.426, 4.08, 4.398,
+      ],
+      3
+    )
+  );
+  const slateMesh = new THREE.Mesh(slateGeo);
+  slateMesh.name = 'InnStoneSlate';
+  fakeInn.add(slateMesh);
+  assert.equal(trimInnPorchSlateIntrusion(fakeInn), 4);
+  const sp = slateGeo.getAttribute('position') as THREE.BufferAttribute;
+  assert.ok(Math.abs(sp.getZ(0) - 3.04) < 1e-5 && Math.abs(sp.getZ(1) - 3.16) < 1e-5);
+  assert.ok(Math.abs(sp.getZ(2) - 4.62) < 1e-5 && Math.abs(sp.getZ(3) - 4.68) < 1e-5);
+  slateGeo.dispose();
+
+  // 7. Regal ChairRelax posture refinement reduces frail stoop, lifts sigh chin droop, preserves seams & Mantle lock
+  const deg = Math.PI / 180;
+  const qFromDeg = (x: number, y: number, z: number): [number, number, number, number] => {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(x * deg, y * deg, z * deg, 'XYZ'));
+    return [q.x, q.y, q.z, q.w];
+  };
+  const qTrack = (name: string, times: number[], degs: Array<[number, number, number]>) =>
+    new THREE.QuaternionKeyframeTrack(
+      name,
+      times,
+      degs.flatMap(([x, y, z]) => qFromDeg(x, y, z))
+    );
+  const sitDownOrig = new THREE.AnimationClip('ChairSitDown', 2.0, [
+    qTrack('Spine.quaternion', [0, 1.0, 2.0], [[-1.3, 0.2, -0.3], [-11.8, -1.8, -1.9], [1.1, 0, 0.2]]),
+    qTrack('Mantle_Spine.quaternion', [0, 1.0, 2.0], [[-1.3, 0.2, -0.3], [-50.6, -2.7, -2.3], [-76.5, 0, 0.4]]),
+    qTrack('Head.quaternion', [0, 1.0, 2.0], [[-0.2, 0.8, 0.4], [7.0, 11.0, 5.6], [1.2, 0, 0.2]]),
+  ]);
+  const idleOrig = new THREE.AnimationClip('ChairSitRelaxIdle', 7.8, [
+    qTrack('Spine.quaternion', [0, 2.5, 7.8], [[1.1, 0, 0.2], [-1.3, 0, 0.2], [1.1, 0, 0.2]]),
+    qTrack('Mantle_Spine.quaternion', [0, 2.5, 7.8], [[-76.5, 0, 0.4], [-78.9, 0, 0.4], [-76.5, 0, 0.4]]),
+    qTrack('Head.quaternion', [0, 2.5, 7.8], [[1.2, 0, 0.2], [-6.6, 2.8, 2.1], [1.2, 0, 0.2]]),
+  ]);
+  const standUpOrig = new THREE.AnimationClip('ChairStandUp', 1.5, [
+    qTrack('Spine.quaternion', [0, 0.7, 1.5], [[1.1, 0, 0.2], [-13.5, -1.7, -1.9], [-1.3, 0.2, -0.3]]),
+    qTrack('Mantle_Spine.quaternion', [0, 0.7, 1.5], [[-76.5, 0, 0.4], [-60.1, -2.6, -2.4], [-1.3, 0.2, -0.3]]),
+    qTrack('Head.quaternion', [0, 0.7, 1.5], [[1.2, 0, 0.2], [9.5, 10.5, 5.2], [-0.2, 0.8, 0.4]]),
+  ]);
+  const refined = bindChairRelaxClips(
+    { animations: [sitDownOrig, idleOrig, standUpOrig], userData: { chairMorphTracks: {} } },
+    new THREE.Group()
+  );
+  const readEulerDeg = (clip: THREE.AnimationClip, trackName: string, keyIdx: number) => {
+    const tr = clip.tracks.find((t) => t.name === trackName)!;
+    const o = keyIdx * 4;
+    const q = new THREE.Quaternion(tr.values[o], tr.values[o + 1], tr.values[o + 2], tr.values[o + 3]);
+    const e = new THREE.Euler().setFromQuaternion(q, 'XYZ');
+    return { x: e.x / deg, y: e.y / deg, z: e.z / deg };
+  };
+  // Original clip must NOT be mutated
+  assert.ok(Math.abs(readEulerDeg(standUpOrig, 'Spine.quaternion', 1).x - -13.5) < 0.1);
+  // Stand-up mid stoop dramatically reduced (from -13.5° to better than -6°)
+  const refinedStandMid = readEulerDeg(refined[2], 'Spine.quaternion', 1);
+  assert.ok(
+    refinedStandMid.x > -6.0,
+    `Stand-up Spine forward stoop must be reduced for strong regal rise (got ${refinedStandMid.x.toFixed(2)}°)`
+  );
+  // Sigh Head pitch stays calm & lifted (no frail -6.6° chin droop!)
+  const refinedSighHead = readEulerDeg(refined[1], 'Head.quaternion', 1);
+  assert.ok(
+    refinedSighHead.x > 0.0,
+    `ChairSitRelaxIdle sigh Head pitch must remain calmly lifted (got ${refinedSighHead.x.toFixed(2)}°)`
+  );
+  // Exact seam continuity between ChairSitDown end, ChairSitRelaxIdle start/end, and ChairStandUp start!
+  const seamSitEnd = readEulerDeg(refined[0], 'Spine.quaternion', 2);
+  const seamIdleStart = readEulerDeg(refined[1], 'Spine.quaternion', 0);
+  const seamIdleEnd = readEulerDeg(refined[1], 'Spine.quaternion', 2);
+  const seamStandStart = readEulerDeg(refined[2], 'Spine.quaternion', 0);
+  assert.ok(Math.abs(seamSitEnd.x - seamIdleStart.x) < 1e-3);
+  assert.ok(Math.abs(seamIdleStart.x - seamIdleEnd.x) < 1e-3);
+  assert.ok(Math.abs(seamIdleStart.x - seamStandStart.x) < 1e-3);
+  // Mantle_Spine preserves exact -77.6° offset relative to Spine at seated rest
+  const mantleSeated = readEulerDeg(refined[1], 'Mantle_Spine.quaternion', 0);
+  assert.ok(Math.abs((mantleSeated.x - seamIdleStart.x) - (-76.5 - 1.1)) < 0.05);
+
+  // 8. Golden Eagle rotates cleanly across all 3 scenic routes & showcases Orchard, Strawberry Patch & Sunflower Field
+  assert.equal(VALLEY_EAGLE_ROUTE_COUNT, 3);
+  for (let r = 0; r < VALLEY_EAGLE_ROUTE_COUNT; r++) {
+    const a = sampleValleyEagleRoutePoint(r, 0);
+    const b = sampleValleyEagleRoutePoint(r, 0.9999);
+    assert.ok(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) < 0.3, `Eagle route ${r} must close seamlessly`);
+  }
+  const eagle = createValleyEagleState(0.1, 10);
+  const visitedRoutes = new Set<number>([eagle.routeIndex]);
+  const visitedPerches = new Set<string>();
+  let lowOrchardPass = false;
+  let lowStrawberryPass = false;
+  let lowSunflowerPass = false;
+  for (let step = 0; step < 3000; step++) {
+    stepValleyEagleState(eagle, 0.1);
+    visitedRoutes.add(eagle.routeIndex);
+    if (eagle.activePerchId) visitedPerches.add(eagle.activePerchId);
+    if (eagle.x >= 28 && eagle.x <= 60 && eagle.z >= -34 && eagle.z <= 30 && eagle.y <= 18.5) {
+      lowOrchardPass = true;
+    }
+    if (Math.hypot(eagle.x - -3.85, eagle.z - 99.75) <= 8 && eagle.y <= 16.5) {
+      lowStrawberryPass = true;
+    }
+    if (Math.hypot(eagle.x - 26.5, eagle.z - 105.0) <= 10 && eagle.y <= 16.5) {
+      lowSunflowerPass = true;
+    }
+  }
+  assert.equal(visitedRoutes.size, 3, `Eagle must rotate across all 3 scenic routes (saw ${[...visitedRoutes]})`);
+  assert.equal(visitedPerches.size, 2, 'Eagle must visit both opposite panoramic perches');
+  assert.equal(lowOrchardPass, true, 'Eagle routes must deliver close low-altitude Apple Orchard passes');
+  assert.equal(lowStrawberryPass, true, 'Eagle routes must deliver close low-altitude Strawberry Patch passes');
+  assert.equal(lowSunflowerPass, true, 'Eagle routes must deliver close low-altitude Sunflower Field passes');
+});
+
 

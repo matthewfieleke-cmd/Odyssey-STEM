@@ -824,7 +824,7 @@ interface AnimatedChimneySmokeRig {
  * Builds a single-draw-call GPU-billboarded billowing woodsmoke plume rising gently from a stone chimney flue
  * and drifting downwind with the warm late-afternoon Cotswold breeze (`+X / -Z` toward the valley haze).
  */
-function createChimneySmokePlume(
+export function createChimneySmokePlume(
   name: string,
   flueWorldPos: readonly [number, number, number],
   lowPoly: boolean,
@@ -968,6 +968,9 @@ function createChimneySmokePlume(
     `,
   });
 
+  // CRITICAL: THREE.UniformsUtils.merge deep-clones `{ value: 0 }`, so re-bind the live `uTime` reference!
+  mat.uniforms.uTime = uTime;
+
   // Use InstancedMesh wrapper with identity matrices so Three.js renders `puffCount` instanced quads in 1 draw call
   const mesh = new THREE.InstancedMesh(instGeo, mat, puffCount);
   mesh.name = name;
@@ -990,6 +993,108 @@ function createChimneySmokePlume(
       mat.dispose();
     },
   };
+}
+
+/**
+ * Eliminates windowsill depth-buffer z-fighting on `CotswoldBrookCottage.glb` without modifying
+ * the authored GLB binary:
+ *   • Raises the 9 exterior dressed-stone sill caps (`DressedStoneAndOak`, originally only 6.45 mm
+ *     above the horizontal reveal slab) by `+18 mm` -> `24.45 mm` watertight separation.
+ *   • Raises the 9 interior oak sill caps (`CottageInterior`, originally only 12.95 mm above the
+ *     reveal slab) by `+20 mm` -> `32.95 mm` watertight separation.
+ *   • Every corner duplicate on each sill top cap shifts identically, keeping all sill boxes
+ *     100% watertight and well below the window muntins/glazing (`+80 mm` above reveal).
+ */
+export function stabilizeBrookCottageWindowSills(scene: THREE.Object3D): {
+  exteriorSillVertsLifted: number;
+  interiorSillVertsLifted: number;
+} {
+  let exteriorSillVertsLifted = 0;
+  let interiorSillVertsLifted = 0;
+
+  const liftSillMesh = (
+    meshName: string,
+    deltaY: number,
+    predicate: (x: number, y: number, z: number) => boolean
+  ): number => {
+    const obj = scene.getObjectByName(meshName) as THREE.Mesh | null;
+    if (!obj || !obj.isMesh || !obj.geometry) return 0;
+    const pos = obj.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+    if (!pos) return 0;
+    let moved = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      if (predicate(x, y, z)) {
+        pos.setY(i, y + deltaY);
+        moved++;
+      }
+    }
+    if (moved > 0) {
+      pos.needsUpdate = true;
+      obj.geometry.computeBoundingBox();
+      obj.geometry.computeBoundingSphere();
+    }
+    return moved;
+  };
+
+  // Exterior dressed-stone sill caps (2 back, 2 front, 4 side, 1 east attic gable -> 108 verts)
+  exteriorSillVertsLifted = liftSillMesh('DressedStoneAndOak', 0.018, (x, y, z) => {
+    if (Math.abs(y - 0.98645) < 0.002 && z <= -2.75) return true;
+    if (Math.abs(y - 1.02645) < 0.002 && z >= 2.75) return true;
+    if (Math.abs(y - 1.15645) < 0.002 && Math.abs(x) >= 5.25) return true;
+    if (Math.abs(y - 4.42645) < 0.002 && x >= 5.25) return true;
+    return false;
+  });
+
+  // Interior oak sill caps (2 back, 2 front, 4 side, 1 east attic gable -> 108 verts)
+  interiorSillVertsLifted = liftSillMesh('CottageInterior', 0.02, (x, y, z) => {
+    if (Math.abs(y - 0.99295) < 0.002 && z <= -2.35 && z >= -2.72) return true;
+    if (Math.abs(y - 1.03295) < 0.002 && z >= 2.35 && z <= 2.72) return true;
+    if (Math.abs(y - 1.16295) < 0.002 && Math.abs(x) >= 4.88 && Math.abs(x) <= 5.25) return true;
+    if (Math.abs(y - 4.43295) < 0.002 && x >= 4.88 && x <= 5.25) return true;
+    return false;
+  });
+
+  return { exteriorSillVertsLifted, interiorSillVertsLifted };
+}
+
+/**
+ * Seats the back valley vertices of the front entrance porch roof in `AbbeyfordVillageInn.glb`
+ * (`InnStoneSlate`) cleanly onto the true mathematical roof-valley intersection so the porch
+ * gable's dark slate underside strips stop poking through the Inn's interior timber ceiling
+ * rafters while staying seamlessly sealed against the exterior main roof slope.
+ */
+export function trimInnPorchSlateIntrusion(scene: THREE.Object3D): number {
+  const slateObj = scene.getObjectByName('InnStoneSlate') as THREE.Mesh | null;
+  if (!slateObj || !slateObj.isMesh || !slateObj.geometry) return 0;
+  const pos = slateObj.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!pos) return 0;
+
+  let adjusted = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    // Porch gable back ridge vertex `(0, 5.758 / 5.577, 2.920)` — was 13–24 cm behind the main roof valley
+    if (Math.abs(x) < 0.05 && Math.abs(z - 2.92) < 0.05 && y > 5.45 && y < 5.82) {
+      pos.setZ(i, y > 5.66 ? 3.04 : 3.16);
+      adjusted++;
+      continue;
+    }
+    // Porch gable valley shoulder `(±1.426, 4.261 / 4.080, 4.398)` — push forward onto main roof slope
+    if (Math.abs(Math.abs(x) - 1.426) < 0.05 && Math.abs(z - 4.398) < 0.05 && y > 3.95 && y < 4.35) {
+      pos.setZ(i, y > 4.17 ? 4.62 : 4.68);
+      adjusted++;
+    }
+  }
+  if (adjusted > 0) {
+    pos.needsUpdate = true;
+    slateObj.geometry.computeBoundingBox();
+    slateObj.geometry.computeBoundingSphere();
+  }
+  return adjusted;
 }
 
 /**
@@ -1049,14 +1154,19 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         const m = obj as THREE.Mesh;
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         const meshNameLower = m.name.toLowerCase();
+        const isAshlarBackdrop =
+          meshNameLower.includes('ashlar') ||
+          meshNameLower === 'cottageexterior' ||
+          meshNameLower === 'innlimestone';
         const needsAntiFlickerOffset =
-          meshNameLower.includes('joinery') ||
-          meshNameLower.includes('glass') ||
-          meshNameLower.includes('window') ||
-          meshNameLower.includes('sill') ||
-          meshNameLower.includes('mullion') ||
-          meshNameLower.includes('sunandowl') ||
-          meshNameLower.includes('sign');
+          !isAshlarBackdrop &&
+          (meshNameLower.includes('joinery') ||
+            meshNameLower.includes('glass') ||
+            meshNameLower.includes('window') ||
+            meshNameLower.includes('sill') ||
+            meshNameLower.includes('mullion') ||
+            meshNameLower.includes('sunandowl') ||
+            meshNameLower.includes('sign'));
         let hasTransparent = false;
         for (const mat of mats) {
           if (!mat) continue;
@@ -1065,7 +1175,13 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
             hasTransparent = true;
           }
           const matNameLower = (std.name ?? '').toLowerCase();
-          if (
+          if (isAshlarBackdrop) {
+            // Push exterior ashlar masonry cleanly behind quoins, stone casings, joinery, and windowsills
+            std.polygonOffset = true;
+            std.polygonOffsetFactor = 1.25;
+            std.polygonOffsetUnits = 2.5;
+            std.needsUpdate = true;
+          } else if (
             needsAntiFlickerOffset ||
             matNameLower.includes('joinery') ||
             matNameLower.includes('casement') ||
@@ -1075,8 +1191,9 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
             matNameLower.includes('sign')
           ) {
             std.polygonOffset = true;
-            std.polygonOffsetFactor = -0.75;
-            std.polygonOffsetUnits = -1.25;
+            std.polygonOffsetFactor = -1.25;
+            std.polygonOffsetUnits = -2.5;
+            std.needsUpdate = true;
           }
         }
         // Exclude cottage/inn clear leaded window glazing from opaque shadow casting so sunlight enters cleanly!
@@ -1332,19 +1449,12 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         scene.scale.setScalar(1);
         configureMeshes(scene, { skipTransparentShadows: true });
 
-        // Stabilize corner stone quoins & stone window casings (`DressedStoneAndOak`) cleanly ahead of
-        // `CottageExterior` ashlar so mobile depth buffers show ZERO corner quoin flicker!
+        // `CottageExterior` ashlar already uses positive polygonOffset (+1.25 / +2.5) via `configureMeshes`,
+        // keeping corner quoins & casings cleanly ahead of ashlar without pulling `DressedStoneAndOak`'s
+        // window reveal up through `CottageInterior`'s oak sill! Lift all 9 exterior & interior sill caps
+        // cleanly away from the reveal slab so windowsills show ZERO z-fighting at any view distance.
+        stabilizeBrookCottageWindowSills(scene);
         const dressedObj = scene.getObjectByName('DressedStoneAndOak') as THREE.Mesh | null;
-        if (dressedObj && dressedObj.isMesh) {
-          const mats = Array.isArray(dressedObj.material) ? dressedObj.material : [dressedObj.material];
-          for (const mat of mats) {
-            if (!mat) continue;
-            mat.polygonOffset = true;
-            mat.polygonOffsetFactor = -0.75;
-            mat.polygonOffsetUnits = -1.25;
-            mat.needsUpdate = true;
-          }
-        }
 
         // Revised `CotswoldBrookCottage.glb` ships with 3 sculpted charred firewood logs on its iron grate (`includeLogs: false`)!
         // Seat the glowing coal/ash bed cleanly on `emberBedAnchor [-4.563, 0.17, -0.24]` and let volumetric flames rise through the logs!
@@ -1515,6 +1625,7 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
       scene.rotation.set(0, ABBEYFORD_VILLAGE_INN.rotationYRad, 0);
       scene.scale.setScalar(1);
       configureMeshes(scene, { skipTransparentShadows: true });
+      trimInnPorchSlateIntrusion(scene);
 
       // Mount our living animated Cotswold hearth fire squarely ON the Inn's carved firebox floor `[0, 0.62, -3.27]`!
       // Firebox faces `+Z` (into the tea room) -> rotate hearth rig `-Math.PI * 0.5` so front light projects `+Z`!

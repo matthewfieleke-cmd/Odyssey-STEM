@@ -56,7 +56,10 @@ import {
   sampleCotswoldBrookWaterY,
   worldToAbbeyBridgeLocal,
 } from './abbeyValleyMath';
-import { worldToVillageInnLocal } from './abbeyfordVillageMath';
+import {
+  getAbbeyfordVillagePlazaKerbPolylines,
+  sampleAbbeyfordVillagePlazaSdf,
+} from './abbeyfordVillageMath';
 
 export { getOuterCountrysideY, getOuterMeadowBrookZ, getSouthLaneCenterX };
 
@@ -2920,24 +2923,55 @@ float pNoise(vec2 p) {
     mix(pHash21(i + vec2(0.0, 1.0)), pHash21(i + vec2(1.0, 1.0)), u.x),
     u.y
   );
+}
+float pFbm3(vec2 p) {
+  float v = 0.0;
+  float a = 0.54;
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+  for (int i = 0; i < 3; i++) {
+    v += a * pNoise(p);
+    p = rot * p * 2.03 + vec2(4.7, 2.9);
+    a *= 0.48;
+  }
+  return v;
 }`
         )
         .replace(
           '#include <map_fragment>',
-          `#include <map_fragment>
+          `#ifdef USE_MAP
 vec2 pXZ = vPastureWorldPos.xz;
-float fieldMacro = pNoise(pXZ * 0.032 + vec2(2.3, 6.1));
-float fieldPatch = pNoise(pXZ * 0.085 - vec2(4.7, 1.9));
-float wildFlecks = smoothstep(0.76, 0.93, pNoise(pXZ * 0.55 + vec2(9.1, 3.4)));
+float camDistPasture = length(cameraPosition - vPastureWorldPos);
+// Dissolve the 1.2 m photographic micro-tile smoothly with distance into rotated multi-scale turf + seamless rolling hills!
+float midTileFade = smoothstep(14.0, 42.0, camDistPasture);
+float farTileFade = smoothstep(26.0, 68.0, camDistPasture);
+vec4 nearSample = texture2D( map, vMapUv );
+vec2 rotUv1 = mat2(0.80, -0.60, 0.60, 0.80) * vMapUv * 0.27 + vec2(0.37, 0.71);
+vec2 rotUv2 = mat2(-0.45, 0.89, -0.89, -0.45) * vMapUv * 0.11 + vec2(0.61, 0.19);
+vec3 macroTurf = mix(texture2D( map, rotUv1 ).rgb, texture2D( map, rotUv2 ).rgb, 0.5);
+// Smooth organic Cotswold hillside base tone (matched to macro turf average, zero grid lines at any angle!)
+float hillWarp = pFbm3(pXZ * 0.018 + vec2(3.1, -2.4));
+float hillMed = pFbm3(pXZ * 0.052 + vec2(hillWarp * 1.4, -hillWarp * 1.1));
+vec3 smoothHillRgb = mix(vec3(0.145, 0.235, 0.068), vec3(0.225, 0.305, 0.095), smoothstep(0.22, 0.82, hillWarp * 0.62 + hillMed * 0.38));
+vec3 blendedTurf = mix(nearSample.rgb, macroTurf, midTileFade * 0.78);
+blendedTurf = mix(blendedTurf, smoothHillRgb, farTileFade * 0.72);
+diffuseColor *= vec4(blendedTurf, nearSample.a);
+#else
+vec2 pXZ = vPastureWorldPos.xz;
+float camDistPasture = length(cameraPosition - vPastureWorldPos);
+float farTileFade = smoothstep(26.0, 68.0, camDistPasture);
+#endif
+float fieldMacro = pFbm3(pXZ * 0.022 + vec2(2.3, 6.1));
+float fieldPatch = pFbm3(pXZ * 0.062 - vec2(4.7, 1.9));
+float wildFlecks = smoothstep(0.76, 0.93, pNoise(pXZ * 0.55 + vec2(9.1, 3.4))) * (1.0 - farTileFade * 0.85);
 // Keep walkable Abbey Valley, Brook Cottage yard, and Abbeyford Village Green lawns closely
-// harmonized with the courtyard turf & 3D AbbeyLawnGrass blades, saving warmer hay variation for outer pastures!
-float nearWalkX = 1.0 - smoothstep(26.0, 42.0, abs(pXZ.x));
+// harmonized with the courtyard turf & 3D AbbeyLawnGrass blades, saving gentle sunlit hay swells for outer hills!
+float nearWalkX = 1.0 - smoothstep(26.0, 44.0, abs(pXZ.x));
 float nearWalkZ = smoothstep(38.5, 42.5, pXZ.y) * (1.0 - smoothstep(168.0, 184.0, pXZ.y));
 float lawnMatch01 = nearWalkX * nearWalkZ;
-vec3 meadowEmerald = mix(vec3(0.84, 1.04, 0.72), vec3(0.95, 1.01, 0.92), lawnMatch01);
-vec3 goldenHay = mix(vec3(1.16, 1.06, 0.68), vec3(1.04, 1.03, 0.88), lawnMatch01);
-vec3 pastureTint = mix(meadowEmerald, goldenHay, smoothstep(0.28, 0.78, fieldMacro * 0.65 + fieldPatch * 0.35));
-pastureTint = mix(pastureTint, vec3(1.14, 1.12, 0.82), wildFlecks * (0.24 - 0.14 * lawnMatch01));
+vec3 meadowEmerald = mix(vec3(0.88, 1.03, 0.78), vec3(0.96, 1.01, 0.93), lawnMatch01);
+vec3 goldenHay = mix(vec3(1.10, 1.05, 0.74), vec3(1.03, 1.03, 0.89), lawnMatch01);
+vec3 pastureTint = mix(meadowEmerald, goldenHay, smoothstep(0.24, 0.82, fieldMacro * 0.68 + fieldPatch * 0.32));
+pastureTint = mix(pastureTint, vec3(1.12, 1.10, 0.84), wildFlecks * (0.20 - 0.12 * lawnMatch01));
 diffuseColor.rgb *= pastureTint;
 if (uLawnContactEnabled > 0.5) {
   vec2 lawnCUV = (pXZ - uLawnContactRect.xy) / uLawnContactRect.zw;
@@ -2948,11 +2982,32 @@ if (uLawnContactEnabled > 0.5) {
 }
 // Soft late-afternoon valley haze toward outer edge so pasture meets the 158m Cotswold hills seamlessly!
 float radialDist = length(pXZ - vec2(4.0, 62.0));
-float edgeMist = smoothstep(128.0, 178.0, radialDist) * 0.42;
+float edgeMist = smoothstep(126.0, 178.0, radialDist) * 0.44;
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.66, 0.50), edgeMist);`
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#ifdef USE_NORMALMAP_TANGENTSPACE
+vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+#if defined( USE_PACKED_NORMALMAP )
+  mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );
+#endif
+// Attenuate 1.2 m normal-map bump cleanly with distance so distant hills NEVER show a micro-normal grid!
+float nrmDistFade = 1.0 - smoothstep(14.0, 44.0, length(cameraPosition - vPastureWorldPos)) * 0.92;
+mapN.xy *= normalScale * nrmDistFade;
+normal = normalize( tbn * mapN );
+#endif`
+        )
+        .replace(
+          '#include <aomap_fragment>',
+          `#ifdef USE_AOMAP
+float aoDistFade = 1.0 - smoothstep(14.0, 44.0, length(cameraPosition - vPastureWorldPos)) * 0.92;
+float ambientOcclusion = ( texture2D( aoMap, vAoMapUv ).r - 1.0 ) * (aoMapIntensity * aoDistFade) + 1.0;
+reflectedLight.indirectDiffuse *= ambientOcclusion;
+#endif`
         );
     };
-    outerPastureMat.customProgramCacheKey = () => 'cotswold-outer-pasture-v4';
+    outerPastureMat.customProgramCacheKey = () => 'cotswold-outer-pasture-v5';
   }
   const courtyardFlagstoneMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -3176,7 +3231,6 @@ diffuseColor.rgb *= grvTint;`
   //     pasture patchwork, golden grass drifts, and a winding gravel lane leading out from the South gate!
   const brookUniforms = { uTime: { value: 0 } };
   let southLaneBridgeSpanMesh: THREE.Mesh | null = null;
-  const villagePlazaKerbSegments: Array<readonly [number, number, number, number]> = [];
   {
     // Slight 0.25m overlap skirts along shared outer corners guarantee ZERO hairline white seam cracks from aerial views!
     const outerPatches: Array<[number, number, number, number, number, number]> = [
@@ -3224,10 +3278,12 @@ diffuseColor.rgb *= grvTint;`
         // Exact 1.2 m/tile metric UV matching the courtyard AbbeyLawnGrass photographic turf bake!
         uv.setXY(i, wx / ABBEY_LAWN_GROUND_REPEAT_M, -wz / ABBEY_LAWN_GROUND_REPEAT_M);
 
-        // Natural sunlit English Cotswold pasture patchwork + golden wildflower meadow warmth
+        // Natural sunlit English Cotswold pasture swells (non-orthogonal rotated waves — zero axis-aligned grid!)
         const fieldWave =
-          Math.sin(wx * 0.042 + 0.8) * Math.cos(wz * 0.038 - 0.5) * 0.5 + 0.5;
-        const microDrift = Math.sin(wx * 0.11 - wz * 0.09) * 0.5 + 0.5;
+          Math.sin(wx * 0.023 + wz * 0.017 + 0.8) * 0.35 +
+          Math.cos(wx * 0.015 - wz * 0.029 - 0.5) * 0.35 +
+          0.5;
+        const microDrift = Math.sin(wx * 0.058 - wz * 0.044 + 1.3) * 0.5 + 0.5;
         const nearWall01 = Math.min(
           1,
           Math.hypot(
@@ -3235,14 +3291,14 @@ diffuseColor.rgb *= grvTint;`
             wz > IN_SZ ? wz - IN_SZ : wz < IN_NZ ? IN_NZ - wz : 0
           ) / 14.0
         );
-        // Blend smoothly from exact courtyard meadow color (`1,1,1`) right at wall to golden-olive sunlit pasture swells!
-        const warmField = fieldWave * 0.65 + microDrift * 0.35;
-        const rC = 1.0 + (warmField * 0.22 - 0.04) * nearWall01;
-        const gC = 1.0 + (warmField * 0.16 - 0.03) * nearWall01;
-        const bC = 1.0 + ((1.0 - warmField) * 0.08 - 0.10) * nearWall01;
-        colors[i * 3] = Math.min(1.22, Math.max(0.78, rC));
-        colors[i * 3 + 1] = Math.min(1.18, Math.max(0.80, gC));
-        colors[i * 3 + 2] = Math.min(1.06, Math.max(0.68, bC));
+        // Blend smoothly from exact courtyard meadow color (`1,1,1`) right at wall to gentle sunlit pasture swells!
+        const warmField = Math.max(0, Math.min(1, fieldWave * 0.68 + microDrift * 0.32));
+        const rC = 1.0 + (warmField * 0.14 - 0.03) * nearWall01;
+        const gC = 1.0 + (warmField * 0.11 - 0.02) * nearWall01;
+        const bC = 1.0 + ((1.0 - warmField) * 0.06 - 0.07) * nearWall01;
+        colors[i * 3] = Math.min(1.16, Math.max(0.84, rC));
+        colors[i * 3 + 1] = Math.min(1.14, Math.max(0.86, gC));
+        colors[i * 3 + 2] = Math.min(1.04, Math.max(0.74, bC));
       }
       pg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       pos.needsUpdate = true;
@@ -3367,17 +3423,17 @@ diffuseColor.rgb *= grvTint;`
       let bArc = 0;
       let prevZ = getOuterMeadowBrookZ(brookXs[0]!);
       let prevX = brookXs[0]!;
-      const bedCross = [-1.26, -0.96, -0.44, 0.44, 0.96, 1.26] as const;
-      const bedDepthOff = [0.06, -0.09, -0.40, -0.40, -0.09, 0.06] as const;
+      const bedCross = [-1.02, -0.82, -0.42, 0.42, 0.82, 1.02] as const;
+      const bedDepthOff = [-0.10, -0.15, -0.44, -0.44, -0.15, -0.10] as const;
       const bedShade = [
-        [0.48, 0.58, 0.36], // rich mossy bank slope blending into meadow turf
-        [0.90, 0.85, 0.72], // sunlit wet shallow honey-limestone shore pebbles
-        [0.42, 0.49, 0.43], // deeper shaded center channel cobbles
-        [0.42, 0.49, 0.43],
-        [0.90, 0.85, 0.72],
-        [0.48, 0.58, 0.36],
+        [0.44, 0.54, 0.34], // rich mossy bank slope blending into meadow turf
+        [0.86, 0.81, 0.68], // sunlit wet shallow honey-limestone shore pebbles
+        [0.40, 0.47, 0.41], // deeper shaded center channel cobbles
+        [0.40, 0.47, 0.41],
+        [0.86, 0.81, 0.68],
+        [0.44, 0.54, 0.34],
       ] as const;
-      const waterCross = [-1.04, -0.68, -0.24, 0.24, 0.68, 1.04] as const;
+      const waterCross = [-0.96, -0.66, -0.24, 0.24, 0.66, 0.96] as const;
 
       for (let i = 0; i < brookXs.length; i++) {
         const bx = brookXs[i]!;
@@ -3400,13 +3456,14 @@ diffuseColor.rgb *= grvTint;`
           const vx = bx + nx * cf * halfW;
           const vz = bz + nz * cf * halfW;
           const terrainAt = getOuterCountrysideY(vx, vz);
-          // Outer rim tucks cleanly beneath the grassy bank slope; inner floor carves a real wet pebble trough!
+          // Outer bed rim tucks strictly BELOW both the grassy bank slope AND waterline so coarse
+          // hillside terrain triangles NEVER expose jagged sawtooth cobble edges along the lawn!
           const vy =
             c === 0 || c === bedCross.length - 1
-              ? Math.max(waterY + 0.03, terrainAt - 0.035)
-              : Math.min(terrainAt + 0.02, waterY + bedDepthOff[c]!);
+              ? Math.min(terrainAt - 0.18, waterY - 0.06)
+              : Math.min(terrainAt - 0.03, waterY + bedDepthOff[c]!);
           bedVerts.push(vx, vy, vz);
-          bedUvs.push((cf + 1.26) * 0.92, bArc * 0.42);
+          bedUvs.push((cf + 1.02) * 0.96, bArc * 0.42);
           bedCols.push(bedShade[c]![0], bedShade[c]![1], bedShade[c]![2]);
         }
         if (i < brookXs.length - 1) {
@@ -3420,7 +3477,7 @@ diffuseColor.rgb *= grvTint;`
         for (let c = 0; c < waterCross.length; c++) {
           const wf = waterCross[c]!;
           bVerts.push(bx + nx * wf * halfW, waterY, bz + nz * wf * halfW);
-          bUvs.push((wf / 1.04 + 1) * 0.5, bArc * 0.24);
+          bUvs.push((wf / 0.96 + 1) * 0.5, bArc * 0.24);
         }
         if (i < brookXs.length - 1) {
           const r0 = i * waterCross.length;
@@ -3437,7 +3494,7 @@ diffuseColor.rgb *= grvTint;`
             const countHere = randBankStone() < 0.68 ? (randBankStone() < 0.4 ? 2 : 1) : 0;
             for (let s = 0; s < countHere; s++) {
               const alongJitter = (randBankStone() - 0.5) * 1.15;
-              const edgeFrac = 0.88 + randBankStone() * 0.22;
+              const edgeFrac = 0.84 + randBankStone() * 0.16;
               const sx = bx + tx * alongJitter + nx * side * halfW * edgeFrac;
               const sz = bz + tz * alongJitter + nz * side * halfW * edgeFrac;
               // Skip stones inside the stone bridge vault & abutments cleanly!
@@ -3465,7 +3522,7 @@ diffuseColor.rgb *= grvTint;`
               cobble.scale(1.12 + randBankStone() * 0.42, flat, 0.82 + randBankStone() * 0.38);
               cobble.rotateY(randBankStone() * Math.PI * 2);
               cobble.rotateZ((randBankStone() - 0.5) * 0.24);
-              const sy = waterY - r * flat * 0.42 + (edgeFrac - 0.96) * 0.14;
+              const sy = waterY - r * flat * 0.42 + (edgeFrac - 0.90) * 0.10;
               cobble.translate(sx, sy, sz);
               cobble.computeVertexNormals();
               // Linear-space weathered Cotswold river stone & damp moss tint (matches riverbed pebbles naturally!)
@@ -3541,7 +3598,7 @@ diffuseColor.rgb *= grvTint;`
           uniforms: THREE.UniformsUtils.merge([
             THREE.UniformsLib.fog,
             {
-              uTime: brookUniforms.uTime,
+              uTime: { value: 0 },
               uSunDir: { value: LATE_AFTERNOON_SUN_DIR.clone() },
               uBridgeCenter: { value: new THREE.Vector2(ABBEY_VALLEY_BRIDGE.centerX, ABBEY_VALLEY_BRIDGE.centerZ) },
               uBridgeRotCS: {
@@ -3562,11 +3619,11 @@ diffuseColor.rgb *= grvTint;`
               vUv = uv;
               vec3 pos = position;
               float edgeDist = min(uv.x, 1.0 - uv.x);
-              float midMask = smoothstep(0.04, 0.36, edgeDist);
-              // Gentle live 3D stream ripples flowing downhill East -> West (+uv.y = East -> +uTime flows West!)
-              float w1 = sin(uv.y * 14.0 + uTime * 2.75 + uv.x * 5.2);
-              float w2 = cos(uv.y * 23.0 + uTime * 3.85 - uv.x * 8.4);
-              pos.y += (w1 * 0.62 + w2 * 0.38) * 0.014 * midMask;
+              float midMask = smoothstep(0.04, 0.34, edgeDist);
+              // Lively live 3D stream ripples gliding downhill East -> West (+uv.y = East -> +uTime flows West!)
+              float w1 = sin(uv.y * 16.0 + uTime * 4.2 + uv.x * 5.2);
+              float w2 = cos(uv.y * 26.0 + uTime * 5.8 - uv.x * 8.4);
+              pos.y += (w1 * 0.62 + w2 * 0.38) * 0.017 * midMask;
               vec4 wp = modelMatrix * vec4(pos, 1.0);
               vWorldPos = wp.xyz;
               vec4 mvPosition = viewMatrix * wp;
@@ -3616,7 +3673,7 @@ diffuseColor.rgb *= grvTint;`
               // Organic wavy waterline hugging the wet pebbled shore (zero straight mathematical stripe!)
               float shoreWarp = (vNoise(vec2(vUv.y * 4.2, 2.3)) - 0.5) * 0.085;
               float distFromEdge = min(vUv.x, 1.0 - vUv.x) + shoreWarp;
-              float bankMask = smoothstep(0.005, 0.125, distFromEdge);
+              float bankMask = smoothstep(0.005, 0.135, distFromEdge);
               if (bankMask < 0.005) discard;
               float depth01 = smoothstep(0.04, 0.42, distFromEdge);
 
@@ -3629,66 +3686,72 @@ diffuseColor.rgb *= grvTint;`
                 (1.0 - smoothstep(1.9, 3.6, abs(blZ)));
               float sunVis = 1.0 - underArch * 0.86;
 
-              // Downhill East -> West parabolic English stream current (fastest along center thread!)
-              float flowSpeed = 0.68 + depth01 * 0.54;
-              vec2 warpUv = vec2(vUv.x * 3.2, vUv.y * 3.6 + uTime * 0.55 * flowSpeed);
-              float domainWarp = (vNoise(warpUv) - 0.5) * 0.65;
+              // Brisk downhill East -> West parabolic English stream current (fastest along center thread!)
+              float flowSpeed = 0.88 + depth01 * 0.62;
+              float advect = uTime * flowSpeed;
+              vec2 warpUv = vec2(vUv.x * 3.8, vUv.y * 2.8 + advect * 0.85);
+              float domainWarp = (vNoise(warpUv) - 0.5) * 0.55;
 
-              vec2 flowUv1 = vec2(vUv.x * 4.8 + domainWarp, vUv.y * 5.6 + uTime * 0.96 * flowSpeed);
-              vec2 flowUv2 = vec2(vUv.x * 9.2 - domainWarp * 0.8 + 1.9, vUv.y * 10.4 + uTime * 1.48 * flowSpeed);
+              // Elongated along-stream flow layers so visible current threads clearly race downhill!
+              vec2 flowUv1 = vec2(vUv.x * 6.5 + domainWarp, vUv.y * 4.2 + advect * 1.45);
+              vec2 flowUv2 = vec2(vUv.x * 13.5 - domainWarp * 0.7 + 1.9, vUv.y * 7.8 + advect * 2.15);
+              // Fine elongated current filaments racing along the stream centerline
+              vec2 streakUv = vec2(vUv.x * 18.0 + domainWarp * 0.85, vUv.y * 2.3 + advect * 1.92);
               float h0 = fbm3(flowUv1);
               float h1 = fbm3(flowUv2);
-              // Analytical finite-difference normal perturbation for crisp liquid facets!
-              float hx = fbm3(flowUv1 + vec2(0.09, 0.0)) - h0;
-              float hz = fbm3(flowUv1 + vec2(0.0, 0.09)) - h0;
-              float ripWave = sin(vUv.y * 22.0 + uTime * 3.2 * flowSpeed + (h0 - 0.5) * 5.2 + sin(vUv.x * 10.5) * 1.3);
-              float crossWave = cos(vUv.y * 31.0 + uTime * 4.1 * flowSpeed - vUv.x * 14.0 + h1 * 3.8);
+              float streak = smoothstep(0.60, 0.88, fbm3(streakUv)) * smoothstep(0.08, 0.34, depth01);
+
+              // Analytical finite-difference normal perturbation for crisp moving liquid facets!
+              float hx = fbm3(flowUv1 + vec2(0.08, 0.0)) - h0;
+              float hz = fbm3(flowUv1 + vec2(0.0, 0.08)) - h0;
+              float ripWave = sin(vUv.y * 24.0 + advect * 4.8 + (h0 - 0.5) * 5.0 + sin(vUv.x * 11.0) * 1.3);
+              float crossWave = cos(vUv.y * 34.0 + advect * 6.1 - vUv.x * 14.5 + h1 * 3.6);
 
               vec3 viewDir = normalize(cameraPosition - vWorldPos);
               vec3 nrm = normalize(vec3(
-                hx * 1.45 + ripWave * 0.09 + (h1 - 0.5) * 0.14,
+                hx * 1.65 + ripWave * 0.11 + (h1 - 0.5) * 0.15,
                 1.0,
-                hz * 1.45 + crossWave * 0.09 + (h0 - 0.5) * 0.14
+                hz * 1.65 + crossWave * 0.11 + (h0 - 0.5) * 0.15
               ));
 
               // Optical Cotswold limestone-brook absorption: clear amber-olive shallows -> cool mossy emerald-teal center
-              vec3 shallowTint = vec3(0.21, 0.27, 0.16);
-              vec3 deepTint = vec3(0.04, 0.15, 0.16);
+              vec3 shallowTint = vec3(0.20, 0.28, 0.17);
+              vec3 deepTint = vec3(0.04, 0.17, 0.19);
               vec3 waterBody = mix(shallowTint, deepTint, depth01);
               // Deepen into cool shadowed stone-vault water beneath the stone arch!
               waterBody *= mix(1.0, 0.42, underArch);
 
-              // Dappled underwater sunlit caustic ribbons across shallow limestone cobbles
-              float caustic = pow(clamp(h0 * h1 * 2.15, 0.0, 1.0), 3.0) * (0.42 + 0.58 * (1.0 - depth01)) * sunVis;
-              waterBody += vec3(0.38, 0.36, 0.20) * caustic * 0.82;
+              // Dappled flowing underwater sunlit caustic ribbons across shallow limestone cobbles
+              float caustic = pow(clamp(h0 * h1 * 2.25, 0.0, 1.0), 2.8) * (0.45 + 0.55 * (1.0 - depth01)) * sunVis;
+              waterBody += vec3(0.42, 0.39, 0.22) * caustic * 0.85;
 
               // Schlick Fresnel reflection mixing golden-hour sky blue & warm horizon gold + bank-foliage green
               float ndv = max(dot(viewDir, nrm), 0.0);
-              float fresnel = 0.03 + 0.97 * pow(1.0 - ndv, 4.5);
-              vec3 skyReflect = mix(vec3(0.36, 0.52, 0.66), vec3(0.76, 0.66, 0.48), clamp(0.18 + (1.0 - ndv) * 0.52, 0.0, 0.72));
-              vec3 reflectCol = mix(skyReflect, vec3(0.16, 0.24, 0.15), (1.0 - depth01) * 0.42);
+              float fresnel = 0.03 + 0.97 * pow(1.0 - ndv, 4.2);
+              vec3 skyReflect = mix(vec3(0.36, 0.54, 0.68), vec3(0.76, 0.66, 0.48), clamp(0.18 + (1.0 - ndv) * 0.52, 0.0, 0.72));
+              vec3 reflectCol = mix(skyReflect, vec3(0.16, 0.24, 0.15), (1.0 - depth01) * 0.40);
               reflectCol *= mix(1.0, 0.36, underArch);
-              vec3 col = mix(waterBody, reflectCol, clamp(0.10 + fresnel * 0.62, 0.0, 0.72));
+              vec3 col = mix(waterBody, reflectCol, clamp(0.12 + fresnel * 0.60, 0.0, 0.70));
 
-              // Crisp late-afternoon golden sun sparkle glints (extinguished cleanly beneath the solid bridge arch!)
+              // Crisp moving late-afternoon golden sun sparkle glints (extinguished cleanly beneath the solid bridge arch!)
               vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-              float specPin = pow(max(dot(nrm, halfVec), 0.0), 160.0) * sunVis;
-              float specBroad = pow(max(dot(nrm, halfVec), 0.0), 28.0) * sunVis;
-              col += vec3(1.0, 0.88, 0.60) * (specPin * 1.65 + specBroad * 0.20);
+              float specPin = pow(max(dot(nrm, halfVec), 0.0), 140.0) * sunVis;
+              float specBroad = pow(max(dot(nrm, halfVec), 0.0), 26.0) * sunVis;
+              col += vec3(1.0, 0.89, 0.62) * (specPin * 1.75 + specBroad * 0.22);
 
-              // Lacy shoreline foam laps, riffle crests, & subtle wakes around the two stepping-stone fords (x ~= -8.8, +17.6)
-              float fordWest = exp(-pow((vWorldPos.x + 8.8) * 0.52, 2.0));
-              float fordEast = exp(-pow((vWorldPos.x - 17.6) * 0.52, 2.0));
-              float fordChurn = (fordWest + fordEast) * smoothstep(0.32, 0.76, h1 + max(0.0, ripWave) * 0.28);
-              float riffle = smoothstep(0.66, 0.88, h0 * 0.52 + h1 * 0.48 + max(0.0, ripWave) * 0.26);
-              float edgeFoam = (1.0 - smoothstep(0.03, 0.15, distFromEdge)) * smoothstep(0.008, 0.055, distFromEdge) * smoothstep(0.42, 0.74, h1);
-              float foamAmt = clamp(riffle * 0.26 + edgeFoam * 0.34 + fordChurn * 0.42, 0.0, 0.58);
-              vec3 foamCol = mix(vec3(0.88, 0.91, 0.89), vec3(0.44, 0.49, 0.48), underArch * 0.75);
+              // Flowing white current threads, shoreline foam laps, & churning wakes downstream of the two stepping-stone fords!
+              float fordWest = exp(-pow((vWorldPos.x + 8.8) * 0.50, 2.0));
+              float fordEast = exp(-pow((vWorldPos.x - 17.6) * 0.50, 2.0));
+              float fordChurn = (fordWest + fordEast) * smoothstep(0.28, 0.74, h1 + max(0.0, ripWave) * 0.32);
+              float riffle = smoothstep(0.62, 0.86, h0 * 0.48 + h1 * 0.52 + max(0.0, ripWave) * 0.28);
+              float edgeFoam = (1.0 - smoothstep(0.03, 0.15, distFromEdge)) * smoothstep(0.008, 0.055, distFromEdge) * smoothstep(0.40, 0.72, h1);
+              float foamAmt = clamp(riffle * 0.28 + streak * 0.34 + edgeFoam * 0.34 + fordChurn * 0.46, 0.0, 0.64);
+              vec3 foamCol = mix(vec3(0.90, 0.94, 0.93), vec3(0.46, 0.52, 0.51), underArch * 0.75);
               col = mix(col, foamCol, foamAmt);
 
-              // Crystal-clear translucent shallows revealing cobbles -> rich reflective center channel!
-              float alpha = bankMask * mix(0.32, 0.84, depth01);
-              alpha = clamp(alpha + specPin * 0.34 + foamAmt * 0.36 + fresnel * 0.18, 0.0, 0.95);
+              // Crystal-clear translucent shallows revealing cobbles -> rich reflective flowing center channel!
+              float alpha = bankMask * mix(0.32, 0.85, depth01);
+              alpha = clamp(alpha + specPin * 0.36 + foamAmt * 0.38 + fresnel * 0.18, 0.0, 0.95);
               gl_FragColor = vec4(col, alpha);
               #include <tonemapping_fragment>
               #include <colorspace_fragment>
@@ -3697,6 +3760,8 @@ diffuseColor.rgb *= grvTint;`
           `,
         })
       );
+      // CRITICAL: UniformsUtils.merge deep-clones `{ value: 0 }`, so re-bind the live `brookUniforms.uTime` reference!
+      brookMat.uniforms.uTime = brookUniforms.uTime;
       const brookMesh = new THREE.Mesh(brookGeo, brookMat);
       brookMesh.name = 'CotswoldMeadowBrook';
       rootGroup.add(brookMesh);
@@ -3824,45 +3889,25 @@ diffuseColor.rgb *= grvTint;`
       rootGroup.add(southLaneBridgeSpanMesh);
     }
 
-    // Phase 3 Abbeyford Village Green Gravel Plaza: ONE unified non-overlapping terrain-fitted mesh
-    // combining the circular Market Cross square, North lane join, West Inn spur (trimmed cleanly along
-    // The Sun & Owl's rotated porch line `local Z >= 6.08` so ZERO gravel cuts onto the porch!),
-    // East Weavers' House spur, SE Smithy Barn yard, and South Garden Cottage approach!
+    // Phase 3 Abbeyford Village Green Gravel Plaza: ONE unified smooth SDF boundary-projected mesh
+    // (`sampleAbbeyfordVillagePlazaSdf`) — ZERO jagged voxel stairsteps, ZERO gravel bleed onto
+    // The Sun & Owl porch, and 100% flush with `CotswoldPathEdging.glb` kerbs & lawn exclusions!
     {
       const minX = 1.6;
-      const maxX = 21.0;
+      const maxX = 20.8;
       const minZ = laneZ1; // Starts at exact Z = 143.75 where SouthGravelLane ends — zero overlap!
       const maxZ = 158.35;
-      const cols = lowPoly ? 28 : 44;
-      const rows = lowPoly ? 22 : 34;
+      const cols = lowPoly ? 30 : 56;
+      const rows = lowPoly ? 24 : 44;
       const dx = (maxX - minX) / cols;
       const dz = (maxZ - minZ) / rows;
-
-      const isInsideUnifiedPlaza = (wx: number, wz: number): boolean => {
-        // Strictly trim out The Sun & Owl's rotated front porch & stone shell (`local Z < 6.08`)
-        const il = worldToVillageInnLocal(wx, wz);
-        if (il.lz < 6.08 && Math.abs(il.lx) < 2.55) return false;
-        // 1. Central Market Cross rounded square (`center (11.4, 149.2), r = 5.65 m`)
-        if (Math.hypot(wx - 11.4, wz - 149.2) <= 5.65) return true;
-        // 2. North lane join apron (`x ∈ [7.01..11.51], z ∈ [143.75..147.8]`)
-        if (wx >= 7.01 && wx <= 11.51 && wz >= minZ && wz <= 147.8) return true;
-        // 3. West spur meeting The Sun & Owl porch landing cleanly (`z ∈ [143.75..148.0]`)
-        if (wx >= 2.2 && wx <= 11.2 && wz >= minZ && wz <= 148.0) return true;
-        // 4. East spur reaching Weavers' House front door (`x ∈ [11.6..20.5], z ∈ [143.75..146.4]`)
-        if (wx >= 11.6 && wx <= 20.5 && wz >= minZ && wz <= 146.4) return true;
-        // 5. South-East smithy & timber cart gravel apron (`x ∈ [13.8..20.6], z ∈ [149.2..156.1]`)
-        if (wx >= 13.8 && wx <= 20.6 && wz >= 149.2 && wz <= 156.1) return true;
-        // 6. South lane apron leading gently to the Flowering-Vine Cottage front garden gate (`x ∈ [7.05..11.45], z ∈ [154.0..158.1]`)
-        if (wx >= 7.05 && wx <= 11.45 && wz >= 154.0 && wz <= 158.1) return true;
-        return false;
-      };
 
       const cellFilled: boolean[] = new Array(cols * rows).fill(false);
       for (let r = 0; r < rows; r++) {
         const cz = minZ + (r + 0.5) * dz;
         for (let c = 0; c < cols; c++) {
           const cx = minX + (c + 0.5) * dx;
-          cellFilled[r * cols + c] = isInsideUnifiedPlaza(cx, cz);
+          cellFilled[r * cols + c] = sampleAbbeyfordVillagePlazaSdf(cx, cz) <= 0;
         }
       }
 
@@ -3873,37 +3918,61 @@ diffuseColor.rgb *= grvTint;`
       const vRows = rows + 1;
       const verts: number[] = [];
       const uvs: number[] = [];
+      const epsGrad = 0.04;
+      const maxSnap = Math.min(dx, dz) * 0.36;
       for (let r = 0; r < vRows; r++) {
-        const wz = minZ + r * dz;
+        const baseZ = minZ + r * dz;
         for (let c = 0; c < vCols; c++) {
-          const wx = minX + c * dx;
+          const baseX = minX + c * dx;
           const nCount =
             (isCell(c - 1, r - 1) ? 1 : 0) +
             (isCell(c, r - 1) ? 1 : 0) +
             (isCell(c - 1, r) ? 1 : 0) +
             (isCell(c, r) ? 1 : 0);
-          // Match SouthGravelLane seam height smoothly at z = laneZ1, feather gently at grass borders
-          const atNorthLaneJoin = r === 0 && wx >= 7.0 && wx <= 11.55;
-          const lift = atNorthLaneJoin ? 0.038 : nCount === 4 ? 0.032 : 0.014;
+
+          // Project exposed boundary vertices smoothly onto `sdf = 0` so edges read as clean curves!
+          // Keep the North lane seam (`r === 0`) anchored strictly at `z = laneZ1` so it joins `SouthGravelLane` seamlessly!
+          let wx = baseX;
+          let wz = baseZ;
+          if (nCount > 0 && nCount < 4) {
+            for (let it = 0; it < 2; it++) {
+              const d = sampleAbbeyfordVillagePlazaSdf(wx, wz);
+              const gx =
+                (sampleAbbeyfordVillagePlazaSdf(wx + epsGrad, wz) -
+                  sampleAbbeyfordVillagePlazaSdf(wx - epsGrad, wz)) /
+                (2 * epsGrad);
+              const gz =
+                (sampleAbbeyfordVillagePlazaSdf(wx, wz + epsGrad) -
+                  sampleAbbeyfordVillagePlazaSdf(wx, wz - epsGrad)) /
+                (2 * epsGrad);
+              const g2 = gx * gx + gz * gz;
+              if (g2 < 1e-6) break;
+              const step = Math.max(-maxSnap * 0.72, Math.min(maxSnap * 0.72, -d / g2));
+              wx += gx * step;
+              if (r > 0) wz += gz * step;
+            }
+            wx = Math.max(baseX - maxSnap, Math.min(baseX + maxSnap, wx));
+            if (r > 0) wz = Math.max(baseZ - maxSnap, Math.min(baseZ + maxSnap, wz));
+          }
+
+          const atNorthLaneJoin = r === 0 && wx >= 6.95 && wx <= 11.58;
+          const lift = atNorthLaneJoin ? 0.038 : nCount === 4 ? 0.034 : 0.016;
           verts.push(wx, getOuterCountrysideY(wx, wz) + lift, wz);
           uvs.push(wx * 0.42, wz * 0.42);
         }
       }
 
-      const idxs: number[] = [];
-      const shouldSkipPlazaKerbEdge = (mx: number, mz: number): boolean => {
-        // Leave open where SouthGravelLane joins on the North
-        if (mz <= minZ + 0.25 && mx >= 6.8 && mx <= 11.7) return true;
-        // Leave open right across The Sun & Owl's front porch threshold
-        const il = worldToVillageInnLocal(mx, mz);
-        if (il.lz <= 6.55 && Math.abs(il.lx) <= 2.45) return true;
-        // Leave open at Weavers' House front entrance step & Smithy Barn yard edge & South Cottage gate
-        if (mx >= 20.0 && mz >= 143.6 && mz <= 146.6) return true;
-        if (mx >= 20.0 && mz >= 150.2 && mz <= 156.2) return true;
-        if (mz >= 157.7 && mx >= 7.0 && mx <= 11.6) return true;
-        return false;
+      const triUpNy = (ia: number, ib: number, ic: number): number => {
+        const ax = verts[ia * 3];
+        const az = verts[ia * 3 + 2];
+        const bx = verts[ib * 3];
+        const bz = verts[ib * 3 + 2];
+        const cx = verts[ic * 3];
+        const cz = verts[ic * 3 + 2];
+        return (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
       };
 
+      const idxs: number[] = [];
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           if (!cellFilled[r * cols + c]) continue;
@@ -3911,26 +3980,15 @@ diffuseColor.rgb *= grvTint;`
           const v10 = v00 + 1;
           const v01 = (r + 1) * vCols + c;
           const v11 = v01 + 1;
-          // Strictly upward-wound (+Y normal) triangles matching SouthGravelLane winding!
-          idxs.push(v00, v01, v10);
-          idxs.push(v10, v01, v11);
-
-          // Collect exposed grass/gravel perimeter edges for weathered Cotswold stone kerbing!
-          const x0 = minX + c * dx;
-          const x1 = x0 + dx;
-          const z0 = minZ + r * dz;
-          const z1 = z0 + dz;
-          if (!isCell(c, r - 1) && !shouldSkipPlazaKerbEdge((x0 + x1) * 0.5, z0)) {
-            villagePlazaKerbSegments.push([x0, z0, x1, z0]);
-          }
-          if (!isCell(c, r + 1) && !shouldSkipPlazaKerbEdge((x0 + x1) * 0.5, z1)) {
-            villagePlazaKerbSegments.push([x0, z1, x1, z1]);
-          }
-          if (!isCell(c - 1, r) && !shouldSkipPlazaKerbEdge(x0, (z0 + z1) * 0.5)) {
-            villagePlazaKerbSegments.push([x0, z0, x0, z1]);
-          }
-          if (!isCell(c + 1, r) && !shouldSkipPlazaKerbEdge(x1, (z0 + z1) * 0.5)) {
-            villagePlazaKerbSegments.push([x1, z0, x1, z1]);
+          // Strictly upward-wound (+Y normal) triangles — choose whichever quad diagonal avoids boundary concavity!
+          const minDiagA = Math.min(triUpNy(v00, v01, v10), triUpNy(v10, v01, v11));
+          const minDiagB = Math.min(triUpNy(v00, v01, v11), triUpNy(v00, v11, v10));
+          if (minDiagA >= minDiagB) {
+            if (triUpNy(v00, v01, v10) > 1e-5) idxs.push(v00, v01, v10);
+            if (triUpNy(v10, v01, v11) > 1e-5) idxs.push(v10, v01, v11);
+          } else {
+            if (triUpNy(v00, v01, v11) > 1e-5) idxs.push(v00, v01, v11);
+            if (triUpNy(v00, v11, v10) > 1e-5) idxs.push(v00, v11, v10);
           }
         }
       }
@@ -3980,8 +4038,12 @@ diffuseColor.rgb *= grvTint;`
         const vx = pt.x + nx * off;
         const vz = pt.z + nz * off;
         const baseY = getOuterCountrysideY(vx, vz);
-        // Meet Brook Cottage outer flagstone sill flush (`-1.500 m`) at the final step!
-        const lift = i >= pathSteps - 2 ? 0.008 : c === 1 ? 0.038 : 0.014;
+        // Generous crowned gravel lift clears coarse hillside terrain triangles cleanly (`0.062m` center / `0.036m` rim),
+        // feathering down flush to meet Brook Cottage's outer flagstone sill (`-1.500 m`) on the final steps!
+        const sillFade = i >= pathSteps - 4 ? (pathSteps - i) / 4 : 1;
+        const edgeLift = 0.010 + 0.026 * sillFade;
+        const centerLift = 0.012 + 0.050 * sillFade;
+        const lift = c === 1 ? centerLift : edgeLift;
         pathVerts.push(vx, baseY + lift, vz);
         pathUvs.push((off + pHalfW) * 0.45, pathArc * 0.45);
       }
@@ -4898,7 +4960,8 @@ diffuseColor.rgb *= grvTint;`
         topOffsetY: number,
         uvScale: number,
         dest: THREE.BufferGeometry[],
-        sampleYAt?: (x: number, z: number) => number
+        sampleYAt?: (x: number, z: number) => number,
+        includeBottom = false
       ) => {
         if (pts.length < 2) return;
         const n = pts.length;
@@ -4975,43 +5038,52 @@ diffuseColor.rgb *= grvTint;`
           const u1 = sCum[i + 1] * uvScale;
           const h0 = (yt[i] - yb[i]) * uvScale;
           const h1 = (yt[i + 1] - yb[i + 1]) * uvScale;
-          // Top face (+Y normal)
+          // Top face (+Y outward normal)
           pushQuad(
             lx[i], yt[i], lz[i], u0, 0,
             lx[i + 1], yt[i + 1], lz[i + 1], u1, 0,
             rx[i + 1], yt[i + 1], rz[i + 1], u1, wUv,
             rx[i], yt[i], rz[i], u0, wUv
           );
-          // Left face (-N outward)
+          // Optional underside face (-Y outward normal for overhanging coping lips!)
+          if (includeBottom) {
+            pushQuad(
+              rx[i], yb[i], rz[i], u0, wUv,
+              rx[i + 1], yb[i + 1], rz[i + 1], u1, wUv,
+              lx[i + 1], yb[i + 1], lz[i + 1], u1, 0,
+              lx[i], yb[i], lz[i], u0, 0
+            );
+          }
+          // Left face (-N outward normal — strictly front-facing!)
           pushQuad(
-            lx[i + 1], yb[i + 1], lz[i + 1], u1, 0,
             lx[i], yb[i], lz[i], u0, 0,
-            lx[i], yt[i], lz[i], u0, h0,
-            lx[i + 1], yt[i + 1], lz[i + 1], u1, h1
+            lx[i + 1], yb[i + 1], lz[i + 1], u1, 0,
+            lx[i + 1], yt[i + 1], lz[i + 1], u1, h1,
+            lx[i], yt[i], lz[i], u0, h0
           );
-          // Right face (+N outward)
+          // Right face (+N outward normal — strictly front-facing!)
           pushQuad(
-            rx[i], yb[i], rz[i], u0, 0,
             rx[i + 1], yb[i + 1], rz[i + 1], u1, 0,
-            rx[i + 1], yt[i + 1], rz[i + 1], u1, h1,
-            rx[i], yt[i], rz[i], u0, h0
+            rx[i], yb[i], rz[i], u0, 0,
+            rx[i], yt[i], rz[i], u0, h0,
+            rx[i + 1], yt[i + 1], rz[i + 1], u1, h1
           );
         }
-        // Start & end caps
+        // Start cap (-T outward normal) & end cap (+T outward normal)
         const hStart = (yt[0] - yb[0]) * uvScale;
         pushQuad(
-          lx[0], yb[0], lz[0], 0, 0,
           rx[0], yb[0], rz[0], wUv, 0,
-          rx[0], yt[0], rz[0], wUv, hStart,
-          lx[0], yt[0], lz[0], 0, hStart
+          lx[0], yb[0], lz[0], 0, 0,
+          lx[0], yt[0], lz[0], 0, hStart,
+          rx[0], yt[0], rz[0], wUv, hStart
         );
         const last = n - 1;
         const hEnd = (yt[last] - yb[last]) * uvScale;
         pushQuad(
-          rx[last], yb[last], rz[last], 0, 0,
           lx[last], yb[last], lz[last], wUv, 0,
-          lx[last], yt[last], lz[last], wUv, hEnd,
-          rx[last], yt[last], rz[last], 0, hEnd
+          rx[last], yb[last], rz[last], 0, 0,
+          rx[last], yt[last], rz[last], 0, hEnd,
+          lx[last], yt[last], lz[last], wUv, hEnd
         );
 
         const g = new THREE.BufferGeometry();
@@ -5090,23 +5162,17 @@ diffuseColor.rgb *= grvTint;`
       pushLaneKerbs(-1);
       pushLaneKerbs(1);
 
-      // B. Sculpted Cotswold stone kerbing bordering AbbeyfordVillagePlaza's grass/gravel perimeter!
-      for (let i = 0; i < villagePlazaKerbSegments.length; i++) {
-        const [x0, z0, x1, z1] = villagePlazaKerbSegments[i];
-        const dx = x1 - x0;
-        const dz = z1 - z0;
-        const len = Math.hypot(dx, dz);
-        if (len < 0.08) continue;
-        const mx = (x0 + x1) * 0.5;
-        const mz = (z0 + z1) * 0.5;
-        const gy = getOuterCountrysideY(mx, mz);
-        const kerb = applyMetricBoxUvs(
-          new THREE.BoxGeometry(len + 0.015, 0.13, 0.18),
-          STONE_TILES_PER_METER * 1.4
+      // B. Sculpted continuous Cotswold stone kerbing bordering AbbeyfordVillagePlaza's smooth SDF perimeter!
+      const plazaKerbPolylines = getAbbeyfordVillagePlazaKerbPolylines();
+      for (let i = 0; i < plazaKerbPolylines.length; i++) {
+        pushMiteredStoneRibbon(
+          plazaKerbPolylines[i],
+          0.095,
+          -0.06,
+          0.085,
+          STONE_TILES_PER_METER * 1.4,
+          valleyPathKerbParts
         );
-        kerb.rotateY(Math.atan2(-dz, dx));
-        kerb.translate(mx, gy + 0.022, mz);
-        valleyPathKerbParts.push(kerb);
       }
 
       // 7. Near-Countryside Weathered Cotswold Dry-Stone Pasture Walls & Rolling Hedgerow Banks!
@@ -5120,7 +5186,7 @@ diffuseColor.rgb *= grvTint;`
         hedgeSideSign: -1 | 1 = 1
       ) => {
         if (pts.length < 2) return;
-        // Continuous mitered stone wall body (`-0.28..+wallH`) — zero overlapping side faces between segments!
+        // Continuous mitered stone wall body (`-0.28..+wallH`) — solid outward faces, zero coplanar overlaps!
         pushMiteredStoneRibbon(
           pts,
           wallT * 0.5,
@@ -5129,14 +5195,16 @@ diffuseColor.rgb *= grvTint;`
           STONE_TILES_PER_METER * 1.1,
           ashlarParts
         );
-        // Continuous mitered coping stones crowning the wall (`+0.002 m` clean lift above body top — zero coplanar overlap!)
+        // Continuous mitered coping stones crowning the wall flush (`wallH - 0.004 .. wallH + 0.148`, solid underside lip!)
         pushMiteredStoneRibbon(
           pts,
           wallT * 0.5 + 0.055,
-          wallH + 0.002,
+          wallH - 0.004,
           wallH + 0.148,
           STONE_TILES_PER_METER * 1.25,
-          trimParts
+          trimParts,
+          undefined,
+          true
         );
 
         // Tuck hedgerows neatly on the pasture side behind the dry-stone wall so weathered stone remains proudly visible!
