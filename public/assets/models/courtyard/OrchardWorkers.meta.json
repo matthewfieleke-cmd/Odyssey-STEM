@@ -1,0 +1,985 @@
+{
+  "asset": "OrchardWorkers.glb",
+  "coordinates": "Right-handed, Y up, front +Z, metres. Pivot on level ground. Actor transforms are identity.",
+  "sha256": "aa2633af58d366ffb31179e4a6096b8c0d6bb4fc9706fd4d75651d2000590ef9",
+  "bytes": 1668652,
+  "triangles": 22474,
+  "draws": 2,
+  "compression": "KHR_draco_mesh_compression",
+  "materials": 1,
+  "textures": "One 1024 x 1024 set. sRGB base colour, OpenGL tangent normal and linear packed ORM on TEXCOORD_0.",
+  "boundsConvention": "localAABB is the deployed default pose after skinning. animatedAABB samples all clips at 30 Hz in place. Joint point bounds are given separately in the default pose.",
+  "motion": "Per-actor clips, 120 Hz walk and 30 Hz gestures, linear interpolation, seamless repeat. Translate the parent along local +Z only during WalkCarryBasket. Each clip owns its animated picking fruit. No runtime prop attachment needed.",
+  "walkSpeedMps": {
+    "OrchardPickerWoman": 0.625,
+    "OrchardPickerMan": 0.6677671068427371
+  },
+  "nodes": {
+    "OrchardPickerWoman": {
+      "localAABB": {
+        "min": [
+          -0.34801794538064323,
+          -1.6891763537920617e-9,
+          -0.2709748148918152
+        ],
+        "max": [
+          0.5149217837976745,
+          1.6776851128946988,
+          0.40156857636664955
+        ]
+      },
+      "triangles": 11672,
+      "draws": 1,
+      "vertices": 6891,
+      "heightM": 1.6776851128946988,
+      "walkSpeedMps": 0.625,
+      "strideM": 1,
+      "joints": 26,
+      "clips": [
+        "OrchardPickerWoman_WalkCarryBasket",
+        "OrchardPickerWoman_ReachPickApple",
+        "OrchardPickerWoman_BendFillBasket",
+        "OrchardPickerWoman_IdleInspectHarvest"
+      ],
+      "jointPointAABB": {
+        "OrchardPickerWoman_Pelvis": {
+          "min": [
+            0,
+            0.864,
+            0
+          ],
+          "max": [
+            0,
+            0.864,
+            0
+          ]
+        },
+        "OrchardPickerWoman_Waist": {
+          "min": [
+            0,
+            0.999,
+            0
+          ],
+          "max": [
+            0,
+            0.999,
+            0
+          ]
+        },
+        "OrchardPickerWoman_Chest": {
+          "min": [
+            0,
+            1.188884257086373,
+            0.006630905759223661
+          ],
+          "max": [
+            0,
+            1.188884257086373,
+            0.006630905759223661
+          ]
+        },
+        "OrchardPickerWoman_Neck": {
+          "min": [
+            0,
+            1.3585989418784747,
+            0.016526650612930877
+          ],
+          "max": [
+            0,
+            1.3585989418784747,
+            0.016526650612930877
+          ]
+        },
+        "OrchardPickerWoman_Head": {
+          "min": [
+            0,
+            1.4335767315783534,
+            0.03379891311005917
+          ],
+          "max": [
+            0,
+            1.4335767315783534,
+            0.03379891311005917
+          ]
+        },
+        "OrchardPickerWoman_RHip": {
+          "min": [
+            -0.093,
+            0.864,
+            0
+          ],
+          "max": [
+            -0.093,
+            0.864,
+            0
+          ]
+        },
+        "OrchardPickerWoman_RKnee": {
+          "min": [
+            -0.10624378709204124,
+            0.4672555853482955,
+            0.05674038594120383
+          ],
+          "max": [
+            -0.10624378709204124,
+            0.4672555853482955,
+            0.05674038594120383
+          ]
+        },
+        "OrchardPickerWoman_RBoot": {
+          "min": [
+            -0.10799999904504402,
+            0.08699999611846754,
+            0.03299999823700834
+          ],
+          "max": [
+            -0.10799999904504402,
+            0.08699999611846754,
+            0.03299999823700834
+          ]
+        },
+        "OrchardPickerWoman_RArm": {
+          "min": [
+            -0.173,
+            1.320703355562393,
+            0.01353925412518444
+          ],
+          "max": [
+            -0.173,
+            1.320703355562393,
+            0.01353925412518444
+          ]
+        },
+        "OrchardPickerWoman_RElbow": {
+          "min": [
+            -0.2726803717244322,
+            1.0572434380084117,
+            -0.04643318736098774
+          ],
+          "max": [
+            -0.2726803717244322,
+            1.0572434380084117,
+            -0.04643318736098774
+          ]
+        },
+        "OrchardPickerWoman_RWrist": {
+          "min": [
+            -0.28255108306921095,
+            0.8346028684412733,
+            0.08941505380645175
+          ],
+          "max": [
+            -0.28255108306921095,
+            0.8346028684412733,
+            0.08941505380645175
+          ]
+        },
+        "OrchardPickerWoman_RFingers": {
+          "min": [
+            -0.27499999957177945,
+            0.7660000058085144,
+            0.1270000026598506
+          ],
+          "max": [
+            -0.27499999957177945,
+            0.7660000058085144,
+            0.1270000026598506
+          ]
+        },
+        "OrchardPickerWoman_LHip": {
+          "min": [
+            0.093,
+            0.864,
+            0
+          ],
+          "max": [
+            0.093,
+            0.864,
+            0
+          ]
+        },
+        "OrchardPickerWoman_LKnee": {
+          "min": [
+            0.10630779959852175,
+            0.46387494034585564,
+            0.02288752841754314
+          ],
+          "max": [
+            0.10630779959852175,
+            0.46387494034585564,
+            0.02288752841754314
+          ]
+        },
+        "OrchardPickerWoman_LBoot": {
+          "min": [
+            0.10800000498412494,
+            0.08699999610007964,
+            -0.033000003906937664
+          ],
+          "max": [
+            0.10800000498412494,
+            0.08699999610007964,
+            -0.033000003906937664
+          ]
+        },
+        "OrchardPickerWoman_LArm": {
+          "min": [
+            0.173,
+            1.320703355562393,
+            0.01353925412518444
+          ],
+          "max": [
+            0.173,
+            1.320703355562393,
+            0.01353925412518444
+          ]
+        },
+        "OrchardPickerWoman_LElbow": {
+          "min": [
+            0.33236431844619496,
+            1.0896445344396755,
+            -0.05094976383198558
+          ],
+          "max": [
+            0.33236431844619496,
+            1.0896445344396755,
+            -0.05094976383198558
+          ]
+        },
+        "OrchardPickerWoman_LWrist": {
+          "min": [
+            0.3404474487885423,
+            1.0126228963009363,
+            0.1982957534824353
+          ],
+          "max": [
+            0.3404474487885423,
+            1.0126228963009363,
+            0.1982957534824353
+          ]
+        },
+        "OrchardPickerWoman_LFingers": {
+          "min": [
+            0.3430000081504346,
+            0.9510000056789668,
+            0.24700000067512917
+          ],
+          "max": [
+            0.3430000081504346,
+            0.9510000056789668,
+            0.24700000067512917
+          ]
+        },
+        "OrchardPickerWoman_Drape0": {
+          "min": [
+            0,
+            0.17479999999999996,
+            0
+          ],
+          "max": [
+            0,
+            0.17479999999999996,
+            0
+          ]
+        },
+        "OrchardPickerWoman_Drape1": {
+          "min": [
+            0,
+            0.365648,
+            0
+          ],
+          "max": [
+            0,
+            0.365648,
+            0
+          ]
+        },
+        "OrchardPickerWoman_Drape2": {
+          "min": [
+            0,
+            0.519408,
+            0
+          ],
+          "max": [
+            0,
+            0.519408,
+            0
+          ]
+        },
+        "OrchardPickerWoman_Drape3": {
+          "min": [
+            0,
+            0.7142,
+            0
+          ],
+          "max": [
+            0,
+            0.7142,
+            0
+          ]
+        },
+        "OrchardPickerWoman_Drape4": {
+          "min": [
+            0,
+            0.859056,
+            0
+          ],
+          "max": [
+            0,
+            0.859056,
+            0
+          ]
+        },
+        "OrchardPickerWoman_Basket": {
+          "min": [
+            0.3430000081504346,
+            0.9510000056789668,
+            0.24700000067512917
+          ],
+          "max": [
+            0.3430000081504346,
+            0.9510000056789668,
+            0.24700000067512917
+          ]
+        },
+        "OrchardPickerWoman_Fruit": {
+          "min": [
+            0.343,
+            0.721,
+            0.247
+          ],
+          "max": [
+            0.343,
+            0.721,
+            0.247
+          ]
+        }
+      },
+      "animatedAABB": {
+        "min": [
+          -0.49831597981983133,
+          -0.0000010728836059570312,
+          -0.3787293885599215
+        ],
+        "max": [
+          0.6146612590515099,
+          1.9966369255302638,
+          0.6111385773004324
+        ]
+      }
+    },
+    "OrchardPickerMan": {
+      "localAABB": {
+        "min": [
+          -0.39169207451508703,
+          3.0226364253155995e-9,
+          -0.15317898142600914
+        ],
+        "max": [
+          0.5747315997717415,
+          1.77857898556207,
+          0.42904783599552393
+        ]
+      },
+      "triangles": 10802,
+      "draws": 1,
+      "vertices": 6269,
+      "heightM": 1.77857898556207,
+      "walkSpeedMps": 0.6677671068427371,
+      "strideM": 1.0684273709483794,
+      "joints": 21,
+      "clips": [
+        "OrchardPickerMan_WalkCarryBasket",
+        "OrchardPickerMan_ReachPickApple",
+        "OrchardPickerMan_BendFillBasket",
+        "OrchardPickerMan_IdleInspectHarvest"
+      ],
+      "jointPointAABB": {
+        "OrchardPickerMan_Pelvis": {
+          "min": [
+            0,
+            0.92312125,
+            0
+          ],
+          "max": [
+            0,
+            0.92312125,
+            0
+          ]
+        },
+        "OrchardPickerMan_Waist": {
+          "min": [
+            0,
+            1.06735895,
+            0
+          ],
+          "max": [
+            0,
+            1.06735895,
+            0
+          ]
+        },
+        "OrchardPickerMan_Chest": {
+          "min": [
+            0,
+            1.27023648710338,
+            0.007084641190575338
+          ],
+          "max": [
+            0,
+            1.27023648710338,
+            0.007084641190575338
+          ]
+        },
+        "OrchardPickerMan_Neck": {
+          "min": [
+            0,
+            1.4515642983925152,
+            0.017657528313434125
+          ],
+          "max": [
+            0,
+            1.4515642983925152,
+            0.017657528313434125
+          ]
+        },
+        "OrchardPickerMan_Head": {
+          "min": [
+            0,
+            1.531672620821442,
+            0.03611168785501967
+          ],
+          "max": [
+            0,
+            1.531672620821442,
+            0.03611168785501967
+          ]
+        },
+        "OrchardPickerMan_RHip": {
+          "min": [
+            -0.09936375,
+            0.92312125,
+            0
+          ],
+          "max": [
+            -0.09936375,
+            0.92312125,
+            0
+          ]
+        },
+        "OrchardPickerMan_RKnee": {
+          "min": [
+            -0.11668665003490379,
+            0.49924480973230345,
+            0.05990807949678581
+          ],
+          "max": [
+            -0.11668665003490379,
+            0.49924480973230345,
+            0.05990807949678581
+          ]
+        },
+        "OrchardPickerMan_RBoot": {
+          "min": [
+            -0.12180071646317316,
+            0.0929531876430662,
+            0.0352581163535726
+          ],
+          "max": [
+            -0.12180071646317316,
+            0.0929531876430662,
+            0.0352581163535726
+          ]
+        },
+        "OrchardPickerMan_RArm": {
+          "min": [
+            -0.20406963,
+            1.4110756169677772,
+            0.014465709517628447
+          ],
+          "max": [
+            -0.20406963,
+            1.4110756169677772,
+            0.014465709517628447
+          ]
+        },
+        "OrchardPickerMan_RElbow": {
+          "min": [
+            -0.3112455241162262,
+            1.129755615057967,
+            -0.04922127558663596
+          ],
+          "max": [
+            -0.3112455241162262,
+            1.129755615057967,
+            -0.04922127558663596
+          ]
+        },
+        "OrchardPickerMan_RWrist": {
+          "min": [
+            -0.3232538516533478,
+            0.8917125470538092,
+            0.09553348627408935
+          ],
+          "max": [
+            -0.3232538516533478,
+            0.8917125470538092,
+            0.09553348627408935
+          ]
+        },
+        "OrchardPickerMan_RFingers": {
+          "min": [
+            -0.3151860677372943,
+            0.8184153723482339,
+            0.13569027798766342
+          ],
+          "max": [
+            -0.3151860677372943,
+            0.8184153723482339,
+            0.13569027798766342
+          ]
+        },
+        "OrchardPickerMan_LHip": {
+          "min": [
+            0.09936375,
+            0.92312125,
+            0
+          ],
+          "max": [
+            0.09936375,
+            0.92312125,
+            0
+          ]
+        },
+        "OrchardPickerMan_LKnee": {
+          "min": [
+            0.1167807513654625,
+            0.49569476737238183,
+            0.023739155011650005
+          ],
+          "max": [
+            0.1167807513654625,
+            0.49569476737238183,
+            0.023739155011650005
+          ]
+        },
+        "OrchardPickerMan_LBoot": {
+          "min": [
+            0.12180071653732763,
+            0.0929531875703371,
+            -0.035258102418465456
+          ],
+          "max": [
+            0.12180071653732763,
+            0.0929531875703371,
+            -0.035258102418465456
+          ]
+        },
+        "OrchardPickerMan_LArm": {
+          "min": [
+            0.20406963,
+            1.4110756169677772,
+            0.014465709517628447
+          ],
+          "max": [
+            0.20406963,
+            1.4110756169677772,
+            0.014465709517628447
+          ]
+        },
+        "OrchardPickerMan_LElbow": {
+          "min": [
+            0.3758728819712718,
+            1.165147251116759,
+            -0.05399252013181928
+          ],
+          "max": [
+            0.3758728819712718,
+            1.165147251116759,
+            -0.05399252013181928
+          ]
+        },
+        "OrchardPickerMan_LWrist": {
+          "min": [
+            0.38831719505850765,
+            1.0819140101880307,
+            0.211864601052838
+          ],
+          "max": [
+            0.38831719505850765,
+            1.0819140101880307,
+            0.211864601052838
+          ]
+        },
+        "OrchardPickerMan_LFingers": {
+          "min": [
+            0.3910444194750837,
+            1.0160744277301448,
+            0.2639015535437984
+          ],
+          "max": [
+            0.3910444194750837,
+            1.0160744277301448,
+            0.2639015535437984
+          ]
+        },
+        "OrchardPickerMan_Basket": {
+          "min": [
+            0.3910444194750837,
+            1.0160744277301448,
+            0.2639015535437984
+          ],
+          "max": [
+            0.3910444194750837,
+            1.0160744277301448,
+            0.2639015535437984
+          ]
+        },
+        "OrchardPickerMan_Fruit": {
+          "min": [
+            0.39104442,
+            0.77033613,
+            0.26390156
+          ],
+          "max": [
+            0.39104442,
+            0.77033613,
+            0.26390156
+          ]
+        }
+      },
+      "animatedAABB": {
+        "min": [
+          -0.5490140736198091,
+          -5.463723629960191e-8,
+          -0.4046458510531201
+        ],
+        "max": [
+          0.6567225950546562,
+          2.150945482955887,
+          0.6529573149467701
+        ]
+      }
+    }
+  },
+  "localAABB": {
+    "OrchardPickerWoman": {
+      "min": [
+        -0.34801794538064323,
+        -1.6891763537920617e-9,
+        -0.2709748148918152
+      ],
+      "max": [
+        0.5149217837976745,
+        1.6776851128946988,
+        0.40156857636664955
+      ]
+    },
+    "OrchardPickerMan": {
+      "min": [
+        -0.39169207451508703,
+        3.0226364253155995e-9,
+        -0.15317898142600914
+      ],
+      "max": [
+        0.5747315997717415,
+        1.77857898556207,
+        0.42904783599552393
+      ]
+    }
+  },
+  "clips": [
+    {
+      "name": "OrchardPickerWoman_WalkCarryBasket",
+      "action": "WalkCarryBasket",
+      "durationSec": 1.6,
+      "loop": true,
+      "fps": 120,
+      "intervals": 192,
+      "walkSpeedMps": 0.625,
+      "strideM": 1,
+      "plantFrames": {
+        "right": [
+          0,
+          112
+        ],
+        "left": [
+          [
+            0,
+            16
+          ],
+          [
+            96,
+            192
+          ]
+        ]
+      },
+      "stanceSeconds": 0.9333333333333333,
+      "animatedAABB": {
+        "min": [
+          -0.3857449336586888,
+          -2.7000430917435975e-8,
+          -0.3787293885599215
+        ],
+        "max": [
+          0.5229217854146921,
+          1.6835728191218953,
+          0.5161777802320306
+        ]
+      }
+    },
+    {
+      "name": "OrchardPickerWoman_ReachPickApple",
+      "action": "ReachPickApple",
+      "durationSec": 4.4,
+      "loop": true,
+      "fps": 30,
+      "intervals": 132,
+      "pickTargetLocal": [
+        -0.20399999618530273,
+        1.9437999725341797,
+        0.1899999976158142
+      ],
+      "pickFrame": 53,
+      "fruitLocalAtPick": [
+        -0.20399999618530273,
+        1.9437999725341797,
+        0.18966190506244365
+      ],
+      "dropFrame": 98,
+      "basketArrivalFrame": 111,
+      "treeExample": {
+        "source": "AppleTree.glb",
+        "treeOrigin": [
+          0,
+          0,
+          0
+        ],
+        "treeYawRad": 0,
+        "appleCentreApprox": [
+          -0.569,
+          1.9438,
+          1.3359
+        ],
+        "actorPosition": [
+          -0.7729999961853027,
+          0,
+          1.5258999976158143
+        ],
+        "actorYawRad": 3.141592653589793,
+        "clearanceNote": "Example horizontal alignment only. Use a free fruit site near this height or hide the donor fruit during a pick. The tree is static."
+      },
+      "animatedAABB": {
+        "min": [
+          -0.49831597981983133,
+          -4.5767709838409047e-8,
+          -0.2709748166924809
+        ],
+        "max": [
+          0.5332818748463075,
+          1.9966369255302638,
+          0.6111385773004324
+        ]
+      }
+    },
+    {
+      "name": "OrchardPickerWoman_BendFillBasket",
+      "action": "BendFillBasket",
+      "durationSec": 4.6,
+      "loop": true,
+      "fps": 30,
+      "intervals": 138,
+      "pickTargetLocal": [
+        -0.2930000126361847,
+        0.03700000047683716,
+        0.4830000102519989
+      ],
+      "pickFrame": 55,
+      "fruitLocalAtPick": [
+        -0.2895467307959125,
+        0.04887844078850725,
+        0.47927308369898425
+      ],
+      "dropFrame": 103,
+      "basketArrivalFrame": 116,
+      "animatedAABB": {
+        "min": [
+          -0.3729396513181445,
+          -0.0000010728836059570312,
+          -0.2709748148918152
+        ],
+        "max": [
+          0.6146612590515099,
+          1.684760065403502,
+          0.5907786081005746
+        ]
+      }
+    },
+    {
+      "name": "OrchardPickerWoman_IdleInspectHarvest",
+      "action": "IdleInspectHarvest",
+      "durationSec": 5.2,
+      "loop": true,
+      "fps": 30,
+      "intervals": 156,
+      "animatedAABB": {
+        "min": [
+          -0.3480179410836479,
+          -2.1199806588413902e-8,
+          -0.2709748148918152
+        ],
+        "max": [
+          0.5149217949067253,
+          1.685467818094734,
+          0.40156860220452834
+        ]
+      }
+    },
+    {
+      "name": "OrchardPickerMan_WalkCarryBasket",
+      "action": "WalkCarryBasket",
+      "durationSec": 1.6,
+      "loop": true,
+      "fps": 120,
+      "intervals": 192,
+      "walkSpeedMps": 0.6677671068427371,
+      "strideM": 1.0684273709483794,
+      "plantFrames": {
+        "right": [
+          0,
+          112
+        ],
+        "left": [
+          [
+            0,
+            16
+          ],
+          [
+            96,
+            192
+          ]
+        ]
+      },
+      "stanceSeconds": 0.9333333333333333,
+      "animatedAABB": {
+        "min": [
+          -0.43164324805971466,
+          -2.3185849599854765e-8,
+          -0.4046458510531201
+        ],
+        "max": [
+          0.5832790439174422,
+          1.784881761708087,
+          0.5514989531011845
+        ]
+      }
+    },
+    {
+      "name": "OrchardPickerMan_ReachPickApple",
+      "action": "ReachPickApple",
+      "durationSec": 4.4,
+      "loop": true,
+      "fps": 30,
+      "intervals": 132,
+      "pickTargetLocal": [
+        -0.2179591804742813,
+        2.0945000648498535,
+        0.2030012011528015
+      ],
+      "pickFrame": 53,
+      "fruitLocalAtPick": [
+        -0.2179591804742813,
+        2.0945000648498535,
+        0.2026399670887712
+      ],
+      "dropFrame": 98,
+      "basketArrivalFrame": 111,
+      "treeExample": {
+        "source": "AppleTree.glb",
+        "treeOrigin": [
+          0,
+          0,
+          0
+        ],
+        "treeYawRad": 0,
+        "appleCentreApprox": [
+          -0.6929,
+          2.0945,
+          -1.1853
+        ],
+        "actorPosition": [
+          -0.47494081952571865,
+          0,
+          -1.3883012011528015
+        ],
+        "actorYawRad": 0,
+        "clearanceNote": "Example horizontal alignment only. Use a free fruit site near this height or hide the donor fruit during a pick. The tree is static."
+      },
+      "animatedAABB": {
+        "min": [
+          -0.5490140736198091,
+          -5.463723629960191e-8,
+          -0.2600302628521589
+        ],
+        "max": [
+          0.5943481230898136,
+          2.150945482955887,
+          0.6529573149467701
+        ]
+      }
+    },
+    {
+      "name": "OrchardPickerMan_BendFillBasket",
+      "action": "BendFillBasket",
+      "durationSec": 4.6,
+      "loop": true,
+      "fps": 30,
+      "intervals": 138,
+      "pickTargetLocal": [
+        -0.2510804235935211,
+        0.039531808346509933,
+        0.45408162474632263
+      ],
+      "pickFrame": 55,
+      "fruitLocalAtPick": [
+        -0.2499367305519206,
+        0.04662878636219517,
+        0.4524172557318133
+      ],
+      "dropFrame": 103,
+      "basketArrivalFrame": 116,
+      "animatedAABB": {
+        "min": [
+          -0.3921816833403462,
+          -3.8970114379578037e-8,
+          -0.2716862053412108
+        ],
+        "max": [
+          0.6567225950546562,
+          1.7801079893770841,
+          0.6035626690829554
+        ]
+      }
+    },
+    {
+      "name": "OrchardPickerMan_IdleInspectHarvest",
+      "action": "IdleInspectHarvest",
+      "durationSec": 5.2,
+      "loop": true,
+      "fps": 30,
+      "intervals": 156,
+      "animatedAABB": {
+        "min": [
+          -0.39169207697606656,
+          -2.4601206869300632e-8,
+          -0.1828122119217177
+        ],
+        "max": [
+          0.5747316184975043,
+          1.779495825647575,
+          0.42904788763341906
+        ]
+      }
+    }
+  ]
+}

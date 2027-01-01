@@ -114,7 +114,7 @@ test('Phase 3 Abbeyford Village & ValleyEagle GLB assets and manifests exist wit
   const repoRoot = process.cwd();
   const expectedAssets: readonly { relPath: string; sha256Prefix: string }[] = [
     { relPath: 'public/assets/models/courtyard/AbbeyfordVillageInn.glb', sha256Prefix: '8c3eb21d' },
-    { relPath: 'public/assets/models/courtyard/CotswoldVillageCluster.glb', sha256Prefix: 'cc25b497' },
+    { relPath: 'public/assets/models/courtyard/CotswoldVillageCluster.glb', sha256Prefix: 'cc93a618' },
     { relPath: 'public/assets/models/courtyard/AbbeyfordVillageProps.glb', sha256Prefix: '9a64f7f6' },
     { relPath: 'public/assets/models/wildlife/ValleyEagle.glb', sha256Prefix: 'ce1a5bc9' },
   ];
@@ -664,6 +664,9 @@ test('All 9 newly delivered Abbey & Valley GLBs verify SHA-256 checksums, villag
     ['courtyard/CathedralWestworkTrim.glb', 'courtyard/CathedralWestworkTrim.meta.json'],
     ['courtyard/ClimbingFloweringVine.glb', 'courtyard/ClimbingFloweringVine.meta.json'],
     ['courtyard/CotswoldPathEdging.glb', 'courtyard/CotswoldPathEdging.meta.json'],
+    ['courtyard/CotswoldVillageCluster.glb', 'courtyard/CotswoldVillageCluster.meta.json'],
+    ['courtyard/OrchardHarvestProps.glb', 'courtyard/OrchardHarvestProps.meta.json'],
+    ['courtyard/OrchardWorkers.glb', 'courtyard/OrchardWorkers.meta.json'],
     ['courtyard/StrawberryPatch.glb', 'courtyard/StrawberryPatch.meta.json'],
     ['courtyard/SunflowerField.glb', 'courtyard/SunflowerField.meta.json'],
     ['courtyard/VillageFlowerBoxFlora.glb', 'courtyard/VillageFlowerBoxFlora.meta.json'],

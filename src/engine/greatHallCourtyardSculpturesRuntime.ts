@@ -1018,7 +1018,26 @@ function buildStrawberryPatchMatrices(isMobile: boolean): {
   const pos = new THREE.Vector3();
   const scl = new THREE.Vector3();
 
-  const makeTiltedMatrix = (px: number, pz: number, scXZ: number, scY: number, yOff = 0.048): THREE.Matrix4 => {
+  // Exact match to `CotswoldStrawberrySoilBed` dome contour in `greatHallCourtyardGeometry.ts`
+  // so every plant root sits directly at soil surface grade with its authored 25 mm stem embed intact!
+  const sampleSoilDomeOffsetY = (px: number, pz: number): number => {
+    const dx = px - -3.85;
+    const dz = pz - 99.75;
+    const ang = Math.atan2(dz, dx);
+    const edgeScallop = Math.sin(ang * 5.0 + 0.45) * 0.24 + Math.cos(ang * 8.0 - 1.1) * 0.14;
+    const rx = 5.23 + Math.sin(ang * 2.0 + 0.6) * 0.68 + Math.cos(ang * 3.0 - 0.9) * 0.42 + edgeScallop;
+    const rz = 7.53 + Math.cos(ang * 2.0 - 0.4) * 0.85 + Math.sin(ang * 3.0 + 1.1) * 0.52 + edgeScallop * 1.1;
+    const r01 = Math.hypot(dx / Math.max(0.5, rx), dz / Math.max(0.5, rz));
+    if (r01 >= 1.0) return 0;
+    const dome = Math.cos(Math.min(1, r01 / 0.88) * Math.PI * 0.5);
+    const clodWave =
+      (Math.sin(px * 2.1 + pz * 1.4) * 0.008 + Math.cos(px * 1.3 - pz * 2.4) * 0.007) *
+      (1.0 - r01 * 0.85);
+    const edgeDrop = r01 > 0.88 ? -((r01 - 0.88) / 0.12) * 0.032 : 0;
+    return Math.max(0, dome * 0.062 + clodWave + edgeDrop);
+  };
+
+  const makeTiltedMatrix = (px: number, pz: number, scXZ: number, scY: number, yOff: number): THREE.Matrix4 => {
     const py = getOuterCountrysideY(px, pz);
     const eps = 0.55;
     const dYdX = (getOuterCountrysideY(px + eps, pz) - getOuterCountrysideY(px - eps, pz)) / (2 * eps);
@@ -1063,13 +1082,14 @@ function buildStrawberryPatchMatrices(isMobile: boolean): {
     if (tooClose) continue;
     placed.push([px, pz]);
 
+    const soilSurfOffset = sampleSoilDomeOffsetY(px, pz);
     if (inCore) {
       // Leave occasional natural peeks of dark crumbly tilled soil between lush fruiting clusters
       if (rand() < 0.14) continue;
       const scXZ = 0.88 + rand() * 0.34;
       const scY = 0.94 + rand() * 0.28;
-      // Sit crowns cleanly atop the continuous raised dark tilled-soil mound (+0.044..0.056m)
-      const mat = makeTiltedMatrix(px, pz, scXZ, scY, 0.048);
+      // Plant crown directly at tilled soil dome surface (preserving authored 25 mm stem embed!)
+      const mat = makeTiltedMatrix(px, pz, scXZ, scY, soilSurfOffset);
       const roll = rand();
       if (roll < 0.42) {
         fullA.push(mat);
@@ -1079,10 +1099,10 @@ function buildStrawberryPatchMatrices(isMobile: boolean): {
         young.push(mat);
       }
     } else if (rand() < 0.78) {
-      // Trailing strawberry runners & wild foliage spilling naturally over the scalloped soil-to-lawn edge
+      // Trailing strawberry runners & low rosettes feathering naturally along the scalloped soil-to-lawn edge
       const scXZ = 0.80 + rand() * 0.34;
       const scY = 0.86 + rand() * 0.26;
-      runnerEdge.push(makeTiltedMatrix(px, pz, scXZ, scY, 0.014));
+      runnerEdge.push(makeTiltedMatrix(px, pz, scXZ, scY, soilSurfOffset));
     }
   }
 
@@ -2241,7 +2261,7 @@ export function createGreatHallCourtyardSculpturesRuntime(
             const foliageSample = allSbMeshes.find((m) => !isBedMesh(m)) ?? allSbMeshes[0];
 
             const foliageMat = configureStandardMaterial(foliageSample.material, {
-              alphaTest: 0.42,
+              alphaTest: 0.405,
               doubleSided: true,
               maxAnisotropy: opts.maxAnisotropy,
               fallbackColor: 0x3a6428,

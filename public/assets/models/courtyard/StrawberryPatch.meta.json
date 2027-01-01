@@ -1,13 +1,15 @@
 {
   "asset": "StrawberryPatch.glb",
   "coordinates": "Right-handed, metres, Y up, front +Z.",
+  "sha256": "572417921ac1c620c6dc6fef0ac7adb301077961a9cb9de8d5112589910dfbff",
+  "bytes": 1462732,
+  "replacesSha256": "94ec2fdc65fc9ccf6b1685b3a1c4816f6aa052b3871d17cdb94e240f98df7506",
+  "sourceCommit": "add1e4241b5335fa2f4fdc1078dfcc21225f491c",
+  "revision": 2,
   "compression": "KHR_draco_mesh_compression",
-  "triangles": 30008,
+  "triangles": 31828,
   "draws": 4,
-  "uvSets": [
-    "TEXCOORD_0 embedded colour, OpenGL tangent normal, ORM",
-    "TEXCOORD_1 normalized wind weight and phase. Fixed surfaces use (0,0)."
-  ],
+  "materials": 1,
   "site": {
     "worldX": [
       -10,
@@ -19,47 +21,196 @@
     ],
     "area": "West of South Gravel Lane, south of Stone Brook Bridge"
   },
-  "notes": "Stagger in beds on soil. Align mulch with the terrain, flatten grass underneath. Pick one alternative for each cell.",
   "nodes": {
-    "StrawberryJune": {
-      "bedXZ": [
-        1.2,
-        0.9
-      ],
-      "triangles": 14848,
+    "StrawberryClumpFullA": {
+      "berryCount": 12,
+      "ripeBerries": 11,
+      "blushingBerries": 1,
+      "blossoms": 5,
+      "closedBuds": 2,
+      "matureTrifoliateLeaves": 40,
+      "runnerCount": 2,
+      "rootedDaughterRosettes": 2,
+      "youngTrifoliateLeaves": 6,
+      "stems": 67,
+      "triangles": 11879,
+      "draws": 1,
       "localAABB": {
         "min": [
-          -0.625544,
-          -0.054,
-          -0.472432
+          -0.4740000069141388,
+          -0.02500000037252903,
+          -0.42649999260902405
         ],
         "max": [
-          0.639259,
-          0.305402,
-          0.45583
+          0.4740000069141388,
+          0.316999226808548,
+          0.4264982044696808
         ]
-      }
+      },
+      "sizeM": [
+        0.94800001,
+        0.34199923,
+        0.8529982
+      ],
+      "embedM": 0.025
     },
-    "StrawberryWild": {
-      "bedXZ": [
-        1.2,
-        0.9
-      ],
-      "triangles": 15160,
+    "StrawberryClumpFullB": {
+      "berryCount": 10,
+      "ripeBerries": 9,
+      "blushingBerries": 1,
+      "blossoms": 6,
+      "closedBuds": 2,
+      "matureTrifoliateLeaves": 37,
+      "runnerCount": 2,
+      "rootedDaughterRosettes": 2,
+      "youngTrifoliateLeaves": 6,
+      "stems": 63,
+      "triangles": 10930,
+      "draws": 1,
       "localAABB": {
         "min": [
-          -0.616946,
-          -0.054,
-          -0.476664
+          -0.4494999945163727,
+          -0.02500000037252903,
+          -0.40049999952316284
         ],
         "max": [
-          0.630293,
-          0.321439,
-          0.47713
+          0.4494999945163727,
+          0.3069971203804016,
+          0.4005003571510315
         ]
-      }
+      },
+      "sizeM": [
+        0.89899999,
+        0.33199712,
+        0.80100036
+      ],
+      "embedM": 0.025
+    },
+    "StrawberryClumpYoung": {
+      "berryCount": 4,
+      "ripeBerries": 3,
+      "blushingBerries": 1,
+      "blossoms": 3,
+      "closedBuds": 0,
+      "matureTrifoliateLeaves": 17,
+      "runnerCount": 1,
+      "rootedDaughterRosettes": 1,
+      "youngTrifoliateLeaves": 3,
+      "stems": 28,
+      "triangles": 4779,
+      "draws": 1,
+      "localAABB": {
+        "min": [
+          -0.30300000309944153,
+          -0.02500000037252903,
+          -0.27549999952316284
+        ],
+        "max": [
+          0.30300000309944153,
+          0.2429981827735901,
+          0.27549946308135986
+        ]
+      },
+      "sizeM": [
+        0.60600001,
+        0.26799818,
+        0.55099946
+      ],
+      "embedM": 0.025
+    },
+    "StrawberryRunnerEdge": {
+      "berryCount": 2,
+      "ripeBerries": 1,
+      "blushingBerries": 1,
+      "blossoms": 2,
+      "closedBuds": 0,
+      "matureTrifoliateLeaves": 11,
+      "runnerCount": 3,
+      "rootedDaughterRosettes": 6,
+      "youngTrifoliateLeaves": 15,
+      "stems": 33,
+      "triangles": 4240,
+      "draws": 1,
+      "localAABB": {
+        "min": [
+          -0.37549999356269836,
+          -0.02500000037252903,
+          -0.3230000138282776
+        ],
+        "max": [
+          0.37549999356269836,
+          0.17799820005893707,
+          0.3230028748512268
+        ]
+      },
+      "sizeM": [
+        0.75099999,
+        0.2029982,
+        0.64600289
+      ],
+      "embedM": 0.025
     }
   },
-  "sha256": "94ec2fdc65fc9ccf6b1685b3a1c4816f6aa052b3871d17cdb94e240f98df7506",
-  "bytes": 926036
+  "localAABB": {
+    "StrawberryClumpFullA": {
+      "min": [
+        -0.4740000069141388,
+        -0.02500000037252903,
+        -0.42649999260902405
+      ],
+      "max": [
+        0.4740000069141388,
+        0.316999226808548,
+        0.4264982044696808
+      ]
+    },
+    "StrawberryClumpFullB": {
+      "min": [
+        -0.4494999945163727,
+        -0.02500000037252903,
+        -0.40049999952316284
+      ],
+      "max": [
+        0.4494999945163727,
+        0.3069971203804016,
+        0.4005003571510315
+      ]
+    },
+    "StrawberryClumpYoung": {
+      "min": [
+        -0.30300000309944153,
+        -0.02500000037252903,
+        -0.27549999952316284
+      ],
+      "max": [
+        0.30300000309944153,
+        0.2429981827735901,
+        0.27549946308135986
+      ]
+    },
+    "StrawberryRunnerEdge": {
+      "min": [
+        -0.37549999356269836,
+        -0.02500000037252903,
+        -0.3230000138282776
+      ],
+      "max": [
+        0.37549999356269836,
+        0.17799820005893707,
+        0.3230028748512268
+      ]
+    }
+  },
+  "atlas": {
+    "width": 1024,
+    "height": 1024,
+    "alphaMode": "MASK",
+    "alphaCutoff": 0.405,
+    "channels": "sRGB albedo with alpha silhouettes, OpenGL normal, ORM. Metallic channel 0."
+  },
+  "uvSets": [
+    "TEXCOORD_0 for the shared embedded atlas",
+    "TEXCOORD_1 = wind weight, phase. Zero wind at rooted stems and stolons, one at leaf and petal tips."
+  ],
+  "notes": "Use each named root independently at landscape soil grade. Keep the stem embed below grade. Supply dark tilled soil and remove underlying grass in the engine. No bed or mulch geometry."
 }

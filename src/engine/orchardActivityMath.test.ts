@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   ORCHARD_HARVEST_PROP_PLACEMENTS,
   ORCHARD_TREE_BASE_SPECS,
   ORCHARD_TREE_COORDS,
+  ORCHARD_WORKER_CLIP_DURATIONS_SEC,
+  ORCHARD_WORKER_MANIFEST_WALK_SPEED_MPS,
   ORCHARD_WORKER_ROUTES,
   sampleOrchardWorkerState,
 } from './orchardActivityMath';
+import { ORCHARD_HERO_ASSETS_INSTALLED } from './orchardActivityRuntime';
 import { OUTER_WILDFLOWER_SPOTS } from './abbeyFloraColliders';
 import {
   ABBEYFORD_VILLAGE_INN,
@@ -25,6 +30,31 @@ import {
   sampleAbbeyValleySurface,
 } from './abbeyValleyMath';
 
+function readGlbJson(relPath: string): {
+  nodes?: Array<{ name?: string; children?: number[] }>;
+  meshes?: Array<{ name?: string }>;
+  animations?: Array<{ name?: string }>;
+} {
+  const buf = fs.readFileSync(path.resolve(process.cwd(), relPath));
+  const jsonLen = buf.readUInt32LE(12);
+  return JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8'));
+}
+
+function segmentDistance2D(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number
+): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq)) : 0;
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
 test('East Apple Orchard has varied tree-base styles, harvest props, and continuous worker harvest cycles', () => {
   assert.equal(ORCHARD_TREE_BASE_SPECS.length, ORCHARD_TREE_COORDS.length);
   const styles = new Set(ORCHARD_TREE_BASE_SPECS.map((s) => s.style));
@@ -38,17 +68,120 @@ test('East Apple Orchard has varied tree-base styles, harvest props, and continu
   assert.ok(propKinds.has('OrchardLadder'));
   assert.ok(propKinds.has('OrchardHandcart'));
 
-  // Every worker route must exercise walk + picking/filling actions across its cycle
+  // Every ladder leans toward local -Z; verify every ladder points squarely into its adjacent apple tree
+  const ladders = ORCHARD_HARVEST_PROP_PLACEMENTS.filter((p) => p.kind === 'OrchardLadder');
+  assert.equal(ladders.length, 4);
+  for (const ladder of ladders) {
+    let nearest = ORCHARD_TREE_COORDS[0];
+    let bestD = Infinity;
+    for (const tree of ORCHARD_TREE_COORDS) {
+      const d = Math.hypot(tree.x - ladder.x, tree.z - ladder.z);
+      if (d < bestD) {
+        bestD = d;
+        nearest = tree;
+      }
+    }
+    const dx = nearest.x - ladder.x;
+    const dz = nearest.z - ladder.z;
+    const dotTowardTree = (-Math.sin(ladder.yawRad) * dx - Math.cos(ladder.yawRad) * dz) / Math.hypot(dx, dz);
+    assert.ok(
+      dotTowardTree > 0.98,
+      `OrchardLadder at (${ladder.x}, ${ladder.z}) must lean toward nearest apple tree (got dot=${dotTowardTree.toFixed(3)})`
+    );
+  }
+
+  // Every worker route must exercise walk + picking/filling actions, match clip cycle multiples, and clear trunks/props
   assert.ok(ORCHARD_WORKER_ROUTES.length >= 5);
   for (const route of ORCHARD_WORKER_ROUTES) {
+    assert.ok(ORCHARD_WORKER_MANIFEST_WALK_SPEED_MPS[route.variant] > 0.5);
     const seenActions = new Set<string>();
-    for (let t = 0; t < 45; t += 0.5) {
+    for (let t = 0; t < 60; t += 0.5) {
       const st = sampleOrchardWorkerState(route, t);
       assert.ok(Number.isFinite(st.x) && Number.isFinite(st.z) && Number.isFinite(st.yawRad));
       seenActions.add(st.action);
     }
     assert.ok(seenActions.has('walk'), `Worker ${route.id} must walk between orchard trees`);
     assert.ok(seenActions.has('reach-pick'), `Worker ${route.id} must reach up to pick apples`);
+
+    for (let i = 0; i < route.stops.length; i++) {
+      const a = route.stops[i];
+      const b = route.stops[(i + 1) % route.stops.length];
+      const clipDur = ORCHARD_WORKER_CLIP_DURATIONS_SEC[a.action];
+      const cycles = a.dwellSec / clipDur;
+      assert.ok(
+        Math.abs(cycles - Math.round(cycles)) < 1e-4,
+        `Worker ${route.id} stop #${i} (${a.action}) dwellSec=${a.dwellSec} must be a whole multiple of clip duration ${clipDur}s`
+      );
+      for (const tree of ORCHARD_TREE_COORDS) {
+        const dStop = Math.hypot(tree.x - a.x, tree.z - a.z);
+        const dSeg = segmentDistance2D(tree.x, tree.z, a.x, a.z, b.x, b.z);
+        assert.ok(dStop >= 1.2, `Worker ${route.id} stop #${i} too close to tree trunk (${dStop.toFixed(2)}m)`);
+        assert.ok(dSeg >= 0.9, `Worker ${route.id} walk leg #${i} clips tree trunk (${dSeg.toFixed(2)}m)`);
+      }
+      for (const prop of ORCHARD_HARVEST_PROP_PLACEMENTS) {
+        if (prop.kind === 'FallenApplesCluster') continue;
+        const dStop = Math.hypot(prop.x - a.x, prop.z - a.z);
+        const dSeg = segmentDistance2D(prop.x, prop.z, a.x, a.z, b.x, b.z);
+        assert.ok(
+          dStop >= 0.85,
+          `Worker ${route.id} stop #${i} overlaps ${prop.kind} (${dStop.toFixed(2)}m)`
+        );
+        assert.ok(
+          dSeg >= 0.72,
+          `Worker ${route.id} walk leg #${i} clips ${prop.kind} (${dSeg.toFixed(2)}m)`
+        );
+      }
+    }
+  }
+});
+
+test('Abbeyford-Orchard hero GLB assets are enabled and satisfy node & actor-prefixed clip contracts', () => {
+  assert.equal(ORCHARD_HERO_ASSETS_INSTALLED.harvestPropsGlb, true);
+  assert.equal(ORCHARD_HERO_ASSETS_INSTALLED.workersGlb, true);
+
+  // 1. Revised CotswoldVillageCluster.glb includes new barn firewood child mesh
+  const cluster = readGlbJson('public/assets/models/courtyard/CotswoldVillageCluster.glb');
+  const clusterMeshes = new Set((cluster.meshes ?? []).map((m) => m.name));
+  assert.ok(
+    clusterMeshes.has('VillageStoneBarn · Firewood'),
+    'Revised CotswoldVillageCluster.glb must include VillageStoneBarn · Firewood mesh'
+  );
+
+  // 2. Revised StrawberryPatch.glb ships all 4 soil-free variants with zero legacy bed/mulch meshes
+  const straw = readGlbJson('public/assets/models/courtyard/StrawberryPatch.glb');
+  const strawNodes = new Set((straw.nodes ?? []).map((n) => n.name));
+  for (const req of ['StrawberryClumpFullA', 'StrawberryClumpFullB', 'StrawberryClumpYoung', 'StrawberryRunnerEdge']) {
+    assert.ok(strawNodes.has(req), `StrawberryPatch.glb missing required root ${req}`);
+  }
+  for (const m of straw.meshes ?? []) {
+    const nm = (m.name ?? '').toLowerCase();
+    assert.ok(!nm.includes('bed') && !nm.includes('mulch'), `StrawberryPatch.glb should be soil-free (found ${m.name})`);
+  }
+
+  // 3. OrchardHarvestProps.glb ships all 6 independent prop roots
+  const props = readGlbJson('public/assets/models/courtyard/OrchardHarvestProps.glb');
+  const propNodes = new Set((props.nodes ?? []).map((n) => n.name));
+  for (const req of [
+    'WickerBasketFull',
+    'WickerBasketHalf',
+    'WoodenAppleCrate',
+    'OrchardLadder',
+    'FallenApplesCluster',
+    'OrchardHandcart',
+  ]) {
+    assert.ok(propNodes.has(req), `OrchardHarvestProps.glb missing required root ${req}`);
+  }
+
+  // 4. OrchardWorkers.glb ships both skinned actors and all 8 actor-prefixed clips
+  const workers = readGlbJson('public/assets/models/courtyard/OrchardWorkers.glb');
+  const workerNodes = new Set((workers.nodes ?? []).map((n) => n.name));
+  const workerClips = new Set((workers.animations ?? []).map((a) => a.name));
+  for (const actor of ['OrchardPickerWoman', 'OrchardPickerMan']) {
+    assert.ok(workerNodes.has(actor), `OrchardWorkers.glb missing actor ${actor}`);
+    for (const suffix of ['WalkCarryBasket', 'ReachPickApple', 'BendFillBasket', 'IdleInspectHarvest']) {
+      const clipName = `${actor}_${suffix}`;
+      assert.ok(workerClips.has(clipName), `OrchardWorkers.glb missing animation clip ${clipName}`);
+    }
   }
 });
 

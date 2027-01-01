@@ -135,11 +135,11 @@ export const ORCHARD_HARVEST_PROP_PLACEMENTS: readonly OrchardHarvestPropPlaceme
   { kind: 'WickerBasketHalf', x: 49.4, z: 2.2, yawRad: -0.9, scale: 0.96 },
   { kind: 'WickerBasketHalf', x: 50.9, z: -6.9, yawRad: 0.55, scale: 1.02 },
   { kind: 'WickerBasketHalf', x: 55.9, z: 11.1, yawRad: -0.4, scale: 0.98 },
-  // Leaning wooden orchard ladders pitched gently into sunlit outer apple tree boughs
-  { kind: 'OrchardLadder', x: 39.55, z: 12.75, yawRad: -2.35, scale: 1.0 },
-  { kind: 'OrchardLadder', x: 47.65, z: 11.15, yawRad: 0.82, scale: 1.0 },
-  { kind: 'OrchardLadder', x: 42.75, z: -5.15, yawRad: -2.18, scale: 0.96 },
-  { kind: 'OrchardLadder', x: 52.55, z: -14.1, yawRad: 2.42, scale: 1.0 },
+  // Leaning wooden orchard ladders pitched 16° toward local -Z; yawed so -Z leans squarely into adjacent apple tree boughs!
+  { kind: 'OrchardLadder', x: 39.55, z: 12.75, yawRad: 0.903, scale: 1.0 },
+  { kind: 'OrchardLadder', x: 47.65, z: 11.15, yawRad: 2.356, scale: 1.0 },
+  { kind: 'OrchardLadder', x: 42.75, z: -5.15, yawRad: 0.841, scale: 0.96 },
+  { kind: 'OrchardLadder', x: 52.55, z: -14.1, yawRad: 0.812, scale: 1.0 },
   // Extra dense windfall apple scatter clusters for hero GLB swap
   { kind: 'FallenApplesCluster', x: 36.2, z: 29.1, yawRad: 0.4, scale: 1.0 },
   { kind: 'FallenApplesCluster', x: 44.5, z: 29.2, yawRad: 1.9, scale: 1.05 },
@@ -150,6 +150,26 @@ export const ORCHARD_HARVEST_PROP_PLACEMENTS: readonly OrchardHarvestPropPlaceme
 export type OrchardWorkerVariant = 'woman' | 'man';
 
 export type OrchardWorkerAction = 'walk' | 'reach-pick' | 'bend-fill' | 'idle-inspect';
+
+/**
+ * Authored 1.0x walk speeds (at unit scale) from `OrchardWorkers.meta.json`:
+ *   • `OrchardPickerWoman`: 1.000 m stride / 1.60 s = `0.625 m/s`
+ *   • `OrchardPickerMan`: 1.068427 m stride / 1.60 s = `0.6677671 m/s`
+ * Multiplying `walkAction.timeScale` by `route.walkSpeedMps / (baseSpeed * route.heightScale)` keeps
+ * boots planted with sub-millimeter precision (zero foot sliding!).
+ */
+export const ORCHARD_WORKER_MANIFEST_WALK_SPEED_MPS: Readonly<Record<OrchardWorkerVariant, number>> = {
+  woman: 0.625,
+  man: 0.6677671068427371,
+};
+
+/** Exact loop durations (seconds) of the four authored animation clips in `OrchardWorkers.glb`. */
+export const ORCHARD_WORKER_CLIP_DURATIONS_SEC: Readonly<Record<OrchardWorkerAction, number>> = {
+  walk: 1.6,
+  'reach-pick': 4.4,
+  'bend-fill': 4.6,
+  'idle-inspect': 5.2,
+};
 
 export interface OrchardWorkerStop {
   readonly x: number;
@@ -176,82 +196,82 @@ export const ORCHARD_WORKER_ROUTES: readonly OrchardWorkerRouteSpec[] = [
   {
     id: 'picker-row1-north',
     variant: 'woman',
-    heightScale: 0.97,
-    walkSpeedMps: 1.06,
+    heightScale: 0.98,
+    walkSpeedMps: 0.78,
     phaseOffsetSec: 0.0,
     tunicHex: 0x4c6b7a, // muted slate-blue linen dress
     apronOrVestHex: 0xe6decb, // cream homespun apron
     hatHex: 0xd9c28a, // straw sunhat
     stops: [
-      { x: 39.8, z: 11.1, faceX: 38.6, faceZ: 12.0, action: 'reach-pick', dwellSec: 6.2 },
-      { x: 39.6, z: 11.4, faceX: 39.6, faceZ: 11.2, action: 'bend-fill', dwellSec: 3.6 },
-      { x: 42.6, z: 8.1, faceX: 43.4, faceZ: 7.4, action: 'bend-fill', dwellSec: 3.8 },
-      { x: 41.3, z: 3.9, faceX: 40.2, faceZ: 3.0, action: 'reach-pick', dwellSec: 5.8 },
-      { x: 41.5, z: 4.3, faceX: 41.0, faceZ: 4.1, action: 'idle-inspect', dwellSec: 3.2 },
+      { x: 38.25, z: 10.55, faceX: 38.6, faceZ: 12.0, action: 'reach-pick', dwellSec: 8.8 },
+      { x: 40.45, z: 9.25, faceX: 41.9, faceZ: 8.6, action: 'bend-fill', dwellSec: 4.6 },
+      { x: 41.95, z: 6.35, faceX: 43.4, faceZ: 7.4, action: 'idle-inspect', dwellSec: 5.2 },
+      { x: 41.65, z: 2.55, faceX: 40.2, faceZ: 3.0, action: 'reach-pick', dwellSec: 8.8 },
+      { x: 42.55, z: 4.35, faceX: 41.0, faceZ: 4.1, action: 'bend-fill', dwellSec: 4.6 },
     ],
   },
   {
     id: 'picker-row2-central',
     variant: 'man',
-    heightScale: 1.04,
-    walkSpeedMps: 1.12,
+    heightScale: 1.02,
+    walkSpeedMps: 0.84,
     phaseOffsetSec: 9.5,
     tunicHex: 0xd9d2c0, // rolled-sleeve linen shirt
     apronOrVestHex: 0x6b4e37, // wool orchard waistcoat
     hatHex: 0x7b6347, // felt/straw flat cap
     stops: [
-      { x: 45.7, z: 11.3, faceX: 46.8, faceZ: 12.0, action: 'reach-pick', dwellSec: 6.5 },
-      { x: 44.3, z: 7.6, faceX: 43.4, faceZ: 7.4, action: 'bend-fill', dwellSec: 4.0 },
-      { x: 47.4, z: 2.5, faceX: 48.4, faceZ: 3.0, action: 'reach-pick', dwellSec: 5.6 },
-      { x: 48.9, z: 2.0, faceX: 49.4, faceZ: 2.2, action: 'bend-fill', dwellSec: 3.5 },
+      { x: 45.55, z: 11.25, faceX: 46.8, faceZ: 12.0, action: 'reach-pick', dwellSec: 8.8 },
+      { x: 44.85, z: 7.35, faceX: 43.4, faceZ: 7.4, action: 'bend-fill', dwellSec: 4.6 },
+      { x: 47.05, z: 2.55, faceX: 48.4, faceZ: 3.0, action: 'reach-pick', dwellSec: 8.8 },
+      { x: 46.85, z: 4.45, faceX: 48.4, faceZ: 3.0, action: 'idle-inspect', dwellSec: 5.2 },
     ],
   },
   {
     id: 'picker-row1-south',
     variant: 'woman',
     heightScale: 0.99,
-    walkSpeedMps: 1.02,
+    walkSpeedMps: 0.76,
     phaseOffsetSec: 17.2,
     tunicHex: 0x8c5244, // warm terracotta homespun
     apronOrVestHex: 0xe3dac6,
     hatHex: 0xd8c38d,
     stops: [
-      { x: 38.1, z: 21.8, faceX: 37.0, faceZ: 21.0, action: 'reach-pick', dwellSec: 6.0 },
-      { x: 37.9, z: 22.3, faceX: 37.8, faceZ: 22.1, action: 'bend-fill', dwellSec: 3.8 },
-      { x: 44.8, z: 20.1, faceX: 45.2, faceZ: 21.0, action: 'reach-pick', dwellSec: 5.5 },
-      { x: 45.2, z: 19.7, faceX: 45.6, faceZ: 19.6, action: 'idle-inspect', dwellSec: 3.4 },
+      { x: 38.35, z: 20.45, faceX: 37.0, faceZ: 21.0, action: 'reach-pick', dwellSec: 8.8 },
+      { x: 39.25, z: 22.35, faceX: 37.8, faceZ: 22.1, action: 'bend-fill', dwellSec: 4.6 },
+      { x: 43.95, z: 21.75, faceX: 45.2, faceZ: 21.0, action: 'reach-pick', dwellSec: 8.8 },
+      { x: 44.25, z: 19.35, faceX: 45.6, faceZ: 19.6, action: 'idle-inspect', dwellSec: 5.2 },
     ],
   },
   {
     id: 'picker-row2-north',
     variant: 'man',
-    heightScale: 1.02,
-    walkSpeedMps: 1.08,
+    heightScale: 1.01,
+    walkSpeedMps: 0.82,
     phaseOffsetSec: 5.4,
     tunicHex: 0xd5cebc,
     apronOrVestHex: 0x4c5a3e, // olive wool waistcoat
     hatHex: 0xc9b37c,
     stops: [
-      { x: 48.8, z: -5.6, faceX: 50.0, faceZ: -6.0, action: 'reach-pick', dwellSec: 6.4 },
-      { x: 47.9, z: -5.0, faceX: 47.4, faceZ: -4.8, action: 'bend-fill', dwellSec: 3.6 },
-      { x: 44.6, z: -14.2, faceX: 43.4, faceZ: -15.0, action: 'reach-pick', dwellSec: 5.8 },
-      { x: 50.4, z: -14.6, faceX: 51.6, faceZ: -15.0, action: 'idle-inspect', dwellSec: 3.3 },
+      { x: 48.65, z: -6.55, faceX: 50.0, faceZ: -6.0, action: 'reach-pick', dwellSec: 8.8 },
+      { x: 46.95, z: -6.05, faceX: 47.4, faceZ: -4.8, action: 'bend-fill', dwellSec: 4.6 },
+      { x: 44.75, z: -15.35, faceX: 43.4, faceZ: -15.0, action: 'reach-pick', dwellSec: 8.8 },
+      { x: 50.15, z: -14.75, faceX: 51.6, faceZ: -15.0, action: 'idle-inspect', dwellSec: 5.2 },
     ],
   },
   {
     id: 'picker-row3-east',
     variant: 'woman',
-    heightScale: 0.96,
-    walkSpeedMps: 1.04,
+    heightScale: 0.97,
+    walkSpeedMps: 0.77,
     phaseOffsetSec: 23.0,
     tunicHex: 0x5c6e4e, // sage green country dress
     apronOrVestHex: 0xebe3d0,
     hatHex: 0xdcc58e,
     stops: [
-      { x: 54.0, z: 11.4, faceX: 55.0, faceZ: 12.0, action: 'reach-pick', dwellSec: 6.2 },
-      { x: 55.4, z: 11.2, faceX: 55.9, faceZ: 11.1, action: 'bend-fill', dwellSec: 3.5 },
-      { x: 55.4, z: 3.6, faceX: 56.6, faceZ: 3.0, action: 'reach-pick', dwellSec: 5.9 },
-      { x: 54.1, z: 19.8, faceX: 53.4, faceZ: 21.0, action: 'idle-inspect', dwellSec: 3.4 },
+      { x: 53.75, z: 11.35, faceX: 55.0, faceZ: 12.0, action: 'reach-pick', dwellSec: 8.8 },
+      { x: 54.65, z: 10.25, faceX: 55.9, faceZ: 11.1, action: 'bend-fill', dwellSec: 4.6 },
+      { x: 55.25, z: 3.45, faceX: 56.6, faceZ: 3.0, action: 'reach-pick', dwellSec: 8.8 },
+      { x: 52.85, z: 19.65, faceX: 53.4, faceZ: 21.0, action: 'idle-inspect', dwellSec: 5.2 },
     ],
   },
 ] as const;

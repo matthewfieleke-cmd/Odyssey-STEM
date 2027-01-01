@@ -4602,6 +4602,12 @@ export function mountGreatHallWebglStage(
     colorTexCap: quality.floraGlbColorCap,
     detailTexCap: quality.floraGlbDetailCap,
     disableMipmaps: useLiteMode,
+    onLoaded: () => {
+      if (!disposed) {
+        markExteriorGpuWarmupDirty();
+        requestRender();
+      }
+    },
   });
   exteriorWorldGroup.add(orchardActivityRuntime.group);
   const courtyardLawnRuntime = createGreatHallCourtyardLawnRuntime({

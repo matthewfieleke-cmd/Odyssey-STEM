@@ -344,8 +344,8 @@ export function isPointOnAbbeyValleyMeadowLawn(
     return false;
   }
 
-  // 6. Exclude StrawberryPatch.glb organic mulched garden core west of South Gravel Lane (soft rounded contour!)
-  if (isInsideStrawberryPatch(x, z, -0.45 + m)) {
+  // 6. Exclude StrawberryPatch.glb continuous scalloped dark tilled-soil garden bed west of South Gravel Lane
+  if (isInsideStrawberryPatch(x, z, -0.10 + m)) {
     return false;
   }
 

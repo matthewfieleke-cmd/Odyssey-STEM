@@ -158,7 +158,7 @@ export const BUILT_IN_RETURN_TO_PLAY_VIDEO_URL = resolveBuiltInAssetUrl(
 
 /** Verified GitHub streaming failover for `Odysseus-Return-to-Play.MP4`. */
 export const CLOUD_FALLBACK_RETURN_TO_PLAY_VIDEO_URL =
-  'https://raw.githubusercontent.com/matthewfieleke-cmd/Odyssey-STEM/main/Odysseus-Return-to-Play.MP4';
+  'https://raw.githubusercontent.com/matthewfieleke-cmd/Odyssey-STEM/main/public/assets/Odysseus-Return-to-Play.MP4';
 
 /** Photorealistic seamless PBR masonry, antique English oak, and high-res tri-lancet stained-glass apse. */
 export const GREAT_HALL_TEXTURE_URLS: GreatHallTextureUrls = {

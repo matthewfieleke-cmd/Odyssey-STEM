@@ -4,6 +4,7 @@ import { getOuterCountrysideY } from './abbeyValleyMath';
 import {
   ORCHARD_HARVEST_PROP_PLACEMENTS,
   ORCHARD_TREE_BASE_SPECS,
+  ORCHARD_WORKER_MANIFEST_WALK_SPEED_MPS,
   ORCHARD_WORKER_ROUTES,
   sampleOrchardWorkerState,
   type OrchardHarvestPropKind,
@@ -13,20 +14,19 @@ import {
 } from './orchardActivityMath';
 import {
   applyGlbTextureBudget,
+  disposeTextureAndImage,
   type SequentialGlbLoaderQueue,
   type GlbTextureBudgetOptions,
 } from './glbTextureBudget';
 
 /**
- * Flip to `true` once the user drops the outside-agent hero GLB files into
- * `public/assets/models/courtyard/`:
+ * Installed hero GLBs under `public/assets/models/courtyard/`:
  *   • `OrchardHarvestProps.glb` (`WickerBasketFull`, `WickerBasketHalf`, `WoodenAppleCrate`, `OrchardLadder`, `FallenApplesCluster`, `OrchardHandcart`)
- *   • `OrchardWorkers.glb` (`OrchardPickerWoman`, `OrchardPickerMan` with `WalkCarryBasket`, `ReachPickApple`, `BendFillBasket`, `IdleInspectHarvest`)
- * Kept `false` until those files exist on disk so Chromium never logs 404 console errors.
+ *   • `OrchardWorkers.glb` (`OrchardPickerWoman`, `OrchardPickerMan` with 8 actor-prefixed clips: `WalkCarryBasket`, `ReachPickApple`, `BendFillBasket`, `IdleInspectHarvest`)
  */
 export const ORCHARD_HERO_ASSETS_INSTALLED = {
-  harvestPropsGlb: false,
-  workersGlb: false,
+  harvestPropsGlb: true,
+  workersGlb: true,
 } as const;
 
 export interface OrchardActivityRuntimeOptions {
@@ -38,6 +38,7 @@ export interface OrchardActivityRuntimeOptions {
   readonly colorTexCap?: number;
   readonly detailTexCap?: number;
   readonly disableMipmaps?: boolean;
+  readonly onLoaded?: () => void;
 }
 
 export interface OrchardActivityRuntime {
@@ -58,6 +59,13 @@ function seededRand(seed: number): () => number {
   };
 }
 
+function lerpAngleShortest(fromRad: number, toRad: number, alpha: number): number {
+  let diff = (toRad - fromRad) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return fromRad + diff * alpha;
+}
+
 interface ProceduralWorkerRig {
   readonly root: THREE.Group;
   readonly torso: THREE.Group;
@@ -74,7 +82,9 @@ interface HeroGlbWorkerRig {
   readonly root: THREE.Group;
   readonly mixer: THREE.AnimationMixer;
   readonly actions: Partial<Record<OrchardWorkerAction, THREE.AnimationAction>>;
+  readonly walkTimeScale: number;
   currentAction: OrchardWorkerAction | null;
+  currentYawRad: number | null;
   readonly route: OrchardWorkerRouteSpec;
 }
 
@@ -606,13 +616,66 @@ export function createOrchardActivityRuntime(opts: OrchardActivityRuntimeOptions
 
   // ── 4. Drop-In Hero GLB Loaders (`OrchardHarvestProps.glb` & `OrchardWorkers.glb`) ──────────────
   const heroWorkers: HeroGlbWorkerRig[] = [];
+  const heroSourceScenes: THREE.Object3D[] = [];
   let loadStarted = false;
+  let loadGen = 0;
   let disposed = false;
-  let lastTimeSec = 0;
+  let lastTimeSec: number | null = null;
+  const tmpRollQ = new THREE.Quaternion();
+  const zAxis = new THREE.Vector3(0, 0, 1);
+
+  const disposeObjectResources = (rootObj: THREE.Object3D) => {
+    const seenGeos = new Set<THREE.BufferGeometry>();
+    const seenMats = new Set<THREE.Material>();
+    const seenTexs = new Set<THREE.Texture>();
+    rootObj.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (m.geometry && !seenGeos.has(m.geometry)) {
+        seenGeos.add(m.geometry);
+        m.geometry.dispose();
+      }
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) {
+        if (!mat || seenMats.has(mat)) continue;
+        seenMats.add(mat);
+        const std = mat as THREE.MeshStandardMaterial;
+        for (const tex of [std.map, std.normalMap, std.roughnessMap, std.metalnessMap, std.aoMap, std.emissiveMap]) {
+          if (tex && !seenTexs.has(tex)) {
+            seenTexs.add(tex);
+            disposeTextureAndImage(tex);
+          }
+        }
+        mat.dispose();
+      }
+    });
+  };
+
+  const releaseHeroResources = () => {
+    loadGen += 1;
+    loadStarted = false;
+    opts.glbQueue.cancelPending(
+      (url) => url.includes('OrchardHarvestProps.glb') || url.includes('OrchardWorkers.glb')
+    );
+    for (const hw of heroWorkers) {
+      hw.mixer.stopAllAction();
+      hw.mixer.uncacheRoot(hw.root);
+    }
+    heroWorkers.length = 0;
+    heroPropsGroup.clear();
+    heroWorkersGroup.clear();
+    for (const src of heroSourceScenes) {
+      disposeObjectResources(src);
+    }
+    heroSourceScenes.length = 0;
+    proceduralPropsGroup.visible = true;
+    proceduralWorkersGroup.visible = true;
+  };
 
   const startLoading = () => {
-    if (loadStarted || disposed) return;
+    if (loadStarted || disposed || opts.lowPoly) return;
     loadStarted = true;
+    const gen = ++loadGen;
     const budgetOpts: GlbTextureBudgetOptions = {
       maxAnisotropy: opts.maxAnisotropy,
       maxColorSize: opts.colorTexCap ?? (opts.isMobile ? 512 : 1024),
@@ -624,8 +687,13 @@ export function createOrchardActivityRuntime(opts: OrchardActivityRuntimeOptions
       void opts.glbQueue
         .load(`${opts.courtyardBasePath}OrchardHarvestProps.glb`, 14)
         .then((gltf) => {
-          if (disposed || !gltf) return;
+          if (!gltf) return;
+          if (disposed || gen !== loadGen) {
+            disposeObjectResources(gltf.scene);
+            return;
+          }
           applyGlbTextureBudget(gltf.scene, budgetOpts);
+          heroSourceScenes.push(gltf.scene);
           const templates = new Map<OrchardHarvestPropKind, THREE.Object3D>();
           const kinds: OrchardHarvestPropKind[] = [
             'WickerBasketFull',
@@ -644,12 +712,28 @@ export function createOrchardActivityRuntime(opts: OrchardActivityRuntimeOptions
               const tpl = templates.get(p.kind);
               if (!tpl) continue;
               const clone = tpl.clone(true);
-              const py = getOuterCountrysideY(p.x, p.z);
-              buildSlopeNormal(p.x, p.z, tmpNormal);
-              tmpTiltQ.setFromUnitVectors(up, tmpNormal);
-              tmpYawQ.setFromAxisAngle(up, p.yawRad);
-              clone.position.set(p.x, py, p.z);
-              clone.quaternion.multiplyQuaternions(tmpTiltQ, tmpYawQ);
+              if (p.kind === 'OrchardLadder') {
+                // Ladder is pre-inclined 16° toward local -Z; keep vertical lean into the apple bough
+                // while rolling gently across local X so BOTH left & right rails plant cleanly at grade!
+                const halfFoot = 0.34 * p.scale;
+                const cosY = Math.cos(p.yawRad);
+                const sinY = Math.sin(p.yawRad);
+                const yL = getOuterCountrysideY(p.x - cosY * halfFoot, p.z + sinY * halfFoot);
+                const yR = getOuterCountrysideY(p.x + cosY * halfFoot, p.z - sinY * halfFoot);
+                const footMidY = (yL + yR) * 0.5 - 0.005;
+                const lateralRoll = Math.atan2(yR - yL, halfFoot * 2);
+                tmpYawQ.setFromAxisAngle(up, p.yawRad);
+                tmpRollQ.setFromAxisAngle(zAxis, lateralRoll);
+                clone.position.set(p.x, footMidY, p.z);
+                clone.quaternion.multiplyQuaternions(tmpYawQ, tmpRollQ);
+              } else {
+                const py = getOuterCountrysideY(p.x, p.z);
+                buildSlopeNormal(p.x, p.z, tmpNormal);
+                tmpTiltQ.setFromUnitVectors(up, tmpNormal);
+                tmpYawQ.setFromAxisAngle(up, p.yawRad);
+                clone.position.set(p.x, py, p.z);
+                clone.quaternion.multiplyQuaternions(tmpTiltQ, tmpYawQ);
+              }
               clone.scale.setScalar(p.scale);
               clone.traverse((o) => {
                 if ((o as THREE.Mesh).isMesh) {
@@ -661,6 +745,7 @@ export function createOrchardActivityRuntime(opts: OrchardActivityRuntimeOptions
               heroPropsGroup.add(clone);
             }
             proceduralPropsGroup.visible = false;
+            opts.onLoaded?.();
           }
         })
         .catch(() => {
@@ -672,27 +757,48 @@ export function createOrchardActivityRuntime(opts: OrchardActivityRuntimeOptions
       void opts.glbQueue
         .load(`${opts.courtyardBasePath}OrchardWorkers.glb`, 15)
         .then((gltf) => {
-          if (disposed || !gltf) return;
+          if (!gltf) return;
+          if (disposed || gen !== loadGen) {
+            disposeObjectResources(gltf.scene);
+            return;
+          }
           applyGlbTextureBudget(gltf.scene, budgetOpts);
+          heroSourceScenes.push(gltf.scene);
           const womanTpl = gltf.scene.getObjectByName('OrchardPickerWoman');
           const manTpl = gltf.scene.getObjectByName('OrchardPickerMan');
           if (!womanTpl && !manTpl) return;
 
-          const clipByName = (names: string[]): THREE.AnimationClip | null => {
-            for (const nm of names) {
-              const found = gltf.animations.find((c) => c.name.toLowerCase().includes(nm.toLowerCase()));
-              if (found) return found;
-            }
-            return null;
+          // Bind ONLY clips matching each actor's exact bone prefix (`OrchardPickerWoman_*` vs `OrchardPickerMan_*`)!
+          const findActorClip = (actorPrefix: string, suffix: string): THREE.AnimationClip | null => {
+            const exact = `${actorPrefix}_${suffix}`.toLowerCase();
+            const exactHit = gltf.animations.find((c) => c.name.toLowerCase() === exact);
+            if (exactHit) return exactHit;
+            const pref = `${actorPrefix}_`.toLowerCase();
+            const suff = suffix.toLowerCase();
+            return (
+              gltf.animations.find((c) => {
+                const nm = c.name.toLowerCase();
+                return nm.startsWith(pref) && nm.includes(suff);
+              }) ?? null
+            );
           };
-          const walkClip = clipByName(['WalkCarryBasket', 'Walk']);
-          const reachClip = clipByName(['ReachPickApple', 'Reach', 'Pick']);
-          const bendClip = clipByName(['BendFillBasket', 'Bend', 'Fill']);
-          const idleClip = clipByName(['IdleInspectHarvest', 'Idle']);
+
+          const buildClipsForActor = (actorPrefix: string) => ({
+            walk: findActorClip(actorPrefix, 'WalkCarryBasket'),
+            'reach-pick': findActorClip(actorPrefix, 'ReachPickApple'),
+            'bend-fill': findActorClip(actorPrefix, 'BendFillBasket'),
+            'idle-inspect': findActorClip(actorPrefix, 'IdleInspectHarvest'),
+          });
+          const womanClips = buildClipsForActor('OrchardPickerWoman');
+          const manClips = buildClipsForActor('OrchardPickerMan');
 
           for (const route of ORCHARD_WORKER_ROUTES) {
-            const tpl = route.variant === 'woman' ? (womanTpl ?? manTpl) : (manTpl ?? womanTpl);
+            const useWoman = route.variant === 'woman' ? Boolean(womanTpl) : !manTpl;
+            const tpl = useWoman ? womanTpl : manTpl;
+            const clips = useWoman ? womanClips : manClips;
+            const baseWalkSpeedMps = ORCHARD_WORKER_MANIFEST_WALK_SPEED_MPS[useWoman ? 'woman' : 'man'];
             if (!tpl) continue;
+
             const cloned = cloneSkinned(tpl);
             const holder = new THREE.Group();
             holder.name = `HeroOrchardWorker_${route.id}`;
@@ -703,6 +809,8 @@ export function createOrchardActivityRuntime(opts: OrchardActivityRuntimeOptions
                 const m = o as THREE.Mesh;
                 m.castShadow = !opts.isMobile;
                 m.receiveShadow = true;
+                // Animated reach/bend poses extend well beyond rest AABB; keep always unculled (5 actors total)
+                m.frustumCulled = false;
               }
             });
             holder.add(cloned);
@@ -710,22 +818,57 @@ export function createOrchardActivityRuntime(opts: OrchardActivityRuntimeOptions
 
             const mixer = new THREE.AnimationMixer(cloned);
             const actions: Partial<Record<OrchardWorkerAction, THREE.AnimationAction>> = {};
-            if (walkClip) actions.walk = mixer.clipAction(walkClip);
-            if (reachClip) actions['reach-pick'] = mixer.clipAction(reachClip);
-            if (bendClip) actions['bend-fill'] = mixer.clipAction(bendClip);
-            if (idleClip) actions['idle-inspect'] = mixer.clipAction(idleClip);
+            const walkTimeScale = route.walkSpeedMps / Math.max(0.1, baseWalkSpeedMps * route.heightScale);
+            if (clips.walk) {
+              const a = mixer.clipAction(clips.walk);
+              a.setLoop(THREE.LoopRepeat, Infinity);
+              a.setEffectiveTimeScale(walkTimeScale);
+              actions.walk = a;
+            }
+            if (clips['reach-pick']) {
+              const a = mixer.clipAction(clips['reach-pick']);
+              a.setLoop(THREE.LoopRepeat, Infinity);
+              actions['reach-pick'] = a;
+            }
+            if (clips['bend-fill']) {
+              const a = mixer.clipAction(clips['bend-fill']);
+              a.setLoop(THREE.LoopRepeat, Infinity);
+              actions['bend-fill'] = a;
+            }
+            if (clips['idle-inspect']) {
+              const a = mixer.clipAction(clips['idle-inspect']);
+              a.setLoop(THREE.LoopRepeat, Infinity);
+              actions['idle-inspect'] = a;
+            }
+
+            // Initialize pose immediately so GPU pre-warmer & first visible frame see planted ground stance!
+            sampleOrchardWorkerState(route, lastTimeSec ?? 0, scratchPose);
+            holder.position.set(
+              scratchPose.x,
+              getOuterCountrysideY(scratchPose.x, scratchPose.z),
+              scratchPose.z
+            );
+            holder.rotation.y = scratchPose.yawRad;
+            const initAction = actions[scratchPose.action] ?? actions['idle-inspect'] ?? actions.walk;
+            if (initAction) {
+              initAction.reset().play();
+              mixer.update(0);
+            }
 
             heroWorkers.push({
               root: holder,
               mixer,
               actions,
-              currentAction: null,
+              walkTimeScale,
+              currentAction: scratchPose.action,
+              currentYawRad: scratchPose.yawRad,
               route,
             });
           }
 
           if (heroWorkers.length > 0) {
             proceduralWorkersGroup.visible = false;
+            opts.onLoaded?.();
           }
         })
         .catch(() => {
@@ -746,25 +889,42 @@ export function createOrchardActivityRuntime(opts: OrchardActivityRuntimeOptions
   };
 
   const update = (timeSec: number, reducedMotion: boolean) => {
-    const dt = Math.min(0.1, Math.max(0, timeSec - lastTimeSec));
+    const dt = lastTimeSec === null ? 0 : Math.min(0.1, Math.max(0, timeSec - lastTimeSec));
     lastTimeSec = timeSec;
     const t = reducedMotion ? 0 : timeSec;
 
     if (heroWorkers.length > 0) {
+      const turnAlpha = reducedMotion || dt <= 0 ? 1 : 1 - Math.exp(-8.5 * dt);
       for (let i = 0; i < heroWorkers.length; i++) {
         const hw = heroWorkers[i];
         sampleOrchardWorkerState(hw.route, t, scratchPose);
         const y = getOuterCountrysideY(scratchPose.x, scratchPose.z);
         hw.root.position.set(scratchPose.x, y, scratchPose.z);
-        hw.root.rotation.y = scratchPose.yawRad;
+        hw.currentYawRad =
+          hw.currentYawRad === null
+            ? scratchPose.yawRad
+            : lerpAngleShortest(hw.currentYawRad, scratchPose.yawRad, turnAlpha);
+        hw.root.rotation.y = hw.currentYawRad;
         if (hw.currentAction !== scratchPose.action) {
           const prev = hw.currentAction ? hw.actions[hw.currentAction] : undefined;
           const next = hw.actions[scratchPose.action] ?? hw.actions['idle-inspect'];
-          if (prev && prev !== next) prev.fadeOut(0.25);
-          if (next) next.reset().fadeIn(0.25).play();
+          if (next) {
+            if (scratchPose.action === 'walk') {
+              next.setEffectiveTimeScale(hw.walkTimeScale);
+            }
+            next.enabled = true;
+            next.reset();
+            if (prev && prev !== next) {
+              next.crossFadeFrom(prev, 0.24, false).play();
+            } else {
+              next.play();
+            }
+          } else if (prev) {
+            prev.fadeOut(0.24);
+          }
           hw.currentAction = scratchPose.action;
         }
-        if (!reducedMotion) hw.mixer.update(dt);
+        if (!reducedMotion && dt > 0) hw.mixer.update(dt);
       }
       return;
     }
@@ -824,14 +984,13 @@ export function createOrchardActivityRuntime(opts: OrchardActivityRuntimeOptions
   update(0, true);
 
   const unload = () => {
-    // Keep lightweight procedural orchard ready; only pause hero mixers
-    for (const hw of heroWorkers) hw.mixer.stopAllAction();
+    if (disposed) return;
+    releaseHeroResources();
   };
 
   const dispose = () => {
     disposed = true;
-    for (const hw of heroWorkers) hw.mixer.stopAllAction();
-    heroWorkers.length = 0;
+    releaseHeroResources();
     for (const g of trackedGeos) g.dispose();
     for (const m of trackedMats) m.dispose();
     for (const t of trackedTexs) t.dispose();

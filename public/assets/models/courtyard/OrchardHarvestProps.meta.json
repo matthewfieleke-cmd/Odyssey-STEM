@@ -1,0 +1,1407 @@
+{
+  "asset": "OrchardHarvestProps.glb",
+  "coordinates": "Right-handed, Y-up, front +Z, metres. Place each of the six independent roots separately at terrain height. All transforms are identity.",
+  "triangles": 11977,
+  "draws": 6,
+  "bytes": 1152680,
+  "sha256": "74d913441f56da2af4c02ff4e4f084e7364eef6b794c7db73bac09130fd2920d",
+  "localAABB": {
+    "WickerBasketFull": {
+      "min": [
+        -0.27423208951950073,
+        -0.01899999938905239,
+        -0.2596655786037445
+      ],
+      "max": [
+        0.27448326349258423,
+        0.41452497243881226,
+        0.25963208079338074
+      ]
+    },
+    "WickerBasketHalf": {
+      "min": [
+        -0.19979999959468842,
+        -0.017999999225139618,
+        -0.1982303261756897
+      ],
+      "max": [
+        0.19823689758777618,
+        0.45183810591697693,
+        0.19819888472557068
+      ]
+    },
+    "WoodenAppleCrate": {
+      "min": [
+        -0.3425000011920929,
+        -0.02250000089406967,
+        -0.2240000069141388
+      ],
+      "max": [
+        0.3425000011920929,
+        0.3700835406780243,
+        0.22399908304214478
+      ]
+    },
+    "OrchardLadder": {
+      "min": [
+        -0.371493935585022,
+        0,
+        -0.8567557334899902
+      ],
+      "max": [
+        0.37149369716644287,
+        2.8499999046325684,
+        0.04733210802078247
+      ]
+    },
+    "FallenApplesCluster": {
+      "min": [
+        -0.6162774562835693,
+        -0.014171162620186806,
+        -0.5862688422203064
+      ],
+      "max": [
+        0.6782742738723755,
+        0.09415136277675629,
+        0.5915848612785339
+      ]
+    },
+    "OrchardHandcart": {
+      "min": [
+        -0.8267909288406372,
+        0,
+        -0.4230000078678131
+      ],
+      "max": [
+        0.811529278755188,
+        0.8195381760597229,
+        0.42299947142601013
+      ]
+    }
+  },
+  "nodes": {
+    "WickerBasketFull": {
+      "name": "WickerBasketFull",
+      "localAABB": {
+        "min": [
+          -0.27423208951950073,
+          -0.01899999938905239,
+          -0.2596655786037445
+        ],
+        "max": [
+          0.27448326349258423,
+          0.41452497243881226,
+          0.25963208079338074
+        ]
+      },
+      "sizeXYZ": [
+        0.5487154,
+        0.433525,
+        0.5192977
+      ],
+      "triangles": 2666,
+      "draws": 1,
+      "vertices": 2098,
+      "appleCount": 29,
+      "footEmbedM": 0.019,
+      "apples": [
+        {
+          "centre": [
+            0.01333,
+            0.23123,
+            0.19241
+          ],
+          "nominalRadiusM": 0.0497,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.09964,
+            0.23304,
+            0.15991
+          ],
+          "nominalRadiusM": 0.05,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.16603,
+            0.23633,
+            0.08777
+          ],
+          "nominalRadiusM": 0.05,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.1924,
+            0.2272,
+            -0.01005
+          ],
+          "nominalRadiusM": 0.0498,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.1516,
+            0.22798,
+            -0.10988
+          ],
+          "nominalRadiusM": 0.0492,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.08081,
+            0.23058,
+            -0.17245
+          ],
+          "nominalRadiusM": 0.0478,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            -0.01201,
+            0.22921,
+            -0.18881
+          ],
+          "nominalRadiusM": 0.0479,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.10581,
+            0.22973,
+            -0.15677
+          ],
+          "nominalRadiusM": 0.0471,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.1708,
+            0.23567,
+            -0.07536
+          ],
+          "nominalRadiusM": 0.0499,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            -0.18928,
+            0.23296,
+            0.01944
+          ],
+          "nominalRadiusM": 0.0476,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            -0.15335,
+            0.22849,
+            0.10828
+          ],
+          "nominalRadiusM": 0.0479,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.08503,
+            0.2297,
+            0.17259
+          ],
+          "nominalRadiusM": 0.05,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.00114,
+            0.23064,
+            0.08971
+          ],
+          "nominalRadiusM": 0.0449,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.08409,
+            0.22353,
+            0.02496
+          ],
+          "nominalRadiusM": 0.0476,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.0514,
+            0.22388,
+            -0.07139
+          ],
+          "nominalRadiusM": 0.0453,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            -0.05542,
+            0.22562,
+            -0.07563
+          ],
+          "nominalRadiusM": 0.0462,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            -0.08607,
+            0.22917,
+            0.03012
+          ],
+          "nominalRadiusM": 0.0443,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.03849,
+            0.29983,
+            0.12853
+          ],
+          "nominalRadiusM": 0.049,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.1243,
+            0.29631,
+            0.05184
+          ],
+          "nominalRadiusM": 0.0511,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.12623,
+            0.29913,
+            -0.04428
+          ],
+          "nominalRadiusM": 0.0479,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.05479,
+            0.292,
+            -0.12041
+          ],
+          "nominalRadiusM": 0.0507,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.04599,
+            0.29461,
+            -0.12364
+          ],
+          "nominalRadiusM": 0.0501,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            -0.12541,
+            0.30001,
+            -0.05198
+          ],
+          "nominalRadiusM": 0.0511,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            -0.12531,
+            0.29059,
+            0.04696
+          ],
+          "nominalRadiusM": 0.0496,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.0524,
+            0.29815,
+            0.1197
+          ],
+          "nominalRadiusM": 0.0485,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.00857,
+            0.30342,
+            0.05895
+          ],
+          "nominalRadiusM": 0.0487,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.04181,
+            0.30483,
+            -0.03503
+          ],
+          "nominalRadiusM": 0.0466,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            -0.05308,
+            0.30044,
+            -0.01859
+          ],
+          "nominalRadiusM": 0.0471,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.011,
+            0.3609,
+            0.007
+          ],
+          "nominalRadiusM": 0.048,
+          "skin": "red"
+        }
+      ]
+    },
+    "WickerBasketHalf": {
+      "name": "WickerBasketHalf",
+      "localAABB": {
+        "min": [
+          -0.19979999959468842,
+          -0.017999999225139618,
+          -0.1982303261756897
+        ],
+        "max": [
+          0.19823689758777618,
+          0.45183810591697693,
+          0.19819888472557068
+        ]
+      },
+      "sizeXYZ": [
+        0.3980369,
+        0.4698381,
+        0.3964292
+      ],
+      "triangles": 1649,
+      "draws": 1,
+      "vertices": 1280,
+      "appleCount": 11,
+      "footEmbedM": 0.018,
+      "apples": [
+        {
+          "centre": [
+            0.00987,
+            0.10349,
+            0.10985
+          ],
+          "nominalRadiusM": 0.0448,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.09008,
+            0.09433,
+            0.06934
+          ],
+          "nominalRadiusM": 0.0453,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.11242,
+            0.09626,
+            -0.01378
+          ],
+          "nominalRadiusM": 0.0436,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.06881,
+            0.09954,
+            -0.08882
+          ],
+          "nominalRadiusM": 0.0454,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            -0.01545,
+            0.10001,
+            -0.10967
+          ],
+          "nominalRadiusM": 0.045,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            -0.08739,
+            0.09491,
+            -0.06939
+          ],
+          "nominalRadiusM": 0.0438,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            -0.1109,
+            0.09425,
+            0.01381
+          ],
+          "nominalRadiusM": 0.045,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            -0.07098,
+            0.09948,
+            0.08736
+          ],
+          "nominalRadiusM": 0.0445,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.02113,
+            0.15638,
+            0.03919
+          ],
+          "nominalRadiusM": 0.0464,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.02514,
+            0.15033,
+            -0.03514
+          ],
+          "nominalRadiusM": 0.0465,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.04672,
+            0.15096,
+            -0.00243
+          ],
+          "nominalRadiusM": 0.0463,
+          "skin": "green"
+        }
+      ]
+    },
+    "WoodenAppleCrate": {
+      "name": "WoodenAppleCrate",
+      "localAABB": {
+        "min": [
+          -0.3425000011920929,
+          -0.02250000089406967,
+          -0.2240000069141388
+        ],
+        "max": [
+          0.3425000011920929,
+          0.3700835406780243,
+          0.22399908304214478
+        ]
+      },
+      "sizeXYZ": [
+        0.685,
+        0.3925835,
+        0.4479991
+      ],
+      "triangles": 2286,
+      "draws": 1,
+      "vertices": 2462,
+      "appleCount": 29,
+      "footEmbedM": 0.0225,
+      "apples": [
+        {
+          "centre": [
+            -0.23413,
+            0.24834,
+            -0.13234
+          ],
+          "nominalRadiusM": 0.0466,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.25346,
+            0.24787,
+            -0.03941
+          ],
+          "nominalRadiusM": 0.0489,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            -0.25423,
+            0.251,
+            0.04065
+          ],
+          "nominalRadiusM": 0.0474,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.23592,
+            0.25618,
+            0.13188
+          ],
+          "nominalRadiusM": 0.0482,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.15499,
+            0.25541,
+            -0.1396
+          ],
+          "nominalRadiusM": 0.0489,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.15513,
+            0.25675,
+            -0.05092
+          ],
+          "nominalRadiusM": 0.0461,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.15282,
+            0.25504,
+            0.03949
+          ],
+          "nominalRadiusM": 0.0468,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.14924,
+            0.25309,
+            0.13233
+          ],
+          "nominalRadiusM": 0.0462,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.04896,
+            0.24808,
+            -0.14426
+          ],
+          "nominalRadiusM": 0.048,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            -0.05055,
+            0.25695,
+            -0.04159
+          ],
+          "nominalRadiusM": 0.0487,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.05361,
+            0.2508,
+            0.04325
+          ],
+          "nominalRadiusM": 0.0457,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.05331,
+            0.24637,
+            0.14043
+          ],
+          "nominalRadiusM": 0.0468,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.05234,
+            0.25111,
+            -0.14105
+          ],
+          "nominalRadiusM": 0.0469,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.0523,
+            0.25587,
+            -0.04256
+          ],
+          "nominalRadiusM": 0.0472,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.05281,
+            0.25204,
+            0.05093
+          ],
+          "nominalRadiusM": 0.0474,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.05129,
+            0.25335,
+            0.13819
+          ],
+          "nominalRadiusM": 0.0467,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.1499,
+            0.24949,
+            -0.13782
+          ],
+          "nominalRadiusM": 0.046,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.15117,
+            0.24672,
+            -0.03828
+          ],
+          "nominalRadiusM": 0.0445,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.15123,
+            0.25211,
+            0.05132
+          ],
+          "nominalRadiusM": 0.047,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.15116,
+            0.25434,
+            0.1389
+          ],
+          "nominalRadiusM": 0.0457,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.23822,
+            0.25621,
+            -0.14153
+          ],
+          "nominalRadiusM": 0.0462,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.25447,
+            0.25043,
+            -0.04536
+          ],
+          "nominalRadiusM": 0.0463,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.25206,
+            0.24704,
+            0.05075
+          ],
+          "nominalRadiusM": 0.0481,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.2333,
+            0.248,
+            0.13788
+          ],
+          "nominalRadiusM": 0.0485,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.201,
+            0.31609,
+            -0.012
+          ],
+          "nominalRadiusM": 0.0444,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.015,
+            0.30919,
+            0.002
+          ],
+          "nominalRadiusM": 0.0467,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.116,
+            0.3073,
+            0.087
+          ],
+          "nominalRadiusM": 0.0442,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            -0.089,
+            0.3088,
+            -0.1
+          ],
+          "nominalRadiusM": 0.0478,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.2,
+            0.3073,
+            -0.097
+          ],
+          "nominalRadiusM": 0.0454,
+          "skin": "gold"
+        }
+      ]
+    },
+    "OrchardLadder": {
+      "name": "OrchardLadder",
+      "localAABB": {
+        "min": [
+          -0.371493935585022,
+          0,
+          -0.8567557334899902
+        ],
+        "max": [
+          0.37149369716644287,
+          2.8499999046325684,
+          0.04733210802078247
+        ]
+      },
+      "sizeXYZ": [
+        0.7429876,
+        2.8499999,
+        0.9040878
+      ],
+      "triangles": 618,
+      "draws": 1,
+      "vertices": 828,
+      "appleCount": 0,
+      "leanDegFromVertical": 16,
+      "leanDirection": "-Z",
+      "rungCentres": [
+        [
+          0,
+          0.234,
+          -0.0670984
+        ],
+        [
+          0,
+          0.52,
+          -0.1491076
+        ],
+        [
+          0,
+          0.806,
+          -0.2311168
+        ],
+        [
+          0,
+          1.092,
+          -0.313126
+        ],
+        [
+          0,
+          1.378,
+          -0.3951351
+        ],
+        [
+          0,
+          1.664,
+          -0.4771443
+        ],
+        [
+          0,
+          1.95,
+          -0.5591535
+        ],
+        [
+          0,
+          2.236,
+          -0.6411627
+        ],
+        [
+          0,
+          2.522,
+          -0.7231719
+        ]
+      ],
+      "groundContactXZ": [
+        [
+          -0.337,
+          0
+        ],
+        [
+          0.337,
+          0
+        ]
+      ]
+    },
+    "FallenApplesCluster": {
+      "name": "FallenApplesCluster",
+      "localAABB": {
+        "min": [
+          -0.6162774562835693,
+          -0.014171162620186806,
+          -0.5862688422203064
+        ],
+        "max": [
+          0.6782742738723755,
+          0.09415136277675629,
+          0.5915848612785339
+        ]
+      },
+      "sizeXYZ": [
+        1.2945517,
+        0.1083225,
+        1.1778537
+      ],
+      "triangles": 1000,
+      "draws": 1,
+      "vertices": 854,
+      "appleCount": 11,
+      "clusterRadiusM": 0.685,
+      "apples": [
+        {
+          "centre": [
+            -0.534,
+            0.04461,
+            0.263
+          ],
+          "nominalRadiusM": 0.0497,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.431,
+            0.02888,
+            0.245
+          ],
+          "nominalRadiusM": 0.0415,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            -0.185,
+            0.03965,
+            0.454
+          ],
+          "nominalRadiusM": 0.0494,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.074,
+            0.03597,
+            0.542
+          ],
+          "nominalRadiusM": 0.0478,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.397,
+            0.02732,
+            0.16
+          ],
+          "nominalRadiusM": 0.0427,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.536,
+            0.04384,
+            0.022
+          ],
+          "nominalRadiusM": 0.0504,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.631,
+            0.04171,
+            -0.022
+          ],
+          "nominalRadiusM": 0.0505,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.293,
+            0.03372,
+            -0.407
+          ],
+          "nominalRadiusM": 0.0467,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.086,
+            0.02825,
+            -0.543
+          ],
+          "nominalRadiusM": 0.0432,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.231,
+            0.03204,
+            -0.412
+          ],
+          "nominalRadiusM": 0.0439,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            -0.561,
+            0.04017,
+            -0.158
+          ],
+          "nominalRadiusM": 0.0497,
+          "skin": "russet"
+        }
+      ]
+    },
+    "OrchardHandcart": {
+      "name": "OrchardHandcart",
+      "localAABB": {
+        "min": [
+          -0.8267909288406372,
+          0,
+          -0.4230000078678131
+        ],
+        "max": [
+          0.811529278755188,
+          0.8195381760597229,
+          0.42299947142601013
+        ]
+      },
+      "sizeXYZ": [
+        1.6383202,
+        0.8195382,
+        0.8459995
+      ],
+      "triangles": 3758,
+      "draws": 1,
+      "vertices": 4350,
+      "appleCount": 37,
+      "wheelRadiusM": 0.313,
+      "wheelAxleY": 0.313,
+      "wheelAxleX": 0.309,
+      "groundContactXZ": [
+        [
+          0.309,
+          -0.359
+        ],
+        [
+          0.309,
+          0.359
+        ],
+        [
+          -0.255,
+          -0.21364
+        ],
+        [
+          -0.255,
+          0.21364
+        ]
+      ],
+      "basketBaseCentres": [
+        [
+          0.066,
+          0.415,
+          0.04
+        ],
+        [
+          0.52,
+          0.415,
+          -0.043
+        ]
+      ],
+      "handles": "-X",
+      "apples": [
+        {
+          "centre": [
+            0.07934,
+            0.67358,
+            0.16831
+          ],
+          "nominalRadiusM": 0.0443,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.15494,
+            0.67593,
+            0.13339
+          ],
+          "nominalRadiusM": 0.045,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.20005,
+            0.67369,
+            0.05351
+          ],
+          "nominalRadiusM": 0.0449,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.17656,
+            0.67519,
+            -0.03136
+          ],
+          "nominalRadiusM": 0.0454,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.1054,
+            0.67604,
+            -0.08321
+          ],
+          "nominalRadiusM": 0.0441,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.00938,
+            0.67588,
+            -0.0789
+          ],
+          "nominalRadiusM": 0.0436,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            -0.05386,
+            0.67155,
+            -0.02031
+          ],
+          "nominalRadiusM": 0.0449,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            -0.06388,
+            0.66942,
+            0.07345
+          ],
+          "nominalRadiusM": 0.0429,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.00799,
+            0.6672,
+            0.14852
+          ],
+          "nominalRadiusM": 0.0456,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.08898,
+            0.72314,
+            0.11389
+          ],
+          "nominalRadiusM": 0.0456,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.14177,
+            0.72958,
+            0.04282
+          ],
+          "nominalRadiusM": 0.0473,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.09441,
+            0.72721,
+            -0.0332
+          ],
+          "nominalRadiusM": 0.0464,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.00085,
+            0.72136,
+            -0.00715
+          ],
+          "nominalRadiusM": 0.0452,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.00079,
+            0.72518,
+            0.08447
+          ],
+          "nominalRadiusM": 0.0469,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.063,
+            0.75772,
+            0.042
+          ],
+          "nominalRadiusM": 0.048,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.59036,
+            0.66827,
+            0.07183
+          ],
+          "nominalRadiusM": 0.0444,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.64244,
+            0.6704,
+            0.00656
+          ],
+          "nominalRadiusM": 0.0454,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.64651,
+            0.67332,
+            -0.08281
+          ],
+          "nominalRadiusM": 0.0437,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.58406,
+            0.67384,
+            -0.16049
+          ],
+          "nominalRadiusM": 0.0462,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.4996,
+            0.67024,
+            -0.17525
+          ],
+          "nominalRadiusM": 0.0462,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.41638,
+            0.66714,
+            -0.12812
+          ],
+          "nominalRadiusM": 0.0452,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.38526,
+            0.67562,
+            -0.04364
+          ],
+          "nominalRadiusM": 0.0444,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.42246,
+            0.66776,
+            0.04487
+          ],
+          "nominalRadiusM": 0.046,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.50372,
+            0.67068,
+            0.08701
+          ],
+          "nominalRadiusM": 0.043,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.5739,
+            0.7294,
+            0.01348
+          ],
+          "nominalRadiusM": 0.0469,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.59382,
+            0.72877,
+            -0.07609
+          ],
+          "nominalRadiusM": 0.0455,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.51107,
+            0.72953,
+            -0.11748
+          ],
+          "nominalRadiusM": 0.0465,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.44442,
+            0.72981,
+            -0.0573
+          ],
+          "nominalRadiusM": 0.0442,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.48305,
+            0.72768,
+            0.02635
+          ],
+          "nominalRadiusM": 0.0469,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.517,
+            0.75772,
+            -0.041
+          ],
+          "nominalRadiusM": 0.048,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            -0.147,
+            0.45746,
+            -0.19
+          ],
+          "nominalRadiusM": 0.0449,
+          "skin": "gold"
+        },
+        {
+          "centre": [
+            0.176,
+            0.45551,
+            -0.215
+          ],
+          "nominalRadiusM": 0.0446,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.273,
+            0.45628,
+            -0.21
+          ],
+          "nominalRadiusM": 0.0463,
+          "skin": "russet"
+        },
+        {
+          "centre": [
+            0.302,
+            0.45907,
+            0.2
+          ],
+          "nominalRadiusM": 0.0457,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.497,
+            0.45427,
+            0.217
+          ],
+          "nominalRadiusM": 0.0448,
+          "skin": "green"
+        },
+        {
+          "centre": [
+            0.657,
+            0.45214,
+            0.171
+          ],
+          "nominalRadiusM": 0.0447,
+          "skin": "red"
+        },
+        {
+          "centre": [
+            0.695,
+            0.44603,
+            0.082
+          ],
+          "nominalRadiusM": 0.0441,
+          "skin": "gold"
+        }
+      ]
+    }
+  },
+  "sharedAtlas": {
+    "material": "OrchardWillowOakAndFruit",
+    "sizePx": [
+      1024,
+      1024
+    ],
+    "albedo": "sRGB",
+    "normal": "OpenGL tangent space",
+    "packedChannels": {
+      "R": "ambient occlusion",
+      "G": "roughness",
+      "B": "metallic"
+    },
+    "TEXCOORD_0": "One coordinated atlas set",
+    "TEXCOORD_1": "[0,0] for rigid geometry",
+    "COLOR_0": "Linear tint and near contact occlusion"
+  },
+  "compression": "KHR_draco_mesh_compression",
+  "usage": "These six assets intentionally share origin in the library scene. Select by name before placing or instancing individual props. AABBs use decoded glTF positions including small terrain embeds."
+}
