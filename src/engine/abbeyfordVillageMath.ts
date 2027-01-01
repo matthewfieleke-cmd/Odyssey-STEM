@@ -922,28 +922,77 @@ export function getAbbeyfordVillagePlazaKerbPolylines(): ReadonlyArray<ReadonlyA
       }
     }
     // Offset +0.06 m onto the grass rim so kerbstones frame the gravel edge crisply without cutting into gravel!
+    // Split into contiguous sub-runs whenever a nudged point crosses an open doorway/lane threshold (never bridge across!).
     const epsG = 0.04;
-    const nudged: Array<readonly [number, number]> = chain
-      .map(([px, pz]) => {
-        const gx = sampleAbbeyfordVillagePlazaSdf(px + epsG, pz) - sampleAbbeyfordVillagePlazaSdf(px - epsG, pz);
-        const gz = sampleAbbeyfordVillagePlazaSdf(px, pz + epsG) - sampleAbbeyfordVillagePlazaSdf(px, pz - epsG);
-        const gLen = Math.hypot(gx, gz);
-        if (gLen < 1e-5) return [px, pz] as const;
-        return [px + (gx / gLen) * 0.06, pz + (gz / gLen) * 0.06] as const;
-      })
-      .filter(([px, pz]) => !isAbbeyfordPlazaOpenThreshold(px, pz));
-    // Keep only meaningful kerb runs (`>= 0.75 m`)
-    let len = 0;
-    for (let k = 1; k < nudged.length; k++) {
-      len += Math.hypot(nudged[k][0] - nudged[k - 1][0], nudged[k][1] - nudged[k - 1][1]);
+    let subRun: Array<[number, number]> = [];
+    const flushSubRun = () => {
+      if (subRun.length >= 2) {
+        let len = 0;
+        for (let k = 1; k < subRun.length; k++) {
+          len += Math.hypot(subRun[k][0] - subRun[k - 1][0], subRun[k][1] - subRun[k - 1][1]);
+        }
+        if (len >= 0.55) {
+          chains.push(subRun);
+        }
+      }
+      subRun = [];
+    };
+    for (let k = 0; k < chain.length; k++) {
+      const [px, pz] = chain[k];
+      const gx = sampleAbbeyfordVillagePlazaSdf(px + epsG, pz) - sampleAbbeyfordVillagePlazaSdf(px - epsG, pz);
+      const gz = sampleAbbeyfordVillagePlazaSdf(px, pz + epsG) - sampleAbbeyfordVillagePlazaSdf(px, pz - epsG);
+      const gLen = Math.hypot(gx, gz);
+      const nx = gLen < 1e-5 ? px : px + (gx / gLen) * 0.06;
+      const nz = gLen < 1e-5 ? pz : pz + (gz / gLen) * 0.06;
+      if (isAbbeyfordPlazaOpenThreshold(nx, nz)) {
+        flushSubRun();
+      } else {
+        subRun.push([nx, nz]);
+      }
     }
-    if (len >= 0.75) {
-      chains.push(nudged as Array<[number, number]>);
-    }
+    flushSubRun();
   }
 
   cachedPlazaKerbPolylines = chains;
   return chains;
+}
+
+/**
+ * Returns the raised limestone kerb crown height (`0 .. +0.044 m` above raw countryside terrain)
+ * when `(x, z)` is stepping on or across any Abbeyford Village Green plaza kerbstone border,
+ * so Odysseus's boots step cleanly ON TOP of the stone border instead of clipping/melting into it!
+ */
+export function sampleAbbeyfordPlazaKerbLiftY(x: number, z: number): number {
+  if (z < 126.0 || z > 163.5 || x < -1.0 || x > 24.5) return 0;
+  const polylines = getAbbeyfordVillagePlazaKerbPolylines();
+  let minDistSq = 0.24 * 0.24; // early-out beyond 24 cm from kerb centerline
+  for (let pi = 0; pi < polylines.length; pi++) {
+    const pts = polylines[pi];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0];
+      const az = pts[i][1];
+      const bx = pts[i + 1][0];
+      const bz = pts[i + 1][1];
+      const abx = bx - ax;
+      const abz = bz - az;
+      const abLenSq = abx * abx + abz * abz;
+      const t =
+        abLenSq > 1e-6
+          ? Math.max(0, Math.min(1, ((x - ax) * abx + (z - az) * abz) / abLenSq))
+          : 0;
+      const dx = x - (ax + abx * t);
+      const dz = z - (az + abz * t);
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minDistSq) minDistSq = dSq;
+    }
+  }
+  if (minDistSq >= 0.24 * 0.24) return 0;
+  const dist = Math.sqrt(minDistSq);
+  // Full stone crown (`+0.044 m`, matching `yLift = -0.030` + `0.070 m` kerb top + `4 mm` sole margin)
+  // within `12 cm` of stone centerline, smoothly ramping down to `0` across `12..24 cm`!
+  const t = Math.max(0, Math.min(1, (0.24 - dist) / 0.12));
+  const smooth = t * t * (3 - 2 * t);
+  return smooth * 0.044;
 }
 
 /**

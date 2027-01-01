@@ -130,6 +130,7 @@ import {
   worldToVillageInnLocal,
 } from './abbeyfordVillageMath';
 import { createAbbeyValleyRuntime } from './abbeyValleyRuntime';
+import { createOrchardActivityRuntime } from './orchardActivityRuntime';
 import {
   GREAT_HALL_ARCHWAYS,
   GREAT_HALL_CENTRAL_MONUMENTS,
@@ -4592,6 +4593,17 @@ export function mountGreatHallWebglStage(
     },
   });
   exteriorWorldGroup.add(courtyardSculpturesRuntime.group);
+  const orchardActivityRuntime = createOrchardActivityRuntime({
+    courtyardBasePath: hallTextureUrls.courtyardModelsBasePath ?? './assets/models/courtyard/',
+    glbQueue: courtyardGlbQueue,
+    lowPoly: useCourtyardLowPoly,
+    isMobile: quality.isConstrainedVram || mobileGpu.isMobileGpu,
+    maxAnisotropy: maxAniso,
+    colorTexCap: quality.floraGlbColorCap,
+    detailTexCap: quality.floraGlbDetailCap,
+    disableMipmaps: useLiteMode,
+  });
+  exteriorWorldGroup.add(orchardActivityRuntime.group);
   const courtyardLawnRuntime = createGreatHallCourtyardLawnRuntime({
     modelsBasePath: hallTextureUrls.courtyardModelsBasePath ?? './assets/models/courtyard/',
     texturesBasePath: hallTextureUrls.courtyardTexturesBasePath ?? './assets/textures/courtyard/',
@@ -6494,12 +6506,109 @@ export function mountGreatHallWebglStage(
 
   const beginVillageInnArmchairSit = (): boolean => {
     const pose = computeVillageInnArmchairSitPose();
+    // If current orbit places the camera behind the open entrance door side (`lx < 0.4, lz > 0.9`),
+    // smoothly turn the default sitting camera toward the warm unobstructed parlor/hearth side!
+    const curCamLocal = worldToVillageInnLocal(camera.position.x, camera.position.z);
+    if (curCamLocal.lx < 0.4 && curCamLocal.lz > 0.9) {
+      const parlorCamWorld = villageInnLocalToWorld(1.2, 0.25);
+      const fwdX = pose.sitX - parlorCamWorld.x;
+      const fwdZ = pose.sitZ - parlorCamWorld.z;
+      navState.targetGazeYaw = Math.atan2(-fwdX, -fwdZ);
+    }
     return startBenchSitChoreo(
       ABBEYFORD_VILLAGE_INN.readingArmchairSit.benchId,
       'valley',
       pose,
       'inn-armchair'
     );
+  };
+
+  // ── Universal Real-Time 3D Camera Occlusion Guard ("Never view Odysseus through a wall or door") ──
+  const _camOcclRaycaster = new THREE.Raycaster();
+  const _camOcclOrigin = new THREE.Vector3();
+  const _camOcclTarget = new THREE.Vector3();
+  const _camOcclDir = new THREE.Vector3();
+  const _camOcclHits: THREE.Intersection[] = [];
+  const camOcclMeshCache: THREE.Mesh[] = [];
+  let camOcclCacheLastSec = -99;
+  let camOcclCacheExteriorMode: boolean | null = null;
+  let camOcclSmoothedScale = 1.0;
+
+  const isSolidCameraOccluderMesh = (obj: THREE.Object3D): obj is THREE.Mesh => {
+    const m = obj as THREE.Mesh;
+    if (!m.isMesh || !m.visible || (m as THREE.InstancedMesh).isInstancedMesh) return false;
+    const nm = m.name.toLowerCase();
+    // Always include hinged oak door leaves (`VillageInnDoorLeaf`, `CottageDoorLeaf`) as solid occluders!
+    const isDoorLeaf = nm.includes('door');
+    if (
+      nm.includes('sky') ||
+      nm.includes('water') ||
+      nm.includes('brook') ||
+      nm.includes('flame') ||
+      nm.includes('smoke') ||
+      nm.includes('halo') ||
+      nm.includes('glow') ||
+      nm.includes('glass') ||
+      nm.includes('window') ||
+      (!isDoorLeaf && nm.includes('leaf')) ||
+      nm.includes('foliage') ||
+      nm.includes('ivy') ||
+      nm.includes('hedge') ||
+      nm.includes('flower') ||
+      nm.includes('grass') ||
+      nm.includes('lawn') ||
+      nm.includes('pasture') ||
+      nm.includes('ground') ||
+      nm.includes('gravel') ||
+      nm.includes('flagstone') ||
+      nm.includes('soil') ||
+      nm.includes('shadow') ||
+      nm.includes('decal') ||
+      nm.includes('rug') ||
+      nm.includes('steam') ||
+      nm.includes('candle') ||
+      nm.includes('dust') ||
+      nm.includes('plaza') ||
+      nm.includes('lane') ||
+      nm.includes('footpath') ||
+      nm.includes('kerb') ||
+      nm.includes('hill') ||
+      nm.includes('cloud') ||
+      nm.includes('portal') ||
+      nm.includes('vortex') ||
+      nm.includes('banner')
+    ) {
+      return false;
+    }
+    const mat = m.material;
+    if (Array.isArray(mat)) {
+      if (mat.every((sub) => sub && (sub.transparent || (sub as THREE.MeshStandardMaterial).alphaTest > 0))) {
+        return false;
+      }
+    } else if (mat) {
+      if (mat.transparent || (mat as THREE.MeshStandardMaterial).alphaTest > 0) return false;
+    }
+    return true;
+  };
+
+  const refreshCamOcclCacheIfNeeded = (exteriorMode: boolean, nowSec: number) => {
+    if (camOcclCacheExteriorMode === exteriorMode && nowSec - camOcclCacheLastSec < 1.2) return;
+    camOcclCacheExteriorMode = exteriorMode;
+    camOcclCacheLastSec = nowSec;
+    camOcclMeshCache.length = 0;
+    const roots: THREE.Object3D[] = exteriorMode
+      ? [courtyardAssembly.rootGroup, abbeyValleyRuntime.group]
+      : [staticArchGroup, vaultShellMesh];
+    for (let ri = 0; ri < roots.length; ri++) {
+      const root = roots[ri];
+      if (!root || !root.visible) continue;
+      root.traverse((obj) => {
+        if (!obj.visible) return;
+        if (isSolidCameraOccluderMesh(obj)) {
+          camOcclMeshCache.push(obj);
+        }
+      });
+    }
   };
 
   /**
@@ -7930,7 +8039,55 @@ export function mountGreatHallWebglStage(
       }
     }
 
-    camera.position.set(activeCameraPose.camX, activeCameraPose.camY, activeCameraPose.camZ);
+    // Universal 3D solid-architecture occlusion guard: ensures no wall, open/closed door leaf,
+    // archway pillar, or stone pier ever blocks the line of sight between the camera and Odysseus!
+    let finalCamX = activeCameraPose.camX;
+    let finalCamY = activeCameraPose.camY;
+    let finalCamZ = activeCameraPose.camZ;
+    const skipCamOcclusion =
+      live3DReturnActive ||
+      (activePov.focusTarget !== null && activePov.focusBlend01 > 0.08);
+    if (!skipCamOcclusion) {
+      refreshCamOcclCacheIfNeeded(preShowExterior, navState.timeSec);
+      const wizSurfY =
+        navState.floorLevel === 'valley'
+          ? sampleAbbeyValleySurface(navState.wizardX, navState.wizardZ, navState.valleyWalkOptions).y
+          : navState.wizardY;
+      _camOcclOrigin.set(navState.wizardX, wizSurfY + 1.32, navState.wizardZ);
+      _camOcclTarget.set(finalCamX, finalCamY, finalCamZ);
+      const rayDist = _camOcclOrigin.distanceTo(_camOcclTarget);
+      let targetOcclScale = 1.0;
+      if (rayDist > 0.72 && camOcclMeshCache.length > 0) {
+        _camOcclDir.subVectors(_camOcclTarget, _camOcclOrigin).divideScalar(rayDist);
+        _camOcclRaycaster.set(_camOcclOrigin, _camOcclDir);
+        _camOcclRaycaster.near = 0.28;
+        _camOcclRaycaster.far = rayDist - 0.04;
+        _camOcclHits.length = 0;
+        _camOcclRaycaster.intersectObjects(camOcclMeshCache, false, _camOcclHits);
+        if (_camOcclHits.length > 0) {
+          const hitDist = _camOcclHits[0].distance;
+          if (hitDist > 0.28 && hitDist < rayDist - 0.06) {
+            targetOcclScale = Math.max(0.22, Math.min(1.0, (hitDist - 0.24) / rayDist));
+          }
+        }
+      }
+      // Instant pull-in on hit so a wall never flashes across the lens; gentle spring-out when clear!
+      const smoothRate = targetOcclScale < camOcclSmoothedScale ? 24.0 : 6.5;
+      const alpha = reduced ? 1.0 : 1.0 - Math.exp(-smoothRate * Math.max(0.004, simDtSec));
+      camOcclSmoothedScale += (targetOcclScale - camOcclSmoothedScale) * alpha;
+      if (camOcclSmoothedScale < 0.996 && rayDist > 0.72) {
+        finalCamX = _camOcclOrigin.x + _camOcclDir.x * (rayDist * camOcclSmoothedScale);
+        finalCamY = Math.max(
+          wizSurfY + 0.48,
+          _camOcclOrigin.y + _camOcclDir.y * (rayDist * camOcclSmoothedScale)
+        );
+        finalCamZ = _camOcclOrigin.z + _camOcclDir.z * (rayDist * camOcclSmoothedScale);
+      }
+    } else {
+      camOcclSmoothedScale = 1.0;
+    }
+
+    camera.position.set(finalCamX, finalCamY, finalCamZ);
     camera.lookAt(activeCameraPose.lookX, activeCameraPose.lookY, activeCameraPose.lookZ);
     const camValleySurf =
       navState.floorLevel === 'valley' || activeCameraPose.camZ > COURTYARD_SOUTH_WALL_Z
@@ -8417,11 +8574,13 @@ export function mountGreatHallWebglStage(
     if (zoneStep.loadCourtyardFoliage) {
       courtyardTreesRuntime.startLoading();
       courtyardSculpturesRuntime.startLoading();
+      orchardActivityRuntime.startLoading();
       courtyardLawnRuntime.startLoading();
       markExteriorGpuWarmupDirty();
     } else if (zoneStep.unloadCourtyardFoliage) {
       courtyardTreesRuntime.unload();
       courtyardSculpturesRuntime.unload();
+      orchardActivityRuntime.unload();
       courtyardLawnRuntime.unload();
       abbeyValleyRuntime.unload();
       markExteriorGpuWarmupDirty();
@@ -8452,6 +8611,7 @@ export function mountGreatHallWebglStage(
       courtyardAssembly.update(navState.timeSec, _camPosScratch, reduced);
       courtyardTreesRuntime.update(navState.timeSec, reduced);
       courtyardSculpturesRuntime.update(navState.timeSec, reduced);
+      orchardActivityRuntime.update(navState.timeSec, reduced);
       const wildlifeContact = wildlifeRuntime.getLawnContactActors();
       const lawnFocusX = focusedWildlifeKin ? focusedWildlifeKin.x : navState.wizardX;
       const lawnFocusZ = focusedWildlifeKin ? focusedWildlifeKin.z : navState.wizardZ;
@@ -9851,6 +10011,7 @@ export function mountGreatHallWebglStage(
       if (p.floor === 'courtyard' || p.floor === 'valley') {
         courtyardTreesRuntime.startLoading();
         courtyardSculpturesRuntime.startLoading();
+        orchardActivityRuntime.startLoading();
         courtyardLawnRuntime.startLoading();
         abbeyValleyRuntime.startLoading();
         wildlifeRuntime.ensureLoaded();
@@ -10095,6 +10256,7 @@ export function mountGreatHallWebglStage(
       courtyardAssembly.dispose();
       courtyardTreesRuntime.dispose();
       courtyardSculpturesRuntime.dispose();
+      orchardActivityRuntime.dispose();
       courtyardLawnRuntime.dispose();
       abbeyValleyRuntime.dispose();
       wildlifeRuntime.dispose();

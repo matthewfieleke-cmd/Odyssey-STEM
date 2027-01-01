@@ -1522,32 +1522,51 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         cottageRoot = scene;
         group.add(scene);
 
-        // Compute exact Brook Cottage chimney pot flue top from decoded `DressedStoneAndOak` apex (`y >= 7.28`),
-        // falling back cleanly to `(-5.18, 7.36, -0.24)` local -> `[-25.339, 5.86, 62.715]` world!
-        let flueWorld: [number, number, number];
-        const fallbackFlue = abbeyCottageLocalToWorld(-5.18, -0.24);
-        flueWorld = [fallbackFlue.x, ABBEY_VALLEY_COTTAGE.baseY + 7.36, fallbackFlue.z];
+        // Compute exact Brook Cottage west chimney pot flue top strictly inside the west hearth/chimney
+        // column (`X ∈ [-5.65..-4.05], Z ∈ [-1.60..+1.15]`) so roof ridge tiles along `X ∈ [-5.7..+5.7]`
+        // NEVER pull the smoke emitter into the middle of the slate roof!
+        const fallbackFlue = abbeyCottageLocalToWorld(-4.89, -0.24);
+        let flueWorld: [number, number, number] = [
+          fallbackFlue.x,
+          ABBEY_VALLEY_COTTAGE.baseY + 7.38,
+          fallbackFlue.z,
+        ];
         if (dressedObj && dressedObj.isMesh && dressedObj.geometry) {
           const posAttr = dressedObj.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
           if (posAttr) {
-            let sx = 0;
-            let sy = 0;
-            let sz = 0;
-            let count = 0;
+            let maxWestChimneyY = -Infinity;
             for (let vi = 0; vi < posAttr.count; vi++) {
+              const vx = posAttr.getX(vi);
               const vy = posAttr.getY(vi);
-              if (vy >= 7.28) {
-                sx += posAttr.getX(vi);
-                sy += vy;
-                sz += posAttr.getZ(vi);
-                count++;
+              const vz = posAttr.getZ(vi);
+              if (vx >= -5.68 && vx <= -4.02 && vz >= -1.65 && vz <= 1.25 && vy >= 6.85) {
+                if (vy > maxWestChimneyY) maxWestChimneyY = vy;
               }
             }
-            if (count > 0) {
-              scene.updateWorldMatrix(true, false);
-              const flueVec = new THREE.Vector3(sx / count, sy / count + 0.08, sz / count);
-              dressedObj.localToWorld(flueVec);
-              flueWorld = [flueVec.x, flueVec.y, flueVec.z];
+            if (maxWestChimneyY > 6.85) {
+              let sx = 0;
+              let sy = 0;
+              let sz = 0;
+              let count = 0;
+              const topCutY = maxWestChimneyY - 0.08;
+              for (let vi = 0; vi < posAttr.count; vi++) {
+                const vx = posAttr.getX(vi);
+                const vy = posAttr.getY(vi);
+                const vz = posAttr.getZ(vi);
+                if (vx >= -5.68 && vx <= -4.02 && vz >= -1.65 && vz <= 1.25 && vy >= topCutY) {
+                  sx += vx;
+                  sy += vy;
+                  sz += vz;
+                  count++;
+                }
+              }
+              if (count > 0) {
+                // Force full descendant world-matrix sync so dressedObj.localToWorld uses the rotated/translated cottage transform!
+                scene.updateMatrixWorld(true);
+                const flueVec = new THREE.Vector3(sx / count, maxWestChimneyY + 0.06, sz / count);
+                dressedObj.localToWorld(flueVec);
+                flueWorld = [flueVec.x, flueVec.y, flueVec.z];
+              }
             }
           }
         }

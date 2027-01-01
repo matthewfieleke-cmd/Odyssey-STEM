@@ -49,7 +49,7 @@ import {
   ABBEYFORD_VILLAGE_PROPS,
   getAbbeyfordVillagePlazaKerbPolylines,
 } from './abbeyfordVillageMath';
-import { OUTER_FLOWER_SPOTS, OUTER_SHRUB_SPOTS } from './abbeyFloraColliders';
+import { OUTER_FLOWER_SPOTS, OUTER_SHRUB_SPOTS, OUTER_WILDFLOWER_SPOTS } from './abbeyFloraColliders';
 import { EXTERIOR_PINNACLE_PLACEMENTS } from './greatHallExteriorGeometry';
 import {
   COURTYARD_RABBIT_MEADOW_CLUSTERS,
@@ -751,7 +751,7 @@ function buildCotswoldCountrysideMatrices(isMobile: boolean): {
     [[-22.2, 53.6], [-36.0, 57.0], [-48.0, 59.4]],
     [[11.0, 54.4], [28.0, 57.6], [54.0, 63.6]],
     [[-30.5, 34.0], [-34.0, 10.0], [-39.0, -18.0], [-44.5, -42.0]],
-    [[30.5, 34.0], [35.0, 8.0], [40.0, -20.0], [44.5, -44.0]],
+    [[30.0, 35.5], [34.6, 9.0], [39.6, -19.0], [44.5, -45.5]],
     [[-38.0, -60.5], [-12.0, -62.5], [14.0, -61.5], [38.0, -59.5]],
   ];
   const segStep = isMobile ? 7.6 : 4.5;
@@ -850,57 +850,18 @@ function buildRabbitMeadowFloraMatrices(
     out[c.kind].push(dummy.matrix.clone());
   }
 
-  // Extend the exact same sculpted 3D wildflowers into Abbeyford Village Green, Brook Cottage lawn,
-  // stone path verges, and window-box spilling accents (ZERO extra draw calls or VRAM!)
-  const rand = seededRand(9241);
-  const vergeKinds: readonly RabbitMeadowFloraKind[] = [
-    'clover',
-    'dandelion',
-    'chamomile',
-    'calendula',
-    'nasturtium',
-  ];
-  // Low turf groundcover on open walkable lawns so tall bushy flowers stay strictly inside solid garden borders!
-  const walkableLawnKinds: readonly RabbitMeadowFloraKind[] = ['clover', 'dandelion', 'chamomile'];
-  const pushOuterWild = (kind: RabbitMeadowFloraKind, x: number, y: number, z: number, sc: number) => {
-    dummy.position.set(x, y, z);
-    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-    dummy.scale.setScalar(sc);
+  // Exterior Abbeyford Village Green, South Gravel Lane verges, and Brook Cottage yard wildflowers:
+  // Consumes single-source-of-truth `OUTER_WILDFLOWER_SPOTS` so every visible upright wildflower cluster
+  // (`chamomile`, `dandelion`, `calendula`, `nasturtium`) matches its solid walkable collider 1-to-1!
+  for (let i = 0; i < OUTER_WILDFLOWER_SPOTS.length; i++) {
+    const w = OUTER_WILDFLOWER_SPOTS[i];
+    if (isMobile && !w.mobileKeep) continue;
+    if (!isSafeOuterFloraSpot(w.x, w.z, w.guardMargin)) continue;
+    dummy.position.set(w.x, getOuterCountrysideY(w.x, w.z) - 0.005, w.z);
+    dummy.rotation.set(0, w.yawRad, 0);
+    dummy.scale.setScalar(w.scale);
     dummy.updateMatrix();
-    out[kind].push(dummy.matrix.clone());
-  };
-
-  // 1. Abbeyford Village Green sunlit turf wildflowers (low clover/dandelion/chamomile clear of plaza, buildings & benches!)
-  const villageCount = isMobile ? 48 : 96;
-  for (let i = 0; i < villageCount; i++) {
-    const wx = -9.0 + rand() * 36.0;
-    const wz = 128.8 + rand() * 36.5;
-    if (!isSafeOuterFloraSpot(wx, wz, 0.42)) continue;
-    const kind = walkableLawnKinds[i % walkableLawnKinds.length];
-    pushOuterWild(kind, wx, getOuterCountrysideY(wx, wz) - 0.005, wz, 0.85 + rand() * 0.42);
-  }
-
-  // 2. Roadside verges flanking SouthGravelLane (outside kerbstones -> full 5-species wildflowers incl. nasturtium/calendula!)
-  const vergeStep = isMobile ? 4.8 : 2.8;
-  for (let wz = 42.0; wz <= 124.0; wz += vergeStep) {
-    if (wz >= 74.0 && wz <= 89.0) continue; // Keep Stone Brook Bridge abutments clean
-    const lcx = getSouthLaneCenterX(wz);
-    for (const side of [-1, 1] as const) {
-      if (side === -1 && wz >= 43.8 && wz <= 51.8) continue;
-      const wx = lcx + side * (2.88 + rand() * 0.48);
-      const wzJit = wz + (rand() - 0.5) * 1.1;
-      if (!isSafeOuterFloraSpot(wx, wzJit, 0.22)) continue;
-      const kind = vergeKinds[Math.floor(rand() * vergeKinds.length)];
-      pushOuterWild(kind, wx, getOuterCountrysideY(wx, wzJit) - 0.005, wzJit, 0.78 + rand() * 0.42);
-    }
-  }
-  const cottageWildCount = isMobile ? 22 : 44;
-  for (let i = 0; i < cottageWildCount; i++) {
-    const wx = -29.5 + rand() * 18.0;
-    const wz = 54.0 + rand() * 17.5;
-    if (!isSafeOuterFloraSpot(wx, wz, 0.35)) continue;
-    const kind = walkableLawnKinds[i % walkableLawnKinds.length];
-    pushOuterWild(kind, wx, getOuterCountrysideY(wx, wz) - 0.005, wz, 0.82 + rand() * 0.44);
+    out[w.kind].push(dummy.matrix.clone());
   }
 
   return out;
@@ -1039,14 +1000,16 @@ function buildVillageFlowerBoxFloraMatrices(): {
  *   • `wildFringe`: bedless lush wild-strawberry foliage tufts trailing softly into the surrounding grass
  */
 function buildStrawberryPatchMatrices(isMobile: boolean): {
-  june: THREE.Matrix4[];
-  wild: THREE.Matrix4[];
-  wildFringe: THREE.Matrix4[];
+  fullA: THREE.Matrix4[];
+  fullB: THREE.Matrix4[];
+  young: THREE.Matrix4[];
+  runnerEdge: THREE.Matrix4[];
 } {
   const rand = seededRand(11471);
-  const june: THREE.Matrix4[] = [];
-  const wild: THREE.Matrix4[] = [];
-  const wildFringe: THREE.Matrix4[] = [];
+  const fullA: THREE.Matrix4[] = [];
+  const fullB: THREE.Matrix4[] = [];
+  const young: THREE.Matrix4[] = [];
+  const runnerEdge: THREE.Matrix4[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   const normal = new THREE.Vector3();
   const tiltQ = new THREE.Quaternion();
@@ -1055,14 +1018,13 @@ function buildStrawberryPatchMatrices(isMobile: boolean): {
   const pos = new THREE.Vector3();
   const scl = new THREE.Vector3();
 
-  const makeTiltedMatrix = (px: number, pz: number, scXZ: number, scY: number, yOff = 0.008): THREE.Matrix4 => {
+  const makeTiltedMatrix = (px: number, pz: number, scXZ: number, scY: number, yOff = 0.048): THREE.Matrix4 => {
     const py = getOuterCountrysideY(px, pz);
     const eps = 0.55;
     const dYdX = (getOuterCountrysideY(px + eps, pz) - getOuterCountrysideY(px - eps, pz)) / (2 * eps);
     const dYdZ = (getOuterCountrysideY(px, pz + eps) - getOuterCountrysideY(px, pz - eps)) / (2 * eps);
     normal.set(-dYdX, 1, -dYdZ).normalize();
     tiltQ.setFromUnitVectors(up, normal);
-    // Organic non-gridded natural orientation so beds NEVER read as a rigid checkerboard from the Belfry Spire!
     const yaw = rand() * Math.PI * 2;
     yawQ.setFromAxisAngle(up, yaw);
     finalQ.multiplyQuaternions(tiltQ, yawQ);
@@ -1071,26 +1033,27 @@ function buildStrawberryPatchMatrices(isMobile: boolean): {
     return new THREE.Matrix4().compose(pos, finalQ, scl);
   };
 
-  // Golden-angle Vogel spiral distribution across the organic kidney contour (naturally irregular, ZERO grid lines!)
+  // Golden-angle Vogel spiral distribution across the scalloped dark tilled-soil garden bed:
+  // lush, dense foliage/flower/berry mounds resting atop the raised soil dome + trailing runners along the scalloped grass rim!
   const placed: Array<[number, number]> = [];
-  const targetSamples = isMobile ? 64 : 118;
-  const minSep = isMobile ? 1.52 : 1.18;
+  const targetSamples = isMobile ? 96 : 190;
+  const minSep = isMobile ? 1.18 : 0.88;
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
   for (let i = 0; i < targetSamples * 3; i++) {
     const f = (i + 0.5) / (targetSamples * 3);
     const r = Math.sqrt(f);
-    const theta = i * goldenAngle + (rand() - 0.5) * 0.45;
-    const px = -3.85 + Math.cos(theta) * r * 7.8 + (rand() - 0.5) * 0.65;
-    const pz = 99.75 + Math.sin(theta) * r * 10.2 + (rand() - 0.5) * 0.65;
+    const theta = i * goldenAngle + (rand() - 0.5) * 0.42;
+    const px = -3.85 + Math.cos(theta) * r * 7.6 + (rand() - 0.5) * 0.52;
+    const pz = 99.75 + Math.sin(theta) * r * 10.0 + (rand() - 0.5) * 0.52;
     // Stay strictly clear of Cotswold Meadow Brook & South Gravel Lane
     if (Math.abs(pz - getOuterMeadowBrookZ(px)) < 4.8) continue;
     if (Math.abs(px - getSouthLaneCenterX(pz)) < 4.5) continue;
-    const inCore = isInsideStrawberryPatch(px, pz, -0.55);
-    const inFringe = !inCore && isInsideStrawberryPatch(px, pz, 1.35);
-    if (!inCore && !inFringe) continue;
-    // Check organic minimum separation so clumps nestle naturally without harsh stacking
+    const inCore = isInsideStrawberryPatch(px, pz, -0.58);
+    const inRim = !inCore && isInsideStrawberryPatch(px, pz, 0.28);
+    if (!inCore && !inRim) continue;
+
     let tooClose = false;
-    const sepNeeded = inCore ? minSep : minSep * 1.15;
+    const sepNeeded = inCore ? minSep : minSep * 0.96;
     for (let j = 0; j < placed.length; j++) {
       if (Math.hypot(px - placed[j][0], pz - placed[j][1]) < sepNeeded) {
         tooClose = true;
@@ -1101,24 +1064,29 @@ function buildStrawberryPatchMatrices(isMobile: boolean): {
     placed.push([px, pz]);
 
     if (inCore) {
-      // Softly cluster lush June-bearing & wild beds inside the organic clearing
-      const scXZ = 0.92 + rand() * 0.30;
-      const scY = 0.96 + rand() * 0.24;
-      const mat = makeTiltedMatrix(px, pz, scXZ, scY, 0.006);
-      if (rand() < 0.56) {
-        june.push(mat);
+      // Leave occasional natural peeks of dark crumbly tilled soil between lush fruiting clusters
+      if (rand() < 0.14) continue;
+      const scXZ = 0.88 + rand() * 0.34;
+      const scY = 0.94 + rand() * 0.28;
+      // Sit crowns cleanly atop the continuous raised dark tilled-soil mound (+0.044..0.056m)
+      const mat = makeTiltedMatrix(px, pz, scXZ, scY, 0.048);
+      const roll = rand();
+      if (roll < 0.42) {
+        fullA.push(mat);
+      } else if (roll < 0.78) {
+        fullB.push(mat);
       } else {
-        wild.push(mat);
+        young.push(mat);
       }
-    } else if (rand() < 0.68) {
-      // Trailing bedless wild-strawberry foliage feathering naturally into the green meadow grass!
-      const scXZ = 0.82 + rand() * 0.36;
-      const scY = 0.88 + rand() * 0.28;
-      wildFringe.push(makeTiltedMatrix(px, pz, scXZ, scY, -0.015));
+    } else if (rand() < 0.78) {
+      // Trailing strawberry runners & wild foliage spilling naturally over the scalloped soil-to-lawn edge
+      const scXZ = 0.80 + rand() * 0.34;
+      const scY = 0.86 + rand() * 0.26;
+      runnerEdge.push(makeTiltedMatrix(px, pz, scXZ, scY, 0.014));
     }
   }
 
-  return { june, wild, wildFringe };
+  return { fullA, fullB, young, runnerEdge };
 }
 
 /**
@@ -1325,7 +1293,7 @@ function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
     x1: number,
     z1: number,
     baseLenM: number,
-    yLift = 0.018
+    yLift = -0.026
   ): THREE.Matrix4 => {
     const y0 = sampleKerbGroundY(x0, z0);
     const y1 = sampleKerbGroundY(x1, z1);
@@ -1338,7 +1306,8 @@ function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
     // Keep kerb vertical sides plumb while matching longitudinal slope along +X
     zAxis.crossVectors(xAxis, worldUp).normalize();
     yAxis.crossVectors(zAxis, xAxis).normalize();
-    const scaleX = Math.max(0.65, Math.min(1.18, segLen / baseLenM));
+    // Exact fit to segment length (zero unclosed gaps or awkward corner overhangs!)
+    const scaleX = Math.max(0.36, Math.min(1.48, segLen / baseLenM));
     basisMat.makeBasis(
       xAxis.clone().multiplyScalar(scaleX),
       yAxis,
@@ -1348,11 +1317,11 @@ function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
     return basisMat.clone();
   };
 
-  /** Walks a smooth XZ polyline placing `2.006 m` kerbstones (`6 mm` joint) + `0.6 m` `KerbEnd` caps! */
+  /** Walks a smooth XZ polyline placing `2.006 m` kerbstones (`6 mm` joint) + seamless end closures! */
   const placePolylineRun = (
     pts: ReadonlyArray<readonly [number, number]>,
     style: 'kerb' | 'cobble' | 'mixed',
-    yLift = 0.018
+    yLift = -0.026
   ) => {
     if (pts.length < 2) return;
     // Build cumulative arc length table
@@ -1361,7 +1330,7 @@ function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
       cum.push(cum[i] + Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]));
     }
     const totalLen = cum[cum.length - 1];
-    if (totalLen < 0.45) return;
+    if (totalLen < 0.35) return;
 
     const sampleAt = (s: number): readonly [number, number] => {
       const clamped = Math.max(0, Math.min(totalLen, s));
@@ -1395,7 +1364,11 @@ function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
       pieceIdx++;
     }
     const rem = totalLen - cursor;
-    if (rem >= 0.35) {
+    if (rem >= 0.85) {
+      const [x0, z0] = sampleAt(cursor);
+      const [x1, z1] = sampleAt(totalLen);
+      kerbStraight.push(makeOrientedPiece(x0, z0, x1, z1, 2.0, yLift));
+    } else if (rem >= 0.24) {
       const [x0, z0] = sampleAt(cursor);
       const [x1, z1] = sampleAt(totalLen);
       kerbEnd.push(makeOrientedPiece(x0, z0, x1, z1, 0.6, yLift));
@@ -1407,7 +1380,7 @@ function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
     let run: Array<readonly [number, number]> = [];
     const flush = () => {
       if (run.length >= 2) {
-        placePolylineRun(run, 'mixed', 0.018);
+        placePolylineRun(run, 'mixed', -0.026);
       }
       run = [];
     };
@@ -1461,13 +1434,12 @@ function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
   for (let pi = 0; pi < plazaPolylines.length; pi++) {
     const pts = plazaPolylines[pi];
     if (pts.length < 2) continue;
-    // Build cumulative arc length and lay 1.35 m scaled kerbstones (`0.68x` of 2.0 m base) so curved green borders hug tightly!
     const cum: number[] = [0];
     for (let i = 0; i < pts.length - 1; i++) {
       cum.push(cum[i] + Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]));
     }
     const totalLen = cum[cum.length - 1];
-    if (totalLen < 0.55) continue;
+    if (totalLen < 0.45) continue;
     const sampleP = (s: number): readonly [number, number] => {
       const cl = Math.max(0, Math.min(totalLen, s));
       for (let i = 0; i < pts.length - 1; i++) {
@@ -1482,20 +1454,20 @@ function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
       }
       return pts[pts.length - 1];
     };
-    const count = Math.max(1, Math.round(totalLen / 1.38));
+    const count = Math.max(1, Math.round(totalLen / 1.32));
     const stepLen = totalLen / count;
     for (let k = 0; k < count; k++) {
       const s0 = k * stepLen;
-      const s1 = (k + 1) * stepLen - 0.008;
-      if (s1 - s0 < 0.25) continue;
+      const s1 = (k + 1) * stepLen - 0.006;
+      if (s1 - s0 < 0.22) continue;
       const [x0, z0] = sampleP(s0);
       const [x1, z1] = sampleP(s1);
       if (stepLen <= 0.85) {
-        kerbEnd.push(makeOrientedPiece(x0, z0, x1, z1, 0.6, -0.022));
+        kerbEnd.push(makeOrientedPiece(x0, z0, x1, z1, 0.6, -0.030));
       } else if (k % 3 === 1) {
-        cobbleVerge.push(makeOrientedPiece(x0, z0, x1, z1, 2.0, -0.022));
+        cobbleVerge.push(makeOrientedPiece(x0, z0, x1, z1, 2.0, -0.030));
       } else {
-        kerbStraight.push(makeOrientedPiece(x0, z0, x1, z1, 2.0, -0.022));
+        kerbStraight.push(makeOrientedPiece(x0, z0, x1, z1, 2.0, -0.030));
       }
     }
   }
@@ -2229,7 +2201,11 @@ export function createGreatHallCourtyardSculpturesRuntime(
         }
       }
 
-      // 10. Cotswold Strawberry Patch (`StrawberryPatch.glb` -> `StrawberryJune` & `StrawberryWild`, foliage + straw mulch beds!)
+      // 10. Cotswold Strawberry Patch (`StrawberryPatch.glb`)
+      //     Supports BOTH revised soil-free nodes (`StrawberryClumpFullA`, `StrawberryClumpFullB`,
+      //     `StrawberryClumpYoung`, `StrawberryRunnerEdge`) AND legacy (`StrawberryJune`, `StrawberryWild`),
+      //     always skipping individual square `bed` submeshes so every plant grows directly out of
+      //     the single continuous organically scalloped dark tilled-soil mound (`CotswoldStrawberrySoilBed`)!
       {
         const sbGltf = await glbQueue.load(`${basePath}StrawberryPatch.glb`, 11).catch(() => null);
         if (disposed || gen !== loadGen) {
@@ -2237,75 +2213,75 @@ export function createGreatHallCourtyardSculpturesRuntime(
           return;
         }
         if (sbGltf) {
-          const juneMeshes = extractAllMeshesUnderNode(sbGltf, 'StrawberryJune');
-          const wildMeshes = extractAllMeshesUnderNode(sbGltf, 'StrawberryWild');
-          const allSbMeshes = [...juneMeshes, ...wildMeshes];
+          const fullAMeshes = extractAllMeshesUnderNode(sbGltf, 'StrawberryClumpFullA');
+          const fullBMeshes = extractAllMeshesUnderNode(sbGltf, 'StrawberryClumpFullB');
+          const youngMeshes = extractAllMeshesUnderNode(sbGltf, 'StrawberryClumpYoung');
+          const runnerMeshes = extractAllMeshesUnderNode(sbGltf, 'StrawberryRunnerEdge');
+          const hasRevisedNodes =
+            fullAMeshes.length + fullBMeshes.length + youngMeshes.length + runnerMeshes.length > 0;
+
+          const legacyJune = hasRevisedNodes ? [] : extractAllMeshesUnderNode(sbGltf, 'StrawberryJune');
+          const legacyWild = hasRevisedNodes ? [] : extractAllMeshesUnderNode(sbGltf, 'StrawberryWild');
+
+          const vFullA = hasRevisedNodes ? fullAMeshes : legacyJune;
+          const vFullB = hasRevisedNodes ? (fullBMeshes.length > 0 ? fullBMeshes : fullAMeshes) : legacyWild;
+          const vYoung = hasRevisedNodes ? (youngMeshes.length > 0 ? youngMeshes : vFullB) : legacyJune;
+          const vRunner = hasRevisedNodes ? (runnerMeshes.length > 0 ? runnerMeshes : vYoung) : legacyWild;
+
+          const allSbMeshes = [...vFullA, ...vFullB, ...vYoung, ...vRunner];
           if (allSbMeshes.length === 0) {
             disposeGltfTemplate(sbGltf, true);
           } else {
             applyGlbTextureBudget(sbGltf.scene, budgetOpts);
             const sbMats = buildStrawberryPatchMatrices(opts.isMobile);
-            const isBedMesh = (m: THREE.Mesh) => m.name.toLowerCase().includes('bed');
+            const isBedMesh = (m: THREE.Mesh) => {
+              const nm = m.name.toLowerCase();
+              return nm.includes('bed') || nm.includes('soil') || nm.includes('mulch') || nm.includes('mat');
+            };
             const foliageSample = allSbMeshes.find((m) => !isBedMesh(m)) ?? allSbMeshes[0];
-            const bedSample = allSbMeshes.find((m) => isBedMesh(m)) ?? null;
 
             const foliageMat = configureStandardMaterial(foliageSample.material, {
-              alphaTest: 0.45,
+              alphaTest: 0.42,
               doubleSided: true,
               maxAnisotropy: opts.maxAnisotropy,
               fallbackColor: 0x3a6428,
             });
             trackMaterialTextures(foliageMat);
             if (foliageSample.geometry.attributes.uv1) {
-              attachIndependentPlantWindShader(foliageMat, windTimeUniform, 0.010, 0.011, 'strawberry-patch-v2');
+              attachIndependentPlantWindShader(foliageMat, windTimeUniform, 0.010, 0.011, 'strawberry-patch-v3');
             }
             const foliageDepthMat = buildMaskedDepthMaterial(foliageMat);
             disposables.add(foliageMat);
             disposables.add(foliageDepthMat);
 
-            let bedMat: THREE.MeshStandardMaterial | null = null;
-            if (bedSample) {
-              bedMat = configureStandardMaterial(bedSample.material, {
-                alphaTest: 0,
-                doubleSided: false,
-                maxAnisotropy: opts.maxAnisotropy,
-                fallbackColor: 0xa68952,
-              });
-              // Warm olive-straw tone harmonizes with surrounding Cotswold pasture instead of dark mud contrast from high spire views
-              bedMat.color.multiply(new THREE.Color(0xc8cf96));
-              trackMaterialTextures(bedMat);
-              disposables.add(bedMat);
-            }
-
             const mountStrawberryVariant = (
               meshes: THREE.Mesh[],
               matrices: THREE.Matrix4[],
-              prefix: string,
-              foliageOnly = false
+              prefix: string
             ) => {
               if (matrices.length === 0) return;
               for (const m of meshes) {
-                const bed = isBedMesh(m);
-                if (foliageOnly && bed) continue;
+                // Always skip any legacy square/diamond soil/straw submesh so zero rectangular mats appear!
+                if (isBedMesh(m)) continue;
                 const geo = cloneBakedGeometry(m);
-                const useMat = bed && bedMat ? bedMat : foliageMat;
                 const inst = createInstancedLayer(
                   `${prefix}_${m.name}`,
                   geo,
-                  useMat,
+                  foliageMat,
                   matrices,
                   false,
                   receiveShadows,
-                  bed ? undefined : foliageDepthMat
+                  foliageDepthMat
                 );
                 group.add(inst);
                 disposables.add(geo);
                 disposables.add(inst);
               }
             };
-            mountStrawberryVariant(juneMeshes, sbMats.june, 'CotswoldStrawberryJune');
-            mountStrawberryVariant(wildMeshes, sbMats.wild, 'CotswoldStrawberryWild');
-            mountStrawberryVariant(wildMeshes, sbMats.wildFringe, 'CotswoldStrawberryWildFringe', true);
+            mountStrawberryVariant(vFullA, sbMats.fullA, 'CotswoldStrawberryFullA');
+            mountStrawberryVariant(vFullB, sbMats.fullB, 'CotswoldStrawberryFullB');
+            mountStrawberryVariant(vYoung, sbMats.young, 'CotswoldStrawberryYoung');
+            mountStrawberryVariant(vRunner, sbMats.runnerEdge, 'CotswoldStrawberryRunnerEdge');
             disposeGltfTemplate(sbGltf);
           }
         }

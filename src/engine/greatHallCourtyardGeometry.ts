@@ -2567,80 +2567,120 @@ export function createGreatHallCourtyardStageAssembly(
   const skyDome = createLateAfternoonSkyDome();
   disposables.push(skyDome.mesh.geometry, skyDome.mesh.material as THREE.Material);
 
-  // Three concentric custom-GLSL English Cotswold rolling hill ridges with late-afternoon sunlight,
-  // lush emerald-olive hillside pastures, shadowed woodland valleys, scalloped oak treeline crests,
-  // and progressive cool blue-sage to warm horizon atmospheric perspective!
+  // Four concentric custom-GLSL English Cotswold rolling hill & distant Downs mountain ridges with
+  // sculpted combes/spurs, sunlit patchwork fields (emerald pasture, golden barley, dark oak copses),
+  // dark hedgerow field boundaries, limestone escarpment highlights, scalloped oak treeline crests,
+  // and layered cool blue-sage to warm horizon atmospheric perspective.
   const hillRidges = [
     {
-      radius: 158,
-      baseH: 9.2,
-      amp: 5.0,
+      radius: 154,
+      baseH: 9.8,
+      amp: 5.8,
       seed: 17,
-      litCol: new THREE.Color(0x56743c), // lush sunlit English Cotswold meadow green
-      shadeCol: new THREE.Color(0x28402e), // cool deep woodland valley shadow
-      treeCol: new THREE.Color(0x243824), // dark English oak hedgerow & treeline crest
-      hazeCol: new THREE.Color(0x9fb29e), // soft misty sage valley air
-      hazeAmt: 0.16,
-      freq: 24.0,
+      litCol: new THREE.Color(0x557539), // sunlit Cotswold meadow emerald
+      goldCol: new THREE.Color(0x8a8948), // warm late-summer barley/hay fields
+      shadeCol: new THREE.Color(0x233b28), // cool shadowed combe valley
+      treeCol: new THREE.Color(0x1f3420), // dark English oak hedgerow & woodland copse
+      hazeCol: new THREE.Color(0x98ae9d), // crisp valley air
+      hazeAmt: 0.14,
+      freq: 26.0,
+      patchScale: 12.0,
+      ridgeSharp: 0.25,
     },
     {
-      radius: 212,
-      baseH: 14.8,
-      amp: 7.4,
+      radius: 198,
+      baseH: 15.6,
+      amp: 8.6,
       seed: 43,
-      litCol: new THREE.Color(0x5a7360), // atmospheric mid-distance Cotswold Downs
-      shadeCol: new THREE.Color(0x3a5258),
-      treeCol: new THREE.Color(0x344a46),
-      hazeCol: new THREE.Color(0xa6b8bc), // cool misty blue-sage aerial perspective
-      hazeAmt: 0.42,
+      litCol: new THREE.Color(0x516e54), // mid-distance Cotswold ridge greens
+      goldCol: new THREE.Color(0x7c8058), // softened distant grain patchwork
+      shadeCol: new THREE.Color(0x2d474b), // shadowed upland folds
+      treeCol: new THREE.Color(0x29413b), // wooded hill crests
+      hazeCol: new THREE.Color(0x9fb4ba), // cool misty blue-sage aerial depth
+      hazeAmt: 0.34,
       freq: 30.0,
+      patchScale: 10.5,
+      ridgeSharp: 0.42,
     },
     {
-      radius: 272,
-      baseH: 21.2,
-      amp: 10.2,
+      radius: 248,
+      baseH: 22.8,
+      amp: 12.2,
       seed: 79,
-      litCol: new THREE.Color(0x7c8e99), // dreamy pale blue-lavender far English horizon Downs
-      shadeCol: new THREE.Color(0x5c7084),
-      treeCol: new THREE.Color(0x5e7182),
-      hazeCol: new THREE.Color(0xcbd0cc), // soft luminous horizon haze
-      hazeAmt: 0.64,
-      freq: 20.0,
+      litCol: new THREE.Color(0x637a84), // sculpted blue-green Malvern/Cotswold escarpment
+      goldCol: new THREE.Color(0x7a8880), // faint sun-warmed upland clearings
+      shadeCol: new THREE.Color(0x41586c), // deep cool ridge shadow
+      treeCol: new THREE.Color(0x445966), // distant forest belt
+      hazeCol: new THREE.Color(0xb2c1c8), // luminous valley haze
+      hazeAmt: 0.52,
+      freq: 22.0,
+      patchScale: 8.0,
+      ridgeSharp: 0.62,
+    },
+    {
+      radius: 304,
+      baseH: 30.5,
+      amp: 15.4,
+      seed: 131,
+      litCol: new THREE.Color(0x7e90a0), // far blue-slate English horizon mountain silhouette
+      goldCol: new THREE.Color(0x929da4), // sunlit upper crest sheen
+      shadeCol: new THREE.Color(0x5d7088), // shadowed distant peaks
+      treeCol: new THREE.Color(0x687a8d), // soft distant ridge crown
+      hazeCol: new THREE.Color(0xcbd2d0), // dreamy horizon atmosphere
+      hazeAmt: 0.68,
+      freq: 16.0,
+      patchScale: 6.0,
+      ridgeSharp: 0.78,
     },
   ] as const;
 
   for (const ridge of hillRidges) {
-    const segs = lowPoly ? 64 : 128;
-    const hillGeo = trackGeo(new THREE.CylinderGeometry(ridge.radius, ridge.radius, 40, segs, 6, true));
+    const segs = lowPoly ? 72 : 160;
+    const hillGeo = trackGeo(new THREE.CylinderGeometry(ridge.radius, ridge.radius, 46, segs, 8, true));
     const pos = hillGeo.attributes.position;
     const elevAttr = new Float32Array(pos.count);
     const slopeAttr = new Float32Array(pos.count);
+    const combeAttr = new Float32Array(pos.count);
 
     const ridgeCrestAt = (a: number): number => {
-      // Gentle, broad rolling English Cotswold Downland waves (never jagged crags!)
-      const wave =
-        Math.sin(a * 2.0 + ridge.seed) * 0.46 +
-        Math.sin(a * 5.0 - ridge.seed * 0.7) * 0.30 +
-        Math.cos(a * 9.0 + ridge.seed * 1.4) * 0.16 +
-        Math.sin(a * 14.0 + ridge.seed * 2.1) * 0.08;
-      return ridge.baseH + wave * ridge.amp;
+      // Sculpted broad mountain/hill swells + secondary spurs & saddle combes
+      const broad =
+        Math.sin(a * 2.0 + ridge.seed) * 0.40 +
+        Math.cos(a * 3.0 - ridge.seed * 0.55) * 0.24 +
+        Math.sin(a * 5.0 - ridge.seed * 0.7) * 0.22;
+      const spurs =
+        Math.cos(a * 9.0 + ridge.seed * 1.4) * 0.13 +
+        Math.sin(a * 14.0 + ridge.seed * 2.1) * 0.08 +
+        Math.cos(a * 21.0 - ridge.seed * 0.9) * 0.04;
+      // Subtle ridged-peak sharpening on far mountain layers while staying naturalistic
+      const ridged = (1.0 - Math.abs(Math.sin(a * 3.5 + ridge.seed * 0.37))) * ridge.ridgeSharp * 0.36;
+      return ridge.baseH + (broad + spurs + ridged) * ridge.amp;
     };
 
     for (let i = 0; i < pos.count; i++) {
       const a = Math.atan2(pos.getZ(i), pos.getX(i));
-      const v01 = (pos.getY(i) + 20) / 40; // 0 at bottom -> 1 at top crest
+      const v01 = (pos.getY(i) + 23) / 46; // 0 at bottom -> 1 at top crest
       const crestH = ridgeCrestAt(a);
-      const crestNext = ridgeCrestAt(a + 0.03);
-      const slope = (crestNext - crestH) / 0.03;
+      const crestPrev = ridgeCrestAt(a - 0.025);
+      const crestNext = ridgeCrestAt(a + 0.025);
+      const slope = (crestNext - crestPrev) / 0.05;
+      // Positive curvature = hollow combe/valley; negative = protruding ridge spur
+      const curvature = (crestPrev + crestNext - 2.0 * crestH) / (0.025 * 0.025);
       const yBottom = -16;
-      // Add organic crest height + gentle headroom (`+1.8m`) so GLSL woodland treeline silhouettes carve organically!
-      pos.setY(i, yBottom + v01 * (crestH + 1.8 - yBottom));
+      // Subtle radial relief along spurs & combes so silhouette slopes catch 3D sunlight cleanly
+      const spurPull = Math.max(-4.0, Math.min(4.0, -curvature * 0.012)) * Math.sin(v01 * Math.PI);
+      const radScale = (ridge.radius + spurPull) / ridge.radius;
+      pos.setX(i, pos.getX(i) * radScale);
+      pos.setZ(i, pos.getZ(i) * radScale);
+      pos.setY(i, yBottom + v01 * (crestH + 2.0 - yBottom));
       elevAttr[i] = v01;
       slopeAttr[i] = slope;
+      combeAttr[i] = Math.max(-1.0, Math.min(1.0, curvature * 0.008));
     }
     pos.needsUpdate = true;
     hillGeo.setAttribute('aElev01', new THREE.BufferAttribute(elevAttr, 1));
     hillGeo.setAttribute('aSlope', new THREE.BufferAttribute(slopeAttr, 1));
+    hillGeo.setAttribute('aCombe', new THREE.BufferAttribute(combeAttr, 1));
     hillGeo.computeVertexNormals();
 
     const hillMat = trackMat(
@@ -2651,23 +2691,28 @@ export function createGreatHallCourtyardStageAssembly(
         uniforms: {
           uSunDir: { value: LATE_AFTERNOON_SUN_DIR.clone() },
           uLitCol: { value: ridge.litCol },
+          uGoldCol: { value: ridge.goldCol },
           uShadeCol: { value: ridge.shadeCol },
           uTreeCol: { value: ridge.treeCol },
           uHazeCol: { value: ridge.hazeCol },
           uHazeAmt: { value: ridge.hazeAmt },
           uTreeFreq: { value: ridge.freq },
+          uPatchScale: { value: ridge.patchScale },
           uSeed: { value: ridge.seed },
         },
         vertexShader: /* glsl */ `
           attribute float aElev01;
           attribute float aSlope;
+          attribute float aCombe;
           varying vec3 vWorldPos;
           varying float vElev01;
           varying float vSlope;
+          varying float vCombe;
           varying float vAzimuth;
           void main() {
             vElev01 = aElev01;
             vSlope = aSlope;
+            vCombe = aCombe;
             vAzimuth = atan(position.z, position.x);
             vec4 wp = modelMatrix * vec4(position, 1.0);
             vWorldPos = wp.xyz;
@@ -2677,15 +2722,18 @@ export function createGreatHallCourtyardStageAssembly(
         fragmentShader: /* glsl */ `
           uniform vec3 uSunDir;
           uniform vec3 uLitCol;
+          uniform vec3 uGoldCol;
           uniform vec3 uShadeCol;
           uniform vec3 uTreeCol;
           uniform vec3 uHazeCol;
           uniform float uHazeAmt;
           uniform float uTreeFreq;
+          uniform float uPatchScale;
           uniform float uSeed;
           varying vec3 vWorldPos;
           varying float vElev01;
           varying float vSlope;
+          varying float vCombe;
           varying float vAzimuth;
 
           float hash11(float p) {
@@ -2705,6 +2753,10 @@ export function createGreatHallCourtyardStageAssembly(
             p += dot(p, p + 34.5);
             return fract(p.x * p.y);
           }
+          vec2 hash22(vec2 p) {
+            float n = sin(dot(p, vec2(127.1, 311.7)));
+            return fract(vec2(262144.0, 32768.0) * n);
+          }
           float vnoise(vec2 p) {
             vec2 i = floor(p);
             vec2 f = fract(p);
@@ -2715,42 +2767,89 @@ export function createGreatHallCourtyardStageAssembly(
               u.y
             );
           }
+          float fbm3(vec2 p) {
+            return vnoise(p) * 0.56 + vnoise(p * 2.07 + 7.3) * 0.29 + vnoise(p * 4.19 - 3.1) * 0.15;
+          }
 
           void main() {
-            // Soft scalloped English oak woodland treeline silhouettes crowning the gentle rolling ridge!
+            // Scalloped English oak & beech woodland silhouettes crowning the ridge
             float t1 = noise1(vAzimuth * uTreeFreq + uSeed * 1.7);
-            float t2 = noise1(vAzimuth * uTreeFreq * 2.4 + uSeed * 3.1);
-            float t3 = noise1(vAzimuth * uTreeFreq * 5.0 - uSeed);
-            float treeCrown = 0.89 + (t1 * 0.55 + t2 * 0.30 + t3 * 0.15) * 0.095;
+            float t2 = noise1(vAzimuth * uTreeFreq * 2.35 + uSeed * 3.1);
+            float t3 = noise1(vAzimuth * uTreeFreq * 5.2 - uSeed);
+            float treeCrown = 0.885 + (t1 * 0.52 + t2 * 0.32 + t3 * 0.16) * 0.105;
             if (vElev01 > treeCrown) discard;
 
-            // Approximate outward-facing hillside normal (radial inward toward courtyard + tangential slope)
-            vec3 radDir = normalize(vec3(-cos(vAzimuth), 0.42, -sin(vAzimuth)));
+            // Multi-scale ridge normal with fine spur/combe micro-relief for dramatic late-afternoon light & shadow
+            vec2 reliefUv = vec2(vAzimuth * uPatchScale * 1.4 + uSeed, vElev01 * 7.5);
+            float microSlope = (fbm3(reliefUv + vec2(0.18, 0.0)) - fbm3(reliefUv - vec2(0.18, 0.0))) * 1.4;
+            vec3 radDir = normalize(vec3(-cos(vAzimuth), 0.44, -sin(vAzimuth)));
             vec3 tangDir = normalize(vec3(-sin(vAzimuth), 0.0, cos(vAzimuth)));
-            vec3 N = normalize(radDir + tangDir * clamp(vSlope * 0.04, -0.45, 0.45) + vec3(0.0, 0.55, 0.0));
+            vec3 N = normalize(
+              radDir +
+              tangDir * clamp(vSlope * 0.065 + microSlope, -0.68, 0.68) +
+              vec3(0.0, 0.52 - vCombe * 0.12, 0.0)
+            );
             vec3 L = normalize(uSunDir);
-            float sunLit = smoothstep(-0.20, 0.72, dot(N, L));
+            float ndl = dot(N, L);
+            float sunLit = smoothstep(-0.24, 0.78, ndl);
+            // Combe hollows catch cooler valley shadow; upper spurs catch crisp warm sunlight
+            float combeShade = clamp(vCombe * 0.42 + (1.0 - vElev01) * 0.22, -0.25, 0.48);
+            sunLit = clamp(sunLit - combeShade * 0.35, 0.0, 1.0);
 
-            // Painterly English countryside pasture patchwork & dark hedgerow stone-wall bands
-            vec2 fieldUv = vec2(vAzimuth * 10.0 + uSeed, vElev01 * 5.8);
-            float pasture = vnoise(fieldUv);
-            float hedgerow = smoothstep(0.45, 0.52, abs(vnoise(fieldUv * 2.1 + 4.3) - 0.5) * 2.0);
-            vec3 slopeCol = mix(uShadeCol, uLitCol, clamp(sunLit * 0.72 + pasture * 0.34, 0.0, 1.0));
-            // Subtle sunlit golden-green meadow warmth strictly on sunlit upper pastures
-            slopeCol += vec3(0.045, 0.048, 0.012) * sunLit * smoothstep(0.45, 0.85, vElev01) * pasture;
-            slopeCol = mix(slopeCol, uTreeCol, (1.0 - hedgerow) * 0.32);
+            // Domain-warped Cotswold patchwork field parcels (Voronoi cells with dark hawthorn hedgerow seams)
+            vec2 fieldUv = vec2(vAzimuth * uPatchScale + uSeed * 0.73, vElev01 * 4.8);
+            vec2 warp = vec2(fbm3(fieldUv * 0.8 + 1.3), fbm3(fieldUv * 0.8 + 6.7)) - 0.5;
+            vec2 cellP = fieldUv + warp * 0.48;
+            vec2 cellI = floor(cellP);
+            vec2 cellF = fract(cellP);
+            float d1 = 8.0;
+            float d2 = 8.0;
+            float parcelId = 0.0;
+            for (int oy = -1; oy <= 1; oy++) {
+              for (int ox = -1; ox <= 1; ox++) {
+                vec2 g = vec2(float(ox), float(oy));
+                vec2 o = hash22(cellI + g) * 0.72 + 0.14;
+                vec2 r = g + o - cellF;
+                float d = dot(r, r);
+                if (d < d1) {
+                  d2 = d1;
+                  d1 = d;
+                  parcelId = hash21(cellI + g + uSeed);
+                } else if (d < d2) {
+                  d2 = d;
+                }
+              }
+            }
+            float hedgeDist = sqrt(d2) - sqrt(d1);
+            float hedgeLine = 1.0 - smoothstep(0.035, 0.115, hedgeDist);
 
-            // Wooded English oak treeline crown band hugging the top silhouette
-            float isTreeline = smoothstep(treeCrown - 0.085, treeCrown - 0.015, vElev01);
-            vec3 crownLit = mix(uTreeCol, uTreeCol + vec3(0.04, 0.055, 0.015), sunLit * 0.60);
-            vec3 col = mix(slopeCol, crownLit, isTreeline * 0.74);
+            // Assign each hillside parcel to lush meadow, warm sunlit barley/wheat, or wooded copse
+            float detailTex = fbm3(fieldUv * 3.4 + 2.1);
+            vec3 parcelBase = mix(uLitCol, uGoldCol, smoothstep(0.56, 0.84, parcelId));
+            // Woodland copses cluster naturally in steeper combes & lower/mid slopes
+            float woodlandMask = smoothstep(0.68, 0.82, fbm3(fieldUv * 0.65 + vec2(3.7, -1.9)) + vCombe * 0.16);
+            parcelBase = mix(parcelBase, uTreeCol * 1.12, woodlandMask * 0.68);
+            // Subtle sunlit chalk/limestone outcrop hints on high steep ridges
+            float cragHint = smoothstep(0.62, 0.88, vElev01) * smoothstep(0.32, 0.68, abs(vSlope * 0.05)) * smoothstep(0.58, 0.82, detailTex);
+            parcelBase = mix(parcelBase, uGoldCol * 1.16 + vec3(0.05, 0.045, 0.035), cragHint * 0.28);
 
-            // Serene misty blue-sage valley air + gentle warm golden sun haze ONLY toward the low West sun!
+            // Apply directional light vs. cool atmospheric shadow
+            vec3 slopeCol = mix(uShadeCol, parcelBase, clamp(sunLit * 0.82 + detailTex * 0.18, 0.0, 1.0));
+            slopeCol += vec3(0.055, 0.052, 0.016) * sunLit * smoothstep(0.46, 0.88, vElev01) * (0.4 + 0.6 * detailTex);
+            // Dark organic hedgerow bands separating field parcels (faded softly on farthest misty ridge)
+            slopeCol = mix(slopeCol, uTreeCol * 0.92, hedgeLine * (0.44 * (1.0 - uHazeAmt * 0.55)));
+
+            // Sculpted oak treeline band hugging the top crest
+            float isTreeline = smoothstep(treeCrown - 0.095, treeCrown - 0.015, vElev01);
+            vec3 crownLit = mix(uTreeCol * 0.88, uTreeCol + vec3(0.05, 0.065, 0.02), sunLit * 0.68);
+            vec3 col = mix(slopeCol, crownLit, isTreeline * 0.78);
+
+            // Layered misty valley depth (stronger in low valleys to separate ridge silhouettes cleanly!)
             vec3 viewDir = normalize(vWorldPos - cameraPosition);
-            float sunGlow = pow(max(dot(viewDir, L), 0.0), 5.0);
-            float valleyMist = smoothstep(0.68, 0.32, vElev01) * 0.28;
-            vec3 hazeTint = mix(uHazeCol, vec3(0.76, 0.58, 0.36), sunGlow * 0.42);
-            col = mix(col, hazeTint, clamp(uHazeAmt + valleyMist + sunGlow * 0.14, 0.0, 0.82));
+            float sunGlow = pow(max(dot(viewDir, L), 0.0), 4.5);
+            float valleyMist = smoothstep(0.76, 0.22, vElev01) * 0.36;
+            vec3 hazeTint = mix(uHazeCol, vec3(0.80, 0.64, 0.42), sunGlow * 0.38);
+            col = mix(col, hazeTint, clamp(uHazeAmt + valleyMist + sunGlow * 0.12, 0.0, 0.86));
 
             gl_FragColor = vec4(col, 1.0);
             #include <tonemapping_fragment>
@@ -2964,13 +3063,37 @@ float fieldMacro = pFbm3(pXZ * 0.022 + vec2(2.3, 6.1));
 float fieldPatch = pFbm3(pXZ * 0.062 - vec2(4.7, 1.9));
 float wildFlecks = smoothstep(0.76, 0.93, pNoise(pXZ * 0.55 + vec2(9.1, 3.4))) * (1.0 - farTileFade * 0.85);
 // Keep walkable Abbey Valley, Brook Cottage yard, and Abbeyford Village Green lawns closely
-// harmonized with the courtyard turf & 3D AbbeyLawnGrass blades, saving gentle sunlit hay swells for outer hills!
-float nearWalkX = 1.0 - smoothstep(26.0, 44.0, abs(pXZ.x));
-float nearWalkZ = smoothstep(38.5, 42.5, pXZ.y) * (1.0 - smoothstep(168.0, 184.0, pXZ.y));
+// harmonized with the courtyard turf & 3D AbbeyLawnGrass blades; paint authentic Cotswold
+// patchwork fields (emerald pastures, golden barley, clover sage, dark hedgerow seams & wooded hollows) on outer hills!
+float nearWalkX = 1.0 - smoothstep(28.0, 48.0, abs(pXZ.x));
+float nearWalkZ = smoothstep(36.0, 42.5, pXZ.y) * (1.0 - smoothstep(168.0, 186.0, pXZ.y));
 float lawnMatch01 = nearWalkX * nearWalkZ;
-vec3 meadowEmerald = mix(vec3(0.88, 1.03, 0.78), vec3(0.96, 1.01, 0.93), lawnMatch01);
-vec3 goldenHay = mix(vec3(1.10, 1.05, 0.74), vec3(1.03, 1.03, 0.89), lawnMatch01);
+float outerPatch01 = 1.0 - lawnMatch01;
+
+// Multi-parcel Cotswold countryside quilt outside the walkable valley & village
+vec2 quiltUv = mat2(0.92, -0.39, 0.39, 0.92) * (pXZ * 0.024);
+vec2 quiltWarp = vec2(pFbm3(quiltUv * 1.1 + vec2(1.7, 4.3)), pFbm3(quiltUv * 1.1 - vec2(3.2, 2.1))) - 0.5;
+vec2 qP = quiltUv + quiltWarp * 0.55;
+vec2 qCell = floor(qP);
+vec2 qF = fract(qP);
+float parcelRnd = pHash21(qCell * 1.37 + vec2(5.1, 2.9));
+float edgeX = min(qF.x, 1.0 - qF.x);
+float edgeY = min(qF.y, 1.0 - qF.y);
+float parcelEdge = 1.0 - smoothstep(0.025, 0.085, min(edgeX, edgeY));
+// Subtle plough furrows on golden barley parcels
+float furrow = 0.5 + 0.5 * sin((qP.x * 26.0 + qP.y * 4.0) * 6.28318);
+
+vec3 meadowEmerald = mix(vec3(0.84, 1.02, 0.74), vec3(0.96, 1.01, 0.93), lawnMatch01);
+vec3 goldenHay = mix(vec3(1.16, 1.06, 0.68), vec3(1.03, 1.03, 0.89), lawnMatch01);
+vec3 cloverSage = vec3(0.76, 0.92, 0.76);
 vec3 pastureTint = mix(meadowEmerald, goldenHay, smoothstep(0.24, 0.82, fieldMacro * 0.68 + fieldPatch * 0.32));
+// Layer rich outer Cotswold field parcels + subtle furrows + dark hedgerow seams + cool valley hollow depth
+vec3 outerParcelTint = mix(meadowEmerald, cloverSage, smoothstep(0.18, 0.52, parcelRnd));
+outerParcelTint = mix(outerParcelTint, goldenHay * (0.96 + furrow * 0.08), smoothstep(0.62, 0.88, parcelRnd));
+outerParcelTint = mix(outerParcelTint, vec3(0.46, 0.60, 0.40), parcelEdge * 0.46);
+float hollowShade = smoothstep(3.2, -1.2, vPastureWorldPos.y) * 0.16 * outerPatch01;
+outerParcelTint *= (1.0 - hollowShade);
+pastureTint = mix(pastureTint, outerParcelTint, outerPatch01 * 0.74);
 pastureTint = mix(pastureTint, vec3(1.12, 1.10, 0.84), wildFlecks * (0.20 - 0.12 * lawnMatch01));
 diffuseColor.rgb *= pastureTint;
 if (uLawnContactEnabled > 0.5) {
@@ -2980,10 +3103,10 @@ if (uLawnContactEnabled > 0.5) {
     diffuseColor.rgb *= mix(1.0, 0.62, lawnCAo);
   }
 }
-// Soft late-afternoon valley haze toward outer edge so pasture meets the 158m Cotswold hills seamlessly!
+// Soft late-afternoon valley haze toward outer edge so pasture meets the 154m Cotswold hills seamlessly!
 float radialDist = length(pXZ - vec2(4.0, 62.0));
-float edgeMist = smoothstep(126.0, 178.0, radialDist) * 0.44;
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.66, 0.50), edgeMist);`
+float edgeMist = smoothstep(120.0, 174.0, radialDist) * 0.48;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.54, 0.64, 0.52), edgeMist);`
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -3007,7 +3130,7 @@ reflectedLight.indirectDiffuse *= ambientOcclusion;
 #endif`
         );
     };
-    outerPastureMat.customProgramCacheKey = () => 'cotswold-outer-pasture-v5';
+    outerPastureMat.customProgramCacheKey = () => 'cotswold-outer-pasture-v6';
   }
   const courtyardFlagstoneMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -3670,12 +3793,13 @@ diffuseColor.rgb *= grvTint;`
             }
 
             void main() {
-              // Organic wavy waterline hugging the wet pebbled shore (zero straight mathematical stripe!)
-              float shoreWarp = (vNoise(vec2(vUv.y * 4.2, 2.3)) - 0.5) * 0.085;
+              // Crisp organic shoreline hugging the wet pebbled bank (eliminates wide milky/fuzzy border!)
+              float shoreWarp = (vNoise(vec2(vUv.y * 5.6, 2.3)) - 0.5) * 0.036
+                              + (vNoise(vec2(vUv.y * 14.5, 7.1)) - 0.5) * 0.014;
               float distFromEdge = min(vUv.x, 1.0 - vUv.x) + shoreWarp;
-              float bankMask = smoothstep(0.005, 0.135, distFromEdge);
-              if (bankMask < 0.005) discard;
-              float depth01 = smoothstep(0.04, 0.42, distFromEdge);
+              float bankMask = smoothstep(0.002, 0.036, distFromEdge);
+              if (bankMask < 0.01) discard;
+              float depth01 = smoothstep(0.018, 0.36, distFromEdge);
 
               // Bridge-arch vault shadow & ambient occlusion (|blX| <= 5.5, |blZ| <= 3.1)
               vec2 dBridge = vWorldPos.xz - uBridgeCenter;
@@ -3684,74 +3808,92 @@ diffuseColor.rgb *= grvTint;`
               float underArch =
                 (1.0 - smoothstep(2.4, 5.8, abs(blX))) *
                 (1.0 - smoothstep(1.9, 3.6, abs(blZ)));
-              float sunVis = 1.0 - underArch * 0.86;
+              float sunVis = 1.0 - underArch * 0.88;
 
-              // Brisk downhill East -> West parabolic English stream current (fastest along center thread!)
-              float flowSpeed = 0.88 + depth01 * 0.62;
+              // Natural parabolic downhill East -> West chalk-stream flow (faster in center thalweg, slower near mossy banks)
+              float thalweg = smoothstep(0.02, 0.44, distFromEdge);
+              float flowSpeed = 0.52 + thalweg * 0.68;
               float advect = uTime * flowSpeed;
-              vec2 warpUv = vec2(vUv.x * 3.8, vUv.y * 2.8 + advect * 0.85);
-              float domainWarp = (vNoise(warpUv) - 0.5) * 0.55;
 
-              // Elongated along-stream flow layers so visible current threads clearly race downhill!
-              vec2 flowUv1 = vec2(vUv.x * 6.5 + domainWarp, vUv.y * 4.2 + advect * 1.45);
-              vec2 flowUv2 = vec2(vUv.x * 13.5 - domainWarp * 0.7 + 1.9, vUv.y * 7.8 + advect * 2.15);
-              // Fine elongated current filaments racing along the stream centerline
-              vec2 streakUv = vec2(vUv.x * 18.0 + domainWarp * 0.85, vUv.y * 2.3 + advect * 1.92);
+              // World-scale organic dual-layer ripple advection (NO artificial parallel stripes down the center!)
+              vec2 wXZ = vWorldPos.xz;
+              vec2 warpUv = vec2(wXZ.x * 0.55 + advect * 0.65, wXZ.y * 0.62);
+              vec2 domainWarp = vec2(vNoise(warpUv) - 0.5, vNoise(warpUv + vec2(4.7, 2.1)) - 0.5) * 0.42;
+
+              // Broad rolling current swells + finer intersecting capillary wavelets
+              vec2 flowUv1 = vec2(wXZ.x * 0.85 + advect * 1.15, wXZ.y * 1.18) + domainWarp * 0.55;
+              vec2 flowUv2 = vec2(wXZ.x * 1.95 + advect * 1.85 + 2.4, wXZ.y * 2.35 - 1.3) - domainWarp * 0.45;
+              vec2 capUv   = vec2(wXZ.x * 4.40 + advect * 2.55, wXZ.y * 4.80) + domainWarp * 0.28;
+
               float h0 = fbm3(flowUv1);
               float h1 = fbm3(flowUv2);
-              float streak = smoothstep(0.60, 0.88, fbm3(streakUv)) * smoothstep(0.08, 0.34, depth01);
+              float hCap = vNoise(capUv);
 
-              // Analytical finite-difference normal perturbation for crisp moving liquid facets!
-              float hx = fbm3(flowUv1 + vec2(0.08, 0.0)) - h0;
-              float hz = fbm3(flowUv1 + vec2(0.0, 0.08)) - h0;
-              float ripWave = sin(vUv.y * 24.0 + advect * 4.8 + (h0 - 0.5) * 5.0 + sin(vUv.x * 11.0) * 1.3);
-              float crossWave = cos(vUv.y * 34.0 + advect * 6.1 - vUv.x * 14.5 + h1 * 3.6);
+              // Finite-difference water surface normal for authentic animated liquid refraction & highlights
+              float epsN = 0.065;
+              float hx = (fbm3(flowUv1 + vec2(epsN, 0.0)) - h0) * 1.15
+                       + (fbm3(flowUv2 + vec2(epsN, 0.0)) - h1) * 0.72
+                       + (vNoise(capUv + vec2(epsN * 1.5, 0.0)) - hCap) * 0.28;
+              float hz = (fbm3(flowUv1 + vec2(0.0, epsN)) - h0) * 1.15
+                       + (fbm3(flowUv2 + vec2(0.0, epsN)) - h1) * 0.72
+                       + (vNoise(capUv + vec2(0.0, epsN * 1.5)) - hCap) * 0.28;
+
+              // Gentle angled V-wavelets propagating with the current (subtle organic motion, never rigid bands)
+              float diagWave1 = sin(wXZ.x * 3.8 + advect * 3.6 + wXZ.y * 2.1 + h0 * 3.2) * 0.045;
+              float diagWave2 = cos(wXZ.x * 5.2 + advect * 4.4 - wXZ.y * 2.8 + h1 * 2.9) * 0.038;
 
               vec3 viewDir = normalize(cameraPosition - vWorldPos);
               vec3 nrm = normalize(vec3(
-                hx * 1.65 + ripWave * 0.11 + (h1 - 0.5) * 0.15,
+                hx * 2.10 + diagWave1,
                 1.0,
-                hz * 1.65 + crossWave * 0.11 + (h0 - 0.5) * 0.15
+                hz * 2.10 + diagWave2
               ));
 
-              // Optical Cotswold limestone-brook absorption: clear amber-olive shallows -> cool mossy emerald-teal center
-              vec3 shallowTint = vec3(0.20, 0.28, 0.17);
-              vec3 deepTint = vec3(0.04, 0.17, 0.19);
-              vec3 waterBody = mix(shallowTint, deepTint, depth01);
-              // Deepen into cool shadowed stone-vault water beneath the stone arch!
-              waterBody *= mix(1.0, 0.42, underArch);
+              // Authentic Cotswold chalk-stream water body: clear warm mossy-pebble shallows -> deep emerald-slate center
+              vec3 shallowTint = vec3(0.16, 0.20, 0.12);
+              vec3 midTint     = vec3(0.07, 0.18, 0.16);
+              vec3 deepTint    = vec3(0.04, 0.13, 0.15);
+              vec3 waterBody = mix(shallowTint, midTint, smoothstep(0.0, 0.48, depth01));
+              waterBody = mix(waterBody, deepTint, smoothstep(0.45, 1.0, depth01));
+              // Subtle dark wet-shore meniscus right at the grass/stone waterline so edges read grounded & crisp
+              float shoreShade = smoothstep(0.004, 0.085, distFromEdge);
+              waterBody *= mix(0.68, 1.0, shoreShade);
+              waterBody *= mix(1.0, 0.38, underArch);
 
-              // Dappled flowing underwater sunlit caustic ribbons across shallow limestone cobbles
-              float caustic = pow(clamp(h0 * h1 * 2.25, 0.0, 1.0), 2.8) * (0.45 + 0.55 * (1.0 - depth01)) * sunVis;
-              waterBody += vec3(0.42, 0.39, 0.22) * caustic * 0.85;
+              // Subtle refracted underwater sunlit caustics dancing on shallow pebbles
+              float caustic = pow(clamp(h0 * h1 * 2.35, 0.0, 1.0), 3.2) * (0.35 + 0.65 * (1.0 - depth01)) * sunVis;
+              waterBody += vec3(0.36, 0.34, 0.19) * caustic * 0.58;
 
-              // Schlick Fresnel reflection mixing golden-hour sky blue & warm horizon gold + bank-foliage green
+              // Physically grounded Schlick Fresnel: steeper aerial views see rich deep water; grazing bench views mirror sky & trees
               float ndv = max(dot(viewDir, nrm), 0.0);
-              float fresnel = 0.03 + 0.97 * pow(1.0 - ndv, 4.2);
-              vec3 skyReflect = mix(vec3(0.36, 0.54, 0.68), vec3(0.76, 0.66, 0.48), clamp(0.18 + (1.0 - ndv) * 0.52, 0.0, 0.72));
-              vec3 reflectCol = mix(skyReflect, vec3(0.16, 0.24, 0.15), (1.0 - depth01) * 0.40);
-              reflectCol *= mix(1.0, 0.36, underArch);
-              vec3 col = mix(waterBody, reflectCol, clamp(0.12 + fresnel * 0.60, 0.0, 0.70));
+              float fresnel = 0.025 + 0.975 * pow(1.0 - ndv, 4.6);
+              vec3 reflDir = reflect(-viewDir, nrm);
+              float reflUp = clamp(reflDir.y, 0.0, 1.0);
+              vec3 skyReflect = mix(vec3(0.64, 0.62, 0.48), vec3(0.28, 0.46, 0.62), smoothstep(0.04, 0.58, reflUp));
+              // Soft dark-green bank tree & meadow reflection hugging the margins
+              vec3 bankReflect = vec3(0.11, 0.18, 0.10);
+              vec3 reflectCol = mix(bankReflect, skyReflect, smoothstep(0.06, 0.45, depth01) * 0.78 + 0.22);
+              reflectCol *= mix(1.0, 0.34, underArch);
+              vec3 col = mix(waterBody, reflectCol, clamp(fresnel * 0.74, 0.02, 0.68));
 
-              // Crisp moving late-afternoon golden sun sparkle glints (extinguished cleanly beneath the solid bridge arch!)
+              // Crisp late-afternoon sun sparkles broken cleanly by moving capillary wavelets
               vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-              float specPin = pow(max(dot(nrm, halfVec), 0.0), 140.0) * sunVis;
-              float specBroad = pow(max(dot(nrm, halfVec), 0.0), 26.0) * sunVis;
-              col += vec3(1.0, 0.89, 0.62) * (specPin * 1.75 + specBroad * 0.22);
+              float specPin = pow(max(dot(nrm, halfVec), 0.0), 180.0) * sunVis;
+              float specSoft = pow(max(dot(nrm, halfVec), 0.0), 32.0) * sunVis;
+              col += vec3(1.0, 0.90, 0.66) * (specPin * 1.65 + specSoft * 0.16);
 
-              // Flowing white current threads, shoreline foam laps, & churning wakes downstream of the two stepping-stone fords!
-              float fordWest = exp(-pow((vWorldPos.x + 8.8) * 0.50, 2.0));
-              float fordEast = exp(-pow((vWorldPos.x - 17.6) * 0.50, 2.0));
-              float fordChurn = (fordWest + fordEast) * smoothstep(0.28, 0.74, h1 + max(0.0, ripWave) * 0.32);
-              float riffle = smoothstep(0.62, 0.86, h0 * 0.48 + h1 * 0.52 + max(0.0, ripWave) * 0.28);
-              float edgeFoam = (1.0 - smoothstep(0.03, 0.15, distFromEdge)) * smoothstep(0.008, 0.055, distFromEdge) * smoothstep(0.40, 0.72, h1);
-              float foamAmt = clamp(riffle * 0.28 + streak * 0.34 + edgeFoam * 0.34 + fordChurn * 0.46, 0.0, 0.64);
-              vec3 foamCol = mix(vec3(0.90, 0.94, 0.93), vec3(0.46, 0.52, 0.51), underArch * 0.75);
+              // Localized natural water aeration ONLY around stepping-stone fords & faint turbulent ripple crests
+              float fordWest = exp(-pow((vWorldPos.x + 8.8) * 0.65, 2.0));
+              float fordEast = exp(-pow((vWorldPos.x - 17.6) * 0.65, 2.0));
+              float fordEddy = (fordWest + fordEast) * smoothstep(0.46, 0.80, h1 * 0.65 + hCap * 0.35);
+              float subtleCrest = smoothstep(0.78, 0.95, h0 * 0.50 + h1 * 0.50) * thalweg * 0.12;
+              float foamAmt = clamp(fordEddy * 0.36 + subtleCrest, 0.0, 0.42);
+              vec3 foamCol = mix(vec3(0.86, 0.90, 0.88), vec3(0.40, 0.46, 0.45), underArch * 0.75);
               col = mix(col, foamCol, foamAmt);
 
-              // Crystal-clear translucent shallows revealing cobbles -> rich reflective flowing center channel!
-              float alpha = bankMask * mix(0.32, 0.85, depth01);
-              alpha = clamp(alpha + specPin * 0.36 + foamAmt * 0.38 + fresnel * 0.18, 0.0, 0.95);
+              // Crisp waterline alpha: clear shallow pebble reveal -> rich deep water with zero wide fuzzy halo!
+              float alpha = bankMask * mix(0.48, 0.90, depth01);
+              alpha = clamp(alpha + specPin * 0.34 + fresnel * 0.22 + foamAmt * 0.28, 0.0, 0.97);
               gl_FragColor = vec4(col, alpha);
               #include <tonemapping_fragment>
               #include <colorspace_fragment>
@@ -5331,18 +5473,8 @@ diffuseColor.rgb *= grvTint;`
       'far-pasture',
       -1
     );
-    pushDryStoneWallPolyline(
-      [
-        [29.5, 36.0],
-        [34.0, 10.0],
-        [39.0, -18.0],
-        [44.0, -46.0],
-      ],
-      1.05,
-      0.48,
-      'far-pasture',
-      1
-    );
+    // East Apple Orchard border intentionally kept as clean natural green hawthorn hedgerow only
+    // (no overlapping pale dry-stone wall/coping lines along the East orchard boundary).
     pushDryStoneWallPolyline(
       [
         [-44.0, -60.0],
@@ -5355,6 +5487,161 @@ diffuseColor.rgb *= grvTint;`
       'far-pasture',
       -1
     );
+
+    // 7b. Continuous Organically Scalloped Dark Tilled-Soil Strawberry Garden Bed (`CotswoldStrawberrySoilBed`):
+    // Replaces per-plant square/diamond mats with ONE unified, lush dark crumbly humus garden bed
+    // cut smoothly into the green meadow lawn west of South Gravel Lane!
+    {
+      const cx = -3.85;
+      const cz = 99.75;
+      const angSegs = lowPoly ? 48 : 84;
+      const ringSegs = lowPoly ? 7 : 12;
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const rimAttr: number[] = [];
+      const indices: number[] = [];
+
+      const scallopedRadiusAt = (ang: number): [number, number] => {
+        // Matches `isInsideStrawberryPatch(x, z, -0.22)` plus subtle hand-dug spade scallops along the lawn edge
+        const edgeScallop =
+          Math.sin(ang * 5.0 + 0.45) * 0.24 +
+          Math.cos(ang * 8.0 - 1.1) * 0.14;
+        const rx = 5.23 + Math.sin(ang * 2.0 + 0.6) * 0.68 + Math.cos(ang * 3.0 - 0.9) * 0.42 + edgeScallop;
+        const rz = 7.53 + Math.cos(ang * 2.0 - 0.4) * 0.85 + Math.sin(ang * 3.0 + 1.1) * 0.52 + edgeScallop * 1.1;
+        return [rx, rz];
+      };
+
+      // Center vertex (index 0)
+      const centerY = getOuterCountrysideY(cx, cz) + 0.068;
+      positions.push(cx, centerY, cz);
+      uvs.push(cx * 0.45, cz * 0.45);
+      rimAttr.push(0);
+
+      for (let ri = 1; ri <= ringSegs; ri++) {
+        const r01 = ri / ringSegs;
+        for (let ai = 0; ai < angSegs; ai++) {
+          const ang = (ai / angSegs) * Math.PI * 2;
+          const [rx, rz] = scallopedRadiusAt(ang);
+          const wx = cx + Math.cos(ang) * rx * r01;
+          const wz = cz + Math.sin(ang) * rz * r01;
+          const groundY = getOuterCountrysideY(wx, wz);
+          // Smooth raised humus dome across interior, rolling gently down into the green grass cut at `r01 = 1`
+          const dome = Math.cos(Math.min(1, r01 / 0.88) * Math.PI * 0.5);
+          const clodWave =
+            (Math.sin(wx * 2.1 + wz * 1.4) * 0.008 + Math.cos(wx * 1.3 - wz * 2.4) * 0.007) *
+            (1.0 - r01 * 0.85);
+          const edgeDrop = r01 > 0.88 ? -((r01 - 0.88) / 0.12) * 0.032 : 0;
+          const wy = groundY + dome * 0.062 + clodWave + edgeDrop;
+          positions.push(wx, wy, wz);
+          uvs.push(wx * 0.45, wz * 0.45);
+          rimAttr.push(r01);
+        }
+      }
+
+      // Inner fan triangles (center -> ring 1)
+      for (let ai = 0; ai < angSegs; ai++) {
+        const nextAi = (ai + 1) % angSegs;
+        indices.push(0, 1 + nextAi, 1 + ai);
+      }
+      // Concentric quad rings
+      for (let ri = 1; ri < ringSegs; ri++) {
+        const row0 = 1 + (ri - 1) * angSegs;
+        const row1 = 1 + ri * angSegs;
+        for (let ai = 0; ai < angSegs; ai++) {
+          const nextAi = (ai + 1) % angSegs;
+          const a = row0 + ai;
+          const b = row0 + nextAi;
+          const c = row1 + ai;
+          const d = row1 + nextAi;
+          indices.push(a, b, d, a, d, c);
+        }
+      }
+
+      const soilGeo = trackGeo(new THREE.BufferGeometry());
+      soilGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      soilGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      soilGeo.setAttribute('aRim01', new THREE.Float32BufferAttribute(rimAttr, 1));
+      soilGeo.setIndex(indices);
+      soilGeo.computeVertexNormals();
+
+      const soilMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x3b2a1e,
+          roughness: 0.95,
+          metalness: 0.0,
+        })
+      );
+      if (!lowPoly) {
+        soilMat.onBeforeCompile = (shader) => {
+          shader.vertexShader = shader.vertexShader
+            .replace(
+              '#include <common>',
+              `#include <common>
+attribute float aRim01;
+varying vec3 vSoilWorldPos;
+varying float vSoilRim01;`
+            )
+            .replace(
+              '#include <begin_vertex>',
+              `#include <begin_vertex>
+vSoilRim01 = aRim01;
+vSoilWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+            );
+          shader.fragmentShader = shader.fragmentShader
+            .replace(
+              '#include <common>',
+              `#include <common>
+varying vec3 vSoilWorldPos;
+varying float vSoilRim01;
+float sHash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.53);
+  return fract(p.x * p.y);
+}
+float sNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(sHash21(i), sHash21(i + vec2(1.0, 0.0)), u.x),
+    mix(sHash21(i + vec2(0.0, 1.0)), sHash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+float sFbm(vec2 p) {
+  return sNoise(p) * 0.52 + sNoise(p * 2.13 + 3.7) * 0.30 + sNoise(p * 4.41 - 1.9) * 0.18;
+}`
+            )
+            .replace(
+              '#include <color_fragment>',
+              `#include <color_fragment>
+vec2 sp = vSoilWorldPos.xz;
+float macroSoil = sFbm(sp * 0.55);
+float clodFine = sFbm(sp * 3.8);
+float gritMicro = sNoise(sp * 15.5);
+// Gentle curved garden rake/hoe furrows following the bed's organic length
+float rakeWave = 0.5 + 0.5 * sin((sp.x * 5.2 + sin(sp.y * 0.55) * 1.1) * 3.14159);
+vec3 moistHumus = vec3(0.115, 0.076, 0.048);
+vec3 crumblyLoam = vec3(0.235, 0.162, 0.105);
+vec3 dryClod = vec3(0.305, 0.222, 0.148);
+vec3 soilRgb = mix(moistHumus, crumblyLoam, smoothstep(0.22, 0.80, macroSoil * 0.55 + clodFine * 0.45));
+soilRgb = mix(soilRgb, dryClod, smoothstep(0.72, 0.94, gritMicro) * 0.42);
+soilRgb *= (0.90 + rakeWave * 0.16);
+// Dark spade-cut trench shadow along the scalloped perimeter where rich soil meets bright green lawn
+float rimCutAo = smoothstep(0.76, 0.95, vSoilRim01) * 0.34;
+soilRgb *= (1.0 - rimCutAo);
+diffuseColor.rgb = soilRgb;`
+            );
+        };
+        soilMat.customProgramCacheKey = () => 'cotswold-strawberry-soil-bed-v1';
+      }
+
+      const soilBedMesh = new THREE.Mesh(soilGeo, soilMat);
+      soilBedMesh.name = 'CotswoldStrawberrySoilBed';
+      soilBedMesh.receiveShadow = true;
+      soilBedMesh.castShadow = false;
+      rootGroup.add(soilBedMesh);
+    }
   }
 
   // 8. Sculpted Multi-Lobe 3D Abbey Border Shrub Fallback (`proceduralShrubsGroup`, swapped off when `AbbeyShrubs.glb` loads!)

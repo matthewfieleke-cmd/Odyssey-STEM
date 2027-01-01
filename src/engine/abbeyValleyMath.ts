@@ -30,6 +30,7 @@ import {
   isInsideAbbeyfordVillageOccupiedFootprint,
   isInsideVillageInnRug,
   isOnAbbeyfordVillageGravelPlaza,
+  sampleAbbeyfordPlazaKerbLiftY,
   villageInnLocalToWorld,
   worldToVillageInnLocal,
 } from './abbeyfordVillageMath';
@@ -1119,6 +1120,32 @@ export function sampleAbbeyValleySurface(
         : 0.0;
 
   let y = rawGroundY + roadCrown;
+
+  // Step-up elevation over Cotswold limestone kerbstones (Village Green plaza borders + South Gravel Lane kerbs)
+  // so Odysseus's boots rest cleanly on top of the stone crown instead of sinking/melting into stone!
+  let kerbLift = sampleAbbeyfordPlazaKerbLiftY(x, z);
+  if (z >= 40.2 && z <= 143.65 && !(z >= 126.1 && z <= 129.2)) {
+    const absBlx = Math.abs(worldToAbbeyBridgeLocal(x, z).lx);
+    if (absBlx > ABBEY_VALLEY_BRIDGE.halfSpanX + 0.35) {
+      const baseHalfW = z >= 122.0 ? 2.25 : 2.7 - Math.min(1, (z - 39.1) / 74.0) * 0.48;
+      const kerbOffset = baseHalfW + 0.09;
+      const sideSign = x >= getSouthLaneCenterX(z) ? 1 : -1;
+      const inWestBreak =
+        sideSign === -1 && ((z >= 44.1 && z <= 51.4) || (z >= 70.6 && z <= 74.2));
+      if (!inWestBreak) {
+        const distToLaneKerb = Math.abs(laneDist - kerbOffset);
+        if (distToLaneKerb < 0.24) {
+          const kt = Math.max(0, Math.min(1, (0.24 - distToLaneKerb) / 0.12));
+          const laneKerbLift = kt * kt * (3 - 2 * kt) * 0.048;
+          if (laneKerbLift > kerbLift) kerbLift = laneKerbLift;
+        }
+      }
+    }
+  }
+  if (kerbLift > 0) {
+    y = Math.max(y, rawGroundY + kerbLift);
+  }
+
   if (z < COURTYARD_SOUTH_WALL_Z + 2.2 && Math.abs(x) <= 3.4) {
     const thresholdBlend = smoothstepV01((z - (COURTYARD_SOUTH_WALL_Z + 0.2)) / 2.0);
     y = lerpV(0.005, y, thresholdBlend);
@@ -1126,7 +1153,7 @@ export function sampleAbbeyValleySurface(
 
   return {
     y,
-    surface: onLane || onVillagePlaza || onFootpath ? 'gravel' : 'grass',
+    surface: kerbLift >= 0.02 ? 'flagstone' : onLane || onVillagePlaza || onFootpath ? 'gravel' : 'grass',
     onBridge: false,
     insideCottage: false,
     insideInn: false,
@@ -1827,17 +1854,28 @@ const OUTDOOR_VALLEY_BUILDING_CAMERA_BOXES: readonly OutdoorBuildingCameraBox[] 
     maxZ: ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.halfZ,
     roofTopY: ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.y + 9.6,
   },
-  // AbbeyfordVillageInn ("The Sun & Owl" closed stone shell when camera is outside — keeps open front porch free!)
+  // AbbeyfordVillageInn ("The Sun & Owl" full exterior stone shell when camera is outside — keeps open front porch free!)
   {
     cx: ABBEYFORD_VILLAGE_INN.centerX,
     cz: ABBEYFORD_VILLAGE_INN.centerZ,
     rotY: ABBEYFORD_VILLAGE_INN.rotationYRad,
-    minX: -5.48,
-    maxX: 5.48,
-    minZ: -3.72,
-    maxZ: 3.92,
+    minX: -ABBEYFORD_VILLAGE_INN.exteriorHalfX,
+    maxX: ABBEYFORD_VILLAGE_INN.exteriorHalfX,
+    minZ: -ABBEYFORD_VILLAGE_INN.exteriorHalfZ,
+    maxZ: ABBEYFORD_VILLAGE_INN.exteriorHalfZ,
     roofTopY: ABBEYFORD_VILLAGE_INN.baseY + 10.6,
   },
+  // Abbeyford Lychgate west & east masonry piers (keeps outdoor village orbit out of stone gate piers)
+  ...ABBEYFORD_VILLAGE_CLUSTER.lychgate.pierBoxesLocal.map((pier) => ({
+    cx: ABBEYFORD_VILLAGE_CLUSTER.lychgate.x,
+    cz: ABBEYFORD_VILLAGE_CLUSTER.lychgate.z,
+    rotY: ABBEYFORD_VILLAGE_CLUSTER.lychgate.rotY,
+    minX: pier.minX,
+    maxX: pier.maxX,
+    minZ: pier.minZ,
+    maxZ: pier.maxZ,
+    roofTopY: ABBEYFORD_VILLAGE_CLUSTER.lychgate.y + 4.8,
+  })),
   // CotswoldBrookCottage closed stone shell when camera is outside (keeps open front porch free!)
   {
     cx: ABBEY_VALLEY_COTTAGE.centerX,
@@ -1926,7 +1964,8 @@ export function applyAbbeyValleyCameraGuard(
   let z = clampV(camZ, COURTYARD_NORTH_WALL_Z + 0.65, ABBEYFORD_VILLAGE_WALK_BOUNDS.maxZ + 8.5);
   let y = camY;
 
-  // Keep camera strictly inside interior ceiling & walls when Odysseus is inside Brook Cottage!
+  // Keep camera strictly inside interior ceiling & walls when Odysseus is inside Brook Cottage,
+  // and pull the spring-arm smoothly in front of any tall interior obstacle (hearth, bookshelf)!
   if (opts?.cottageInteriorReady) {
     const pLocal = worldToAbbeyCottageLocal(pivotX, pivotZ);
     const b = opts.cottageInteriorBounds ?? ABBEY_VALLEY_COTTAGE.defaultInteriorBounds;
@@ -1937,8 +1976,26 @@ export function applyAbbeyValleyCameraGuard(
       pLocal.lz <= b.maxZ + 0.15;
     if (pivotInside) {
       const cLocal = worldToAbbeyCottageLocal(x, z);
-      const clx = clampV(cLocal.lx, b.minX + 0.24, b.maxX - 0.24);
-      const clz = clampV(cLocal.lz, b.minZ + 0.24, b.maxZ - 0.24);
+      let clx = clampV(cLocal.lx, b.minX + 0.24, b.maxX - 0.24);
+      let clz = clampV(cLocal.lz, b.minZ + 0.24, b.maxZ - 0.24);
+      const obstacles = opts.cottageFurnitureObstacles ?? [];
+      const inPad = 0.16;
+      let bestT = 1.0;
+      for (let i = 0; i < obstacles.length; i++) {
+        const ob = obstacles[i];
+        const minX = ob.minX - inPad;
+        const maxX = ob.maxX + inPad;
+        const minZ = ob.minZ - inPad;
+        const maxZ = ob.maxZ + inPad;
+        if (pLocal.lx >= minX && pLocal.lx <= maxX && pLocal.lz >= minZ && pLocal.lz <= maxZ) continue;
+        const hitT = intersectRayBox2D(pLocal.lx, pLocal.lz, clx - pLocal.lx, clz - pLocal.lz, minX, maxX, minZ, maxZ);
+        if (hitT !== null && hitT < bestT) bestT = hitT;
+      }
+      if (bestT < 1.0) {
+        const safeT = Math.max(0.20, bestT - 0.04);
+        clx = pLocal.lx + (clx - pLocal.lx) * safeT;
+        clz = pLocal.lz + (clz - pLocal.lz) * safeT;
+      }
       const w = abbeyCottageLocalToWorld(clx, clz);
       x = w.x;
       z = w.z;
@@ -1948,7 +2005,9 @@ export function applyAbbeyValleyCameraGuard(
     }
   }
 
-  // Keep camera strictly inside "The Sun & Owl" timber-beamed room (`minBeamClearance = 3.19 m`) when Odysseus is inside!
+  // Keep camera strictly inside "The Sun & Owl" timber-beamed room (`minBeamClearance = 3.19 m`) when Odysseus is inside,
+  // AND pull the camera cleanly in front of the open inward oak entrance door (`VillageInnDoorLeaf`), hearth, dresser,
+  // and bookcases so Odysseus is NEVER viewed through the open door or any interior barrier!
   if (opts?.villageInnReady) {
     const pLocal = worldToVillageInnLocal(pivotX, pivotZ);
     const ib = ABBEYFORD_VILLAGE_INN.interiorBounds;
@@ -1959,8 +2018,65 @@ export function applyAbbeyValleyCameraGuard(
       pLocal.lz <= ib.maxZ + 0.15;
     if (pivotInsideInn) {
       const cLocal = worldToVillageInnLocal(x, z);
-      const clx = clampV(cLocal.lx, ib.minX + 0.26, ib.maxX - 0.26);
-      const clz = clampV(cLocal.lz, ib.minZ + 0.26, ib.maxZ - 0.26);
+      let clx = clampV(cLocal.lx, ib.minX + 0.26, ib.maxX - 0.26);
+      let clz = clampV(cLocal.lz, ib.minZ + 0.26, ib.maxZ - 0.26);
+
+      // Tall interior occluders (indices 0=CarvedHearth, 1=TeaCounterAndDresser, 5=WesternBookcase, 6=EasternBookcase)
+      const tallObs = [
+        ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[0],
+        ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[1],
+        ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[5],
+        ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[6],
+      ];
+      // Include the live inward-swung oak entrance door leaf whenever open/opening!
+      const doorOpen01 = opts.villageInnDoorOpen01 ?? 0;
+      if (doorOpen01 > 0.12) {
+        tallObs.push(ABBEYFORD_VILLAGE_INN.door.openLeafColliderLocal);
+      }
+
+      const inPad = 0.20;
+      let bestT = 1.0;
+      for (let i = 0; i < tallObs.length; i++) {
+        const ob = tallObs[i];
+        const minX = ob.minX - inPad;
+        const maxX = ob.maxX + inPad;
+        const minZ = ob.minZ - inPad;
+        const maxZ = ob.maxZ + inPad;
+        if (pLocal.lx >= minX && pLocal.lx <= maxX && pLocal.lz >= minZ && pLocal.lz <= maxZ) continue;
+        const hitT = intersectRayBox2D(
+          pLocal.lx,
+          pLocal.lz,
+          clx - pLocal.lx,
+          clz - pLocal.lz,
+          minX,
+          maxX,
+          minZ,
+          maxZ
+        );
+        if (hitT !== null && hitT < bestT) bestT = hitT;
+      }
+      if (bestT < 1.0) {
+        const safeT = Math.max(0.22, bestT - 0.05);
+        clx = pLocal.lx + (clx - pLocal.lx) * safeT;
+        clz = pLocal.lz + (clz - pLocal.lz) * safeT;
+      }
+      // Secondary point pushout so lens never rests inside the open oak door leaf or dresser
+      for (let i = 0; i < tallObs.length; i++) {
+        const ob = tallObs[i];
+        const def = deflectBoxOutside2D(
+          clx,
+          clz,
+          ob.minX - inPad,
+          ob.maxX + inPad,
+          ob.minZ - inPad,
+          ob.maxZ + inPad
+        );
+        clx = def.x;
+        clz = def.z;
+      }
+      clx = clampV(clx, ib.minX + 0.26, ib.maxX - 0.26);
+      clz = clampV(clz, ib.minZ + 0.26, ib.maxZ - 0.26);
+
       const w = villageInnLocalToWorld(clx, clz);
       x = w.x;
       z = w.z;
