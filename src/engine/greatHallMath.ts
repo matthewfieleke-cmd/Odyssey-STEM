@@ -1925,20 +1925,33 @@ export function engageGreatHallCameraFocus(
     // Camera stands along `+wallNormal` looking toward `-wallNormal` (`fwd = (-sin(yaw), -cos(yaw)) = (-nx, -nz)`)
     desiredYaw = Math.atan2(wallNormal.x, wallNormal.z);
     desiredPitch = -0.04;
-  } else if (target.id === 'wildlife:eagle' && typeof target.yawRad === 'number') {
-    // Immediately frame behind & slightly above the soaring Golden Eagle's outstretched wings
-    // looking out & gently downward over the Abbey Cathedral, Brook Cottage, Bridge & Abbeyford Village!
-    desiredYaw = target.yawRad + 0.16;
-    desiredPitch = -0.24;
+  } else if (target.id === 'wildlife:eagle' && typeof (target.isFlying ? target.yawRad : (target.perchYawRad ?? target.yawRad)) === 'number') {
+    // Frame behind & gently downward over the soaring OR perched Golden Eagle looking out across the Abbey & Village!
+    if (!target.isFlying && typeof target.perchYawRad === 'number') {
+      desiredYaw = target.perchYawRad;
+      desiredPitch = target.perchCameraPitchRad ?? -0.14;
+      pov.perchLookoutAligned = true;
+    } else {
+      desiredYaw = (target.yawRad ?? 0) + 0.16;
+      desiredPitch = -0.24;
+    }
   } else if (
     target.category === 'wildlife' &&
+    target.id !== 'wildlife:peacock' &&
     (target.isWallBackedPerch || target.isInsideHall) &&
     !target.isFlying &&
     typeof (target.perchYawRad ?? target.yawRad) === 'number'
   ) {
     // Bird perched inside the cathedral or on a cathedral wall ledge -> immediately share what the bird is looking at!
     desiredYaw = (target.perchYawRad ?? target.yawRad)!;
-    desiredPitch = target.isInsideHall ? (target.y < 4.5 ? 0.08 : -0.04) : -0.10;
+    desiredPitch =
+      typeof target.perchCameraPitchRad === 'number'
+        ? target.perchCameraPitchRad
+        : target.isInsideHall
+          ? target.y < 4.5
+            ? 0.08
+            : -0.04
+          : -0.10;
     pov.perchLookoutAligned = true;
   } else {
     const camPos = options?.currentCamPos;
@@ -2733,7 +2746,10 @@ export function stepGreatHallState(
         }
       }
     } else if (
-      (pov.focusTarget.isWallBackedPerch || pov.focusTarget.isInsideHall) &&
+      pov.focusTarget.id !== 'wildlife:peacock' &&
+      (pov.focusTarget.isWallBackedPerch ||
+        pov.focusTarget.isInsideHall ||
+        (pov.focusTarget.id === 'wildlife:eagle' && typeof pov.focusTarget.perchYawRad === 'number')) &&
       !pov.perchLookoutAligned &&
       idleSec >= 0.25
     ) {
@@ -2741,11 +2757,14 @@ export function stepGreatHallState(
       const targetLookoutYaw = pov.focusTarget.perchYawRad ?? pov.focusTarget.yawRad;
       state.targetGazeYaw = dampAngle(state.targetGazeYaw, targetLookoutYaw, 3.8, dt);
       state.gazeYaw = dampAngle(state.gazeYaw, state.targetGazeYaw, 8.5, dt);
-      const desiredVistaPitch = pov.focusTarget.isInsideHall
-        ? pov.focusTarget.y < 4.5
-          ? 0.08
-          : -0.04
-        : -0.10;
+      const desiredVistaPitch =
+        typeof pov.focusTarget.perchCameraPitchRad === 'number'
+          ? pov.focusTarget.perchCameraPitchRad
+          : pov.focusTarget.isInsideHall
+            ? pov.focusTarget.y < 4.5
+              ? 0.08
+              : -0.04
+            : -0.10;
       state.targetGazePitch = dampHall(state.targetGazePitch, desiredVistaPitch, 3.0, dt);
       state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 7.5, dt);
       if (
@@ -3156,16 +3175,8 @@ export function stepGreatHallState(
     const fx = pov.smoothedFocusX;
     const fy = pov.smoothedFocusY;
     const fz = pov.smoothedFocusZ;
-    const d = Math.max(isMacroTarget ? 0.042 : 0.32, pov.focusOrbitDist);
-    const minCamFloorY = isMacroTarget ? 0.055 : 0.18;
-    const fPitch = clampHall(state.gazePitch, -1.08, 1.15);
-    const fCosP = Math.cos(fPitch);
-    const fSinP = Math.sin(fPitch);
-
-    const rawFocusCamX = fx + Math.sin(state.gazeYaw) * fCosP * d;
-    const rawFocusCamY = Math.max(minCamFloorY, fy - fSinP * d);
-    const rawFocusCamZ = fz + Math.cos(state.gazeYaw) * fCosP * d;
-
+    const isNonPeacockWildlife =
+      pov.focusTarget?.category === 'wildlife' && pov.focusTarget.id !== 'wildlife:peacock';
     const explicitInsideHall = pov.focusTarget?.isInsideHall;
     const focusIsCourtyard =
       typeof explicitInsideHall === 'boolean'
@@ -3175,10 +3186,33 @@ export function stepGreatHallState(
           fy > 17.8 ||
           Math.abs(fx) > 12.1 ||
           (onCourtyard && fz > -46.0 && Math.abs(fx) > 7.5);
+    // Strictly scope vaulted interior-bird camera mode to birds/songbirds (NEVER the ground-walking Peacock,
+    // which uses the smooth ground doorway spring-arm so its POV never mixes up with the cathedral!)
     const focusIsInteriorBird =
       !focusIsCourtyard &&
-      pov.focusTarget?.category === 'wildlife' &&
+      isNonPeacockWildlife &&
       (explicitInsideHall === true || Boolean(pov.focusTarget?.isFlying) || fy > 1.85);
+    const baseD = Math.max(isMacroTarget ? 0.042 : 0.32, pov.focusOrbitDist);
+    const prevVista01 = pov.interiorPerchVistaBlend01 ?? 0;
+    const perchDistOverride =
+      focusIsInteriorBird &&
+      !pov.focusTarget?.isFlying &&
+      typeof pov.focusTarget?.perchCameraDistM === 'number'
+        ? pov.focusTarget.perchCameraDistM
+        : null;
+    const d =
+      perchDistOverride !== null && prevVista01 > 1e-4
+        ? lerpHall(baseD, Math.max(baseD, perchDistOverride), prevVista01)
+        : baseD;
+    const minCamFloorY = isMacroTarget ? 0.055 : 0.18;
+    const fPitch = clampHall(state.gazePitch, -1.08, 1.15);
+    const fCosP = Math.cos(fPitch);
+    const fSinP = Math.sin(fPitch);
+
+    const rawFocusCamX = fx + Math.sin(state.gazeYaw) * fCosP * d;
+    const rawFocusCamY = Math.max(minCamFloorY, fy - fSinP * d);
+    const rawFocusCamZ = fz + Math.cos(state.gazeYaw) * fCosP * d;
+
     const focusIsStairwell =
       !focusIsCourtyard &&
       !focusIsInteriorBird &&
@@ -3196,7 +3230,7 @@ export function stepGreatHallState(
     let fCamZ = rawFocusCamZ;
 
     if (focusIsValleyEagle) {
-      // Unrestricted world-spanning panoramic Eagle chase camera across Great Hall, Valley, Brook Cottage & Abbeyford Village!
+      // Unrestricted world-spanning panoramic Eagle chase & spire/village-ridge perch camera!
       const clampedX = clampHall(rawFocusCamX, -92.0, 92.0);
       const clampedZ = clampHall(rawFocusCamZ, -82.0, 218.0);
       const clampedY = Math.max(8.5, rawFocusCamY);
@@ -3358,7 +3392,7 @@ export function stepGreatHallState(
 
     // Over-the-Bird Cathedral Vista Framing:
     //   When perched on an interior cathedral stop and positioned behind the robin (looking in the same
-    //   direction it is looking), glide gently above its back (+0.14m) and look 14m FORWARD past the bird
+    //   direction it is looking), glide gently above its back and look 14m FORWARD past the bird
     //   at the glowing stained glass, chandeliers, statues, and vaults rather than staring dead-center at the bird!
     //   Dragging manually around to inspect the bird's face smoothly eases `interiorVista01 -> 0` so 360° orbit works naturally.
     const birdSightYaw = pov.focusTarget?.perchYawRad ?? pov.focusTarget?.yawRad ?? state.gazeYaw;
@@ -3385,11 +3419,13 @@ export function stepGreatHallState(
     pov.interiorPerchVistaBlend01 = interiorVista01;
 
     if (interiorVista01 > 1e-4) {
-      const liftedCamY = clampHall(Math.max(fCamY + 0.14, fy + 0.14), minCamFloorY, 17.6);
+      const extraLiftY = perchDistOverride !== null ? 0.04 : 0.14;
+      const liftedCamY = clampHall(Math.max(fCamY + extraLiftY, fy + 0.14), minCamFloorY, 17.6);
       fCamY = lerpHall(fCamY, liftedCamY, interiorVista01);
       const vistaRay = 14.0;
+      const lookDownBias = pov.focusTarget?.perchLookDownOffsetY ?? 0;
       const vistaLookX = fCamX - Math.sin(state.gazeYaw) * fCosP * vistaRay;
-      const vistaLookY = fCamY + fSinP * vistaRay;
+      const vistaLookY = fCamY + fSinP * vistaRay + lookDownBias;
       const vistaLookZ = fCamZ - Math.cos(state.gazeYaw) * fCosP * vistaRay;
       fLookX = lerpHall(fLookX, vistaLookX, interiorVista01);
       fLookY = lerpHall(fLookY, vistaLookY, interiorVista01);

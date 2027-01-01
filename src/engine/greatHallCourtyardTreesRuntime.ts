@@ -79,20 +79,11 @@ const OUTER_COUNTRYSIDE_TREES: ReadonlyArray<{
   { kind: 'cypress', x: -28.0, z: -4.5, scale: 1.04, seed: 277 },
   { kind: 'cypress', x: -46.0, z: 20.0, scale: 1.12, seed: 443 },
   { kind: 'cypress', x: -48.0, z: -26.0, scale: 1.08, seed: 449 },
-  // East rolling abbey meadows & layered woodland copses (`x = +29..+88m`)
-  { kind: 'oak', x: 31.5, z: 28.0, scale: 1.12, seed: 281 },
-  { kind: 'oak', x: 36.5, z: 8.5, scale: 1.18, seed: 283 },
-  { kind: 'oak', x: 32.5, z: -14.0, scale: 1.08, seed: 293 },
-  { kind: 'oak', x: 38.0, z: -39.5, scale: 1.20, seed: 307 },
-  { kind: 'oak', x: 52.0, z: 32.0, scale: 1.26, seed: 457 },
-  { kind: 'oak', x: 58.0, z: 10.0, scale: 1.28, seed: 461 },
-  { kind: 'oak', x: 54.0, z: -14.0, scale: 1.24, seed: 463 },
-  { kind: 'oak', x: 64.0, z: -36.0, scale: 1.30, seed: 467 },
+  // East distant woodland backdrop (`x >= 64m`); the near East Abbey meadow (`x = 28..62m, z = -34..+32m`)
+  // directly beneath the Golden Eagle's cathedral sweep is now a structured Cotswold Apple Orchard (`APPLE_ORCHARD_TREES`)!
+  { kind: 'oak', x: 66.0, z: -38.0, scale: 1.30, seed: 467 },
   { kind: 'oak', x: 78.0, z: 20.0, scale: 1.36, seed: 479 },
   { kind: 'oak', x: 82.0, z: -24.0, scale: 1.34, seed: 487 },
-  { kind: 'cypress', x: 28.5, z: -2.0, scale: 1.02, seed: 311 },
-  { kind: 'cypress', x: 46.0, z: 18.0, scale: 1.10, seed: 491 },
-  { kind: 'cypress', x: 48.0, z: -28.0, scale: 1.08, seed: 499 },
   // North Apse distant orchard groves & rolling wooded downs (`z = -56..-96m`)
   { kind: 'oak', x: -20.5, z: -58.5, scale: 1.14, seed: 313 },
   { kind: 'oak', x: 6.5, z: -64.0, scale: 1.20, seed: 317 },
@@ -118,6 +109,50 @@ const OUTER_COUNTRYSIDE_TREES: ReadonlyArray<{
   { kind: 'oak', x: -4.2, z: 126.5, scale: 1.14, seed: 613 },
   { kind: 'cypress', x: -12.5, z: 138.0, scale: 1.06, seed: 617 },
   { kind: 'cypress', x: 31.8, z: 140.5, scale: 1.08, seed: 619 },
+];
+
+/**
+ * Heritage Cotswold Apple Orchard planted outside the East Cathedral wall & along the sunlit
+ * East Abbey slope directly beneath the Golden Eagle's cathedral flight corridor & East Belfry view!
+ * Every tree stays >= 3.2 m clear of the East dry-stone pasture wall (`[29.5,36] -> [44,-46]`).
+ */
+export const APPLE_ORCHARD_TREES: ReadonlyArray<{
+  readonly x: number;
+  readonly z: number;
+  readonly scale: number;
+  readonly seed: number;
+}> = [
+  // Sheltered Abbey East Paddock strip (between East Cloister wall `x=24` and East dry-stone wall)
+  { x: 28.4, z: 6.0, scale: 0.96, seed: 701 },
+  { x: 28.8, z: -4.0, scale: 1.02, seed: 709 },
+  { x: 29.2, z: -14.0, scale: 0.98, seed: 719 },
+  { x: 29.6, z: -24.0, scale: 1.04, seed: 727 },
+  { x: 30.0, z: -34.0, scale: 0.97, seed: 733 },
+  // Main Sunlit Cotswold Apple Orchard (3 contour-aligned rows east of the dry-stone wall!)
+  // Row 1 (`xWall + 4.8 m`)
+  { x: 35.4, z: 30.0, scale: 1.00, seed: 739 },
+  { x: 37.0, z: 21.0, scale: 0.95, seed: 743 },
+  { x: 38.6, z: 12.0, scale: 1.04, seed: 751 },
+  { x: 40.2, z: 3.0, scale: 0.98, seed: 757 },
+  { x: 41.8, z: -6.0, scale: 1.02, seed: 761 },
+  { x: 43.4, z: -15.0, scale: 0.96, seed: 769 },
+  { x: 45.0, z: -24.0, scale: 1.03, seed: 773 },
+  // Row 2 (`+8.2 m` east)
+  { x: 43.6, z: 30.0, scale: 1.03, seed: 787 },
+  { x: 45.2, z: 21.0, scale: 0.97, seed: 797 },
+  { x: 46.8, z: 12.0, scale: 1.01, seed: 809 },
+  { x: 48.4, z: 3.0, scale: 0.96, seed: 811 },
+  { x: 50.0, z: -6.0, scale: 1.05, seed: 821 },
+  { x: 51.6, z: -15.0, scale: 0.99, seed: 823 },
+  { x: 53.2, z: -24.0, scale: 1.02, seed: 827 },
+  // Row 3 (`+16.4 m` east)
+  { x: 51.8, z: 30.0, scale: 0.98, seed: 829 },
+  { x: 53.4, z: 21.0, scale: 1.04, seed: 839 },
+  { x: 55.0, z: 12.0, scale: 0.97, seed: 853 },
+  { x: 56.6, z: 3.0, scale: 1.02, seed: 857 },
+  { x: 58.2, z: -6.0, scale: 0.96, seed: 859 },
+  { x: 59.8, z: -15.0, scale: 1.03, seed: 863 },
+  { x: 61.4, z: -24.0, scale: 1.00, seed: 877 },
 ];
 
 export interface GreatHallCourtyardTreesOptions {
@@ -148,6 +183,8 @@ interface ExtractedTreeParts {
   barkMat: THREE.MeshStandardMaterial;
   foliageGeo: THREE.BufferGeometry;
   foliageMat: THREE.MeshStandardMaterial;
+  fruitGeo?: THREE.BufferGeometry;
+  fruitMat?: THREE.MeshStandardMaterial;
 }
 
 function extractTreeParts(
@@ -166,12 +203,15 @@ function extractTreeParts(
 
   let barkMesh: THREE.Mesh | null = null;
   let foliageMesh: THREE.Mesh | null = null;
+  let fruitMesh: THREE.Mesh | null = null;
 
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
     const nameLower = `${obj.name} ${(obj.material as THREE.Material | undefined)?.name ?? ''}`.toLowerCase();
-    if (nameLower.includes('foliage') || nameLower.includes('leaf')) {
+    if (nameLower.includes('fruit') || nameLower.includes('blossom')) {
+      fruitMesh = obj;
+    } else if (nameLower.includes('foliage') || nameLower.includes('leaf') || nameLower.includes('canopy')) {
       foliageMesh = obj;
     } else if (nameLower.includes('bark') || nameLower.includes('trunk')) {
       barkMesh = obj;
@@ -186,7 +226,7 @@ function extractTreeParts(
 
   const prepMesh = (
     mesh: THREE.Mesh,
-    isFoliage: boolean
+    role: 'bark' | 'foliage' | 'fruit'
   ): { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial } => {
     const geo = mesh.geometry.clone();
     // Bake node transform cleanly into geometry if not identity
@@ -198,8 +238,8 @@ function extractTreeParts(
       rawMat instanceof THREE.MeshStandardMaterial
         ? rawMat.clone()
         : new THREE.MeshStandardMaterial({
-            color: isFoliage ? 0x4b6c32 : 0x5c4b3c,
-            roughness: isFoliage ? 0.78 : 0.91,
+            color: role === 'foliage' ? 0x4b6c32 : role === 'fruit' ? 0xb52b27 : 0x5c4b3c,
+            roughness: role === 'foliage' ? 0.78 : role === 'fruit' ? 0.34 : 0.91,
             metalness: 0.0,
           });
 
@@ -213,7 +253,7 @@ function extractTreeParts(
       mat.normalMap.anisotropy = Math.min(8, maxAnisotropy);
       mat.normalMap.needsUpdate = true;
     }
-    if (isFoliage) {
+    if (role === 'foliage') {
       mat.alphaTest = 0.45;
       mat.transparent = false;
       mat.side = THREE.DoubleSide;
@@ -225,13 +265,16 @@ function extractTreeParts(
     return { geo, mat };
   };
 
-  const bark = prepMesh(barkMesh, false);
-  const foliage = prepMesh(foliageMesh, true);
+  const bark = prepMesh(barkMesh, 'bark');
+  const foliage = prepMesh(foliageMesh, 'foliage');
+  const fruit = fruitMesh ? prepMesh(fruitMesh, 'fruit') : null;
   return {
     barkGeo: bark.geo,
     barkMat: bark.mat,
     foliageGeo: foliage.geo,
     foliageMat: foliage.mat,
+    fruitGeo: fruit?.geo,
+    fruitMat: fruit?.mat,
   };
 }
 
@@ -280,7 +323,8 @@ function createTreeInstancedPair(
   windAmp: number,
   enableShadows: boolean,
   disposables: Array<{ dispose: () => void }>,
-  trackedTextures: Set<THREE.Texture>
+  trackedTextures: Set<THREE.Texture>,
+  scaleYMult = 1.0
 ): THREE.Group {
   const pairGroup = new THREE.Group();
   pairGroup.name = `${label}InstancedGroup`;
@@ -290,7 +334,7 @@ function createTreeInstancedPair(
     dummy.position.set(tree.x, tree.y, tree.z);
     // Keep orientation deterministic (and unique per tree!) so silhouettes never look cloned
     dummy.rotation.set(0, (tree.seed * 1.37) % (Math.PI * 2), 0);
-    dummy.scale.set(tree.scale, tree.scale, tree.scale);
+    dummy.scale.set(tree.scale, tree.scale * scaleYMult, tree.scale);
     dummy.updateMatrix();
     return dummy.matrix.clone();
   });
@@ -334,12 +378,95 @@ function createTreeInstancedPair(
   if (parts.foliageMat.map) trackedTextures.add(parts.foliageMat.map);
   if (parts.foliageMat.normalMap) trackedTextures.add(parts.foliageMat.normalMap);
 
+  // 3. Optional Instanced Fruit / Blossoms Mesh (e.g., dedicated `AppleTree.glb` apples!)
+  if (parts.fruitGeo && parts.fruitMat) {
+    const fruitInst = new THREE.InstancedMesh(parts.fruitGeo, parts.fruitMat, matrices.length);
+    fruitInst.name = `${label}FruitInstanced`;
+    for (let i = 0; i < matrices.length; i++) fruitInst.setMatrixAt(i, matrices[i]);
+    fruitInst.instanceMatrix.needsUpdate = true;
+    fruitInst.castShadow = false;
+    fruitInst.receiveShadow = enableShadows;
+    fruitInst.frustumCulled = false;
+    pairGroup.add(fruitInst);
+    disposables.push(parts.fruitGeo, parts.fruitMat, fruitInst);
+    if (parts.fruitMat.map) trackedTextures.add(parts.fruitMat.map);
+    if (parts.fruitMat.normalMap) trackedTextures.add(parts.fruitMat.normalMap);
+  }
+
   return pairGroup;
 }
 
 /**
+ * Builds an immediate single-draw-call GPU `InstancedMesh` of glossy crimson & golden-russet
+ * Cotswold apples suspended across the outer orchard tree crowns when dedicated `AppleTree.glb`
+ * has not yet been dropped in. Disposed automatically if `AppleTree.glb` replaces the fallback!
+ */
+function createOrchardFallbackApplesMesh(
+  placements: readonly TreeInstancePlacement[],
+  scaleYMult: number,
+  disposables: Array<{ dispose: () => void }>
+): THREE.InstancedMesh {
+  const applesPerTree = 16;
+  const totalCount = placements.length * applesPerTree;
+  const appleGeo = new THREE.IcosahedronGeometry(0.115, 1);
+  appleGeo.scale(1.0, 0.92, 1.0);
+  const appleMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.32,
+    metalness: 0.04,
+  });
+  const inst = new THREE.InstancedMesh(appleGeo, appleMat, totalCount);
+  inst.name = 'AppleOrchardFallbackFruit';
+  inst.castShadow = false;
+  inst.receiveShadow = false;
+  inst.frustumCulled = false;
+
+  const palette = [
+    new THREE.Color(0xc42824), // deep crimson heritage apple
+    new THREE.Color(0xd9442a), // sunlit red-orange pippin
+    new THREE.Color(0xa61e1c), // dark Cox's crimson
+    new THREE.Color(0xd9a83c), // golden russet pippin
+  ];
+  const dummy = new THREE.Object3D();
+  let idx = 0;
+  for (let ti = 0; ti < placements.length; ti++) {
+    const t = placements[ti];
+    const baseYaw = (t.seed * 1.37) % (Math.PI * 2);
+    const crownCenterY = t.y + 4.35 * t.scale * scaleYMult;
+    const crownRX = 2.65 * t.scale;
+    const crownRY = 1.45 * t.scale * scaleYMult;
+    for (let ai = 0; ai < applesPerTree; ai++) {
+      const h1 = Math.sin(t.seed * 12.9898 + ai * 78.233) * 43758.5453;
+      const r1 = h1 - Math.floor(h1);
+      const h2 = Math.sin(t.seed * 39.346 + ai * 11.135) * 24634.6345;
+      const r2 = h2 - Math.floor(h2);
+      const h3 = Math.sin(t.seed * 73.156 + ai * 52.235) * 18462.1234;
+      const r3 = h3 - Math.floor(h3);
+      const ang = baseYaw + (ai / applesPerTree) * Math.PI * 2 + (r1 - 0.5) * 0.42;
+      const elev = -0.28 + r2 * 0.88; // mostly mid-to-upper sunlit canopy
+      const rad = (0.68 + r3 * 0.34) * Math.cos(elev * 0.72);
+      const ax = t.x + Math.cos(ang) * crownRX * rad;
+      const ay = crownCenterY + Math.sin(elev) * crownRY;
+      const az = t.z + Math.sin(ang) * crownRX * rad;
+      dummy.position.set(ax, ay, az);
+      dummy.rotation.set((r1 - 0.5) * 0.4, ang, (r2 - 0.5) * 0.4);
+      const s = 0.88 + r3 * 0.36;
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      inst.setMatrixAt(idx, dummy.matrix);
+      inst.setColorAt(idx, palette[(ti + ai) % palette.length]);
+      idx++;
+    }
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  disposables.push(appleGeo, appleMat, inst);
+  return inst;
+}
+
+/**
  * Creates a lazy GPU-instanced Courtyard & Near-Countryside Trees runtime that renders all
- * interior abbey trees + outer Cotswold meadow groves in just 4 `InstancedMesh` draw calls!
+ * interior abbey trees + outer Cotswold meadow groves + the East Abbey Apple Orchard!
  */
 export function createGreatHallCourtyardTreesRuntime(
   opts: GreatHallCourtyardTreesOptions
@@ -360,6 +487,10 @@ export function createGreatHallCourtyardTreesRuntime(
     stride === 1
       ? OUTER_COUNTRYSIDE_TREES
       : OUTER_COUNTRYSIDE_TREES.filter((_, idx) => idx % stride === 0 || idx < 4);
+  const activeOrchardTrees =
+    stride === 1
+      ? APPLE_ORCHARD_TREES
+      : APPLE_ORCHARD_TREES.filter((_, idx) => idx % stride === 0 || idx < 5);
 
   const colorTexCap = opts.colorTexCap ?? (opts.isMobile ? 512 : 2048);
   const detailTexCap = opts.detailTexCap ?? (opts.isMobile ? 256 : 2048);
@@ -409,6 +540,13 @@ export function createGreatHallCourtyardTreesRuntime(
         seed: t.seed,
       })),
   ];
+  const appleOrchardPlacements: TreeInstancePlacement[] = activeOrchardTrees.map((t) => ({
+    x: t.x,
+    y: getOuterCountrysideY(t.x, t.z) - 0.06,
+    z: t.z,
+    scale: t.scale,
+    seed: t.seed,
+  }));
 
   let loadGen = 0;
 
@@ -460,6 +598,8 @@ export function createGreatHallCourtyardTreesRuntime(
       const enableShadows = !opts.lowPoly && !opts.isMobile;
       let oakOk = false;
       let cypressOk = false;
+      let oakPartsForOrchardFallback: ExtractedTreeParts | null = null;
+      let orchardFallbackGroup: THREE.Group | null = null;
 
       // Load Oak then Cypress strictly sequentially via shared single-worker queue (zero parallel decode RAM spike!)
       const oakGltf = await glbQueue.load(`${basePath}OakTree.glb`, 1);
@@ -476,6 +616,7 @@ export function createGreatHallCourtyardTreesRuntime(
           disableMipmaps
         );
         if (oakParts && oakPlacements.length > 0) {
+          oakPartsForOrchardFallback = oakParts;
           group.add(
             createTreeInstancedPair(
               'Oak',
@@ -524,9 +665,77 @@ export function createGreatHallCourtyardTreesRuntime(
         disposeGltfShell(cypressGltf, !cypressOk);
       }
 
+      // Mount immediate heritage Apple Orchard fallback using compact orchard-scaled crowns + glossy crimson/gold apples,
+      // then automatically upgrade in place if dedicated `AppleTree.glb` is present!
+      if (oakPartsForOrchardFallback && appleOrchardPlacements.length > 0 && !disposed && gen === loadGen) {
+        const orchardScalePlacements = appleOrchardPlacements.map((p) => ({
+          ...p,
+          scale: p.scale * 0.54,
+        }));
+        const fallbackParts: ExtractedTreeParts = {
+          barkGeo: oakPartsForOrchardFallback.barkGeo.clone(),
+          barkMat: oakPartsForOrchardFallback.barkMat.clone(),
+          foliageGeo: oakPartsForOrchardFallback.foliageGeo.clone(),
+          foliageMat: oakPartsForOrchardFallback.foliageMat.clone(),
+        };
+        fallbackParts.foliageMat.color.setHex(0xdcf0b6);
+        orchardFallbackGroup = createTreeInstancedPair(
+          'AppleOrchardFallback',
+          fallbackParts,
+          orchardScalePlacements,
+          windTimeUniform,
+          0.056,
+          enableShadows,
+          disposables,
+          trackedTextures,
+          0.88
+        );
+        orchardFallbackGroup.add(
+          createOrchardFallbackApplesMesh(orchardScalePlacements, 0.88, disposables)
+        );
+        group.add(orchardFallbackGroup);
+      }
+
       if (oakOk && cypressOk && !disposed && gen === loadGen) {
         loaded = true;
         opts.onReady?.();
+      }
+
+      // Dedicated `AppleTree.glb` heritage orchard (Priority 3, swaps cleanly over fallback!)
+      if (appleOrchardPlacements.length > 0 && !disposed && gen === loadGen) {
+        const appleGltf = await glbQueue.load(`${basePath}AppleTree.glb`, 3).catch(() => null);
+        if (disposed || gen !== loadGen) {
+          if (appleGltf) disposeGltfShell(appleGltf, true);
+          return;
+        }
+        if (appleGltf) {
+          const appleParts = extractTreeParts(
+            appleGltf,
+            opts.maxAnisotropy,
+            colorTexCap,
+            detailTexCap,
+            disableMipmaps
+          );
+          if (appleParts) {
+            if (orchardFallbackGroup && orchardFallbackGroup.parent) {
+              orchardFallbackGroup.parent.remove(orchardFallbackGroup);
+              orchardFallbackGroup = null;
+            }
+            group.add(
+              createTreeInstancedPair(
+                'AppleOrchard',
+                appleParts,
+                appleOrchardPlacements,
+                windTimeUniform,
+                0.056,
+                enableShadows,
+                disposables,
+                trackedTextures
+              )
+            );
+          }
+          disposeGltfShell(appleGltf, !appleParts);
+        }
       }
     })();
   };

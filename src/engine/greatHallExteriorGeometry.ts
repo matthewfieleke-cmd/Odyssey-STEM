@@ -39,8 +39,13 @@ import {
   applyMetricBoxUvs,
   applyMetricCylinderUvs,
   applyMetricTubeUvs,
+  buildCuspedTrefoilPath,
+  buildPointedQuatrefoilPath,
+  createExtrudedGothicBlindArchGeometries,
   flipTriangleWinding,
   mergeStaticGeometries,
+  pushFoliateGothicBellCapital,
+  tracePointedTriforiumOpeningPath,
   traceScholarLancetOpeningPath,
 } from './greatHallCathedralGeometry';
 import {
@@ -121,6 +126,8 @@ export interface GreatHallExteriorGeometries {
   ashlarGeo: THREE.BufferGeometry;
   trimGeo: THREE.BufferGeometry;
   pinnacleFallbackGeo: THREE.BufferGeometry;
+  westworkTrimFallbackGeo: THREE.BufferGeometry;
+  westworkTrimFallbackIronGeo: THREE.BufferGeometry;
   slateRoofGeo: THREE.BufferGeometry;
   darkIronGeo: THREE.BufferGeometry;
   brassGeo: THREE.BufferGeometry;
@@ -314,12 +321,355 @@ function pushPointedHoodArchYZ(
 }
 
 /**
+ * Builds a carved monolithic bevelled Gothic medallion (circular outer limestone frame with a
+ * genuinely pierced 4-lobed cusped Quatrefoil or 3-lobed cusped Trefoil recess and dark shadow backplate)
+ * — replaces every lazy bare `TorusGeometry` ring on the South Westwork facade!
+ */
+function pushCarvedGothicMedallionXY(
+  trimTarget: THREE.BufferGeometry[],
+  recessTarget: THREE.BufferGeometry[],
+  cx: number,
+  cy: number,
+  outerR: number,
+  zFront: number,
+  depth: number,
+  foilKind: 'quatrefoil' | 'trefoil',
+  lowPoly: boolean
+): void {
+  const curveSegs = lowPoly ? 10 : 18;
+  const ring = new THREE.Shape();
+  ring.absarc(cx, cy, outerR, 0, Math.PI * 2, false);
+
+  const foilR = outerR * 0.76;
+  if (foilKind === 'quatrefoil') {
+    ring.holes.push(buildPointedQuatrefoilPath(cx, cy, foilR, foilR));
+  } else {
+    // Crisp 3-lobed symmetrical cusped Gothic trefoil hole (120° radial lobes with sharp inward cusps!)
+    const path = new THREE.Path();
+    const cuspR = foilR * 0.42;
+    for (let li = 0; li < 3; li++) {
+      const a0 = Math.PI * 0.5 + (li * Math.PI * 2) / 3;
+      const aMid = a0 + Math.PI / 3;
+      const a1 = a0 + (Math.PI * 2) / 3;
+      const pStartX = cx + Math.cos(a0) * foilR;
+      const pStartY = cy + Math.sin(a0) * foilR;
+      if (li === 0) path.moveTo(pStartX, pStartY);
+      const c1x = cx + Math.cos(a0 + 0.42) * foilR * 0.88;
+      const c1y = cy + Math.sin(a0 + 0.42) * foilR * 0.88;
+      const cuspX = cx + Math.cos(aMid) * cuspR;
+      const cuspY = cy + Math.sin(aMid) * cuspR;
+      const c2x = cx + Math.cos(a1 - 0.42) * foilR * 0.88;
+      const c2y = cy + Math.sin(a1 - 0.42) * foilR * 0.88;
+      const pEndX = cx + Math.cos(a1) * foilR;
+      const pEndY = cy + Math.sin(a1) * foilR;
+      path.quadraticCurveTo(c1x, c1y, cuspX, cuspY);
+      path.quadraticCurveTo(c2x, c2y, pEndX, pEndY);
+    }
+    path.closePath();
+    ring.holes.push(path);
+  }
+
+  const frameGeo = applyCardinalBoxStoneUvs(
+    new THREE.ExtrudeGeometry(ring, {
+      depth,
+      bevelEnabled: !lowPoly,
+      bevelSegments: lowPoly ? 1 : 2,
+      steps: 1,
+      bevelSize: Math.min(0.018, outerR * 0.048),
+      bevelThickness: Math.min(0.018, depth * 0.22),
+      curveSegments: curveSegs,
+    }),
+    STONE_TILES_PER_METER
+  );
+  frameGeo.translate(0, 0, zFront);
+  trimTarget.push(frameGeo);
+
+  // Recessed shadow backing disc seated cleanly behind the carved foil cusps (zero Z-fighting!)
+  const disc = new THREE.Shape();
+  disc.absarc(cx, cy, outerR * 0.86, 0, Math.PI * 2, false);
+  const backGeo = applyCardinalBoxStoneUvs(
+    new THREE.ShapeGeometry(disc, lowPoly ? 10 : 18),
+    STONE_TILES_PER_METER
+  );
+  backGeo.translate(0, 0, zFront + 0.018);
+  recessTarget.push(backGeo);
+}
+
+/**
+ * Builds a monolithic bevelled `ExtrudeGeometry` pointed Gothic hood-moulding / relieving archivolt
+ * in the XY plane with crisp stepped chamfer faces and horizontal sculpted label stops at the springings!
+ */
+function pushCarvedPointedArchBandXY(
+  target: THREE.BufferGeometry[],
+  opts: {
+    cx: number;
+    innerW: number;
+    outerW: number;
+    springY: number;
+    innerApex: number;
+    outerApex: number;
+    zStart: number;
+    depth: number;
+    lowPoly: boolean;
+    shoulder?: number;
+    riseFrac?: number;
+    addLabelStops?: boolean;
+  }
+): void {
+  const {
+    cx,
+    innerW,
+    outerW,
+    springY,
+    innerApex,
+    outerApex,
+    zStart,
+    depth,
+    lowPoly,
+    shoulder = 0.68,
+    riseFrac = 0.72,
+    addLabelStops = true,
+  } = opts;
+  const band = new THREE.Shape();
+  band.moveTo(cx - outerW, springY);
+  band.quadraticCurveTo(
+    cx - outerW * shoulder,
+    springY + (outerApex - springY) * riseFrac,
+    cx,
+    outerApex
+  );
+  band.quadraticCurveTo(
+    cx + outerW * shoulder,
+    springY + (outerApex - springY) * riseFrac,
+    cx + outerW,
+    springY
+  );
+  band.lineTo(cx + innerW, springY);
+  band.quadraticCurveTo(
+    cx + innerW * shoulder,
+    springY + (innerApex - springY) * riseFrac,
+    cx,
+    innerApex
+  );
+  band.quadraticCurveTo(
+    cx - innerW * shoulder,
+    springY + (innerApex - springY) * riseFrac,
+    cx - innerW,
+    springY
+  );
+  band.closePath();
+
+  const geo = applyCardinalBoxStoneUvs(
+    new THREE.ExtrudeGeometry(band, {
+      depth,
+      bevelEnabled: !lowPoly,
+      bevelSegments: lowPoly ? 1 : 2,
+      steps: 1,
+      bevelSize: Math.min(0.022, (outerW - innerW) * 0.14),
+      bevelThickness: Math.min(0.020, depth * 0.24),
+      curveSegments: lowPoly ? 8 : 16,
+    }),
+    STONE_TILES_PER_METER
+  );
+  geo.translate(0, 0, zStart);
+  target.push(geo);
+
+  if (addLabelStops) {
+    const stopW = Math.max(0.08, (outerW - innerW) * 0.75);
+    const stopH = Math.max(0.075, (outerW - innerW) * 0.44);
+    for (const sgn of [-1, 1] as const) {
+      const sx0 = sgn === 1 ? cx + outerW - 0.02 : cx - outerW - stopW;
+      const sx1 = sgn === 1 ? cx + outerW + stopW : cx - outerW + 0.02;
+      pushBox(target, sx0, sx1, springY - stopH * 0.45, springY + stopH * 0.55, zStart - 0.01, zStart + depth + 0.015);
+    }
+  }
+}
+
+/**
+ * Builds a museum-grade carved exterior Gothic blind arch panel (`createExtrudedGothicBlindArchGeometries`)
+ * crowned with a projecting bevelled weathered drip-hood moulding, sculpted label stops, and chamfered sill!
+ */
+function pushCarvedWestworkBlindArchXY(
+  trimTarget: THREE.BufferGeometry[],
+  ashlarTarget: THREE.BufferGeometry[],
+  opts: {
+    cx: number;
+    halfW: number;
+    baseY: number;
+    springY: number;
+    apexY: number;
+    zFront: number;
+    frameDepth?: number;
+    twinLights?: boolean;
+    addSill?: boolean;
+    lowPoly: boolean;
+  }
+): void {
+  const frameDepth = opts.frameDepth ?? 0.14;
+  const built = createExtrudedGothicBlindArchGeometries({
+    cx: opts.cx,
+    halfW: opts.halfW,
+    baseY: opts.baseY,
+    springY: opts.springY,
+    apexY: opts.apexY,
+    zFront: opts.zFront,
+    frameDepth,
+    twinLights: opts.twinLights,
+    lowPoly: opts.lowPoly,
+  });
+  trimTarget.push(built.stoneGeo, built.foliateCapGeo);
+  ashlarTarget.push(built.recessGeo);
+
+  // Projecting bevelled Gothic hood-mould crowning the outer extrados of the carved blind arch
+  pushCarvedPointedArchBandXY(trimTarget, {
+    cx: opts.cx,
+    innerW: opts.halfW + 0.12,
+    outerW: opts.halfW + 0.23,
+    springY: opts.springY,
+    innerApex: opts.apexY + 0.14,
+    outerApex: opts.apexY + 0.27,
+    zStart: opts.zFront + 0.02,
+    depth: frameDepth + 0.055,
+    lowPoly: opts.lowPoly,
+    addLabelStops: true,
+  });
+
+  if (opts.addSill !== false) {
+    pushBox(
+      trimTarget,
+      opts.cx - opts.halfW - 0.22,
+      opts.cx + opts.halfW + 0.22,
+      opts.baseY - 0.14,
+      opts.baseY + 0.02,
+      opts.zFront - 0.02,
+      opts.zFront + frameDepth + 0.09
+    );
+  }
+}
+
+/**
+ * Builds a deeply recessed carved Gothic louvred belfry / gable lancet frame:
+ *   • Monolithic bevelled `ExtrudeGeometry` stone casing with cusped trefoil tracery head
+ *   • Projecting weathered drip-hood moulding & horizontal label stops
+ *   • Flanking jamb colonnettes with moulded bases & carved foliate bell capitals
+ *   • Recessed dark wrought-iron louvre backing + angled limestone acoustic slats
+ */
+function pushCarvedWestworkLouvredLancetXY(
+  trimTarget: THREE.BufferGeometry[],
+  ironTarget: THREE.BufferGeometry[],
+  opts: {
+    cx: number;
+    halfW: number;
+    baseY: number;
+    springY: number;
+    apexY: number;
+    zFront: number;
+    frameDepth: number;
+    slatStepY: number;
+    lowPoly: boolean;
+  },
+  slatTarget: THREE.BufferGeometry[] = trimTarget
+): void {
+  const { cx, halfW, baseY, springY, apexY, zFront, frameDepth, slatStepY, lowPoly } = opts;
+
+  // Outer carved bevelled lancet frame punched with a cusped Gothic trefoil opening!
+  const outerHw = halfW + 0.13;
+  const outerApex = apexY + 0.15;
+  const frameShape = new THREE.Shape();
+  tracePointedTriforiumOpeningPath(frameShape, {
+    cx,
+    halfW: outerHw,
+    baseY,
+    springY,
+    apexY: outerApex,
+  });
+  const innerHw = Math.max(0.18, halfW - 0.04);
+  const innerSpring = baseY + (springY - baseY) * 0.92;
+  frameShape.holes.push(buildCuspedTrefoilPath(cx, innerHw, baseY + 0.04, innerSpring, apexY - 0.05));
+
+  const frameGeo = applyCardinalBoxStoneUvs(
+    new THREE.ExtrudeGeometry(frameShape, {
+      depth: frameDepth,
+      bevelEnabled: !lowPoly,
+      bevelSegments: lowPoly ? 1 : 2,
+      steps: 1,
+      bevelSize: 0.016,
+      bevelThickness: 0.016,
+      curveSegments: lowPoly ? 7 : 14,
+    }),
+    STONE_TILES_PER_METER
+  );
+  frameGeo.translate(0, 0, zFront + 0.015);
+  trimTarget.push(frameGeo);
+
+  // Projecting bevelled weathered drip-hood moulding crowning the louvred lancet
+  pushCarvedPointedArchBandXY(trimTarget, {
+    cx,
+    innerW: outerHw - 0.02,
+    outerW: outerHw + 0.11,
+    springY,
+    innerApex: outerApex - 0.02,
+    outerApex: outerApex + 0.13,
+    zStart: zFront + 0.015,
+    depth: frameDepth + 0.055,
+    lowPoly,
+    addLabelStops: true,
+  });
+
+  // Flanking slender jamb colonnettes + foliate capitals
+  const zJamb = zFront + frameDepth + 0.005;
+  const shaftH = Math.max(0.35, springY - baseY - 0.24);
+  for (const sgn of [-1, 1] as const) {
+    const jx = cx + sgn * (halfW + 0.06);
+    const shaft = applyMetricCylinderUvs(
+      new THREE.CylinderGeometry(0.058, 0.064, shaftH, lowPoly ? 6 : 8),
+      STONE_TILES_PER_METER
+    );
+    shaft.translate(jx, baseY + shaftH * 0.5, zJamb);
+    const jBase = applyMetricCylinderUvs(
+      new THREE.CylinderGeometry(0.082, 0.095, 0.14, 8),
+      STONE_TILES_PER_METER
+    );
+    jBase.translate(jx, baseY + 0.07, zJamb);
+    trimTarget.push(shaft, jBase);
+    pushFoliateGothicBellCapital(trimTarget, trimTarget, jx, springY - 0.26, zJamb, 0.062, 0.24, lowPoly);
+  }
+
+  // Recessed dark wrought-iron shadow louvre chamber cleanly matching the pointed arch silhouette!
+  const ironShape = new THREE.Shape();
+  tracePointedTriforiumOpeningPath(ironShape, {
+    cx,
+    halfW: innerHw + 0.03,
+    baseY: baseY + 0.02,
+    springY: innerSpring,
+    apexY: apexY - 0.02,
+  });
+  const ironBacking = new THREE.ExtrudeGeometry(ironShape, {
+    depth: 0.065,
+    bevelEnabled: false,
+    steps: 1,
+    curveSegments: lowPoly ? 6 : 12,
+  });
+  ironBacking.translate(0, 0, zFront - 0.01);
+  ironTarget.push(ironBacking);
+
+  // Horizontal angled stone acoustic louvre slats inside the recessed opening
+  if (!lowPoly) {
+    for (let ly = baseY + 0.34; ly < springY + 0.05; ly += slatStepY) {
+      pushBox(slatTarget, cx - innerHw, cx + innerHw, ly, ly + 0.068, zFront + 0.04, zFront + frameDepth - 0.015);
+    }
+  }
+}
+
+/**
  * Generates the complete 1:1 4-elevation Great Hall Cathedral Exterior.
  */
 export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExteriorGeometries {
   const ashlarParts: THREE.BufferGeometry[] = [];
   const trimParts: THREE.BufferGeometry[] = [];
   const pinnacleFallbackParts: THREE.BufferGeometry[] = [];
+  const westworkTrimFallbackParts: THREE.BufferGeometry[] = [];
+  const westworkTrimFallbackIronParts: THREE.BufferGeometry[] = [];
   const slateParts: THREE.BufferGeometry[] = [];
   const ironParts: THREE.BufferGeometry[] = [];
   const brassParts: THREE.BufferGeometry[] = [];
@@ -374,11 +724,20 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       const cheekMinX = sgn === 1 ? 2.58 : -3.34;
       const cheekMaxX = sgn === 1 ? 3.34 : -2.58;
       pushBox(ashlarParts, cheekMinX, cheekMaxX, 0.44, 7.28, 4.06, 5.30);
-      // Recessed blind Gothic lancet niche carved onto the South face of each porch wing buttress
+      // Carved cusped-trefoil blind Gothic statue niche set onto the South face of each porch wing buttress
       if (!lowPoly) {
         const nCx = sgn * 2.96;
-        pushPointedHoodArchXY(trimParts, nCx, 0.22, 4.10, 4.72, 5.32, 0.052, false);
-        pushBox(trimParts, nCx - 0.26, nCx + 0.26, 1.38, 1.50, 5.26, 5.38);
+        pushCarvedWestworkBlindArchXY(westworkTrimFallbackParts, westworkTrimFallbackParts, {
+          cx: nCx,
+          halfW: 0.18,
+          baseY: 1.50,
+          springY: 4.05,
+          apexY: 4.68,
+          zFront: 5.30,
+          frameDepth: 0.08,
+          addSill: true,
+          lowPoly: false,
+        });
       }
       // Moulded cornice & sloped coping cap crowning each porch buttress + ornate crocketed spirelet pinnacle!
       pushBox(trimParts, cheekMinX - 0.09, cheekMaxX + 0.09, 7.24, 7.50, 4.00, 5.42);
@@ -409,19 +768,30 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       tympGeo.translate(0, 0, 4.08);
       ashlarParts.push(tympGeo);
 
-      // Three carved Gothic relief trefoil medallions adorning the recessed stone tympanum (`z = 4.40m`, clear of tympanum face `4.34m`)!
-      for (const [mx, my, mr] of [
-        [0, 6.32, 0.44],
-        [-0.96, 5.80, 0.28],
-        [0.96, 5.80, 0.28],
-      ] as const) {
-        const med = applyMetricTubeUvs(
-          new THREE.TorusGeometry(mr, 0.055, lowPoly ? 5 : 8, lowPoly ? 14 : 24),
-          2 * Math.PI * mr,
-          0.055
+      // Three carved Gothic blind-tracery medallions adorning the recessed stone tympanum (retired when CathedralWestworkTrim.glb loads!)
+      pushCarvedGothicMedallionXY(
+        westworkTrimFallbackParts,
+        westworkTrimFallbackIronParts,
+        0,
+        6.32,
+        0.46,
+        4.35,
+        0.11,
+        'quatrefoil',
+        lowPoly
+      );
+      for (const sgn of [-1, 1] as const) {
+        pushCarvedGothicMedallionXY(
+          westworkTrimFallbackParts,
+          westworkTrimFallbackIronParts,
+          sgn * 0.96,
+          5.82,
+          0.31,
+          4.35,
+          0.10,
+          'trefoil',
+          lowPoly
         );
-        med.translate(mx, my, 4.40);
-        trimParts.push(med);
       }
     }
 
@@ -433,12 +803,13 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       outerApex: number;
       zStart: number;
       depth: number;
-      rollR: number;
+      hoodThick: number;
       springY: number;
+      labelStops: boolean;
     }> = [
-      { innerW: 2.02, outerW: 2.38, innerApex: 7.34, outerApex: 7.70, zStart: 4.10, depth: 0.42, rollR: 0.088, springY: 5.20 },
-      { innerW: 2.38, outerW: 2.75, innerApex: 7.70, outerApex: 8.08, zStart: 4.53, depth: 0.40, rollR: 0.098, springY: 5.206 },
-      { innerW: 2.75, outerW: 3.12, innerApex: 8.08, outerApex: 8.46, zStart: 4.94, depth: 0.42, rollR: 0.108, springY: 5.212 },
+      { innerW: 2.02, outerW: 2.38, innerApex: 7.34, outerApex: 7.70, zStart: 4.10, depth: 0.42, hoodThick: 0.11, springY: 5.20, labelStops: false },
+      { innerW: 2.38, outerW: 2.75, innerApex: 7.70, outerApex: 8.08, zStart: 4.53, depth: 0.40, hoodThick: 0.12, springY: 5.206, labelStops: false },
+      { innerW: 2.75, outerW: 3.12, innerApex: 8.08, outerApex: 8.46, zStart: 4.94, depth: 0.42, hoodThick: 0.14, springY: 5.212, labelStops: true },
     ];
     for (const ord of archOrders) {
       const springY = ord.springY;
@@ -454,8 +825,11 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       const ringGeo = applyCardinalBoxStoneUvs(
         new THREE.ExtrudeGeometry(ringShape, {
           depth: ord.depth,
-          bevelEnabled: false,
+          bevelEnabled: !lowPoly,
+          bevelSegments: lowPoly ? 1 : 2,
           steps: 1,
+          bevelSize: 0.018,
+          bevelThickness: 0.018,
           curveSegments: lowPoly ? 8 : 16,
         }),
         STONE_TILES_PER_METER
@@ -463,19 +837,21 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       ringGeo.translate(0, 0, ord.zStart);
       trimParts.push(ringGeo);
 
-      // Crisp stone roll-moulding accentuating the outer front arris of each stepped order
-      pushPointedHoodArchXY(
-        trimParts,
-        0,
-        ord.outerW - 0.04,
+      // Carved bevelled Gothic archivolt hood-moulding accentuating the front arris of each stepped order
+      pushCarvedPointedArchBandXY(trimParts, {
+        cx: 0,
+        innerW: ord.outerW - ord.hoodThick,
+        outerW: ord.outerW + 0.03,
         springY,
-        ord.outerApex - 0.02,
-        ord.zStart + ord.depth + 0.015,
-        ord.rollR,
+        innerApex: ord.outerApex - ord.hoodThick,
+        outerApex: ord.outerApex + 0.03,
+        zStart: ord.zStart + ord.depth - 0.01,
+        depth: 0.085,
         lowPoly,
-        0.68,
-        0.72
-      );
+        shoulder: 0.68,
+        riseFrac: 0.72,
+        addLabelStops: ord.labelStops,
+      });
     }
 
     // Solid Sculpted Gothic Porch Gablet Pediment (`y = 5.22..9.52m`), cut strictly OUTSIDE Order 3 (`outerW = 3.12, apex = 8.46`)
@@ -504,14 +880,8 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       gabletGeo.translate(0, 0, 4.12);
       ashlarParts.push(gabletGeo);
 
-      // Recessed ornamental quatrefoil stone medallion centered in the triangular porch gablet apex
-      const gableOculus = applyMetricTubeUvs(
-        new THREE.TorusGeometry(0.36, 0.065, lowPoly ? 6 : 8, lowPoly ? 14 : 24),
-        2 * Math.PI * 0.36,
-        0.065
-      );
-      gableOculus.translate(0, 8.58, 5.34);
-      trimParts.push(gableOculus);
+      // Carved cusped Gothic quatrefoil medallion centered in the triangular porch gablet apex!
+      pushCarvedGothicMedallionXY(trimParts, ironParts, 0, 8.58, 0.39, 5.24, 0.13, 'quatrefoil', lowPoly);
 
       // Bevelled raking gable stone coping slabs + climbing Gothic crocket buds along both slopes!
       for (const sgn of [-1, 1] as const) {
@@ -548,114 +918,222 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
     // Upper gable gallery cornice tucked cleanly INSIDE the sloped nave gable rakes (`|x| <= 5.55m` at `y = 18.42m`)
     pushBox(trimParts, -5.55, 5.55, 18.38, 18.66, fZ - 0.04, fZ + 0.34);
 
-    // Sculpted South Facade Lower Blind Lancets flanking the Entrance Porch (`|x| = 4.62, 6.12m`)
+    // Carved South Facade Lower Blind Lancets flanking the Entrance Porch (`|x| = 4.62, 6.12m`)
+    // Retired cleanly once `CathedralWestworkTrim.glb` loads (`NaveLower01..04` & `Gallery01..04`)!
     for (const sgn of [-1, 1] as const) {
       for (const lx of [4.62, 6.12]) {
-        pushPointedHoodArchXY(trimParts, sgn * lx, 0.56, 5.55, 7.15, fZ + 0.08, 0.10, lowPoly);
-        for (const ds of [-1, 1] as const) {
-          pushBox(trimParts, sgn * lx + ds * 0.56 - 0.08, sgn * lx + ds * 0.56 + 0.08, 1.35, 5.58, fZ - 0.02, fZ + 0.14);
-        }
-        pushBox(trimParts, sgn * lx - 0.68, sgn * lx + 0.68, 1.24, 1.42, fZ - 0.02, fZ + 0.20);
+        pushCarvedWestworkBlindArchXY(westworkTrimFallbackParts, westworkTrimFallbackParts, {
+          cx: sgn * lx,
+          halfW: 0.49,
+          baseY: 1.40,
+          springY: 5.50,
+          apexY: 7.08,
+          zFront: fZ,
+          frameDepth: 0.14,
+          addSill: true,
+          lowPoly,
+        });
       }
-      // Sculpted Upper Gallery Blind Arcade flanking the Rose Window (`y = 8.60..11.15m`)
+      // Carved Upper Gallery Blind Arcade flanking the Rose Window (`y = 8.58..11.10m`)
       for (const ux of [4.35, 5.78]) {
-        pushPointedHoodArchXY(trimParts, sgn * ux, 0.52, 10.18, 11.02, fZ + 0.08, 0.09, lowPoly);
-        for (const ds of [-1, 1] as const) {
-          pushBox(trimParts, sgn * ux + ds * 0.52 - 0.07, sgn * ux + ds * 0.52 + 0.07, 8.58, 10.20, fZ - 0.02, fZ + 0.12);
-        }
+        pushCarvedWestworkBlindArchXY(westworkTrimFallbackParts, westworkTrimFallbackParts, {
+          cx: sgn * ux,
+          halfW: 0.45,
+          baseY: 8.58,
+          springY: 10.08,
+          apexY: 10.88,
+          zFront: fZ,
+          frameDepth: 0.12,
+          addSill: false,
+          lowPoly,
+        });
       }
     }
 
     // C. Exterior Sculpted 5.44m Cathedral Rose Window Embrasure & Framed Gothic Surround (`y = 14.45m, r = 2.72m`)
-    //    Lets the museum-grade stained-glass artwork shine unobstructed (zero clashing cylinder bars!),
-    //    framed by 3 stepped chamfered stone orders, flanking colonnettes, carved quatrefoil spandrels,
-    //    and a pointed relieving arch kissing cleanly BELOW the `18.38m` gable cornice!
+    //    Routed into `westworkTrimFallbackParts` so `CathedralWestworkTrim.glb`'s `RoseEmbrasure`, `RoseDripMould`,
+    //    and `QuatrefoilSpandrels` replace it seamlessly on Desktop/Mobile while keeping Lite/fallback museum-grade!
     {
       const ROSE_Y = 14.45;
       const ROSE_R = 2.72;
-      const ringSegs = lowPoly ? 24 : 48;
-      for (const [dr, tr, dz] of [
-        [0.05, 0.105, 0.04],
-        [0.23, 0.125, 0.14],
-        [0.43, 0.105, 0.24],
-      ] as const) {
-        const ring = applyMetricTubeUvs(
-          new THREE.TorusGeometry(ROSE_R + dr, tr, lowPoly ? 7 : 10, ringSegs),
-          2 * Math.PI * (ROSE_R + dr),
-          tr
+      const segs = lowPoly ? 28 : 56;
+
+      // 3 stepped monolithic bevelled limestone circular archivolt rings (`r = 2.715..3.28m`)
+      const roseOrders: ReadonlyArray<{ rIn: number; rOut: number; zStart: number; depth: number }> = [
+        { rIn: ROSE_R - 0.005, rOut: ROSE_R + 0.18, zStart: fZ - 0.01, depth: 0.14 },
+        { rIn: ROSE_R + 0.17, rOut: ROSE_R + 0.39, zStart: fZ + 0.02, depth: 0.22 },
+        { rIn: ROSE_R + 0.37, rOut: ROSE_R + 0.56, zStart: fZ + 0.05, depth: 0.28 },
+      ];
+      for (const ro of roseOrders) {
+        const ringShape = new THREE.Shape();
+        ringShape.absarc(0, ROSE_Y, ro.rOut, 0, Math.PI * 2, false);
+        const hole = new THREE.Path();
+        hole.absarc(0, ROSE_Y, ro.rIn, 0, Math.PI * 2, true);
+        ringShape.holes.push(hole);
+        const ringGeo = applyCardinalBoxStoneUvs(
+          new THREE.ExtrudeGeometry(ringShape, {
+            depth: ro.depth,
+            bevelEnabled: !lowPoly,
+            bevelSegments: lowPoly ? 1 : 2,
+            steps: 1,
+            bevelSize: 0.020,
+            bevelThickness: 0.020,
+            curveSegments: segs,
+          }),
+          STONE_TILES_PER_METER
         );
-        ring.translate(0, ROSE_Y, fZ + dz);
-        trimParts.push(ring);
+        ringGeo.translate(0, 0, ro.zStart);
+        westworkTrimFallbackParts.push(ringGeo);
       }
-      // Flanking Gothic jamb colonnettes & carved corner spandrel medallions uniting the Rose Window into the facade
+
+      // 24 carved High-Gothic four-petal ballflower bosses set cleanly along the mid cavetto ring
+      if (!lowPoly) {
+        const bossR = ROSE_R + 0.28;
+        for (let bi = 0; bi < 24; bi++) {
+          const ang = (bi / 24) * Math.PI * 2;
+          const boss = new THREE.OctahedronGeometry(0.068, 1);
+          boss.scale(1.0, 1.0, 0.72);
+          boss.translate(Math.cos(ang) * bossR, ROSE_Y + Math.sin(ang) * bossR, fZ + 0.255);
+          westworkTrimFallbackParts.push(boss);
+        }
+      }
+
+      // Flanking clustered Gothic jamb colonnettes + carved foliate bell capitals + 4 carved Quatrefoil spandrel panels!
       for (const sgn of [-1, 1] as const) {
-        const jambX = sgn * 3.34;
-        const shaft = applyMetricCylinderUvs(
-          new THREE.CylinderGeometry(0.11, 0.12, 3.04, lowPoly ? 6 : 10),
+        const jambX = sgn * 3.38;
+        // Moulded plinth base sitting squarely on the `11.40m` stringcourse
+        pushBox(westworkTrimFallbackParts, jambX - 0.24, jambX + 0.24, 11.40, 11.72, fZ - 0.02, fZ + 0.32);
+        // Primary engaged colonnette shaft + twin slender flanking nook shafts
+        const mainShaft = applyMetricCylinderUvs(
+          new THREE.CylinderGeometry(0.115, 0.125, 2.48, lowPoly ? 6 : 12),
           STONE_TILES_PER_METER
         );
-        shaft.translate(jambX, 12.92, fZ + 0.18);
-        trimParts.push(shaft);
-        const cap = applyMetricCylinderUvs(
-          new THREE.CylinderGeometry(0.17, 0.12, 0.22, lowPoly ? 6 : 10),
-          STONE_TILES_PER_METER
-        );
-        cap.translate(jambX, 14.44, fZ + 0.18);
-        trimParts.push(cap);
+        mainShaft.translate(jambX, 11.72 + 1.24, fZ + 0.22);
+        westworkTrimFallbackParts.push(mainShaft);
         if (!lowPoly) {
-          // Carved stone spandrel oculus medallions tucked cleanly into the 4 corners around the Rose Window
-          for (const [sx, sy, sr] of [
-            [sgn * 2.66, 12.06, 0.36],
-            [sgn * 2.52, 16.92, 0.32],
-          ] as const) {
-            const spandrel = applyMetricTubeUvs(
-              new THREE.TorusGeometry(sr, 0.055, 7, 20),
-              2 * Math.PI * sr,
-              0.055
+          for (const subOff of [-0.14, 0.14]) {
+            const subShaft = applyMetricCylinderUvs(
+              new THREE.CylinderGeometry(0.062, 0.068, 2.46, 8),
+              STONE_TILES_PER_METER
             );
-            spandrel.translate(sx, sy, fZ + 0.14);
-            trimParts.push(spandrel);
+            subShaft.translate(jambX + subOff, 11.72 + 1.23, fZ + 0.15);
+            westworkTrimFallbackParts.push(subShaft);
           }
         }
+        // Sculpted High-Gothic Acanthus Foliate Bell Capital receiving the relieving arch springings!
+        pushFoliateGothicBellCapital(
+          westworkTrimFallbackParts,
+          westworkTrimFallbackParts,
+          jambX,
+          14.12,
+          fZ + 0.22,
+          0.12,
+          0.34,
+          lowPoly
+        );
+
+        // Carved cusped Gothic Quatrefoil spandrel medallions tucked cleanly into all 4 corners around the Rose Window!
+        pushCarvedGothicMedallionXY(
+          westworkTrimFallbackParts,
+          westworkTrimFallbackIronParts,
+          sgn * 2.84,
+          12.02,
+          0.40,
+          fZ + 0.02,
+          0.17,
+          'quatrefoil',
+          lowPoly
+        );
+        pushCarvedGothicMedallionXY(
+          westworkTrimFallbackParts,
+          westworkTrimFallbackIronParts,
+          sgn * 2.74,
+          17.42,
+          0.36,
+          fZ + 0.02,
+          0.17,
+          'quatrefoil',
+          lowPoly
+        );
       }
-      // Pointed Gothic relieving arch crowning the Rose Window — apex strictly at `18.22m`, clear BELOW `18.38m` cornice!
-      pushPointedHoodArchXY(trimParts, 0, 3.34, ROSE_Y - 0.05, 18.22, fZ + 0.20, 0.145, lowPoly);
+
+      // Monolithic two-order bevelled Gothic pointed relieving arch crowning the Rose Window!
+      pushCarvedPointedArchBandXY(westworkTrimFallbackParts, {
+        cx: 0,
+        innerW: 3.28,
+        outerW: 3.52,
+        springY: ROSE_Y - 0.02,
+        innerApex: 17.94,
+        outerApex: 18.18,
+        zStart: fZ + 0.02,
+        depth: 0.24,
+        lowPoly,
+        shoulder: 0.68,
+        riseFrac: 0.72,
+        addLabelStops: false,
+      });
+      pushCarvedPointedArchBandXY(westworkTrimFallbackParts, {
+        cx: 0,
+        innerW: 3.50,
+        outerW: 3.68,
+        springY: ROSE_Y - 0.02,
+        innerApex: 18.16,
+        outerApex: 18.34,
+        zStart: fZ + 0.04,
+        depth: 0.30,
+        lowPoly,
+        shoulder: 0.68,
+        riseFrac: 0.72,
+        addLabelStops: true,
+      });
     }
 
-    // D. Central Steep Nave Gable Coping, Recessed Stepped Tri-Lancet Blind Arcade & Ridge Spire Finial (`y = 18.66..24.4m`)
+    // D. Central Steep Nave Gable Coping, Carved Stepped Tri-Lancet Louvred Arcade & Ridge Spire Finial (`y = 18.66..24.4m`)
+    //    Frame routes into `westworkTrimFallbackParts` (`Gable01..03`), while dark backing & louvre slats stay permanently!
     for (const gx of [-1.72, 0, 1.72]) {
-      const topH = gx === 0 ? 22.10 : 20.78;
-      const hw = gx === 0 ? 0.56 : 0.48;
-      const sprY = topH - (gx === 0 ? 0.96 : 0.84);
-      pushPointedHoodArchXY(trimParts, gx, hw, sprY, topH, fZ + 0.10, 0.095, lowPoly);
-      for (const ds of [-1, 1] as const) {
-        const jShaft = applyMetricCylinderUvs(
-          new THREE.CylinderGeometry(0.068, 0.074, sprY - 18.66, lowPoly ? 5 : 8),
-          STONE_TILES_PER_METER
-        );
-        jShaft.translate(gx + ds * hw, 18.66 + (sprY - 18.66) * 0.5, fZ + 0.08);
-        trimParts.push(jShaft);
-      }
-      // Deep recessed dark wrought-iron louvred shadow backplate projected cleanly proud (+5.5cm, zero mobile Z-fighting!)
-      pushBox(ironParts, gx - hw + 0.07, gx + hw - 0.07, 18.70, sprY + 0.22, fZ - 0.04, fZ + 0.055);
+      const topH = gx === 0 ? 22.02 : 20.72;
+      const hw = gx === 0 ? 0.52 : 0.45;
+      const sprY = topH - (gx === 0 ? 0.94 : 0.82);
+      pushCarvedWestworkLouvredLancetXY(
+        westworkTrimFallbackParts,
+        ironParts,
+        {
+          cx: gx,
+          halfW: hw,
+          baseY: 18.66,
+          springY: sprY,
+          apexY: topH,
+          zFront: fZ,
+          frameDepth: 0.14,
+          slatStepY: 0.52,
+          lowPoly,
+        },
+        trimParts
+      );
+    }
+    // Bevelled raking limestone gable coping slabs + climbing Gothic crocket buds (replacing bare rake tubes!)
+    for (const sgn of [-1, 1] as const) {
+      const dx = NAVE_X;
+      const dy = RIDGE_Y + 0.10 - 16.35;
+      const rakeLen = Math.hypot(dx, dy) + 0.24;
+      const rakeAng = Math.atan2(dy, dx);
+      const copingSlab = applyMetricBoxUvs(
+        new THREE.BoxGeometry(rakeLen, 0.32, 0.56),
+        STONE_TILES_PER_METER
+      );
+      copingSlab.rotateZ(sgn === 1 ? -rakeAng : rakeAng);
+      copingSlab.translate(sgn * (dx * 0.5), 16.35 + dy * 0.5 + 0.08, fZ + 0.16);
+      trimParts.push(copingSlab);
       if (!lowPoly) {
-        for (let ly = 19.05; ly < sprY + 0.05; ly += 0.56) {
-          pushBox(trimParts, gx - hw + 0.07, gx + hw - 0.07, ly, ly + 0.065, fZ + 0.04, fZ + 0.105);
+        for (const frac of [0.16, 0.32, 0.48, 0.64, 0.80, 0.92]) {
+          const cx = sgn * dx * (1 - frac);
+          const cy = 16.35 + dy * frac + 0.30;
+          const crocket = new THREE.OctahedronGeometry(0.115, 0);
+          crocket.scale(0.85, 1.38, 0.85);
+          crocket.translate(cx, cy, fZ + 0.24);
+          trimParts.push(crocket);
         }
       }
-    }
-    for (const sgn of [-1, 1] as const) {
-      const gableRake = new THREE.LineCurve3(
-        new THREE.Vector3(sgn * NAVE_X, 16.35, fZ + 0.16),
-        new THREE.Vector3(0, RIDGE_Y + 0.10, fZ + 0.16)
-      );
-      trimParts.push(
-        applyMetricTubeUvs(
-          new THREE.TubeGeometry(gableRake, 4, 0.22, 6, false),
-          gableRake.getLength(),
-          0.22
-        )
-      );
     }
     pushOctagonalPinnacle(trimParts, 0, RIDGE_Y, fZ + 0.12, 0.26, 1.15, 1.45, lowPoly);
 
@@ -697,21 +1175,24 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         pushBox(trimParts, xIn - 0.14, xOut + 0.14, sy - 0.12, sy + 0.14, tMinZ - 0.14, tMaxZ + 0.18);
       }
 
-      // Twin tall Gothic belfry louvred lancets on the South face (`y = 18.8..24.0m`) + dark recessed louvres
-      for (const dOff of [-0.95, 0.95]) {
-        const lx = tCx + dOff;
-        pushPointedHoodArchXY(trimParts, lx, 0.58, 22.35, 23.85, tMaxZ + 0.08, 0.11, lowPoly);
-        for (const ds of [-1, 1] as const) {
-          pushBox(trimParts, lx + ds * 0.58 - 0.08, lx + ds * 0.58 + 0.08, 18.80, 22.38, tMaxZ - 0.02, tMaxZ + 0.12);
-        }
-        // Dark wrought-iron acoustic belfry louvre slats projected cleanly proud (`+0.06m`) of the tower face
-        pushBox(ironParts, lx - 0.50, lx + 0.50, 18.85, 22.95, tMaxZ - 0.04, tMaxZ + 0.06);
-        if (!lowPoly) {
-          for (let li = 0; li < 6; li++) {
-            const ly = 19.20 + li * 0.62;
-            pushBox(trimParts, lx - 0.50, lx + 0.50, ly, ly + 0.08, tMaxZ + 0.04, tMaxZ + 0.11);
-          }
-        }
+      // Twin tall carved Gothic belfry louvred lancets on the South face (`y = 18.8..24.0m`, `Belfry01..04`)
+      for (const dOff of [-0.94, 0.94]) {
+        pushCarvedWestworkLouvredLancetXY(
+          westworkTrimFallbackParts,
+          ironParts,
+          {
+            cx: tCx + dOff,
+            halfW: 0.54,
+            baseY: 18.80,
+            springY: 22.30,
+            apexY: 23.78,
+            zFront: tMaxZ,
+            frameDepth: 0.15,
+            slatStepY: 0.58,
+            lowPoly,
+          },
+          trimParts
+        );
       }
       // Matching paired belfry lancets on the outer flank (`|x| = 12.16m`) cleanly proud (`+0.07m`, ZERO 2cm Z-fighting!)
       const flankBackX = sgn * (AISLE_X - 0.04);
@@ -757,34 +1238,57 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         }
       }
 
-      // Lower South-Tower sculpted blind lancet (`y = 1.35..7.15m`) with sill
-      pushPointedHoodArchXY(trimParts, tCx, 1.05, 5.25, 7.15, tMaxZ + 0.08, 0.12, lowPoly);
-      for (const ds of [-1, 1] as const) {
-        pushBox(trimParts, tCx + ds * 1.05 - 0.09, tCx + ds * 1.05 + 0.09, 1.35, 5.28, tMaxZ - 0.02, tMaxZ + 0.14);
-      }
-      pushBox(trimParts, tCx - 1.18, tCx + 1.18, 1.24, 1.42, tMaxZ - 0.02, tMaxZ + 0.20);
+      // Lower South-Tower grand twin-light carved Gothic blind window (`TowerLower01/02`, retired when CathedralWestworkTrim.glb loads!)
+      pushCarvedWestworkBlindArchXY(westworkTrimFallbackParts, westworkTrimFallbackParts, {
+        cx: tCx,
+        halfW: 1.04,
+        baseY: 1.38,
+        springY: 5.20,
+        apexY: 7.06,
+        zFront: tMaxZ,
+        frameDepth: 0.15,
+        twinLights: true,
+        addSill: true,
+        lowPoly,
+      });
 
-      // Mid-Story South-Tower Full-Height Twin Gothic Blind-Lancet Gallery (`y = 8.75..12.88m` — replaces lone floating arch!)
-      // Plus an upper sculpted triforium blind arcade (`y = 13.70..17.85m`) uniting the mid-story seamlessly to the belfry!
-      pushBox(trimParts, tCx - 1.38, tCx + 1.38, 8.66, 8.84, tMaxZ - 0.02, tMaxZ + 0.20);
-      for (const dOff of [-0.68, 0.68]) {
+      // Mid-Story South-Tower Carved Twin Cusped-Trefoil Blind Gallery (`TowerMid01..04`) framing the Odyssey bird relief!
+      pushBox(westworkTrimFallbackParts, tCx - 1.44, tCx + 1.44, 8.66, 8.84, tMaxZ - 0.02, tMaxZ + 0.22);
+      for (const dOff of [-0.74, 0.74]) {
         const mx = tCx + dOff;
-        pushPointedHoodArchXY(trimParts, mx, 0.54, 11.42, 12.56, tMaxZ + 0.09, 0.095, lowPoly);
-        for (const ds of [-1, 1] as const) {
-          pushBox(trimParts, mx + ds * 0.54 - 0.07, mx + ds * 0.54 + 0.07, 8.82, 11.45, tMaxZ - 0.02, tMaxZ + 0.13);
-        }
-        // Subtle recessed Gothic slit relief inside each twin blind lancet (+5.5cm proud, zero Z-fighting!)
-        pushBox(ironParts, mx - 0.12, mx + 0.12, 9.18, 11.62, tMaxZ - 0.04, tMaxZ + 0.055);
+        pushCarvedWestworkBlindArchXY(westworkTrimFallbackParts, westworkTrimFallbackParts, {
+          cx: mx,
+          halfW: 0.44,
+          baseY: 8.84,
+          springY: 11.20,
+          apexY: 12.16,
+          zFront: tMaxZ,
+          frameDepth: 0.12,
+          addSill: false,
+          lowPoly,
+        });
+        // Subtle recessed Gothic slit relief inside each twin blind lancet (kept permanently per manifest!)
+        pushBox(ironParts, mx - 0.10, mx + 0.10, 9.18, 11.42, tMaxZ - 0.04, tMaxZ + 0.055);
       }
-      // Slender clustered central shaft + carved Odyssey bird uniting the twin mid-story tower lancets
+      // Slender clustered central shaft (retired when CathedralWestworkTrim.glb loads!) + permanent carved Odyssey bird relief!
       {
         const midShaft = applyMetricCylinderUvs(
-          new THREE.CylinderGeometry(0.085, 0.095, 2.68, lowPoly ? 6 : 10),
+          new THREE.CylinderGeometry(0.082, 0.092, 2.54, lowPoly ? 6 : 10),
           STONE_TILES_PER_METER
         );
-        midShaft.translate(tCx, 10.16, tMaxZ + 0.12);
-        trimParts.push(midShaft);
-        // Match the previous outer diameter. Seat the back 2 mm into the actual tower face.
+        midShaft.translate(tCx, 10.12, tMaxZ + 0.13);
+        westworkTrimFallbackParts.push(midShaft);
+        pushFoliateGothicBellCapital(
+          westworkTrimFallbackParts,
+          westworkTrimFallbackParts,
+          tCx,
+          11.38,
+          tMaxZ + 0.13,
+          0.085,
+          0.26,
+          lowPoly
+        );
+        // Preserve exact Odyssey bird relief placement (`(±9.89, 12.66, tMaxZ - 0.002)`) permanently!
         const bird = applyCardinalBoxStoneUvs(
           createOdysseyBirdGeometry(0.664, 0.078, lowPoly),
           STONE_TILES_PER_METER
@@ -792,14 +1296,20 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         bird.translate(tCx, 12.66, tMaxZ - 0.002);
         trimParts.push(bird);
       }
-      // Upper-story South-Tower recessed blind lancet arcade (`y = 13.75..17.75m`, bridging cleanly to the belfry!)
-      pushBox(trimParts, tCx - 1.38, tCx + 1.38, 13.68, 13.84, tMaxZ - 0.02, tMaxZ + 0.18);
-      for (const dOff of [-0.72, 0.72]) {
-        const ux = tCx + dOff;
-        pushPointedHoodArchXY(trimParts, ux, 0.54, 16.38, 17.58, tMaxZ + 0.09, 0.095, lowPoly);
-        for (const ds of [-1, 1] as const) {
-          pushBox(trimParts, ux + ds * 0.54 - 0.07, ux + ds * 0.54 + 0.07, 13.82, 16.40, tMaxZ - 0.02, tMaxZ + 0.13);
-        }
+      // Upper-story South-Tower carved cusped-trefoil triforium blind arcade (`TowerUpper01..04`)
+      pushBox(westworkTrimFallbackParts, tCx - 1.44, tCx + 1.44, 13.68, 13.84, tMaxZ - 0.02, tMaxZ + 0.20);
+      for (const dOff of [-0.74, 0.74]) {
+        pushCarvedWestworkBlindArchXY(westworkTrimFallbackParts, westworkTrimFallbackParts, {
+          cx: tCx + dOff,
+          halfW: 0.45,
+          baseY: 13.84,
+          springY: 16.30,
+          apexY: 17.40,
+          zFront: tMaxZ,
+          frameDepth: 0.13,
+          addSill: false,
+          lowPoly,
+        });
       }
 
       // Gothic crenellated tower parapet + 4 soaring octagonal corner pinnacles crowning each tower (`y = 25.6..29.2m`)
@@ -1492,11 +2002,22 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
   const ashlarGeo = mergeStaticGeometries(ashlarParts);
   const trimGeo = mergeStaticGeometries(trimParts);
   const pinnacleFallbackGeo = mergeStaticGeometries(pinnacleFallbackParts);
+  const westworkTrimFallbackGeo = mergeStaticGeometries(westworkTrimFallbackParts);
+  const westworkTrimFallbackIronGeo = mergeStaticGeometries(westworkTrimFallbackIronParts);
   const slateRoofGeo = mergeStaticGeometries(slateParts);
   const darkIronGeo = mergeStaticGeometries(ironParts);
   const brassGeo = mergeStaticGeometries(brassParts);
 
-  for (const arr of [ashlarParts, trimParts, pinnacleFallbackParts, slateParts, ironParts, brassParts]) {
+  for (const arr of [
+    ashlarParts,
+    trimParts,
+    pinnacleFallbackParts,
+    westworkTrimFallbackParts,
+    westworkTrimFallbackIronParts,
+    slateParts,
+    ironParts,
+    brassParts,
+  ]) {
     for (const g of arr) g.dispose();
   }
 
@@ -1504,6 +2025,8 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
     ashlarGeo,
     trimGeo,
     pinnacleFallbackGeo,
+    westworkTrimFallbackGeo,
+    westworkTrimFallbackIronGeo,
     slateRoofGeo,
     darkIronGeo,
     brassGeo,
@@ -1511,6 +2034,8 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
       ashlarGeo.dispose();
       trimGeo.dispose();
       pinnacleFallbackGeo.dispose();
+      westworkTrimFallbackGeo.dispose();
+      westworkTrimFallbackIronGeo.dispose();
       slateRoofGeo.dispose();
       darkIronGeo.dispose();
       brassGeo.dispose();

@@ -1,0 +1,38 @@
+{
+  "asset": "AppleTree.glb",
+  "coordinates": "Right-handed, metres, Y up, front +Z.",
+  "compression": "KHR_draco_mesh_compression",
+  "triangles": 37108,
+  "draws": 3,
+  "uvSets": [
+    "TEXCOORD_0 embedded colour, OpenGL tangent normal, ORM",
+    "TEXCOORD_1 normalized wind weight and phase. Fixed surfaces use (0,0)."
+  ],
+  "variant": "Heritage orchard standard",
+  "recommendedSpacingM": [
+    5.5,
+    6.4
+  ],
+  "site": "East, south-east and north outer abbey slopes",
+  "notes": "Use the three named meshes together under one instance matrix. Bake identical yaw and scale for bark, foliage and fruit. Origin at soil level.",
+  "nodes": {
+    "AppleTree": {
+      "rootDepthM": 0.08,
+      "triangles": 37108,
+      "localAABB": {
+        "min": [
+          -2.513347,
+          -0.08,
+          -2.673921
+        ],
+        "max": [
+          2.680521,
+          4.642271,
+          3.21978
+        ]
+      }
+    }
+  },
+  "sha256": "a0b9edb0c24d55eeabdf7bd34146014989fdbb5704aa3f1a691fb521c3861396",
+  "bytes": 589356
+}

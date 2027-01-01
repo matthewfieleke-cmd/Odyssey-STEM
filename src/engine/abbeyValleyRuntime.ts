@@ -25,6 +25,7 @@ import {
   ABBEY_VALLEY_COTTAGE,
   ABBEY_VALLEY_FORK,
   ABBEY_VALLEY_PASTURE_GATES,
+  abbeyCottageLocalToWorld,
   getOuterCountrysideY,
   type AbbeyValleyWalkOptions,
   type BridgeDeckSample,
@@ -36,6 +37,8 @@ import {
   ABBEYFORD_VILLAGE_CLUSTER,
   ABBEYFORD_VILLAGE_INN,
   ABBEYFORD_VILLAGE_PROPS,
+  localToWorldY,
+  villageInnLocalToWorld,
 } from './abbeyfordVillageMath';
 import {
   applyGlbTextureBudget,
@@ -356,6 +359,8 @@ export interface AbbeyValleyRuntimeOptions {
   readonly colorTexCap?: number;
   readonly detailTexCap?: number;
   readonly disableMipmaps?: boolean;
+  /** Pre-allocated scene-level PointLight pool (6 slots) so mounting valley GLBs never mutates NUM_POINT_LIGHTS! */
+  readonly sharedPointLightPool?: readonly THREE.PointLight[];
   readonly onCottageLoaded?: (loaded: boolean) => void;
   readonly onBridgeLoaded?: (loaded: boolean) => void;
   readonly onPropsLoaded?: (loaded: boolean) => void;
@@ -364,6 +369,7 @@ export interface AbbeyValleyRuntimeOptions {
 export interface AbbeyValleyRuntime {
   readonly group: THREE.Group;
   readonly startLoading: () => void;
+  readonly promoteVillagePriority: () => void;
   readonly unload: () => void;
   readonly setCottageDoorOpen: (open: boolean) => void;
   readonly getCottageDoorState: () => {
@@ -441,22 +447,34 @@ function createAnimatedCottageHearthFire(
     readonly position?: readonly [number, number, number];
     readonly rotationY?: number;
     readonly scale?: number;
+    /** Set `false` when the host GLB already ships sculpted charred firewood on its grate (e.g. Brook Cottage!). */
+    readonly includeLogs?: boolean;
+    /** Vertical offset (local m) where flame tongues emerge from among the charred logs. */
+    readonly flameBaseY?: number;
+    /** Vertical scale of the low glowing charcoal & ash bed nestled under the grate / logs. */
+    readonly emberHeightScale?: number;
+    /** Optional pre-allocated scene-level PointLight to update in world space (avoids shader recompile!). */
+    readonly externalLight?: THREE.PointLight | null;
   }
 ): AnimatedHearthFireRig {
   const rigGroup = new THREE.Group();
   rigGroup.name = config?.name ?? 'CottageAnimatedHearthFire';
-  const pos = config?.position ?? [-4.53, 0.16, -0.23];
+  const pos = config?.position ?? [-4.563, 0.17, -0.24];
   rigGroup.position.set(pos[0], pos[1], pos[2]);
   if (config?.rotationY) rigGroup.rotation.y = config.rotationY;
   if (config?.scale) rigGroup.scale.setScalar(config.scale);
+
+  const includeLogs = config?.includeLogs ?? false;
+  const flameBaseY = config?.flameBaseY ?? (includeLogs ? 0.12 : 0.22);
+  const emberHeightScale = config?.emberHeightScale ?? (includeLogs ? 0.22 : 0.20);
 
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
   const uTime = { value: 0 };
 
-  // 1. Pulsing incandescent charcoal & glowing ash ember mound
-  const emberGeo = new THREE.SphereGeometry(0.42, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
-  emberGeo.scale(0.62, 0.34, 1.38);
+  // 1. Low nestled incandescent oak-charcoal & glowing ash ember bed (never clips the iron grate or logs!)
+  const emberGeo = new THREE.SphereGeometry(0.38, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.52);
+  emberGeo.scale(0.56, emberHeightScale, 1.32);
   geos.push(emberGeo);
   const emberMat = new THREE.ShaderMaterial({
     uniforms: { uTime },
@@ -489,17 +507,20 @@ function createAnimatedCottageHearthFire(
       }
 
       void main() {
-        vec2 p = vLocal.xz * 7.5;
+        vec2 p = vLocal.xz * 8.5;
         float n1 = noise(p);
-        float n2 = noise(p * 2.4 + vec2(uTime * 0.18, -uTime * 0.14));
-        float radial = 1.0 - smoothstep(0.05, 0.62, length(vec2(vLocal.x * 1.9, vLocal.z * 0.85)));
-        float breathe = 0.78 + 0.22 * sin(uTime * 2.3 + n1 * 5.2);
-        float crack = smoothstep(0.28, 0.78, n1 * 0.6 + n2 * 0.4) * radial * breathe;
-        vec3 ash = vec3(0.09, 0.06, 0.05);
-        vec3 cherry = vec3(0.82, 0.16, 0.03);
-        vec3 molten = vec3(1.55, 0.62, 0.10);
-        vec3 col = mix(ash, cherry, smoothstep(0.08, 0.55, crack));
-        col = mix(col, molten, smoothstep(0.48, 0.92, crack));
+        float n2 = noise(p * 2.6 + vec2(uTime * 0.22, -uTime * 0.16));
+        float n3 = noise(p * 5.2 - vec2(uTime * 0.11, uTime * 0.19));
+        float radial = 1.0 - smoothstep(0.04, 0.56, length(vec2(vLocal.x * 2.1, vLocal.z * 0.88)));
+        float breathe = 0.76 + 0.24 * sin(uTime * 2.6 + n1 * 5.4);
+        float crack = smoothstep(0.24, 0.80, n1 * 0.48 + n2 * 0.34 + n3 * 0.18) * radial * breathe;
+        vec3 ash = vec3(0.07, 0.05, 0.045);
+        vec3 cherry = vec3(0.92, 0.18, 0.025);
+        vec3 molten = vec3(1.85, 0.78, 0.14);
+        vec3 whiteHot = vec3(2.2, 1.65, 0.75);
+        vec3 col = mix(ash, cherry, smoothstep(0.06, 0.48, crack));
+        col = mix(col, molten, smoothstep(0.42, 0.82, crack));
+        col = mix(col, whiteHot, smoothstep(0.78, 0.98, crack));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -508,38 +529,62 @@ function createAnimatedCottageHearthFire(
   });
   mats.push(emberMat);
   const emberMesh = new THREE.Mesh(emberGeo, emberMat);
-  emberMesh.position.set(0, 0.01, 0);
+  emberMesh.position.set(0, 0.006, 0);
   rigGroup.add(emberMesh);
 
-  // 2. Charred split oak firewood logs nestled naturally on the iron grate
-  const logMat = new THREE.MeshStandardMaterial({
-    color: 0x241710,
-    emissive: 0x6e1f05,
-    emissiveIntensity: 0.48,
-    roughness: 0.94,
-    metalness: 0.02,
-  });
-  mats.push(logMat);
-  const logConfigs: ReadonlyArray<{
-    pos: readonly [number, number, number];
-    rot: readonly [number, number, number];
-    rad: number;
-    len: number;
-  }> = [
-    { pos: [-0.05, 0.12, -0.10], rot: [Math.PI * 0.48, 0.12, 0.18], rad: 0.068, len: 0.78 },
-    { pos: [0.05, 0.15, 0.12], rot: [Math.PI * 0.52, -0.22, -0.15], rad: 0.062, len: 0.74 },
-    { pos: [-0.01, 0.22, -0.02], rot: [Math.PI * 0.42, 0.42, 0.28], rad: 0.054, len: 0.64 },
-  ];
-  for (const lc of logConfigs) {
-    const lg = new THREE.CylinderGeometry(lc.rad * 0.88, lc.rad, lc.len, 8);
-    geos.push(lg);
-    const lm = new THREE.Mesh(lg, logMat);
-    lm.position.set(lc.pos[0], lc.pos[1], lc.pos[2]);
-    lm.rotation.set(lc.rot[0], lc.rot[1], lc.rot[2]);
-    rigGroup.add(lm);
+  // 2. Sculpted charred split-oak firewood billets (ONLY for empty fireboxes like The Sun & Owl Inn!)
+  if (includeLogs) {
+    const logMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      emissive: 0x7c2205,
+      emissiveIntensity: 0.46,
+      roughness: 0.94,
+      metalness: 0.02,
+      flatShading: true,
+    });
+    mats.push(logMat);
+    const logConfigs: ReadonlyArray<{
+      pos: readonly [number, number, number];
+      rot: readonly [number, number, number];
+      rad: number;
+      len: number;
+      seed: number;
+    }> = [
+      { pos: [-0.05, 0.085, -0.10], rot: [Math.PI * 0.48, 0.14, 0.16], rad: 0.064, len: 0.74, seed: 1.7 },
+      { pos: [0.055, 0.095, 0.11], rot: [Math.PI * 0.52, -0.22, -0.14], rad: 0.058, len: 0.70, seed: 4.3 },
+      { pos: [-0.005, 0.165, -0.015], rot: [Math.PI * 0.42, 0.38, 0.24], rad: 0.052, len: 0.62, seed: 7.9 },
+      { pos: [0.02, 0.145, -0.22], rot: [Math.PI * 0.56, -0.44, 0.19], rad: 0.044, len: 0.46, seed: 11.2 },
+    ];
+    for (const lc of logConfigs) {
+      const lg = new THREE.CylinderGeometry(lc.rad * 0.84, lc.rad, lc.len, 7, 4);
+      const posA = lg.getAttribute('position') as THREE.BufferAttribute;
+      const cols = new Float32Array(posA.count * 3);
+      for (let vi = 0; vi < posA.count; vi++) {
+        const vx = posA.getX(vi);
+        const vy = posA.getY(vi);
+        const vz = posA.getZ(vi);
+        // Sculpt split-wood irregular bark facets so billets never look like smooth dowels
+        const splitFlat = vz > lc.rad * 0.25 ? 0.68 : 1.0;
+        const barkRipple = 0.88 + 0.16 * Math.sin(vy * 14.0 + lc.seed) * Math.cos(vx * 24.0 + lc.seed * 2.1);
+        posA.setXYZ(vi, vx * barkRipple, vy, vz * splitFlat * barkRipple);
+        // Charred bark exterior transitioning to glowing orange-charred heartwood along the underside
+        const glowSide = Math.max(0, 1.0 - (vz / Math.max(0.02, lc.rad) + 1.0) * 0.5) * (1.0 - Math.abs(vy) / (lc.len * 0.6));
+        cols[vi * 3] = 0.14 + glowSide * 0.42;
+        cols[vi * 3 + 1] = 0.09 + glowSide * 0.12;
+        cols[vi * 3 + 2] = 0.06 + glowSide * 0.02;
+      }
+      lg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      lg.computeVertexNormals();
+      geos.push(lg);
+      const lm = new THREE.Mesh(lg, logMat);
+      lm.position.set(lc.pos[0], lc.pos[1], lc.pos[2]);
+      lm.rotation.set(lc.rot[0], lc.rot[1], lc.rot[2]);
+      rigGroup.add(lm);
+    }
   }
 
-  // 3. Layered volumetric curling tongues of fire (`THREE.ShaderMaterial`, organic FBM flame dynamics)
+  // 3. Layered volumetric curling tongues of fire (`THREE.ShaderMaterial`, incandescent blue-gold core + multi-octave FBM curl)
   const flameMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -556,9 +601,10 @@ function createAnimatedCottageHearthFire(
         vPhase = aPhase;
         vec3 p = position;
         float h = clamp(uv.y, 0.0, 1.0);
-        // Gentle rising flame sway & flicker tip curl
-        float sway = sin(uTime * (5.2 + fract(aPhase * 1.37) * 2.4) + aPhase * 6.283 + h * 3.8) * 0.075 * h * h;
-        float twist = cos(uTime * 4.1 + aPhase * 4.3 + h * 2.6) * 0.045 * h;
+        // Lively upward draft curl & dancing flicker tips
+        float freq = 5.4 + fract(aPhase * 1.73) * 2.8;
+        float sway = sin(uTime * freq + aPhase * 6.283 + h * 4.4) * 0.085 * h * h;
+        float twist = cos(uTime * (freq * 0.78) + aPhase * 4.7 + h * 3.1) * 0.052 * h;
         p.x += sway;
         p.z += twist;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -585,38 +631,44 @@ function createAnimatedCottageHearthFire(
       float fbm(vec2 p) {
         float v = 0.0;
         float a = 0.52;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
           v += a * noise(p);
-          p = p * 2.08 + vec2(1.7, 9.2);
-          a *= 0.5;
+          p = p * 2.06 + vec2(1.9, 8.7);
+          a *= 0.48;
         }
         return v;
       }
 
       void main() {
-        float speed = 2.6 + fract(vPhase * 2.13) * 1.1;
-        vec2 nUv = vec2(vUv.x * 2.8 + vPhase * 5.7, vUv.y * 3.2 - uTime * speed);
+        float speed = 2.9 + fract(vPhase * 2.13) * 1.3;
+        vec2 nUv = vec2(vUv.x * 3.1 + vPhase * 5.7, vUv.y * 3.5 - uTime * speed);
         float turb = fbm(nUv);
+        float fine = fbm(nUv * 2.1 + vec2(-uTime * 0.45, -uTime * speed * 0.6));
 
-        // Teardrop tapered flame silhouette pinched organically near tip
+        // Organic pinched dancing flame tongue silhouette with detached wispy licks near the top
         float xDist = abs(vUv.x - 0.5) * 2.0;
-        float widthAtY = mix(0.88, 0.06, pow(vUv.y, 0.72));
-        float warp = (turb - 0.5) * (0.28 + 0.42 * vUv.y);
-        float shape = 1.0 - smoothstep(widthAtY * 0.28, widthAtY, xDist + warp);
-        float baseSoft = smoothstep(0.0, 0.14, vUv.y);
-        float tipFade = 1.0 - smoothstep(0.56, 1.0, vUv.y + (0.45 - turb) * 0.35);
-        float intensity = clamp(shape * baseSoft * tipFade * (0.78 + 0.45 * turb), 0.0, 1.0);
+        float widthAtY = mix(0.92, 0.05, pow(vUv.y, 0.68));
+        float warp = (turb - 0.5) * (0.28 + 0.48 * vUv.y) + (fine - 0.5) * 0.16 * vUv.y;
+        float shape = 1.0 - smoothstep(widthAtY * 0.22, widthAtY, xDist + warp);
+        float baseSoft = smoothstep(0.0, 0.12, vUv.y);
+        float tipFade = 1.0 - smoothstep(0.52, 1.0, vUv.y + (0.46 - turb) * 0.42);
+        float intensity = clamp(shape * baseSoft * tipFade * (0.80 + 0.52 * turb), 0.0, 1.0);
         if (intensity < 0.02) discard;
 
-        // Physically inspired blackbody hearth fire ramp: incandescent white-gold base -> rich amber -> crimson licks
-        float heat = clamp(intensity * (1.28 - vUv.y * 0.82) + (turb - 0.42) * 0.25, 0.0, 1.0);
-        vec3 deepRed = vec3(0.95, 0.18, 0.02);
-        vec3 amber = vec3(1.35, 0.54, 0.06);
-        vec3 goldCore = vec3(1.65, 1.28, 0.62);
-        vec3 col = mix(deepRed, amber, smoothstep(0.15, 0.62, heat));
-        col = mix(col, goldCore, smoothstep(0.58, 0.94, heat));
+        // Physically inspired blackbody wood-fire ramp: subtle oxygen-rich blue-white base -> incandescent gold -> luminous amber -> crimson tips
+        float heat = clamp(intensity * (1.34 - vUv.y * 0.86) + (turb - 0.42) * 0.28, 0.0, 1.0);
+        vec3 deepRed = vec3(1.05, 0.16, 0.015);
+        vec3 amber = vec3(1.52, 0.58, 0.055);
+        vec3 goldCore = vec3(1.92, 1.48, 0.72);
+        vec3 whiteHot = vec3(2.25, 2.05, 1.55);
+        vec3 col = mix(deepRed, amber, smoothstep(0.12, 0.56, heat));
+        col = mix(col, goldCore, smoothstep(0.52, 0.84, heat));
+        col = mix(col, whiteHot, smoothstep(0.82, 0.98, heat));
+        // Subtle blue-violet combustion hint right at the lowest oxygen-rich wood seam
+        float blueSeam = (1.0 - smoothstep(0.04, 0.22, vUv.y)) * smoothstep(0.35, 0.85, intensity) * 0.28;
+        col = mix(col, vec3(0.55, 0.78, 1.45), blueSeam);
 
-        gl_FragColor = vec4(col * intensity, intensity * 0.88);
+        gl_FragColor = vec4(col * intensity, intensity * 0.92);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -624,13 +676,13 @@ function createAnimatedCottageHearthFire(
   });
   mats.push(flameMat);
 
-  const tongueCount = lowPoly ? 8 : 14;
+  const tongueCount = lowPoly ? 10 : 18;
   for (let i = 0; i < tongueCount; i++) {
     const frac = tongueCount > 1 ? i / (tongueCount - 1) : 0.5;
-    const isCenter = Math.abs(frac - 0.5) < 0.26;
-    const w = (isCenter ? 0.28 : 0.21) + (i % 3) * 0.035;
-    const h = (isCenter ? 0.62 : 0.44) + ((i * 7) % 5) * 0.045;
-    const plane = new THREE.PlaneGeometry(w, h, 2, 6);
+    const isCenter = Math.abs(frac - 0.5) < 0.28;
+    const w = (isCenter ? 0.29 : 0.20) + (i % 3) * 0.032;
+    const h = (isCenter ? 0.64 : 0.44) + ((i * 7) % 5) * 0.048;
+    const plane = new THREE.PlaneGeometry(w, h, 2, 7);
     plane.translate(0, h * 0.5, 0);
     const vCount = plane.getAttribute('position').count;
     const phases = new Float32Array(vCount).fill((i * 0.371) % 1.0);
@@ -638,68 +690,112 @@ function createAnimatedCottageHearthFire(
     geos.push(plane);
 
     const mesh = new THREE.Mesh(plane, flameMat);
-    const zOff = (frac - 0.5) * 0.82 + Math.sin(i * 2.3) * 0.05;
-    const xOff = ((i % 2 === 0 ? -1 : 1) * 0.055) + Math.cos(i * 1.9) * 0.03;
-    const yOff = 0.08 + (isCenter ? 0.04 : 0.0);
+    const zOff = (frac - 0.5) * 0.74 + Math.sin(i * 2.3) * 0.045;
+    const xOff = (i % 2 === 0 ? -1 : 1) * 0.052 + Math.cos(i * 1.9) * 0.032;
+    const yOff = flameBaseY + (isCenter ? 0.03 : -0.02);
     mesh.position.set(xOff, yOff, zOff);
-    // Crossed radial angles so flame tongues look thick and volumetric from every room viewpoint!
-    mesh.rotation.y = (i % 2 === 0 ? 0.35 : -0.35) + ((i * 0.83) % Math.PI);
+    mesh.rotation.y = (i % 2 === 0 ? 0.38 : -0.38) + ((i * 0.89) % Math.PI);
     rigGroup.add(mesh);
   }
 
-  // 4. Rising glowing fireplace sparks drifting upward toward the stone chimney breast
-  const SPARK_COUNT = lowPoly ? 10 : 24;
+  // 4. Rising glowing fireplace sparks with soft circular ember shader (zero hard square GL_POINTS pixels!)
+  const SPARK_COUNT = lowPoly ? 12 : 30;
   const sparkPos = new Float32Array(SPARK_COUNT * 3);
+  const sparkAlpha = new Float32Array(SPARK_COUNT);
   const sparkGeo = new THREE.BufferGeometry();
   sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+  sparkGeo.setAttribute('aAlpha', new THREE.BufferAttribute(sparkAlpha, 1));
   geos.push(sparkGeo);
-  const sparkMat = new THREE.PointsMaterial({
-    color: 0xffb84d,
-    size: 0.042,
-    sizeAttenuation: true,
+  const sparkMat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: 0.85,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      attribute float aAlpha;
+      varying float vAlpha;
+      void main() {
+        vAlpha = aAlpha;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(24.0 / max(0.8, -mv.z), 2.0, 7.5);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying float vAlpha;
+      void main() {
+        float d = length(gl_PointCoord - vec2(0.5));
+        float glow = smoothstep(0.5, 0.05, d);
+        vec3 col = mix(vec3(1.15, 0.45, 0.06), vec3(1.85, 1.45, 0.72), glow);
+        gl_FragColor = vec4(col, glow * vAlpha);
+      }
+    `,
   });
   mats.push(sparkMat);
   const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
   sparkPoints.frustumCulled = false;
   rigGroup.add(sparkPoints);
 
-  // 5. Dancing warm hearth PointLight (zero shadow cost!) casting living firelight across the room
+  // 5. Dancing warm hearth PointLight (zero shadow cost!) casting living firelight across the room.
+  // When a pre-allocated scene-level pool light is supplied, update it in world space so `NUM_POINT_LIGHTS` stays constant!
   let hearthLight: THREE.PointLight | null = null;
+  let usesExternalLight = false;
+  const _lightWorldScratch = new THREE.Vector3();
   if (!lowPoly) {
-    hearthLight = new THREE.PointLight(0xffa44c, 2.7, 9.5, 1.45);
-    hearthLight.position.set(0.42, 0.92, 0.02);
-    hearthLight.castShadow = false;
-    rigGroup.add(hearthLight);
+    if (config?.externalLight !== undefined) {
+      hearthLight = config.externalLight;
+      if (hearthLight) {
+        usesExternalLight = true;
+        hearthLight.color.setHex(0xffa44c);
+        hearthLight.distance = 9.8;
+        hearthLight.decay = 1.45;
+        hearthLight.castShadow = false;
+      }
+    } else {
+      hearthLight = new THREE.PointLight(0xffa44c, 2.8, 9.8, 1.45);
+      hearthLight.position.set(0.42, flameBaseY + 0.78, 0.02);
+      hearthLight.castShadow = false;
+      rigGroup.add(hearthLight);
+    }
   }
 
   const update = (elapsedSec: number) => {
     uTime.value = elapsedSec;
     const posAttr = sparkGeo.getAttribute('position') as THREE.BufferAttribute;
+    const alphaAttr = sparkGeo.getAttribute('aAlpha') as THREE.BufferAttribute;
     for (let i = 0; i < SPARK_COUNT; i++) {
       const seed = (i + 1) * 1.6180339;
-      const cycle = (elapsedSec * (0.42 + (i % 5) * 0.09) + seed) % 1.0;
-      const sx = Math.sin(elapsedSec * 2.4 + seed * 3.1) * (0.08 + cycle * 0.10);
-      const sy = 0.18 + cycle * 1.32;
-      const sz = Math.cos(seed * 7.3) * 0.34 + Math.cos(elapsedSec * 1.9 + seed * 4.2) * (0.06 + cycle * 0.12);
+      const cycle = (elapsedSec * (0.44 + (i % 5) * 0.095) + seed) % 1.0;
+      const sx = Math.sin(elapsedSec * 2.6 + seed * 3.1) * (0.08 + cycle * 0.11);
+      const sy = flameBaseY + 0.08 + cycle * 1.24;
+      const sz = Math.cos(seed * 7.3) * 0.32 + Math.cos(elapsedSec * 2.1 + seed * 4.2) * (0.06 + cycle * 0.12);
       posAttr.setXYZ(i, sx, sy, sz);
+      alphaAttr.setX(i, Math.sin(cycle * Math.PI) * 0.92);
     }
     posAttr.needsUpdate = true;
+    alphaAttr.needsUpdate = true;
 
     if (hearthLight) {
       const flicker =
-        Math.sin(elapsedSec * 7.3) * 0.28 +
-        Math.sin(elapsedSec * 13.7 + 1.1) * 0.16 +
-        Math.cos(elapsedSec * 21.1) * 0.09;
-      hearthLight.intensity = 2.65 + flicker;
-      hearthLight.position.set(
-        0.42 + Math.sin(elapsedSec * 6.4) * 0.03,
-        0.92 + Math.cos(elapsedSec * 9.1) * 0.025,
-        0.02 + Math.sin(elapsedSec * 5.2 + 0.7) * 0.04
-      );
+        Math.sin(elapsedSec * 7.3) * 0.30 +
+        Math.sin(elapsedSec * 13.7 + 1.1) * 0.18 +
+        Math.cos(elapsedSec * 21.1) * 0.10;
+      const lx = 0.42 + Math.sin(elapsedSec * 6.4) * 0.032;
+      const ly = flameBaseY + 0.76 + Math.cos(elapsedSec * 9.1) * 0.028;
+      const lz = 0.02 + Math.sin(elapsedSec * 5.2 + 0.7) * 0.04;
+      if (usesExternalLight) {
+        if (rigGroup.parent) {
+          rigGroup.updateWorldMatrix(true, false);
+          _lightWorldScratch.set(lx, ly, lz);
+          rigGroup.localToWorld(_lightWorldScratch);
+          hearthLight.position.copy(_lightWorldScratch);
+          hearthLight.intensity = 2.85 + flicker;
+        } else {
+          hearthLight.intensity = 0;
+        }
+      } else {
+        hearthLight.intensity = 2.85 + flicker;
+        hearthLight.position.set(lx, ly, lz);
+      }
     }
   };
 
@@ -709,8 +805,189 @@ function createAnimatedCottageHearthFire(
     group: rigGroup,
     update,
     dispose: () => {
+      if (usesExternalLight && hearthLight) {
+        hearthLight.intensity = 0;
+      }
       for (const g of geos) g.dispose();
       for (const m of mats) m.dispose();
+    },
+  };
+}
+
+interface AnimatedChimneySmokeRig {
+  readonly mesh: THREE.InstancedMesh;
+  readonly update: (elapsedSec: number) => void;
+  readonly dispose: () => void;
+}
+
+/**
+ * Builds a single-draw-call GPU-billboarded billowing woodsmoke plume rising gently from a stone chimney flue
+ * and drifting downwind with the warm late-afternoon Cotswold breeze (`+X / -Z` toward the valley haze).
+ */
+function createChimneySmokePlume(
+  name: string,
+  flueWorldPos: readonly [number, number, number],
+  lowPoly: boolean,
+  opts?: {
+    readonly riseHeightM?: number;
+    readonly driftX?: number;
+    readonly driftZ?: number;
+    readonly opacity?: number;
+    readonly phaseOffset?: number;
+  }
+): AnimatedChimneySmokeRig {
+  const puffCount = lowPoly ? 8 : 16;
+  const riseHeightM = opts?.riseHeightM ?? 7.4;
+  const driftX = opts?.driftX ?? 4.2;
+  const driftZ = opts?.driftZ ?? -2.6;
+  const opacity = opts?.opacity ?? 0.34;
+  const phaseOffset = opts?.phaseOffset ?? 0;
+
+  const baseQuad = new THREE.PlaneGeometry(1, 1);
+  const instGeo = new THREE.InstancedBufferGeometry();
+  instGeo.index = baseQuad.index;
+  instGeo.attributes.position = baseQuad.attributes.position;
+  instGeo.attributes.uv = baseQuad.attributes.uv;
+  baseQuad.dispose();
+
+  const seeds = new Float32Array(puffCount * 4);
+  for (let i = 0; i < puffCount; i++) {
+    const frac = i / puffCount;
+    seeds[i * 4 + 0] = (frac + phaseOffset) % 1.0; // lifecycle offset [0..1]
+    seeds[i * 4 + 1] = ((i * 0.6180339 + phaseOffset * 3.1) % 1.0) * Math.PI * 2; // swirl angle
+    seeds[i * 4 + 2] = 0.84 + ((i * 37) % 100) * 0.0034; // puff size multiplier
+    seeds[i * 4 + 3] = ((i * 53) % 100) * 0.0628; // initial UV rotation
+  }
+  instGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
+  instGeo.instanceCount = puffCount;
+
+  const uTime = { value: 0 };
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([
+      THREE.UniformsLib.fog,
+      {
+        uTime,
+        uFluePos: { value: new THREE.Vector3(flueWorldPos[0], flueWorldPos[1], flueWorldPos[2]) },
+        uRise: { value: riseHeightM },
+        uDrift: { value: new THREE.Vector2(driftX, driftZ) },
+        uOpacity: { value: opacity },
+      },
+    ]),
+    vertexShader: /* glsl */ `
+      #include <common>
+      #include <fog_pars_vertex>
+      attribute vec4 aSeed;
+      uniform float uTime;
+      uniform vec3 uFluePos;
+      uniform float uRise;
+      uniform vec2 uDrift;
+      varying vec2 vUv;
+      varying float vAge;
+      varying float vRot;
+      varying float vSeed;
+
+      void main() {
+        vUv = uv;
+        float cycleSpeed = 0.095;
+        float age = fract(aSeed.x + uTime * cycleSpeed);
+        vAge = age;
+        vRot = aSeed.w + age * 1.45;
+        vSeed = aSeed.y;
+
+        // Rising thermal plume bending gently downwind in the late-afternoon breeze
+        float bend = pow(age, 1.38);
+        float curlX = sin(age * 5.2 + aSeed.y + uTime * 0.65) * (0.14 + age * 0.58);
+        float curlZ = cos(age * 4.4 + aSeed.y * 1.3 - uTime * 0.55) * (0.14 + age * 0.52);
+        vec3 centerWorld = uFluePos + vec3(
+          uDrift.x * bend + curlX,
+          uRise * pow(age, 0.86),
+          uDrift.y * bend + curlZ
+        );
+
+        float size = mix(0.32, 2.25, pow(age, 0.72)) * aSeed.z;
+        vec4 mvCenter = viewMatrix * vec4(centerWorld, 1.0);
+        mvCenter.xy += position.xy * size;
+        vec4 mvPosition = mvCenter;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      #include <common>
+      #include <fog_pars_fragment>
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying float vAge;
+      varying float vRot;
+      varying float vSeed;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(127.1, 311.7));
+        p += dot(p, p + 34.5);
+        return fract(p.x * p.y);
+      }
+      float vNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+
+      void main() {
+        vec2 c = vUv - vec2(0.5);
+        float ca = cos(vRot);
+        float sa = sin(vRot);
+        vec2 rc = vec2(c.x * ca - c.y * sa, c.x * sa + c.y * ca);
+        float rad = length(c) * 2.0;
+        float billow =
+          vNoise(rc * 3.6 + vec2(vSeed, vAge * 1.8)) * 0.62 +
+          vNoise(rc * 7.2 - vec2(vAge * 2.4, vSeed * 1.7)) * 0.38;
+        float softDisc = 1.0 - smoothstep(0.18, 0.96, rad + (0.48 - billow) * 0.44);
+        float fadeIn = smoothstep(0.0, 0.10, vAge);
+        float fadeOut = 1.0 - smoothstep(0.42, 1.0, vAge);
+        float alpha = softDisc * fadeIn * fadeOut * uOpacity * (0.72 + 0.42 * billow);
+        if (alpha < 0.008) discard;
+
+        // Warm late-afternoon sunlit ivory-gold smoke tops + soft cool Cotswold slate-blue shadows!
+        float sunLit = clamp(0.52 - c.x * 0.65 + c.y * 0.55 + (billow - 0.5) * 0.25, 0.0, 1.0);
+        vec3 shadowCol = vec3(0.52, 0.55, 0.60);
+        vec3 litCol = vec3(0.92, 0.87, 0.80);
+        vec3 col = mix(shadowCol, litCol, sunLit);
+        gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }
+    `,
+  });
+
+  // Use InstancedMesh wrapper with identity matrices so Three.js renders `puffCount` instanced quads in 1 draw call
+  const mesh = new THREE.InstancedMesh(instGeo, mat, puffCount);
+  mesh.name = name;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 2;
+  const idMat = new THREE.Matrix4();
+  for (let i = 0; i < puffCount; i++) {
+    mesh.setMatrixAt(i, idMat);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+
+  return {
+    mesh,
+    update: (elapsedSec: number) => {
+      uTime.value = elapsedSec;
+    },
+    dispose: () => {
+      mesh.dispose();
+      instGeo.dispose();
+      mat.dispose();
     },
   };
 }
@@ -758,6 +1035,7 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
 
   let villagePropsRoot: THREE.Group | null = null;
   let villagePropsSourceScene: THREE.Object3D | null = null;
+  const chimneySmokePlumes: AnimatedChimneySmokeRig[] = [];
 
   const configureMeshes = (root: THREE.Object3D, options?: { skipTransparentShadows?: boolean }) => {
     const texOpts = {
@@ -770,10 +1048,35 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
         const mats = Array.isArray(m.material) ? m.material : [m.material];
+        const meshNameLower = m.name.toLowerCase();
+        const needsAntiFlickerOffset =
+          meshNameLower.includes('joinery') ||
+          meshNameLower.includes('glass') ||
+          meshNameLower.includes('window') ||
+          meshNameLower.includes('sill') ||
+          meshNameLower.includes('mullion') ||
+          meshNameLower.includes('sunandowl') ||
+          meshNameLower.includes('sign');
         let hasTransparent = false;
         for (const mat of mats) {
-          if (mat && (mat as THREE.MeshStandardMaterial).transparent) {
+          if (!mat) continue;
+          const std = mat as THREE.MeshStandardMaterial;
+          if (std.transparent) {
             hasTransparent = true;
+          }
+          const matNameLower = (std.name ?? '').toLowerCase();
+          if (
+            needsAntiFlickerOffset ||
+            matNameLower.includes('joinery') ||
+            matNameLower.includes('casement') ||
+            matNameLower.includes('glass') ||
+            matNameLower.includes('window') ||
+            matNameLower.includes('sill') ||
+            matNameLower.includes('sign')
+          ) {
+            std.polygonOffset = true;
+            std.polygonOffsetFactor = -0.75;
+            std.polygonOffsetUnits = -1.25;
           }
         }
         // Exclude cottage/inn clear leaded window glazing from opaque shadow casting so sunlight enters cleanly!
@@ -801,12 +1104,65 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
       (ABBEYFORD_VILLAGE_INN.door.openAngleRad - ABBEYFORD_VILLAGE_INN.door.closedAngleRad) * smooth;
   };
 
+  const lightPool = opts.sharedPointLightPool ?? null;
+  const _poolPosScratch = new THREE.Vector3();
+
+  const getPoolLight = (slot: number): THREE.PointLight | null | undefined => {
+    if (!lightPool) return undefined;
+    return lightPool[slot] ?? null;
+  };
+
+  const zeroPoolLights = () => {
+    if (!lightPool) return;
+    for (let i = 0; i < lightPool.length; i++) {
+      lightPool[i].intensity = 0;
+    }
+  };
+
+  const bindStaticPointLight = (
+    slot: number,
+    parentObj: THREE.Object3D,
+    localX: number,
+    localY: number,
+    localZ: number,
+    colorHex: number,
+    intensity: number,
+    distance: number,
+    decay: number
+  ) => {
+    if (opts.lowPoly) return;
+    if (lightPool) {
+      const pooled = lightPool[slot];
+      if (!pooled) return;
+      parentObj.updateWorldMatrix(true, false);
+      _poolPosScratch.set(localX, localY, localZ);
+      parentObj.localToWorld(_poolPosScratch);
+      pooled.color.setHex(colorHex);
+      pooled.distance = distance;
+      pooled.decay = decay;
+      pooled.castShadow = false;
+      pooled.position.copy(_poolPosScratch);
+      pooled.intensity = intensity;
+      return;
+    }
+    const localLight = new THREE.PointLight(colorHex, intensity, distance, decay);
+    localLight.position.set(localX, localY, localZ);
+    localLight.castShadow = false;
+    parentObj.add(localLight);
+  };
+
   const clearMountedAssets = () => {
+    zeroPoolLights();
     if (disposeFingerpostLabels) {
       disposeFingerpostLabels();
       disposeFingerpostLabels = null;
     }
     mountedPastureGates.length = 0;
+    for (const plume of chimneySmokePlumes) {
+      plume.mesh.removeFromParent();
+      plume.dispose();
+    }
+    chimneySmokePlumes.length = 0;
 
     if (animatedHearthFire) {
       animatedHearthFire.group.removeFromParent();
@@ -878,7 +1234,7 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
     metaFile: string,
     glbFile: string,
     onLoaded: (metaRaw: unknown, gltf: GLTF) => void,
-    priority = 3
+    priority = 4
   ): Promise<void> => {
     const metaRaw = await fetchOptionalJson(`${basePath}${metaFile}`);
     if (disposed || gen !== loadGen || metaRaw === null) return;
@@ -914,12 +1270,27 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
     }
   };
 
+  let villagePromoted = false;
+
+  const promoteVillagePriority = () => {
+    if (disposed || villagePromoted) return;
+    villagePromoted = true;
+    opts.glbQueue.promotePriority(
+      (url) =>
+        url.includes(PHASE3_VILLAGE_ASSET_PATHS.innGlb) ||
+        url.includes(PHASE3_VILLAGE_ASSET_PATHS.clusterGlb) ||
+        url.includes(PHASE3_VILLAGE_ASSET_PATHS.propsGlb),
+      2
+    );
+  };
+
   const startLoading = () => {
     if (disposed || loadStarted) return;
     loadStarted = true;
+    villagePromoted = false;
     const gen = ++loadGen;
 
-    // 1. Walkable Cotswold Stone Brook Bridge (`WalkableCotswoldBridge.glb`)
+    // 1. Walkable Cotswold Stone Brook Bridge (`WalkableCotswoldBridge.glb`, Priority 4)
     void loadSingleAsset(
       gen,
       PHASE2_VALLEY_ASSET_PATHS.bridgeMeta,
@@ -939,10 +1310,11 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         bridgeRoot = scene;
         group.add(scene);
         opts.onBridgeLoaded?.(true);
-      }
+      },
+      4
     );
 
-    // 2. Walkable Cotswold Brook Cottage (`CotswoldBrookCottage.glb`)
+    // 2. Walkable Cotswold Brook Cottage (`CotswoldBrookCottage.glb`, Priority 4)
     void loadSingleAsset(
       gen,
       PHASE2_VALLEY_ASSET_PATHS.cottageMeta,
@@ -974,18 +1346,17 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
           }
         }
 
-        // Replace static boxy yellow hearth firebox wedges with our living animated Cotswold stone fireplace!
+        // Revised `CotswoldBrookCottage.glb` ships with 3 sculpted charred firewood logs on its iron grate (`includeLogs: false`)!
+        // Seat the glowing coal/ash bed cleanly on `emberBedAnchor [-4.563, 0.17, -0.24]` and let volumetric flames rise through the logs!
         stripStaticHearthFireboxTriangles(scene);
-        animatedHearthFire = createAnimatedCottageHearthFire(opts.lowPoly);
+        animatedHearthFire = createAnimatedCottageHearthFire(opts.lowPoly, {
+          position: [-4.563, 0.17, -0.24],
+          includeLogs: false,
+          emberHeightScale: 0.20,
+          flameBaseY: 0.22,
+          externalLight: getPoolLight(0),
+        });
         scene.add(animatedHearthFire.group);
-
-        // Warm zero-shadow-cost study candlelight fill illuminating the writing table corner!
-        if (!opts.lowPoly) {
-          const deskCandleLight = new THREE.PointLight(0xffd28e, 1.15, 5.5, 1.6);
-          deskCandleLight.position.set(3.55, 1.45, -1.75);
-          deskCandleLight.castShadow = false;
-          scene.add(deskCandleLight);
-        }
 
         cottageDoorLeaf = scene.getObjectByName('CottageDoorLeaf') ?? null;
         cottageDoorOpen01 = 0;
@@ -993,11 +1364,56 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         applyCottageDoorAngle();
         cottageRoot = scene;
         group.add(scene);
+
+        // Compute exact Brook Cottage chimney pot flue top from decoded `DressedStoneAndOak` apex (`y >= 7.28`),
+        // falling back cleanly to `(-5.18, 7.36, -0.24)` local -> `[-25.339, 5.86, 62.715]` world!
+        let flueWorld: [number, number, number];
+        const fallbackFlue = abbeyCottageLocalToWorld(-5.18, -0.24);
+        flueWorld = [fallbackFlue.x, ABBEY_VALLEY_COTTAGE.baseY + 7.36, fallbackFlue.z];
+        if (dressedObj && dressedObj.isMesh && dressedObj.geometry) {
+          const posAttr = dressedObj.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+          if (posAttr) {
+            let sx = 0;
+            let sy = 0;
+            let sz = 0;
+            let count = 0;
+            for (let vi = 0; vi < posAttr.count; vi++) {
+              const vy = posAttr.getY(vi);
+              if (vy >= 7.28) {
+                sx += posAttr.getX(vi);
+                sy += vy;
+                sz += posAttr.getZ(vi);
+                count++;
+              }
+            }
+            if (count > 0) {
+              scene.updateWorldMatrix(true, false);
+              const flueVec = new THREE.Vector3(sx / count, sy / count + 0.08, sz / count);
+              dressedObj.localToWorld(flueVec);
+              flueWorld = [flueVec.x, flueVec.y, flueVec.z];
+            }
+          }
+        }
+        const cottageSmoke = createChimneySmokePlume('BrookCottageChimneySmoke', flueWorld, opts.lowPoly, {
+          riseHeightM: 7.8,
+          driftX: 4.4,
+          driftZ: -2.6,
+          opacity: 0.36,
+          phaseOffset: 0.13,
+        });
+        cottageSmoke.update(hearthClockSec);
+        group.add(cottageSmoke.mesh);
+        chimneySmokePlumes.push(cottageSmoke);
+
+        // Bind pooled study candlelight fill AFTER `scene` joins `group` so world transforms resolve cleanly!
+        bindStaticPointLight(1, scene, 3.55, 1.45, -1.75, 0xffd28e, 1.15, 5.5, 1.6);
+        animatedHearthFire.update(hearthClockSec);
         opts.onCottageLoaded?.(true);
-      }
+      },
+      4
     );
 
-    // 3. Abbey Valley Trail Props (`AbbeyValleyProps.glb` — single shared atlas, 5 draw calls)
+    // 3. Abbey Valley Trail Props (`AbbeyValleyProps.glb` — single shared atlas, 5 draw calls, Priority 4)
     void loadSingleAsset(
       gen,
       PHASE2_VALLEY_ASSET_PATHS.propsMeta,
@@ -1040,8 +1456,8 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         if (signTemplate) {
           const signInst = signTemplate.clone(true);
           const [sx, sz] = ABBEY_VALLEY_FORK.fingerpostPos;
-          // Lift +0.20 m (`buriedTo = -0.30 m` -> base remains seated 10 cm firmly in turf while raising lowest blade cleanly!)
-          signInst.position.set(sx, getOuterCountrysideY(sx, sz) + 0.20, sz);
+          // Revised `AbbeyValleyProps.glb` natively has `bladeMinY = 2.340 m` and `buriedTo = -0.30 m` -> seat flush at grade!
+          signInst.position.set(sx, getOuterCountrysideY(sx, sz), sz);
           // Rotation Y = 0 aligns `SignBladeNorth` (-Z), `SignBladeWest` (-X), `SignBladeSouth` (+Z) with true world directions!
           signInst.rotation.set(0, 0, 0);
           disposeFingerpostLabels = paintFingerpostLabels(
@@ -1083,11 +1499,12 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         propsRoot = container;
         group.add(container);
         opts.onPropsLoaded?.(true);
-      }
+      },
+      4
     );
 
-    // 4. Phase 3 Walkable "The Sun & Owl" Village Inn (`AbbeyfordVillageInn.glb`, Priority 2 — manifests baked in `abbeyfordVillageMath.ts`)
-    void loadGlbDirect(gen, PHASE3_VILLAGE_ASSET_PATHS.innGlb, 2, (gltf) => {
+    // 4. Phase 3 Walkable "The Sun & Owl" Village Inn (`AbbeyfordVillageInn.glb`, Priority 6 — promoted to 2 on valley approach!)
+    void loadGlbDirect(gen, PHASE3_VILLAGE_ASSET_PATHS.innGlb, 6, (gltf) => {
       const scene = gltf.scene;
       scene.name = 'AbbeyfordVillageInnHero';
       scene.position.set(
@@ -1099,29 +1516,20 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
       scene.scale.setScalar(1);
       configureMeshes(scene, { skipTransparentShadows: true });
 
-      // Mount our living animated Cotswold hearth fire squarely in the Inn's empty firebox `[0, 0.62, -3.27]`!
+      // Mount our living animated Cotswold hearth fire squarely ON the Inn's carved firebox floor `[0, 0.62, -3.27]`!
       // Firebox faces `+Z` (into the tea room) -> rotate hearth rig `-Math.PI * 0.5` so front light projects `+Z`!
       const [hx, hy, hz] = ABBEYFORD_VILLAGE_INN.hearthFireAnchorLocal;
       villageInnHearthFire = createAnimatedCottageHearthFire(opts.lowPoly, {
         name: 'VillageInnAnimatedHearthFire',
-        position: [hx, hy - 0.12, hz],
+        position: [hx, hy, hz],
         rotationY: -Math.PI * 0.5,
-        scale: 1.08,
+        scale: 1.04,
+        includeLogs: true,
+        emberHeightScale: 0.22,
+        flameBaseY: 0.11,
+        externalLight: getPoolLight(2),
       });
       scene.add(villageInnHearthFire.group);
-
-      // Warm zero-shadow interior lantern fill lighting across the tea counter & reading nook
-      if (!opts.lowPoly) {
-        const teaCounterLight = new THREE.PointLight(0xffcc7e, 1.35, 8.5, 1.5);
-        teaCounterLight.position.set(-4.2, 2.2, 0.0);
-        teaCounterLight.castShadow = false;
-        scene.add(teaCounterLight);
-
-        const readingNookLight = new THREE.PointLight(0xffd28e, 1.15, 7.5, 1.5);
-        readingNookLight.position.set(3.8, 2.2, 0.4);
-        readingNookLight.castShadow = false;
-        scene.add(readingNookLight);
-      }
 
       villageInnDoorLeaf = scene.getObjectByName(ABBEYFORD_VILLAGE_INN.door.nodeName) ?? null;
       villageInnDoorOpen01 = 0;
@@ -1129,11 +1537,40 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
       applyVillageInnDoorAngle();
       villageInnRoot = scene;
       group.add(scene);
+
+      // Gentle billowing woodsmoke rising from both manifest chimney stacks of "The Sun & Owl" (`flueTops` Y = 10.69 m)
+      const innStackLocals: ReadonlyArray<readonly [string, number, number, number]> = [
+        ['VillageInnChimneySmokeSouth', -5.871, -0.185, 0.27],
+        ['VillageInnChimneySmokeNorth', 5.871, -0.185, 0.71],
+      ];
+      for (const [smokeName, lx, lz, phase] of innStackLocals) {
+        const wp = villageInnLocalToWorld(lx, lz);
+        const plume = createChimneySmokePlume(
+          smokeName,
+          [wp.x, ABBEYFORD_VILLAGE_INN.baseY + 10.72, wp.z],
+          opts.lowPoly,
+          {
+            riseHeightM: 8.2,
+            driftX: 4.5,
+            driftZ: -2.7,
+            opacity: 0.34,
+            phaseOffset: phase,
+          }
+        );
+        plume.update(hearthClockSec);
+        group.add(plume.mesh);
+        chimneySmokePlumes.push(plume);
+      }
+
+      // Warm zero-shadow interior lantern fill lighting across the tea counter & reading nook (from pre-allocated pool!)
+      bindStaticPointLight(3, scene, -4.2, 2.2, 0.0, 0xffcc7e, 1.35, 8.5, 1.5);
+      bindStaticPointLight(4, scene, 3.8, 2.2, 0.4, 0xffd28e, 1.15, 7.5, 1.5);
+      villageInnHearthFire.update(hearthClockSec + 1.7);
       opts.onPropsLoaded?.(true);
     });
 
-    // 5. Phase 3 Abbeyford Village Cluster (`CotswoldVillageCluster.glb` — cottages, barn, open lychgate, dry-stone walls, Priority 2)
-    void loadGlbDirect(gen, PHASE3_VILLAGE_ASSET_PATHS.clusterGlb, 2, (gltf) => {
+    // 5. Phase 3 Abbeyford Village Cluster (`CotswoldVillageCluster.glb` — cottages, barn, open lychgate, dry-stone walls, Priority 6)
+    void loadGlbDirect(gen, PHASE3_VILLAGE_ASSET_PATHS.clusterGlb, 6, (gltf) => {
       const src = gltf.scene;
       configureMeshes(src, { skipTransparentShadows: true });
       villageClusterSourceScene = src;
@@ -1195,13 +1632,36 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         }
       }
 
+      // Soft afternoon woodsmoke wisps from Weavers' House (`VillageCottageEast`) & Flowering-Vine Cottage (`VillageCottageSouth`)
+      if (!opts.lowPoly) {
+        const ce = ABBEYFORD_VILLAGE_CLUSTER.cottageEast;
+        const cs = ABBEYFORD_VILLAGE_CLUSTER.cottageSouth;
+        const villageFlues: ReadonlyArray<readonly [string, { x: number; z: number }, number, number]> = [
+          ['VillageCottageEastSmokeNorth', localToWorldY(-4.754, -0.382, ce.x, ce.z, ce.rotY), ce.y + 10.18, 0.42],
+          ['VillageCottageEastSmokeSouth', localToWorldY(4.754, -0.382, ce.x, ce.z, ce.rotY), ce.y + 10.18, 0.88],
+          ['VillageCottageSouthSmokeMain', localToWorldY(-3.966, 0.161, cs.x, cs.z, cs.rotY), cs.y + 8.77, 0.59],
+        ];
+        for (const [smokeName, wp, wy, phase] of villageFlues) {
+          const plume = createChimneySmokePlume(smokeName, [wp.x, wy, wp.z], opts.lowPoly, {
+            riseHeightM: 6.8,
+            driftX: 4.1,
+            driftZ: -2.4,
+            opacity: 0.28,
+            phaseOffset: phase,
+          });
+          plume.update(hearthClockSec);
+          group.add(plume.mesh);
+          chimneySmokePlumes.push(plume);
+        }
+      }
+
       villageClusterRoot = container;
       group.add(container);
       opts.onPropsLoaded?.(true);
     });
 
-    // 6. Phase 3 Abbeyford Village Props (`AbbeyfordVillageProps.glb` — market cross, backed benches, fingerpost, lantern, trough, cart, Priority 2)
-    void loadGlbDirect(gen, PHASE3_VILLAGE_ASSET_PATHS.propsGlb, 2, (gltf) => {
+    // 6. Phase 3 Abbeyford Village Props (`AbbeyfordVillageProps.glb` — market cross, backed benches, fingerpost, lantern, trough, cart, Priority 6)
+    void loadGlbDirect(gen, PHASE3_VILLAGE_ASSET_PATHS.propsGlb, 6, (gltf) => {
       const src = gltf.scene;
       configureMeshes(src, { skipTransparentShadows: true });
       villagePropsSourceScene = src;
@@ -1242,13 +1702,6 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         ABBEYFORD_VILLAGE_PROPS.lanternPost.z,
         ABBEYFORD_VILLAGE_PROPS.lanternPost.rotY
       );
-      if (lanternInst && !opts.lowPoly) {
-        const [lx, ly, lz] = ABBEYFORD_VILLAGE_PROPS.lanternPost.lightAnchorLocal;
-        const streetLight = new THREE.PointLight(0xffcb78, 1.55, 11.0, 1.6);
-        streetLight.position.set(lx, ly, lz);
-        streetLight.castShadow = false;
-        lanternInst.add(streetLight);
-      }
       placeProp(
         ABBEYFORD_VILLAGE_PROPS.flowerTrough.nodeName,
         ABBEYFORD_VILLAGE_PROPS.flowerTrough.x,
@@ -1278,6 +1731,11 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
 
       villagePropsRoot = container;
       group.add(container);
+
+      if (lanternInst) {
+        const [lx, ly, lz] = ABBEYFORD_VILLAGE_PROPS.lanternPost.lightAnchorLocal;
+        bindStaticPointLight(5, lanternInst, lx, ly, lz, 0xffcb78, 1.55, 11.0, 1.6);
+      }
       opts.onPropsLoaded?.(true);
     });
   };
@@ -1285,6 +1743,7 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
   const unload = () => {
     loadGen += 1;
     loadStarted = false;
+    villagePromoted = false;
     clearMountedAssets();
   };
 
@@ -1334,11 +1793,14 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
   const update = (dtSec: number, actorX?: number, actorZ?: number) => {
     const dt = Math.min(0.08, Math.max(0, dtSec));
 
-    // 1. Animate Brook Cottage AND "The Sun & Owl" Village Inn living stone hearth fires!
-    if (animatedHearthFire || villageInnHearthFire) {
+    // 1. Animate Brook Cottage & "The Sun & Owl" living hearth fires AND billowing chimney smoke plumes!
+    if (animatedHearthFire || villageInnHearthFire || chimneySmokePlumes.length > 0) {
       hearthClockSec += dt;
       animatedHearthFire?.update(hearthClockSec);
       villageInnHearthFire?.update(hearthClockSec + 1.7);
+      for (let i = 0; i < chimneySmokePlumes.length; i++) {
+        chimneySmokePlumes[i].update(hearthClockSec);
+      }
     }
 
     // 2. Smoothly swing `CottageDoorLeaf` (`0° -> -100°` outward over ~1.18 s weighty oak arc)
@@ -1392,6 +1854,7 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
   return {
     group,
     startLoading,
+    promoteVillagePriority,
     unload,
     setCottageDoorOpen,
     getCottageDoorState,

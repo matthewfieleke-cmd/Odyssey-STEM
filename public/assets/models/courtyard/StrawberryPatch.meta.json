@@ -1,0 +1,65 @@
+{
+  "asset": "StrawberryPatch.glb",
+  "coordinates": "Right-handed, metres, Y up, front +Z.",
+  "compression": "KHR_draco_mesh_compression",
+  "triangles": 30008,
+  "draws": 4,
+  "uvSets": [
+    "TEXCOORD_0 embedded colour, OpenGL tangent normal, ORM",
+    "TEXCOORD_1 normalized wind weight and phase. Fixed surfaces use (0,0)."
+  ],
+  "site": {
+    "worldX": [
+      -10,
+      3
+    ],
+    "worldZ": [
+      90,
+      110
+    ],
+    "area": "West of South Gravel Lane, south of Stone Brook Bridge"
+  },
+  "notes": "Stagger in beds on soil. Align mulch with the terrain, flatten grass underneath. Pick one alternative for each cell.",
+  "nodes": {
+    "StrawberryJune": {
+      "bedXZ": [
+        1.2,
+        0.9
+      ],
+      "triangles": 14848,
+      "localAABB": {
+        "min": [
+          -0.625544,
+          -0.054,
+          -0.472432
+        ],
+        "max": [
+          0.639259,
+          0.305402,
+          0.45583
+        ]
+      }
+    },
+    "StrawberryWild": {
+      "bedXZ": [
+        1.2,
+        0.9
+      ],
+      "triangles": 15160,
+      "localAABB": {
+        "min": [
+          -0.616946,
+          -0.054,
+          -0.476664
+        ],
+        "max": [
+          0.630293,
+          0.321439,
+          0.47713
+        ]
+      }
+    }
+  },
+  "sha256": "94ec2fdc65fc9ccf6b1685b3a1c4816f6aa052b3871d17cdb94e240f98df7506",
+  "bytes": 926036
+}

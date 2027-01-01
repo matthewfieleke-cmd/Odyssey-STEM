@@ -2,7 +2,7 @@
   "asset": "ValleyEagle.glb",
   "species": "Aquila chrysaetos",
   "commonName": "Golden eagle",
-  "sha256": "1e856ad34f0a3849f487c9590005296170d76bd4e8d02e3a0c7453b80b164491",
+  "sha256": "ce1a5bc921e2b6a51b7614dc5939d0aea188fea51d885f6dca94a088bc3017bf",
   "units": "m",
   "upAxis": "+Y",
   "forwardAxis": "+Z",
@@ -158,6 +158,30 @@
         0.2727546200526044,
         0.24336501655535808
       ]
+    },
+    "TakeOff": {
+      "min": [
+        -1.0318035492027886,
+        -0.5620159860595058,
+        -0.7565874239003223
+      ],
+      "max": [
+        1.0318035492027886,
+        0.6330804207867031,
+        0.35085763608865284
+      ]
+    },
+    "Land": {
+      "min": [
+        -1.0311873243245135,
+        -0.2776838641402114,
+        -0.5088039418116334
+      ],
+      "max": [
+        1.0311873243245135,
+        0.5858312407589559,
+        0.35085763608865284
+      ]
     }
   },
   "clips": [
@@ -196,9 +220,83 @@
       "duration": 5,
       "durationS": 5,
       "loop": true
+    },
+    {
+      "name": "TakeOff",
+      "duration": 1.55,
+      "durationS": 1.55,
+      "loop": false,
+      "entry": "PerchIdle",
+      "exit": "SoarGlide",
+      "toeOffS": 0.15,
+      "minSuggestedLiftMetersAtSeconds": [
+        [
+          0,
+          0
+        ],
+        [
+          0.15,
+          0
+        ],
+        [
+          0.25,
+          0.06
+        ],
+        [
+          0.4,
+          0.2
+        ],
+        [
+          0.62,
+          0.48
+        ],
+        [
+          0.88,
+          0.74
+        ],
+        [
+          1.55,
+          1.32
+        ]
+      ]
+    },
+    {
+      "name": "Land",
+      "duration": 1.85,
+      "durationS": 1.85,
+      "loop": false,
+      "entry": "SoarGlide",
+      "exit": "PerchIdle",
+      "touchDownS": 1.035,
+      "suggestedHeightAbovePerchOriginAtSeconds": [
+        [
+          0,
+          1.4
+        ],
+        [
+          0.5,
+          0.65
+        ],
+        [
+          0.8,
+          0.22
+        ],
+        [
+          0.95,
+          0.045
+        ],
+        [
+          1.035,
+          0
+        ],
+        [
+          1.85,
+          0
+        ]
+      ]
     }
   ],
-  "animation": "Skeletal loops with fixed path root. Apply translation and horizontal heading in the engine. Bank and dive clips include body roll and pitch. Do not double the bank in the host.",
+  "animation": "Six flight and perch loops plus two in-place one-shots, all on the original skeleton. Match the endpoints to time zero in the specified entry and exit loops. Drive the scene along the path in the host. Maintain body origin Y = support Y + perchFootOffsetY through toe-off or after contact. Allow free air on either side of the perch for primary feathers. Optional height profiles give added lift relative to the perched scene origin. Ease vertically through the middle points. Support only the talons on the perch.",
   "textureAtlas": {
     "size": [
       2048,
@@ -211,7 +309,7 @@
     ],
     "surfacePacking": "R ambient occlusion, G roughness, B metallic"
   },
-  "bytes": 2290788,
+  "bytes": 2359500,
   "triangles": 21784,
   "compression": "KHR_draco_mesh_compression",
   "coordinates": "Right handed, Y up, metres. Rotations about +Y in radians.",
@@ -329,5 +427,6 @@
       ]
     ],
     "notes": "A suggested world-space tour for the runtime. In-place clips leave navigation to the host. Check any additional local scenery and streaming distances before enabling the circuit."
-  }
+  },
+  "replacesSha256": "1e856ad34f0a3849f487c9590005296170d76bd4e8d02e3a0c7453b80b164491"
 }

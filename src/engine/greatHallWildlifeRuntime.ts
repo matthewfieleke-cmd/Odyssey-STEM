@@ -22,6 +22,7 @@ import {
 import {
   createValleyEagleState,
   stepValleyEagleState,
+  VALLEY_EAGLE_PERCHES,
   VALLEY_EAGLE_SPEC,
   type ValleyEagleClipName,
   type ValleyEagleState,
@@ -104,6 +105,12 @@ export interface WildlifeTargetKinematics {
   readonly yawRad: number;
   /** Settled perch facing yaw (radians) while landing or perched so lookout camera aligns to the exact perch vista. */
   readonly perchYawRad?: number;
+  /** Optional perched camera orbit distance override (meters). */
+  readonly perchCameraDistM?: number;
+  /** Optional perched camera pitch override (radians). */
+  readonly perchCameraPitchRad?: number;
+  /** Optional vertical look-point offset (meters over vista ray). */
+  readonly perchLookDownOffsetY?: number;
   readonly pitchRad: number;
   readonly isFlying: boolean;
   /** True when the focused Peacock or interior-touring Robin is currently inside the Great Hall nave. */
@@ -620,7 +627,7 @@ export function createCourtyardWildlifeRuntime(
   const disableMipmaps = opts.disableMipmaps ?? opts.isFireTv;
 
   const peacockState: PeacockAgentState = createInitialPeacockState();
-  const eagleState: ValleyEagleState = createValleyEagleState(0.10);
+  const eagleState: ValleyEagleState = createValleyEagleState(0.1, 16);
   const squirrelStates: SquirrelAgentState[] = createCourtyardSquirrels(squirrelCount);
   const rabbitStates: RabbitAgentState[] = createCourtyardRabbits(rabbitCount);
   const acornStates: CourtyardAcornState[] = createCourtyardAcorns();
@@ -1038,9 +1045,15 @@ uniform float uBeeWingTime;`
         });
         const mixer = new THREE.AnimationMixer(eagleRoot);
         const actions = new Map<ValleyEagleClipName, THREE.AnimationAction>();
+        const eagleOneShots = new Set(['Land', 'TakeOff']);
         for (const clip of eagleGltf.animations) {
           const action = mixer.clipAction(clip);
-          action.setLoop(THREE.LoopRepeat, Infinity);
+          if (eagleOneShots.has(clip.name)) {
+            action.setLoop(THREE.LoopOnce, 1);
+            action.clampWhenFinished = true;
+          } else {
+            action.setLoop(THREE.LoopRepeat, Infinity);
+          }
           actions.set(clip.name as ValleyEagleClipName, action);
         }
         const actor: AnimatedActorInstance<ValleyEagleClipName> = {
@@ -1280,7 +1293,8 @@ uniform float uBeeWingTime;`
   };
 
   let lastOutdoorVisible = false;
-  const isPeacockInsideHall = () => peacockState.z < 3.55;
+  const isPeacockInsideHall = () =>
+    peacockState.z < 3.55 && Math.abs(peacockState.x) < 12.16 && peacockState.z > -35.25;
   const hasBirdInsideHall = () =>
     songbirdStates.some((b) => b.isInsideCathedral || b.doorFlightStage !== null);
 
@@ -1435,7 +1449,14 @@ uniform float uBeeWingTime;`
         eagleActor.root.position.set(eagleState.x, eagleState.y, eagleState.z);
         // Manifest contract: BankLeft/BankRight/DiveSwoop already include authored roll & pitch — ONLY apply heading yaw!
         eagleActor.root.rotation.set(0, eagleState.modelYawRad, 0);
-        switchActorClip(eagleActor, eagleState.clip, 0.45);
+        const eagleFadeSec =
+          eagleState.clip === 'Land' ||
+          eagleState.clip === 'TakeOff' ||
+          eagleActor.activeClip === 'Land' ||
+          eagleActor.activeClip === 'TakeOff'
+            ? 0.14
+            : 0.45;
+        switchActorClip(eagleActor, eagleState.clip, eagleFadeSec);
         eagleActor.root.visible = hiddenTargetId !== 'wildlife:eagle';
         if (eagleActor.root.visible || focusedId === 'wildlife:eagle') {
           eagleActor.mixer.update(simDt);
@@ -1570,17 +1591,18 @@ uniform float uBeeWingTime;`
     }
     if (lastOutdoorVisible) {
       if (eagleActor && (eagleActor.root.visible || hiddenTargetId === 'wildlife:eagle')) {
+        const isPerched = eagleState.mode === 'perched';
         out.push({
           id: 'wildlife:eagle',
           label: 'Golden Eagle',
           x: eagleState.x,
           y: eagleState.y + VALLEY_EAGLE_SPEC.cameraFollowAnchor[1],
           z: eagleState.z,
-          // Generous pick sphere (`2.6 m`) so tapping the soaring eagle high overhead is effortless!
-          pickRadiusM: 2.6,
-          idealDistM: 2.85,
+          // Extra-generous pick sphere (`3.8 m` soaring / `1.65 m` perched) so tapping the eagle high overhead or on a spire is effortless!
+          pickRadiusM: isPerched ? 1.65 : 3.8,
+          idealDistM: isPerched ? 2.85 : 2.95,
           minDistM: 1.45,
-          maxDistM: 7.5,
+          maxDistM: 8.5,
         });
       }
       for (let i = 0; i < squirrelActors.length; i++) {
@@ -1660,13 +1682,18 @@ uniform float uBeeWingTime;`
   const getTargetKinematicsById = (id: string): WildlifeTargetKinematics | null => {
     if (id === 'wildlife:eagle') {
       if (!eagleActor || !lastOutdoorVisible) return null;
+      const isPerched = eagleState.mode === 'perched';
+      const activePerch = isPerched ? VALLEY_EAGLE_PERCHES[eagleState.targetPerchIdx] : null;
       return {
         x: eagleState.x,
         y: eagleState.y + VALLEY_EAGLE_SPEC.cameraFollowAnchor[1],
         z: eagleState.z,
         yawRad: eagleState.cameraYawRad,
+        perchYawRad: activePerch?.cameraYawRad,
+        perchCameraDistM: activePerch?.perchCameraDistM,
+        perchCameraPitchRad: activePerch?.perchCameraPitchRad,
         pitchRad: eagleState.pitchRad,
-        isFlying: true,
+        isFlying: !isPerched,
         isInsideHall: false,
         isWallBackedPerch: false,
         macroScale: false,
@@ -1705,6 +1732,9 @@ uniform float uBeeWingTime;`
             z: b.z,
             yawRad: b.yawRad,
             perchYawRad: b.perchTargetYawRad ?? undefined,
+            perchCameraDistM: b.perchCameraDistM,
+            perchCameraPitchRad: b.perchCameraPitchRad,
+            perchLookDownOffsetY: b.perchLookDownOffsetY,
             pitchRad: b.pitchRad,
             isFlying: b.state === 'fly' || b.state === 'takeoff',
             isInsideHall: b.isInsideCathedral,

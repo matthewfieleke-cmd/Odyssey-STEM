@@ -1,7 +1,7 @@
 {
   "asset": "CotswoldBrookCottage.glb",
   "commit": "0d786d3677d0009b1216301aafc5d9ab0d4c3410",
-  "sha256": "fe7e4a7fd34328fea298167fc284ddf575cc49781ec6df5c181d40b915c4e0aa",
+  "sha256": "e9eddf9b0848e26654cb110fee3f86688b72b35514673bbb385eefe6ed34c9c3",
   "format": "glTF 2.0",
   "axis": "right-handed, Y-up, +Z front, m",
   "origin": "Floor centre",
@@ -135,13 +135,13 @@
       "spans": [
         {
           "node": "CottageInterior",
-          "firstIndex": 4725,
-          "indexCount": 3942
+          "firstIndex": 8577,
+          "indexCount": 4578
         },
         {
           "node": "HearthAndCandlelight",
           "firstIndex": 0,
-          "indexCount": 1083
+          "indexCount": 72
         }
       ],
       "min": [
@@ -160,19 +160,19 @@
       "spans": [
         {
           "node": "CottageInterior",
-          "firstIndex": 8667,
-          "indexCount": 1500
+          "firstIndex": 13155,
+          "indexCount": 4104
         }
       ],
       "min": [
-        -4.963976,
-        0.005004,
-        1.118358
+        -4.96686,
+        0,
+        1.120251
       ],
       "max": [
-        -4.152024,
-        0.744996,
-        1.85653
+        -4.178691,
+        0.663,
+        1.852524
       ]
     },
     {
@@ -180,12 +180,12 @@
       "spans": [
         {
           "node": "CottageInterior",
-          "firstIndex": 10167,
+          "firstIndex": 17259,
           "indexCount": 2880
         },
         {
           "node": "HearthAndCandlelight",
-          "firstIndex": 1083,
+          "firstIndex": 72,
           "indexCount": 36
         }
       ],
@@ -205,7 +205,7 @@
       "spans": [
         {
           "node": "CottageInterior",
-          "firstIndex": 13047,
+          "firstIndex": 20139,
           "indexCount": 276
         }
       ],
@@ -225,7 +225,7 @@
       "spans": [
         {
           "node": "CottageInterior",
-          "firstIndex": 13323,
+          "firstIndex": 20415,
           "indexCount": 6012
         }
       ],
@@ -245,7 +245,7 @@
       "spans": [
         {
           "node": "CottageInterior",
-          "firstIndex": 19335,
+          "firstIndex": 26427,
           "indexCount": 2718
         }
       ],
@@ -275,7 +275,12 @@
       ],
       "width": 1.92,
       "height": 1.77,
-      "sections": 3
+      "sections": 3,
+      "sillY": {
+        "reveal": 1.02,
+        "exteriorStone": 1.02645,
+        "interiorOak": 1.03295
+      }
     },
     {
       "outward": [
@@ -290,7 +295,12 @@
       ],
       "width": 1.92,
       "height": 1.77,
-      "sections": 3
+      "sections": 3,
+      "sillY": {
+        "reveal": 1.02,
+        "exteriorStone": 1.02645,
+        "interiorOak": 1.03295
+      }
     },
     {
       "outward": [
@@ -305,7 +315,12 @@
       ],
       "width": 2.02,
       "height": 1.82,
-      "sections": 3
+      "sections": 3,
+      "sillY": {
+        "reveal": 0.98,
+        "exteriorStone": 0.98645,
+        "interiorOak": 0.99295
+      }
     },
     {
       "outward": [
@@ -320,7 +335,12 @@
       ],
       "width": 2.02,
       "height": 1.82,
-      "sections": 3
+      "sections": 3,
+      "sillY": {
+        "reveal": 0.98,
+        "exteriorStone": 0.98645,
+        "interiorOak": 0.99295
+      }
     },
     {
       "outward": [
@@ -335,7 +355,12 @@
       ],
       "width": 0.86,
       "height": 1.48,
-      "sections": 2
+      "sections": 2,
+      "sillY": {
+        "reveal": 1.15,
+        "exteriorStone": 1.15645,
+        "interiorOak": 1.16295
+      }
     },
     {
       "outward": [
@@ -350,7 +375,12 @@
       ],
       "width": 0.86,
       "height": 1.48,
-      "sections": 2
+      "sections": 2,
+      "sillY": {
+        "reveal": 1.15,
+        "exteriorStone": 1.15645,
+        "interiorOak": 1.16295
+      }
     },
     {
       "outward": [
@@ -365,7 +395,12 @@
       ],
       "width": 0.86,
       "height": 1.48,
-      "sections": 2
+      "sections": 2,
+      "sillY": {
+        "reveal": 1.15,
+        "exteriorStone": 1.15645,
+        "interiorOak": 1.16295
+      }
     },
     {
       "outward": [
@@ -380,7 +415,12 @@
       ],
       "width": 0.86,
       "height": 1.48,
-      "sections": 2
+      "sections": 2,
+      "sillY": {
+        "reveal": 1.15,
+        "exteriorStone": 1.15645,
+        "interiorOak": 1.16295
+      }
     },
     {
       "outward": [
@@ -395,7 +435,12 @@
       ],
       "width": 0.54,
       "height": 1.31,
-      "sections": 1
+      "sections": 1,
+      "sillY": {
+        "reveal": 4.42,
+        "exteriorStone": 4.42645,
+        "interiorOak": 4.43295
+      }
     }
   ],
   "landingPoint": [
@@ -422,17 +467,9 @@
     "floorY": 0,
     "outerZ": 3.59
   },
-  "triangleCount": 14795,
+  "triangleCount": 17444,
   "materialCount": 6,
   "drawCalls": 8,
-  "interiorClearance": {
-    "eavesMinimumTestedM": 3.773972,
-    "ridgeMinimumTestedM": 5.672999,
-    "centralRectangleXZ": [
-      5.5,
-      3.8
-    ]
-  },
   "units": "metres",
   "foundationXZ": [
     [
@@ -472,5 +509,108 @@
     "masonryAndSlate": "CotswoldCountryside.glb / CotswoldHeritageStone. Stone and slate atlas regions repacked for this building.",
     "opaqueMaterials": 5,
     "transmissiveLook": "Single-sided, paired window panes with alpha blend. All other surfaces are opaque."
-  }
+  },
+  "hearthFireAnchor": [
+    -4.563,
+    0.561,
+    -0.24
+  ],
+  "emberBedAnchor": [
+    -4.563,
+    0.17,
+    -0.24
+  ],
+  "firebox": {
+    "flameAnchor": [
+      -4.563,
+      0.561,
+      -0.24
+    ],
+    "emberBedAnchor": [
+      -4.563,
+      0.17,
+      -0.24
+    ],
+    "masonryTopY": 0.162,
+    "grateBottomY": 0.2845,
+    "logTopY": 0.559,
+    "clearOpeningZ": [
+      -0.9245,
+      0.4445
+    ],
+    "staticFlames": 0,
+    "staticEmbers": 0,
+    "charredLogs": 3,
+    "stackedLogs": 19
+  },
+  "interiorClearance": {
+    "eavesMinimumTestedM": 3.691,
+    "ridgeMinimumTestedM": 5.6805,
+    "centralRectangleXZ": [
+      5.5,
+      3.8
+    ]
+  },
+  "timberwork": {
+    "trussCentresX": [
+      -3.98,
+      -2,
+      0,
+      2,
+      3.98
+    ],
+    "interiorRoofAndFirewoodRanges": [
+      {
+        "name": "CeilingLiner-1",
+        "node": "CottageInterior",
+        "firstIndex": 2151,
+        "indexCount": 72
+      },
+      {
+        "name": "Fascia-1",
+        "node": "DressedStoneAndOak",
+        "firstIndex": 12258,
+        "indexCount": 1008
+      },
+      {
+        "name": "CeilingLiner1",
+        "node": "CottageInterior",
+        "firstIndex": 2223,
+        "indexCount": 72
+      },
+      {
+        "name": "Fascia1",
+        "node": "DressedStoneAndOak",
+        "firstIndex": 13806,
+        "indexCount": 840
+      },
+      {
+        "name": "Trusses",
+        "node": "CottageInterior",
+        "firstIndex": 2295,
+        "indexCount": 5700
+      },
+      {
+        "name": "RidgeAndPurlins",
+        "node": "CottageInterior",
+        "firstIndex": 7995,
+        "indexCount": 420
+      },
+      {
+        "name": "CharredFirewood",
+        "node": "CottageInterior",
+        "firstIndex": 11811,
+        "indexCount": 648
+      }
+    ]
+  },
+  "bytes": 2069384,
+  "triangles": 17444,
+  "compression": "KHR_draco_mesh_compression",
+  "coordinates": "Right handed, Y up, metres. Rotations about +Y in radians.",
+  "uvSets": [
+    "material atlas or repeating surface",
+    "disjoint planar islands"
+  ],
+  "replacesSha256": "fe7e4a7fd34328fea298167fc284ddf575cc49781ec6df5c181d40b915c4e0aa"
 }

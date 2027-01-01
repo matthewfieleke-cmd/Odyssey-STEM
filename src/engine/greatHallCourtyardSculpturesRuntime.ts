@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   applyGlbTextureBudget,
   createSequentialGlbLoaderQueue,
@@ -29,13 +30,24 @@ import {
 import {
   ABBEY_VALLEY_BRIDGE,
   ABBEY_VALLEY_FORK,
+  COTTAGE_FOOTPATH_WAYPOINTS,
   getOuterCountrysideY,
   getOuterMeadowBrookZ,
   getSouthLaneCenterX,
   isInsideBrookCottageFootprint,
   isNearCottageFootpath,
+  sampleAbbeyValleySurface,
+  sampleCotswoldBrookWaterY,
   worldToAbbeyBridgeLocal,
 } from './abbeyValleyMath';
+import {
+  ABBEYFORD_VILLAGE_CLUSTER,
+  ABBEYFORD_VILLAGE_INN,
+  ABBEYFORD_VILLAGE_PROPS,
+  isInsideAbbeyfordVillageOccupiedFootprint,
+  isOnAbbeyfordVillageGravelPlaza,
+  villageInnLocalToWorld,
+} from './abbeyfordVillageMath';
 import { EXTERIOR_PINNACLE_PLACEMENTS } from './greatHallExteriorGeometry';
 import {
   COURTYARD_RABBIT_MEADOW_CLUSTERS,
@@ -58,6 +70,8 @@ export interface GreatHallCourtyardSculpturesOptions {
   readonly onFlowersReady?: () => void;
   readonly onShrubsReady?: () => void;
   readonly onPinnaclesReady?: () => void;
+  readonly onWestworkTrimReady?: () => void;
+  readonly onPathEdgingReady?: () => void;
 }
 
 export interface GreatHallCourtyardSculpturesRuntime {
@@ -212,18 +226,49 @@ function extractFirstMesh(gltf: GLTF): THREE.Mesh | null {
 
 function extractMeshUnderNode(gltf: GLTF, nameFragment: string): THREE.Mesh | null {
   const needle = nameFragment.toLowerCase();
-  let found: THREE.Mesh | null = null;
+  let exact: THREE.Mesh | null = null;
+  let partial: THREE.Mesh | null = null;
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((obj) => {
-    if (found) return;
     if (obj instanceof THREE.Mesh) {
-      const parentName = obj.parent?.name ?? '';
-      if (obj.name.toLowerCase().includes(needle) || parentName.toLowerCase().includes(needle)) {
-        found = obj;
+      const n = obj.name.toLowerCase();
+      const pn = (obj.parent?.name ?? '').toLowerCase();
+      if (!exact && (n === needle || pn === needle)) {
+        exact = obj;
+      } else if (!partial && (n.includes(needle) || pn.includes(needle))) {
+        partial = obj;
       }
     }
   });
-  return found;
+  return exact ?? partial;
+}
+
+/** Collects ALL `THREE.Mesh` descendants under a named root node (e.g. `StrawberryJune` foliage + straw bed). */
+function extractAllMeshesUnderNode(gltf: GLTF, rootName: string): THREE.Mesh[] {
+  const needle = rootName.toLowerCase();
+  let targetRoot: THREE.Object3D | null = null;
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((obj) => {
+    if (targetRoot) return;
+    if (obj.name.toLowerCase() === needle) {
+      targetRoot = obj;
+    }
+  });
+  if (!targetRoot) {
+    gltf.scene.traverse((obj) => {
+      if (targetRoot) return;
+      if (obj.name.toLowerCase().includes(needle)) {
+        targetRoot = obj;
+      }
+    });
+  }
+  const meshes: THREE.Mesh[] = [];
+  if (targetRoot) {
+    (targetRoot as THREE.Object3D).traverse((child) => {
+      if (child instanceof THREE.Mesh) meshes.push(child);
+    });
+  }
+  return meshes;
 }
 
 function cloneBakedGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
@@ -478,6 +523,93 @@ function buildEnglishFlowerMatrices(isMobile: boolean): {
     }
   }
 
+  // 5. Abbeyford Village Green Cottage Gardens, Flowering-Vine Blossoms & Overflowing Window Boxes!
+  //    Uses the exact same high-craft sculpted 3D EnglishFlowers.glb meshes so village blooms match or beat the courtyard!
+  {
+    const cs = ABBEYFORD_VILLAGE_CLUSTER.cottageSouth;
+    const ce = ABBEYFORD_VILLAGE_CLUSTER.cottageEast;
+    const pushGroundFlower = (
+      dest: THREE.Matrix4[],
+      wx: number,
+      wz: number,
+      scMin: number,
+      scMax: number,
+      yBoost = -0.01
+    ) => {
+      pushCluster(dest, wx, getOuterCountrysideY(wx, wz) + yBoost, wz, scMin, scMax);
+    };
+
+    // 5A. Flowering-Vine Building (`VillageCottageSouth`): lush front ground garden border beds!
+    //     (Elevated vines & blossoms are driven by bespoke `ClimbingFloweringVine.glb`!)
+    for (const fx of [cs.x - 4.2, cs.x - 3.1, cs.x - 2.2, cs.x + 2.2, cs.x + 3.1, cs.x + 4.2]) {
+      pushGroundFlower(roses, fx, cs.z - cs.halfZ - 0.62, 0.92, 1.18);
+      pushGroundFlower(lavender, fx + (fx < cs.x ? -0.15 : 0.15), cs.z - cs.halfZ - 1.12, 0.88, 1.14);
+    }
+    pushGroundFlower(foxgloves, cs.x - 4.5, cs.z - cs.halfZ - 0.42, 0.96, 1.18);
+    pushGroundFlower(foxgloves, cs.x + 4.5, cs.z - cs.halfZ - 0.42, 0.96, 1.18);
+
+    // 5B. Weavers' House (`VillageCottageEast`) lush front ground garden border!
+    //     (All 8 upper & lower window boxes are driven by bespoke `VillageFlowerBoxFlora.glb`!)
+    for (const wzOff of [-4.6, -3.2, -2.0, 2.2, 3.4, 4.6]) {
+      pushGroundFlower(roses, ce.x - 4.15, ce.z + wzOff, 0.90, 1.16);
+      pushGroundFlower(lavender, ce.x - 4.68, ce.z + wzOff, 0.86, 1.12);
+    }
+    pushGroundFlower(foxgloves, ce.x - 4.05, ce.z - 5.1, 0.94, 1.18);
+    pushGroundFlower(foxgloves, ce.x - 4.05, ce.z + 5.1, 0.94, 1.18);
+
+    // 5C. The Sun & Owl Inn front porch ground garden borders!
+    //     (All 6 Inn window-box planters, `VillageFlowerTrough`, & `VillageTimberCart` use `VillageFlowerBoxFlora.glb`!)
+    for (const lxOff of [-3.35, 3.35]) {
+      const bed = villageInnLocalToWorld(lxOff, 5.15);
+      pushGroundFlower(roses, bed.x, bed.z, 0.88, 1.14);
+      const bedLav = villageInnLocalToWorld(lxOff, 5.65);
+      pushGroundFlower(lavender, bedLav.x, bedLav.z, 0.86, 1.12);
+    }
+    const innFoxL = villageInnLocalToWorld(-4.95, 4.45);
+    const innFoxR = villageInnLocalToWorld(4.95, 4.45);
+    pushGroundFlower(foxgloves, innFoxL.x, innFoxL.z, 0.94, 1.18);
+    pushGroundFlower(foxgloves, innFoxR.x, innFoxR.z, 0.94, 1.18);
+
+    // 5E. Abbeyford Village Green scenic borders (Lychgate entrance, North village walls, Market Cross corners & Village Benches)
+    const greenFlowerSpots: ReadonlyArray<readonly [number, number, 'rose' | 'lavender' | 'foxglove']> = [
+      [5.4, 129.1, 'rose'],
+      [4.5, 129.6, 'lavender'],
+      [13.2, 129.1, 'rose'],
+      [14.2, 129.6, 'lavender'],
+      [5.6, 136.4, 'lavender'],
+      [13.4, 135.4, 'rose'],
+      [16.2, 132.4, 'foxglove'],
+      [17.4, 133.2, 'rose'],
+      [2.6, 133.8, 'rose'],
+      [3.4, 134.8, 'lavender'],
+      [4.8, 154.6, 'rose'],
+      [3.6, 155.8, 'foxglove'],
+      [15.4, 158.6, 'rose'],
+      [16.8, 158.4, 'lavender'],
+      [19.2, 157.8, 'foxglove'],
+      // Brook Cottage sunny garden beds & Stone Well borders
+      [-18.8, 66.2, 'rose'],
+      [-17.4, 66.8, 'lavender'],
+      [-23.6, 65.8, 'foxglove'],
+      [-25.4, 65.2, 'rose'],
+      [-16.4, 63.6, 'rose'],
+      [-14.5, 64.9, 'lavender'],
+      // Stone Brook Bridge wing-wall wildflower banks & Meadow Brook Bench corner
+      [3.1, 74.6, 'lavender'],
+      [12.4, 75.8, 'rose'],
+      [13.4, 86.2, 'foxglove'],
+      [3.4, 87.2, 'rose'],
+      [-2.1, 43.8, 'lavender'],
+      [3.8, 43.6, 'rose'],
+    ];
+    for (let i = 0; i < greenFlowerSpots.length; i++) {
+      if (isMobile && i % 3 === 2) continue;
+      const [fx, fz, kind] = greenFlowerSpots[i];
+      const dest = kind === 'rose' ? roses : kind === 'lavender' ? lavender : foxgloves;
+      pushGroundFlower(dest, fx, fz, 0.88, 1.16);
+    }
+  }
+
   return { roses, lavender, foxgloves };
 }
 
@@ -656,6 +788,50 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
     }
   }
 
+  // 6. Abbeyford Village Green & Brook Cottage Hydrangeas + Riparian Meadow Brook Ferns!
+  const villageShrubSpots: ReadonlyArray<readonly [number, number, 'hydrangea' | 'fern']> = [
+    // Flanking Abbeyford Lychgate & north dry-stone village walls
+    [4.4, 128.8, 'hydrangea'],
+    [14.4, 128.8, 'hydrangea'],
+    [18.8, 130.0, 'hydrangea'],
+    [1.8, 131.6, 'hydrangea'],
+    // Framing Flowering-Vine Cottage, Weavers' House, Smithy Barn, and The Sun & Owl
+    [3.8, 160.2, 'hydrangea'],
+    [14.8, 160.2, 'hydrangea'],
+    [19.4, 138.6, 'hydrangea'],
+    [19.6, 150.2, 'hydrangea'],
+    [25.6, 153.0, 'hydrangea'],
+    [0.8, 152.5, 'hydrangea'],
+    // Brook Cottage garden shrubs
+    [-26.2, 63.6, 'hydrangea'],
+    [-16.4, 61.5, 'hydrangea'],
+    [-13.2, 66.8, 'fern'],
+    // Lush riparian woodland ferns lining Cotswold Meadow Brook banks & Stone Brook Bridge abutments!
+    [-18.0, 74.2, 'fern'],
+    [-12.5, 74.8, 'fern'],
+    [-6.5, 75.6, 'fern'],
+    [-2.0, 76.2, 'fern'],
+    [1.8, 77.2, 'fern'],
+    [13.4, 78.6, 'fern'],
+    [18.5, 79.4, 'fern'],
+    [23.5, 80.2, 'fern'],
+    [-15.0, 81.8, 'fern'],
+    [-8.5, 82.6, 'fern'],
+    [-1.5, 84.2, 'fern'],
+    [13.6, 85.4, 'fern'],
+    [19.2, 86.2, 'fern'],
+  ];
+  for (let i = 0; i < villageShrubSpots.length; i++) {
+    if (isMobile && i % 2 === 1) continue;
+    const [sx, sz, kind] = villageShrubSpots[i];
+    const sy = getOuterCountrysideY(sx, sz) - 0.02;
+    if (kind === 'hydrangea') {
+      pushShrub(hydrangeas, sx, sy, sz, 0.86, 1.12);
+    } else {
+      pushShrub(ferns, sx, sy, sz, 0.82, 1.14);
+    }
+  }
+
   return { hydrangeas, laurels, ferns };
 }
 
@@ -776,6 +952,62 @@ function buildRabbitMeadowFloraMatrices(
     dummy.updateMatrix();
     out[c.kind].push(dummy.matrix.clone());
   }
+
+  // Extend the exact same sculpted 3D wildflowers into Abbeyford Village Green, Brook Cottage lawn,
+  // stone path verges, and window-box spilling accents (ZERO extra draw calls or VRAM!)
+  const rand = seededRand(9241);
+  const kinds: readonly RabbitMeadowFloraKind[] = [
+    'clover',
+    'dandelion',
+    'chamomile',
+    'calendula',
+    'nasturtium',
+  ];
+  const pushOuterWild = (kind: RabbitMeadowFloraKind, x: number, y: number, z: number, sc: number) => {
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+    dummy.scale.setScalar(sc);
+    dummy.updateMatrix();
+    out[kind].push(dummy.matrix.clone());
+  };
+
+  // 1. Abbeyford Village Green sunlit wildflower pockets (strictly clear of gravel plaza & buildings!)
+  const villageCount = isMobile ? 48 : 96;
+  for (let i = 0; i < villageCount; i++) {
+    const wx = -9.0 + rand() * 36.0;
+    const wz = 128.8 + rand() * 36.5;
+    if (isOnAbbeyfordVillageGravelPlaza(wx, wz, 0.35)) continue;
+    if (isInsideAbbeyfordVillageOccupiedFootprint(wx, wz, 0.45)) continue;
+    const laneCx = getSouthLaneCenterX(wz);
+    if (wz < 144.2 && Math.abs(wx - laneCx) < 2.65) continue;
+    const kind = kinds[i % kinds.length];
+    pushOuterWild(kind, wx, getOuterCountrysideY(wx, wz) - 0.005, wz, 0.85 + rand() * 0.42);
+  }
+
+  // 2. Roadside verges flanking SouthGravelLane & Brook Cottage sunlit meadow lawn
+  const vergeStep = isMobile ? 4.8 : 2.8;
+  for (let wz = 42.0; wz <= 124.0; wz += vergeStep) {
+    if (wz >= 74.0 && wz <= 89.0) continue; // Keep Stone Brook Bridge abutments clean
+    const lcx = getSouthLaneCenterX(wz);
+    for (const side of [-1, 1] as const) {
+      if (side === -1 && wz >= 43.8 && wz <= 51.8) continue;
+      const wx = lcx + side * (2.82 + rand() * 0.55);
+      const wzJit = wz + (rand() - 0.5) * 1.1;
+      if (Math.abs(wzJit - getOuterMeadowBrookZ(wx)) < 2.4) continue;
+      const kind = kinds[Math.floor(rand() * kinds.length)];
+      pushOuterWild(kind, wx, getOuterCountrysideY(wx, wzJit) - 0.005, wzJit, 0.78 + rand() * 0.42);
+    }
+  }
+  const cottageWildCount = isMobile ? 22 : 44;
+  for (let i = 0; i < cottageWildCount; i++) {
+    const wx = -29.5 + rand() * 18.0;
+    const wz = 54.0 + rand() * 17.5;
+    if (isInsideBrookCottageFootprint(wx, wz, 0.55) || isNearCottageFootpath(wx, wz, 1.35)) continue;
+    if (Math.abs(wz - getOuterMeadowBrookZ(wx)) < 2.6) continue;
+    const kind = kinds[i % kinds.length];
+    pushOuterWild(kind, wx, getOuterCountrysideY(wx, wz) - 0.005, wz, 0.82 + rand() * 0.44);
+  }
+
   return out;
 }
 
@@ -790,6 +1022,577 @@ function buildGothicPinnacleMatrices(): THREE.Matrix4[] {
     out.push(dummy.matrix.clone());
   }
   return out;
+}
+
+/** Composes a host world transform `(x, y, z, rotY)` multiplied by a host-local `(lx, ly, lz, localRotY, scale)`. */
+function composeHostLocalMatrix(
+  host: { readonly x: number; readonly y: number; readonly z: number; readonly rotY: number },
+  lx: number,
+  ly: number,
+  lz: number,
+  localRotY = 0,
+  uniformScale = 1
+): THREE.Matrix4 {
+  const hostMat = new THREE.Matrix4().compose(
+    new THREE.Vector3(host.x, host.y, host.z),
+    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), host.rotY),
+    new THREE.Vector3(1, 1, 1)
+  );
+  const localMat = new THREE.Matrix4().compose(
+    new THREE.Vector3(lx, ly, lz),
+    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), localRotY),
+    new THREE.Vector3(uniformScale, uniformScale, uniformScale)
+  );
+  return hostMat.multiply(localMat);
+}
+
+/**
+ * Exact manifest placements for `ClimbingFloweringVine.glb`:
+ *   • `SouthPorchRamble` parented to `VillageCottageSouth` at identity `[0,0,0]`
+ *   • Two `WisteriaEaves` sprays over the two front window lintels (`[±3.043, 2.709, 3.098]`)
+ *   • One `ClematisFan` trained up the unbroken limestone gable bay of `VillageStoneBarn` facing the Green
+ */
+function buildClimbingFloweringVineMatrices(): {
+  southPorchRamble: THREE.Matrix4[];
+  wisteriaEaves: THREE.Matrix4[];
+  clematisFan: THREE.Matrix4[];
+} {
+  const cs = ABBEYFORD_VILLAGE_CLUSTER.cottageSouth;
+  const sb = ABBEYFORD_VILLAGE_CLUSTER.stoneBarn;
+  return {
+    southPorchRamble: [composeHostLocalMatrix(cs, 0, 0, 0, 0, 1)],
+    wisteriaEaves: [
+      composeHostLocalMatrix(cs, 3.043, 2.709, 3.098, 0, 1),
+      composeHostLocalMatrix(cs, -3.043, 2.709, 3.098, 0, 1),
+    ],
+    clematisFan: [composeHostLocalMatrix(sb, 5.23, 0.0, 0.0, Math.PI * 0.5, 1)],
+  };
+}
+
+/**
+ * Exact 17 manifest suggestions for `VillageFlowerBoxFlora.glb` transformed cleanly into each host's world frame:
+ *   • 6 × `GeraniumRibbon` on `AbbeyfordVillageInn` front window boxes
+ *   • 8 × `GeraniumRibbon` on `VillageCottageEast` lower & upper window boxes
+ *   • 2 × `CottagePosy` on `VillageFlowerTrough`
+ *   • 1 × `IvyCascade` spilling from `VillageTimberCart`
+ */
+function buildVillageFlowerBoxFloraMatrices(): {
+  geraniumRibbon: THREE.Matrix4[];
+  cottagePosy: THREE.Matrix4[];
+  ivyCascade: THREE.Matrix4[];
+} {
+  const innHost = {
+    x: ABBEYFORD_VILLAGE_INN.centerX,
+    y: ABBEYFORD_VILLAGE_INN.baseY,
+    z: ABBEYFORD_VILLAGE_INN.centerZ,
+    rotY: ABBEYFORD_VILLAGE_INN.rotationYRad,
+  };
+  const hosts = {
+    AbbeyfordVillageInn: innHost,
+    VillageCottageEast: ABBEYFORD_VILLAGE_CLUSTER.cottageEast,
+    VillageFlowerTrough: ABBEYFORD_VILLAGE_PROPS.flowerTrough,
+    VillageTimberCart: ABBEYFORD_VILLAGE_PROPS.timberCart,
+  } as const;
+
+  const suggestions: ReadonlyArray<
+    readonly [keyof typeof hosts, 'GeraniumRibbon' | 'CottagePosy' | 'IvyCascade', readonly [number, number, number], number]
+  > = [
+    ['AbbeyfordVillageInn', 'GeraniumRibbon', [-5.114, 0.8975, 4.761], 1.026],
+    ['AbbeyfordVillageInn', 'GeraniumRibbon', [-4.22, 0.8975, 4.761], 1.026],
+    ['AbbeyfordVillageInn', 'GeraniumRibbon', [-3.326, 0.8975, 4.761], 1.026],
+    ['AbbeyfordVillageInn', 'GeraniumRibbon', [3.326, 0.8975, 4.761], 1.026],
+    ['AbbeyfordVillageInn', 'GeraniumRibbon', [4.22, 0.8975, 4.761], 1.026],
+    ['AbbeyfordVillageInn', 'GeraniumRibbon', [5.114, 0.8975, 4.761], 1.026],
+    ['VillageCottageEast', 'GeraniumRibbon', [-3.785, 0.935, 3.618], 1.049],
+    ['VillageCottageEast', 'GeraniumRibbon', [-3.684, 3.358, 3.618], 0.879],
+    ['VillageCottageEast', 'GeraniumRibbon', [-2.803, 0.935, 3.618], 1.049],
+    ['VillageCottageEast', 'GeraniumRibbon', [-2.904, 3.358, 3.618], 0.879],
+    ['VillageCottageEast', 'GeraniumRibbon', [2.803, 0.935, 3.618], 1.049],
+    ['VillageCottageEast', 'GeraniumRibbon', [2.904, 3.358, 3.618], 0.879],
+    ['VillageCottageEast', 'GeraniumRibbon', [3.785, 0.935, 3.618], 1.049],
+    ['VillageCottageEast', 'GeraniumRibbon', [3.684, 3.358, 3.618], 0.879],
+    ['VillageFlowerTrough', 'CottagePosy', [-0.393, 0.55, 0], 0.923],
+    ['VillageFlowerTrough', 'CottagePosy', [0.393, 0.55, 0], 0.923],
+    ['VillageTimberCart', 'IvyCascade', [0.203, 1.216, 0.55], 0.756],
+  ];
+
+  const geraniumRibbon: THREE.Matrix4[] = [];
+  const cottagePosy: THREE.Matrix4[] = [];
+  const ivyCascade: THREE.Matrix4[] = [];
+
+  for (let i = 0; i < suggestions.length; i++) {
+    const [hostKey, moduleName, [lx, ly, lz], baseScale] = suggestions[i];
+    // Alternate ribbon scale subtly (±2.5%) for organic cottage-garden richness per manifest guidance
+    const vary = moduleName === 'GeraniumRibbon' ? (i % 2 === 0 ? 1.025 : 0.978) : 1.0;
+    const mat = composeHostLocalMatrix(hosts[hostKey], lx, ly, lz, 0, baseScale * vary);
+    if (moduleName === 'GeraniumRibbon') {
+      geraniumRibbon.push(mat);
+    } else if (moduleName === 'CottagePosy') {
+      cottagePosy.push(mat);
+    } else {
+      ivyCascade.push(mat);
+    }
+  }
+  return { geraniumRibbon, cottagePosy, ivyCascade };
+}
+
+/**
+ * Generates terrain-normal-aligned rows of `StrawberryJune` & `StrawberryWild` (`1.2 × 0.9 m` mulched beds)
+ * across the dedicated Strawberry Patch west of South Gravel Lane (`X ∈ [-9.2..+2.2], Z ∈ [91.5..108.5]`).
+ */
+function buildStrawberryPatchMatrices(isMobile: boolean): {
+  june: THREE.Matrix4[];
+  wild: THREE.Matrix4[];
+} {
+  const rand = seededRand(11471);
+  const june: THREE.Matrix4[] = [];
+  const wild: THREE.Matrix4[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const normal = new THREE.Vector3();
+  const tiltQ = new THREE.Quaternion();
+  const yawQ = new THREE.Quaternion();
+  const finalQ = new THREE.Quaternion();
+  const pos = new THREE.Vector3();
+  const scl = new THREE.Vector3();
+
+  const colStepX = isMobile ? 1.72 : 1.38;
+  const rowStepZ = isMobile ? 1.56 : 1.18;
+  let cellIdx = 0;
+  for (let rz = 91.9; rz <= 108.4; rz += rowStepZ) {
+    const rowStagger = (Math.round(rz) % 2) * 0.24;
+    for (let cx = -9.0; cx <= 2.05; cx += colStepX) {
+      const px = cx + rowStagger + (rand() - 0.5) * 0.14;
+      const pz = rz + (rand() - 0.5) * 0.12;
+      if (px > 2.2 || px < -9.3) continue;
+      if (Math.abs(pz - getOuterMeadowBrookZ(px)) < 4.5) continue;
+      const py = getOuterCountrysideY(px, pz);
+      const eps = 0.55;
+      const dYdX = (getOuterCountrysideY(px + eps, pz) - getOuterCountrysideY(px - eps, pz)) / (2 * eps);
+      const dYdZ = (getOuterCountrysideY(px, pz + eps) - getOuterCountrysideY(px, pz - eps)) / (2 * eps);
+      normal.set(-dYdX, 1, -dYdZ).normalize();
+      tiltQ.setFromUnitVectors(up, normal);
+      const yaw = (cellIdx % 2 === 0 ? 0 : Math.PI) + (rand() - 0.5) * 0.14;
+      yawQ.setFromAxisAngle(up, yaw);
+      finalQ.multiplyQuaternions(tiltQ, yawQ);
+      const scXZ = 0.94 + rand() * 0.14;
+      const scY = 0.94 + rand() * 0.16;
+      pos.set(px, py + 0.008, pz);
+      scl.set(scXZ, scY, scXZ);
+      const mat = new THREE.Matrix4().compose(pos, finalQ, scl);
+      if ((cellIdx++ + Math.floor(rz)) % 2 === 0) {
+        june.push(mat);
+      } else {
+        wild.push(mat);
+      }
+    }
+  }
+  return { june, wild };
+}
+
+/**
+ * Alternates `SunGoldTrio`, `SummerQuartet`, and `MeadowFive` clumps across the South Ridge Meadow
+ * (`X ∈ [15.8..37.2], Z ∈ [89..121]`) facing gently toward the warm late-afternoon WSW sun.
+ */
+function buildSunflowerFieldMatrices(isMobile: boolean): {
+  trio: THREE.Matrix4[];
+  quartet: THREE.Matrix4[];
+  five: THREE.Matrix4[];
+} {
+  const rand = seededRand(12893);
+  const dummy = new THREE.Object3D();
+  const trio: THREE.Matrix4[] = [];
+  const quartet: THREE.Matrix4[] = [];
+  const five: THREE.Matrix4[] = [];
+
+  const stepX = isMobile ? 2.55 : 1.85;
+  const stepZ = isMobile ? 2.65 : 1.95;
+  let idx = 0;
+  for (let rz = 89.2; rz <= 120.8; rz += stepZ) {
+    for (let cx = 16.0; cx <= 37.0; cx += stepX) {
+      const px = cx + (rand() - 0.5) * 0.85;
+      const pz = rz + (rand() - 0.5) * 0.85;
+      if (px < 15.6 || px > 37.6) continue;
+      // Stay clear of mature South Ridge meadow trees & stone walls
+      if (Math.hypot(px - 32.0, pz - 98.0) < 3.6) continue;
+      if (Math.hypot(px - 22.5, pz - 117.5) < 3.8) continue;
+      if (Math.hypot(px - 26.5, pz - 125.0) < 4.0) continue;
+      if (rand() < 0.12) continue;
+      const py = getOuterCountrysideY(px, pz);
+      dummy.position.set(px, py, pz);
+      // Manifest guidance: yaw within ±0.45 rad of a common sunlit direction (`-0.85 rad` toward WSW sun!)
+      dummy.rotation.set(0, -0.85 + (rand() - 0.5) * 0.80, 0);
+      const sc = 0.88 + rand() * 0.28;
+      dummy.scale.set(sc, sc * (0.92 + rand() * 0.16), sc);
+      dummy.updateMatrix();
+      const bucket = idx++ % 3;
+      if (bucket === 0) {
+        trio.push(dummy.matrix.clone());
+      } else if (bucket === 1) {
+        quartet.push(dummy.matrix.clone());
+      } else {
+        five.push(dummy.matrix.clone());
+      }
+    }
+  }
+  return { trio, quartet, five };
+}
+
+/**
+ * Generates naturalistic waterline rocks, wet-edge sedges & yellow flag irises, driftwood logs, and bankside
+ * hart ferns from `BrookRiparianPack.glb` lining Cotswold Meadow Brook (`X ∈ [-26..+28]`, clear of bridge span).
+ */
+function buildBrookRiparianMatrices(isMobile: boolean): {
+  boulders: THREE.Matrix4[];
+  steppingStones: THREE.Matrix4[];
+  mossRocks: THREE.Matrix4[];
+  sedges: THREE.Matrix4[];
+  irises: THREE.Matrix4[];
+  driftwood: THREE.Matrix4[];
+  hartFerns: THREE.Matrix4[];
+} {
+  const rand = seededRand(14207);
+  const dummy = new THREE.Object3D();
+  const boulders: THREE.Matrix4[] = [];
+  const steppingStones: THREE.Matrix4[] = [];
+  const mossRocks: THREE.Matrix4[] = [];
+  const sedges: THREE.Matrix4[] = [];
+  const irises: THREE.Matrix4[] = [];
+  const driftwood: THREE.Matrix4[] = [];
+  const hartFerns: THREE.Matrix4[] = [];
+
+  const isNearBridge = (x: number, z: number, pad = 0.8): boolean =>
+    Math.abs(worldToAbbeyBridgeLocal(x, z).lx) < ABBEY_VALLEY_BRIDGE.halfSpanX + pad;
+
+  const pushM = (dest: THREE.Matrix4[], x: number, y: number, z: number, yaw: number, sc: number, scY = sc) => {
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(sc, scY, sc);
+    dummy.updateMatrix();
+    dest.push(dummy.matrix.clone());
+  };
+
+  // 1. Waterline limestone boulders & moss-backed rocks hugging channel bends (local Y = 0 is waterline!)
+  const rockStep = isMobile ? 4.4 : 2.75;
+  for (let bx = -25.0; bx <= 27.0; bx += rockStep) {
+    const bz = getOuterMeadowBrookZ(bx);
+    if (isNearBridge(bx, bz, 0.9)) continue;
+    const side = rand() < 0.5 ? -1 : 1;
+    const rx = bx + (rand() - 0.5) * 1.1;
+    const rz = getOuterMeadowBrookZ(rx) + side * (1.05 + rand() * 0.72);
+    if (isNearBridge(rx, rz, 0.8)) continue;
+    const wy = sampleCotswoldBrookWaterY(rx);
+    if (rand() < 0.48) {
+      pushM(boulders, rx, wy, rz, rand() * Math.PI * 2, 0.78 + rand() * 0.42);
+    } else {
+      pushM(mossRocks, rx, wy, rz, rand() * Math.PI * 2, 0.84 + rand() * 0.38);
+    }
+  }
+
+  // 2. Two picturesque shallow stepping-stone crossings (West near Brook Cottage & East in sunlit pasture)
+  for (const fordCenterX of [-8.8, 17.6]) {
+    const bzCenter = getOuterMeadowBrookZ(fordCenterX);
+    for (let k = -2; k <= 2; k++) {
+      const sx = fordCenterX + k * 0.42 + (rand() - 0.5) * 0.14;
+      const sz = bzCenter + k * 0.62 + (rand() - 0.5) * 0.16;
+      if (isNearBridge(sx, sz, 1.2)) continue;
+      const wy = sampleCotswoldBrookWaterY(sx);
+      pushM(steppingStones, sx, wy, sz, rand() * Math.PI * 2, 0.86 + rand() * 0.24);
+    }
+  }
+
+  // 3. Wet-margin Water Sedges & Yellow Flag Irises seated on shallow brook bed (`waterY - 0.035 m`)
+  const plantStep = isMobile ? 3.5 : 2.1;
+  for (let bx = -25.5; bx <= 27.5; bx += plantStep) {
+    const bzC = getOuterMeadowBrookZ(bx);
+    if (isNearBridge(bx, bzC, 0.7)) continue;
+    for (const side of [-1, 1] as const) {
+      if (isMobile && rand() < 0.35) continue;
+      const px = bx + (rand() - 0.5) * 0.85;
+      const pz = getOuterMeadowBrookZ(px) + side * (1.42 + rand() * 0.52);
+      if (isNearBridge(px, pz, 0.65)) continue;
+      const bedY = Math.min(getOuterCountrysideY(px, pz), sampleCotswoldBrookWaterY(px) - 0.032);
+      const sc = 0.85 + rand() * 0.34;
+      if (rand() < 0.56) {
+        pushM(sedges, px, bedY, pz, rand() * Math.PI * 2, sc);
+      } else {
+        pushM(irises, px, bedY, pz, rand() * Math.PI * 2, sc);
+      }
+    }
+  }
+
+  // 4. Feathered Hart Ferns crowning the mossy upper banks (`bank surface = getOuterCountrysideY`)
+  const fernStep = isMobile ? 5.0 : 3.1;
+  for (let bx = -24.5; bx <= 26.5; bx += fernStep) {
+    const bzC = getOuterMeadowBrookZ(bx);
+    if (isNearBridge(bx, bzC, 1.0)) continue;
+    for (const side of [-1, 1] as const) {
+      if (rand() < 0.32) continue;
+      const px = bx + (rand() - 0.5) * 0.9;
+      const pz = getOuterMeadowBrookZ(px) + side * (2.25 + rand() * 0.65);
+      if (isNearBridge(px, pz, 0.95)) continue;
+      if (isInsideBrookCottageFootprint(px, pz, 1.1) || isNearCottageFootpath(px, pz, 1.5)) continue;
+      pushM(hartFerns, px, getOuterCountrysideY(px, pz) - 0.015, pz, rand() * Math.PI * 2, 0.84 + rand() * 0.36);
+    }
+  }
+
+  // 5. Weathered Bank Driftwood logs resting naturally along mossy bank bends
+  const logSpots: ReadonlyArray<readonly [number, number]> = [
+    [-16.4, -1],
+    [-4.8, 1],
+    [15.4, -1],
+    [22.6, 1],
+  ];
+  for (const [lx, side] of logSpots) {
+    const lz = getOuterMeadowBrookZ(lx) + side * 2.15;
+    if (isNearBridge(lx, lz, 1.2)) continue;
+    const zNext = getOuterMeadowBrookZ(lx + 1.0);
+    const streamYaw = Math.atan2(-(zNext - getOuterMeadowBrookZ(lx)), 1.0);
+    pushM(driftwood, lx, getOuterCountrysideY(lx, lz) - 0.02, lz, streamYaw + (rand() - 0.5) * 0.35, 0.88 + rand() * 0.22);
+  }
+
+  return { boulders, steppingStones, mossRocks, sedges, irises, driftwood, hartFerns };
+}
+
+/**
+ * Generates tangent- & slope-aligned modular Cotswold limestone kerbing (`CotswoldPathEdging.glb`) along:
+ *   • Both sides of `SouthGravelLane` (`Z = 40.2..143.65`, respecting forks, bridge span, bench verge & Lychgate!)
+ *   • `AbbeyfordVillagePlaza` straight spurs & circular Market Cross Green arc (`R = 5.73 m` exact `KerbCurve` fit!)
+ *   • Subtle `CobbleVerge` runs flanking the winding Brook Cottage footpath!
+ */
+function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
+  kerbStraight: THREE.Matrix4[];
+  kerbCurve: THREE.Matrix4[];
+  kerbCorner: THREE.Matrix4[];
+  kerbEnd: THREE.Matrix4[];
+  cobbleVerge: THREE.Matrix4[];
+} {
+  const kerbStraight: THREE.Matrix4[] = [];
+  const kerbCurve: THREE.Matrix4[] = [];
+  const kerbCorner: THREE.Matrix4[] = [];
+  const kerbEnd: THREE.Matrix4[] = [];
+  const cobbleVerge: THREE.Matrix4[] = [];
+
+  const sampleKerbGroundY = (x: number, z: number): number => {
+    const bl = worldToAbbeyBridgeLocal(x, z);
+    const tY = getOuterCountrysideY(x, z);
+    if (Math.abs(bl.lx) <= ABBEY_VALLEY_BRIDGE.halfSpanX + ABBEY_VALLEY_BRIDGE.approachBlendM) {
+      return Math.max(tY, sampleAbbeyValleySurface(x, z).y - 0.015);
+    }
+    return tY;
+  };
+
+  const xAxis = new THREE.Vector3();
+  const yAxis = new THREE.Vector3();
+  const zAxis = new THREE.Vector3();
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const basisMat = new THREE.Matrix4();
+
+  const makeOrientedPiece = (
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    baseLenM: number,
+    yLift = 0.018
+  ): THREE.Matrix4 => {
+    const y0 = sampleKerbGroundY(x0, z0);
+    const y1 = sampleKerbGroundY(x1, z1);
+    const mx = (x0 + x1) * 0.5;
+    const my = (y0 + y1) * 0.5 + yLift;
+    const mz = (z0 + z1) * 0.5;
+    xAxis.set(x1 - x0, y1 - y0, z1 - z0);
+    const segLen = Math.max(0.05, xAxis.length());
+    xAxis.divideScalar(segLen);
+    // Keep kerb vertical sides plumb while matching longitudinal slope along +X
+    zAxis.crossVectors(xAxis, worldUp).normalize();
+    yAxis.crossVectors(zAxis, xAxis).normalize();
+    const scaleX = Math.max(0.65, Math.min(1.18, segLen / baseLenM));
+    basisMat.makeBasis(
+      xAxis.clone().multiplyScalar(scaleX),
+      yAxis,
+      zAxis
+    );
+    basisMat.setPosition(mx, my, mz);
+    return basisMat.clone();
+  };
+
+  /** Walks a smooth XZ polyline placing `2.006 m` kerbstones (`6 mm` joint) + `0.6 m` `KerbEnd` caps! */
+  const placePolylineRun = (
+    pts: ReadonlyArray<readonly [number, number]>,
+    style: 'kerb' | 'cobble' | 'mixed',
+    yLift = 0.018
+  ) => {
+    if (pts.length < 2) return;
+    // Build cumulative arc length table
+    const cum: number[] = [0];
+    for (let i = 0; i < pts.length - 1; i++) {
+      cum.push(cum[i] + Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]));
+    }
+    const totalLen = cum[cum.length - 1];
+    if (totalLen < 0.45) return;
+
+    const sampleAt = (s: number): readonly [number, number] => {
+      const clamped = Math.max(0, Math.min(totalLen, s));
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (clamped <= cum[i + 1] || i === pts.length - 2) {
+          const seg = Math.max(1e-5, cum[i + 1] - cum[i]);
+          const t = Math.max(0, Math.min(1, (clamped - cum[i]) / seg));
+          return [
+            pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t,
+            pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t,
+          ];
+        }
+      }
+      return pts[pts.length - 1];
+    };
+
+    const STEP = 2.006; // 2.000 m stone run + 6 mm Cotswold masonry joint per manifest
+    let cursor = 0;
+    let pieceIdx = 0;
+    while (cursor + 1.45 <= totalLen) {
+      const endS = Math.min(totalLen, cursor + 2.0);
+      const [x0, z0] = sampleAt(cursor);
+      const [x1, z1] = sampleAt(endS);
+      const m = makeOrientedPiece(x0, z0, x1, z1, 2.0, yLift);
+      if (style === 'cobble' || (style === 'mixed' && pieceIdx % 3 === 1)) {
+        cobbleVerge.push(m);
+      } else {
+        kerbStraight.push(m);
+      }
+      cursor += STEP;
+      pieceIdx++;
+    }
+    const rem = totalLen - cursor;
+    if (rem >= 0.35) {
+      const [x0, z0] = sampleAt(cursor);
+      const [x1, z1] = sampleAt(totalLen);
+      kerbEnd.push(makeOrientedPiece(x0, z0, x1, z1, 0.6, yLift));
+    }
+  };
+
+  // 1. Both edges of SouthGravelLane (`Z = 40.2..143.65`)
+  const traceLaneSide = (sideSign: -1 | 1) => {
+    let run: Array<readonly [number, number]> = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        placePolylineRun(run, 'mixed', 0.018);
+      }
+      run = [];
+    };
+    for (let wz = 40.2; wz <= 143.65; wz += 1.2) {
+      const zc = Math.min(143.65, wz);
+      if (sideSign === -1 && zc >= 44.1 && zc <= 51.4) {
+        flush();
+        continue;
+      }
+      if (sideSign === -1 && zc >= 70.6 && zc <= 74.2) {
+        flush();
+        continue;
+      }
+      if (zc >= 126.1 && zc <= 129.2) {
+        flush();
+        continue;
+      }
+      const lcx = getSouthLaneCenterX(zc);
+      const lcxN = getSouthLaneCenterX(zc + 0.4);
+      const inv = 1 / Math.hypot(lcxN - lcx, 0.4);
+      const nx = 0.4 * inv;
+      const nz = -(lcxN - lcx) * inv;
+      const blC = worldToAbbeyBridgeLocal(lcx, zc);
+      const absBridgeLx = Math.abs(blC.lx);
+      if (absBridgeLx <= ABBEY_VALLEY_BRIDGE.halfSpanX + 0.35) {
+        flush();
+        continue;
+      }
+      const baseHalfW = zc >= 122.0 ? 2.25 : 2.70 - Math.min(1, (zc - 39.1) / 74.0) * 0.48;
+      const portalBlend =
+        absBridgeLx <= ABBEY_VALLEY_BRIDGE.halfSpanX + ABBEY_VALLEY_BRIDGE.approachBlendM
+          ? 1 -
+            Math.min(
+              1,
+              Math.max(0, (absBridgeLx - ABBEY_VALLEY_BRIDGE.halfSpanX) / ABBEY_VALLEY_BRIDGE.approachBlendM)
+            )
+          : 0;
+      const halfW = baseHalfW * (1 - portalBlend) + (ABBEY_VALLEY_BRIDGE.wingInnerHalfWidthZ - 0.06) * portalBlend;
+      const off = sideSign * (halfW + 0.09);
+      run.push([lcx + nx * off, zc + nz * off]);
+    }
+    flush();
+  };
+  traceLaneSide(-1);
+  traceLaneSide(1);
+
+  // 2. AbbeyfordVillagePlaza architectural stone borders (straight spurs + exact R=5.73m circular arc!)
+  placePolylineRun([[6.85, 143.75], [3.35, 143.75]], 'kerb', 0.02);
+  placePolylineRun([[3.35, 148.05], [5.85, 148.05]], 'kerb', 0.02);
+  placePolylineRun([[11.65, 143.75], [20.1, 143.75]], 'kerb', 0.02);
+  placePolylineRun([[16.85, 146.45], [20.1, 146.45]], 'kerb', 0.02);
+  placePolylineRun([[7.02, 154.05], [7.02, 158.05]], 'kerb', 0.02);
+  placePolylineRun([[11.48, 154.55], [11.48, 158.05]], 'kerb', 0.02);
+  placePolylineRun([[13.85, 156.12], [20.15, 156.12]], 'cobble', 0.02);
+
+  // Circular Market Cross Green SW grass arc using `KerbCurve` (exact manifest radiusM = 5.7296 m, 20° per piece!)
+  const plazaCx = 11.4;
+  const plazaCz = 149.2;
+  const curveR = 5.73;
+  const dummy = new THREE.Object3D();
+  for (const deg of [144, 164, 184]) {
+    const theta = (deg * Math.PI) / 180;
+    const px = plazaCx + Math.cos(theta) * curveR;
+    const pz = plazaCz + Math.sin(theta) * curveR;
+    const py = getOuterCountrysideY(px, pz) + 0.02;
+    // Local +Z curves inward toward center `(-cos theta, -sin theta)` -> `yaw = atan2(-cos theta, -sin theta)`
+    dummy.position.set(px, py, pz);
+    dummy.rotation.set(0, Math.atan2(-Math.cos(theta), -Math.sin(theta)), 0);
+    dummy.scale.setScalar(1.0);
+    dummy.updateMatrix();
+    kerbCurve.push(dummy.matrix.clone());
+  }
+
+  // Quarter-round `KerbCorner` returns framing the two North lane-to-plaza spur junctions
+  for (const [cx, cz, yaw] of [
+    [6.95, 143.82, -Math.PI * 0.25],
+    [11.55, 143.82, Math.PI * 0.25],
+  ] as const) {
+    dummy.position.set(cx, getOuterCountrysideY(cx, cz) + 0.02, cz);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.setScalar(1.0);
+    dummy.updateMatrix();
+    kerbCorner.push(dummy.matrix.clone());
+  }
+
+  // 3. Subtle Cotswold `CobbleVerge` edging flanking the Brook Cottage gravel footpath (Desktop full polish)
+  if (!isMobile) {
+    const pathCurve = new THREE.CatmullRomCurve3(
+      COTTAGE_FOOTPATH_WAYPOINTS.map(([px, pz]) => new THREE.Vector3(px, 0, pz)),
+      false,
+      'centripetal',
+      0.5
+    );
+    const leftPts: Array<readonly [number, number]> = [];
+    const rightPts: Array<readonly [number, number]> = [];
+    const steps = 36;
+    for (let i = 2; i <= steps - 3; i++) {
+      const t = i / steps;
+      const p = pathCurve.getPoint(t);
+      const tang = pathCurve.getTangent(t);
+      const nLen = Math.max(1e-4, Math.hypot(tang.x, tang.z));
+      const nx = tang.z / nLen;
+      const nz = -tang.x / nLen;
+      const halfW = 1.04;
+      const lx = p.x - nx * halfW;
+      const lz = p.z - nz * halfW;
+      const rx = p.x + nx * halfW;
+      const rz = p.z + nz * halfW;
+      if (isInsideBrookCottageFootprint(lx, lz, 0.45) || isInsideBrookCottageFootprint(rx, rz, 0.45)) continue;
+      leftPts.push([lx, lz]);
+      rightPts.push([rx, rz]);
+    }
+    placePolylineRun(leftPts, 'cobble', 0.012);
+    placePolylineRun(rightPts, 'cobble', 0.012);
+  }
+
+  return { kerbStraight, kerbCurve, kerbCorner, kerbEnd, cobbleVerge };
 }
 
 function createInstancedLayer(
@@ -911,6 +1714,51 @@ export function createGreatHallCourtyardSculpturesRuntime(
     // Load all 5 sculpted courtyard GLBs strictly sequentially via ONE shared Draco+KTX2 worker (eliminates the
     // +150 MB parallel decode spike on iOS Safari and auto-disposes both WASM workers once finished!).
     void (async () => {
+      // 0. Carved Gothic South Westwork Mouldings, Rose Embrasure & Lancet Frames (`CathedralWestworkTrim.glb` -> 1 merged static Mesh!)
+      {
+        const gltf = await glbQueue.load(`${basePath}CathedralWestworkTrim.glb`, 2).catch(() => null);
+        if (disposed || gen !== loadGen) {
+          if (gltf) disposeGltfTemplate(gltf, true);
+          return;
+        }
+        if (gltf) {
+          gltf.scene.updateMatrixWorld(true);
+          applyGlbTextureBudget(gltf.scene, budgetOpts);
+          const srcMeshes: THREE.Mesh[] = [];
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) srcMeshes.push(obj);
+          });
+          if (srcMeshes.length === 0) {
+            disposeGltfTemplate(gltf, true);
+          } else {
+            const bakedGeos = srcMeshes.map((m) => cloneBakedGeometry(m));
+            const mergedGeo = mergeGeometries(bakedGeos, false);
+            for (const g of bakedGeos) g.dispose();
+            if (!mergedGeo) {
+              disposeGltfTemplate(gltf, true);
+            } else {
+              const mat = configureStandardMaterial(srcMeshes[0].material, {
+                alphaTest: 0,
+                doubleSided: false,
+                maxAnisotropy: opts.maxAnisotropy,
+                fallbackColor: 0xc8b99e,
+              });
+              trackMaterialTextures(mat);
+              disposeGltfTemplate(gltf);
+              const mesh = new THREE.Mesh(mergedGeo, mat);
+              mesh.name = 'CathedralHeroWestworkTrim';
+              mesh.castShadow = castShadows;
+              mesh.receiveShadow = receiveShadows;
+              mesh.frustumCulled = false;
+              group.add(mesh);
+              disposables.add(mergedGeo);
+              disposables.add(mat);
+              opts.onWestworkTrimReady?.();
+            }
+          }
+        }
+      }
+
       // 1. Carved High-Gothic Crocketed Tabernacle Pinnacles (`GothicPinnacle.glb` -> 1 OPAQUE InstancedMesh)
       {
         const gltf = await glbQueue.load(`${basePath}GothicPinnacle.glb`, 3);
@@ -1320,6 +2168,377 @@ export function createGreatHallCourtyardSculpturesRuntime(
           disposeGltfTemplate(gltf, !mountedAny);
           if (mountedAny) {
             opts.onShrubsReady?.();
+          }
+        }
+      }
+
+      // 8. Climbing Flowering Vines (`ClimbingFloweringVine.glb`: `SouthPorchRamble`, `WisteriaEaves`, `ClematisFan`)
+      {
+        const gltf = await glbQueue.load(`${basePath}ClimbingFloweringVine.glb`, 9).catch(() => null);
+        if (disposed || gen !== loadGen) {
+          if (gltf) disposeGltfTemplate(gltf, true);
+          return;
+        }
+        if (gltf) {
+          const rambleMesh = extractMeshUnderNode(gltf, 'SouthPorchRamble');
+          const eavesMesh = extractMeshUnderNode(gltf, 'WisteriaEaves');
+          const fanMesh = extractMeshUnderNode(gltf, 'ClematisFan');
+          const firstValid = rambleMesh ?? eavesMesh ?? fanMesh;
+          if (!firstValid) {
+            disposeGltfTemplate(gltf, true);
+          } else {
+            applyGlbTextureBudget(gltf.scene, budgetOpts);
+            const vineMats = buildClimbingFloweringVineMatrices();
+            const mat = configureStandardMaterial(firstValid.material, {
+              alphaTest: 0.45,
+              doubleSided: true,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0x3b6132,
+            });
+            trackMaterialTextures(mat);
+            if (firstValid.geometry.attributes.uv1) {
+              attachIndependentPlantWindShader(mat, windTimeUniform, 0.008, 0.012, 'climbing-vine-v1');
+            }
+            const depthMat = buildMaskedDepthMaterial(mat);
+            disposables.add(mat);
+            disposables.add(depthMat);
+
+            const vineLayers: ReadonlyArray<{ mesh: THREE.Mesh | null; mats: THREE.Matrix4[]; name: string }> = [
+              { mesh: rambleMesh, mats: vineMats.southPorchRamble, name: 'VillageHeroSouthPorchRamble' },
+              { mesh: eavesMesh, mats: vineMats.wisteriaEaves, name: 'VillageHeroWisteriaEaves' },
+              { mesh: fanMesh, mats: vineMats.clematisFan, name: 'VillageHeroClematisFan' },
+            ];
+            for (const layer of vineLayers) {
+              if (!layer.mesh || layer.mats.length === 0) continue;
+              const geo = cloneBakedGeometry(layer.mesh);
+              const inst = createInstancedLayer(layer.name, geo, mat, layer.mats, castShadows, receiveShadows, depthMat);
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+            }
+            disposeGltfTemplate(gltf);
+          }
+        }
+      }
+
+      // 9. Bespoke Village Window Boxes, Stone Trough & Cart Flora (`VillageFlowerBoxFlora.glb` -> 17 exact host-local placements!)
+      {
+        const gltf = await glbQueue.load(`${basePath}VillageFlowerBoxFlora.glb`, 10).catch(() => null);
+        if (disposed || gen !== loadGen) {
+          if (gltf) disposeGltfTemplate(gltf, true);
+          return;
+        }
+        if (gltf) {
+          const geraniumMesh = extractMeshUnderNode(gltf, 'GeraniumRibbon');
+          const posyMesh = extractMeshUnderNode(gltf, 'CottagePosy');
+          const cascadeMesh = extractMeshUnderNode(gltf, 'IvyCascade');
+          const firstValid = geraniumMesh ?? posyMesh ?? cascadeMesh;
+          if (!firstValid) {
+            disposeGltfTemplate(gltf, true);
+          } else {
+            applyGlbTextureBudget(gltf.scene, budgetOpts);
+            const boxMats = buildVillageFlowerBoxFloraMatrices();
+            const mat = configureStandardMaterial(firstValid.material, {
+              alphaTest: 0.45,
+              doubleSided: true,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0x3f6b32,
+            });
+            trackMaterialTextures(mat);
+            if (firstValid.geometry.attributes.uv1) {
+              attachIndependentPlantWindShader(mat, windTimeUniform, 0.007, 0.011, 'village-flowerbox-v1');
+            }
+            const depthMat = buildMaskedDepthMaterial(mat);
+            disposables.add(mat);
+            disposables.add(depthMat);
+
+            const boxLayers: ReadonlyArray<{ mesh: THREE.Mesh | null; mats: THREE.Matrix4[]; name: string }> = [
+              { mesh: geraniumMesh, mats: boxMats.geraniumRibbon, name: 'VillageHeroGeraniumRibbons' },
+              { mesh: posyMesh, mats: boxMats.cottagePosy, name: 'VillageHeroCottagePosies' },
+              { mesh: cascadeMesh, mats: boxMats.ivyCascade, name: 'VillageHeroIvyCascades' },
+            ];
+            for (const layer of boxLayers) {
+              if (!layer.mesh || layer.mats.length === 0) continue;
+              const geo = cloneBakedGeometry(layer.mesh);
+              const inst = createInstancedLayer(layer.name, geo, mat, layer.mats, false, receiveShadows, depthMat);
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+            }
+            disposeGltfTemplate(gltf);
+          }
+        }
+      }
+
+      // 10. Cotswold Strawberry Patch (`StrawberryPatch.glb` -> `StrawberryJune` & `StrawberryWild`, foliage + straw mulch beds!)
+      {
+        const sbGltf = await glbQueue.load(`${basePath}StrawberryPatch.glb`, 11).catch(() => null);
+        if (disposed || gen !== loadGen) {
+          if (sbGltf) disposeGltfTemplate(sbGltf, true);
+          return;
+        }
+        if (sbGltf) {
+          const juneMeshes = extractAllMeshesUnderNode(sbGltf, 'StrawberryJune');
+          const wildMeshes = extractAllMeshesUnderNode(sbGltf, 'StrawberryWild');
+          const allSbMeshes = [...juneMeshes, ...wildMeshes];
+          if (allSbMeshes.length === 0) {
+            disposeGltfTemplate(sbGltf, true);
+          } else {
+            applyGlbTextureBudget(sbGltf.scene, budgetOpts);
+            const sbMats = buildStrawberryPatchMatrices(opts.isMobile);
+            const isBedMesh = (m: THREE.Mesh) => m.name.toLowerCase().includes('bed');
+            const foliageSample = allSbMeshes.find((m) => !isBedMesh(m)) ?? allSbMeshes[0];
+            const bedSample = allSbMeshes.find((m) => isBedMesh(m)) ?? null;
+
+            const foliageMat = configureStandardMaterial(foliageSample.material, {
+              alphaTest: 0.45,
+              doubleSided: true,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0x3a6428,
+            });
+            trackMaterialTextures(foliageMat);
+            if (foliageSample.geometry.attributes.uv1) {
+              attachIndependentPlantWindShader(foliageMat, windTimeUniform, 0.010, 0.011, 'strawberry-patch-v2');
+            }
+            const foliageDepthMat = buildMaskedDepthMaterial(foliageMat);
+            disposables.add(foliageMat);
+            disposables.add(foliageDepthMat);
+
+            let bedMat: THREE.MeshStandardMaterial | null = null;
+            if (bedSample) {
+              bedMat = configureStandardMaterial(bedSample.material, {
+                alphaTest: 0,
+                doubleSided: false,
+                maxAnisotropy: opts.maxAnisotropy,
+                fallbackColor: 0xa68952,
+              });
+              trackMaterialTextures(bedMat);
+              disposables.add(bedMat);
+            }
+
+            const mountStrawberryVariant = (meshes: THREE.Mesh[], matrices: THREE.Matrix4[], prefix: string) => {
+              if (matrices.length === 0) return;
+              for (const m of meshes) {
+                const bed = isBedMesh(m);
+                const geo = cloneBakedGeometry(m);
+                const useMat = bed && bedMat ? bedMat : foliageMat;
+                const inst = createInstancedLayer(
+                  `${prefix}_${m.name}`,
+                  geo,
+                  useMat,
+                  matrices,
+                  false,
+                  receiveShadows,
+                  bed ? undefined : foliageDepthMat
+                );
+                group.add(inst);
+                disposables.add(geo);
+                disposables.add(inst);
+              }
+            };
+            mountStrawberryVariant(juneMeshes, sbMats.june, 'CotswoldStrawberryJune');
+            mountStrawberryVariant(wildMeshes, sbMats.wild, 'CotswoldStrawberryWild');
+            disposeGltfTemplate(sbGltf);
+          }
+        }
+      }
+
+      // 11. South Ridge Field of Sunflowers (`SunflowerField.glb` -> `SunGoldTrio`, `SummerQuartet`, `MeadowFive`)
+      {
+        const sfGltf = await glbQueue.load(`${basePath}SunflowerField.glb`, 12).catch(() => null);
+        if (disposed || gen !== loadGen) {
+          if (sfGltf) disposeGltfTemplate(sfGltf, true);
+          return;
+        }
+        if (sfGltf) {
+          const trioMesh = extractMeshUnderNode(sfGltf, 'SunGoldTrio');
+          const quartetMesh = extractMeshUnderNode(sfGltf, 'SummerQuartet');
+          const fiveMesh = extractMeshUnderNode(sfGltf, 'MeadowFive');
+          const firstValid = trioMesh ?? quartetMesh ?? fiveMesh;
+          if (!firstValid) {
+            disposeGltfTemplate(sfGltf, true);
+          } else {
+            applyGlbTextureBudget(sfGltf.scene, budgetOpts);
+            const sfMats = buildSunflowerFieldMatrices(opts.isMobile);
+            const mat = configureStandardMaterial(firstValid.material, {
+              alphaTest: 0.45,
+              doubleSided: true,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0xe6b522,
+            });
+            trackMaterialTextures(mat);
+            if (firstValid.geometry.attributes.uv1) {
+              attachIndependentPlantWindShader(mat, windTimeUniform, 0.028, 0.015, 'sunflower-field-v2');
+            }
+            const depthMat = buildMaskedDepthMaterial(mat);
+            disposables.add(mat);
+            disposables.add(depthMat);
+
+            const sfLayers: ReadonlyArray<{ mesh: THREE.Mesh | null; mats: THREE.Matrix4[]; name: string }> = [
+              { mesh: trioMesh, mats: sfMats.trio, name: 'CotswoldSunflowerTrio' },
+              { mesh: quartetMesh, mats: sfMats.quartet, name: 'CotswoldSunflowerQuartet' },
+              { mesh: fiveMesh, mats: sfMats.five, name: 'CotswoldSunflowerMeadowFive' },
+            ];
+            for (const layer of sfLayers) {
+              if (!layer.mesh || layer.mats.length === 0) continue;
+              const geo = cloneBakedGeometry(layer.mesh);
+              const inst = createInstancedLayer(layer.name, geo, mat, layer.mats, castShadows, receiveShadows, depthMat);
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+            }
+            disposeGltfTemplate(sfGltf);
+          }
+        }
+      }
+
+      // 12. Cotswold Meadow Brook Riparian Pack (`BrookRiparianPack.glb` -> 7 roots across 3 exact PBR materials!)
+      {
+        const ripGltf = await glbQueue.load(`${basePath}BrookRiparianPack.glb`, 13).catch(() => null);
+        if (disposed || gen !== loadGen) {
+          if (ripGltf) disposeGltfTemplate(ripGltf, true);
+          return;
+        }
+        if (ripGltf) {
+          const boulderMesh = extractMeshUnderNode(ripGltf, 'BrookBoulder');
+          const steppingMesh = extractMeshUnderNode(ripGltf, 'FlatSteppingStone');
+          const mossRockMesh = extractMeshUnderNode(ripGltf, 'MossBackRock');
+          const sedgeMesh = extractMeshUnderNode(ripGltf, 'WaterSedge');
+          const irisMesh = extractMeshUnderNode(ripGltf, 'YellowFlagIris');
+          const driftwoodMesh = extractMeshUnderNode(ripGltf, 'BankDriftwood');
+          const hartFernMesh = extractMeshUnderNode(ripGltf, 'HartFern');
+
+          const rockSample = boulderMesh ?? steppingMesh ?? mossRockMesh;
+          const plantSample = sedgeMesh ?? irisMesh ?? hartFernMesh;
+          if (!rockSample && !plantSample && !driftwoodMesh) {
+            disposeGltfTemplate(ripGltf, true);
+          } else {
+            applyGlbTextureBudget(ripGltf.scene, budgetOpts);
+            const ripMats = buildBrookRiparianMatrices(opts.isMobile);
+
+            // A. OPAQUE Oolitic Limestone waterline rocks & stepping stones (NO wind)
+            if (rockSample) {
+              const rockMat = configureStandardMaterial(rockSample.material, {
+                alphaTest: 0,
+                doubleSided: false,
+                maxAnisotropy: opts.maxAnisotropy,
+                fallbackColor: 0x8f8877,
+              });
+              trackMaterialTextures(rockMat);
+              disposables.add(rockMat);
+              for (const layer of [
+                { mesh: boulderMesh, mats: ripMats.boulders, name: 'BrookHeroBoulders' },
+                { mesh: steppingMesh, mats: ripMats.steppingStones, name: 'BrookHeroSteppingStones' },
+                { mesh: mossRockMesh, mats: ripMats.mossRocks, name: 'BrookHeroMossBackRocks' },
+              ]) {
+                if (!layer.mesh || layer.mats.length === 0) continue;
+                const geo = cloneBakedGeometry(layer.mesh);
+                const inst = createInstancedLayer(layer.name, geo, rockMat, layer.mats, castShadows, receiveShadows);
+                group.add(inst);
+                disposables.add(geo);
+                disposables.add(inst);
+              }
+            }
+
+            // B. MASK Marginal Plants (Water Sedge, Yellow Flag Iris, Hart Fern) with `uv1` breeze sway!
+            if (plantSample) {
+              const plantMat = configureStandardMaterial(plantSample.material, {
+                alphaTest: 0.45,
+                doubleSided: true,
+                maxAnisotropy: opts.maxAnisotropy,
+                fallbackColor: 0x3b632a,
+              });
+              trackMaterialTextures(plantMat);
+              if (plantSample.geometry.attributes.uv1) {
+                attachIndependentPlantWindShader(plantMat, windTimeUniform, 0.020, 0.015, 'brook-riparian-v2');
+              }
+              const plantDepthMat = buildMaskedDepthMaterial(plantMat);
+              disposables.add(plantMat);
+              disposables.add(plantDepthMat);
+              for (const layer of [
+                { mesh: sedgeMesh, mats: ripMats.sedges, name: 'BrookHeroWaterSedges' },
+                { mesh: irisMesh, mats: ripMats.irises, name: 'BrookHeroYellowFlagIrises' },
+                { mesh: hartFernMesh, mats: ripMats.hartFerns, name: 'BrookHeroHartFerns' },
+              ]) {
+                if (!layer.mesh || layer.mats.length === 0) continue;
+                const geo = cloneBakedGeometry(layer.mesh);
+                const inst = createInstancedLayer(layer.name, geo, plantMat, layer.mats, false, receiveShadows, plantDepthMat);
+                group.add(inst);
+                disposables.add(geo);
+                disposables.add(inst);
+              }
+            }
+
+            // C. OPAQUE Sodden Oak bank driftwood logs (NO wind)
+            if (driftwoodMesh && ripMats.driftwood.length > 0) {
+              const woodMat = configureStandardMaterial(driftwoodMesh.material, {
+                alphaTest: 0,
+                doubleSided: false,
+                maxAnisotropy: opts.maxAnisotropy,
+                fallbackColor: 0x5c4b3a,
+              });
+              trackMaterialTextures(woodMat);
+              const geo = cloneBakedGeometry(driftwoodMesh);
+              const inst = createInstancedLayer('BrookHeroBankDriftwood', geo, woodMat, ripMats.driftwood, castShadows, receiveShadows);
+              group.add(inst);
+              disposables.add(woodMat);
+              disposables.add(geo);
+              disposables.add(inst);
+            }
+
+            disposeGltfTemplate(ripGltf);
+          }
+        }
+      }
+
+      // 13. Modular Cotswold Limestone Path & Plaza Edging (`CotswoldPathEdging.glb` -> 5 modules sharing 1 stone atlas!)
+      {
+        const edgeGltf = await glbQueue.load(`${basePath}CotswoldPathEdging.glb`, 14).catch(() => null);
+        if (disposed || gen !== loadGen) {
+          if (edgeGltf) disposeGltfTemplate(edgeGltf, true);
+          return;
+        }
+        if (edgeGltf) {
+          const straightMesh = extractMeshUnderNode(edgeGltf, 'KerbStraight');
+          const curveMesh = extractMeshUnderNode(edgeGltf, 'KerbCurve');
+          const cornerMesh = extractMeshUnderNode(edgeGltf, 'KerbCorner');
+          const endMesh = extractMeshUnderNode(edgeGltf, 'KerbEnd');
+          const cobbleMesh = extractMeshUnderNode(edgeGltf, 'CobbleVerge');
+          const firstValid = straightMesh ?? curveMesh ?? cornerMesh ?? endMesh ?? cobbleMesh;
+          if (!firstValid) {
+            disposeGltfTemplate(edgeGltf, true);
+          } else {
+            applyGlbTextureBudget(edgeGltf.scene, budgetOpts);
+            const edgeMats = buildCotswoldPathEdgingMatrices(opts.isMobile);
+            const stoneMat = configureStandardMaterial(firstValid.material, {
+              alphaTest: 0,
+              doubleSided: false,
+              maxAnisotropy: opts.maxAnisotropy,
+              fallbackColor: 0xb9aa8c,
+            });
+            trackMaterialTextures(stoneMat);
+            disposables.add(stoneMat);
+
+            let mountedAny = false;
+            for (const layer of [
+              { mesh: straightMesh, mats: edgeMats.kerbStraight, name: 'ValleyHeroKerbStraight' },
+              { mesh: curveMesh, mats: edgeMats.kerbCurve, name: 'ValleyHeroKerbCurve' },
+              { mesh: cornerMesh, mats: edgeMats.kerbCorner, name: 'ValleyHeroKerbCorner' },
+              { mesh: endMesh, mats: edgeMats.kerbEnd, name: 'ValleyHeroKerbEnd' },
+              { mesh: cobbleMesh, mats: edgeMats.cobbleVerge, name: 'ValleyHeroCobbleVerge' },
+            ]) {
+              if (!layer.mesh || layer.mats.length === 0) continue;
+              const geo = cloneBakedGeometry(layer.mesh);
+              const inst = createInstancedLayer(layer.name, geo, stoneMat, layer.mats, castShadows, receiveShadows);
+              group.add(inst);
+              disposables.add(geo);
+              disposables.add(inst);
+              mountedAny = true;
+            }
+            disposeGltfTemplate(edgeGltf);
+            if (mountedAny) {
+              opts.onPathEdgingReady?.();
+            }
           }
         }
       }

@@ -246,7 +246,7 @@
       "frontAxis": "+Z",
       "sizeM": [
         1.85,
-        0.78,
+        0.554,
         0.72
       ],
       "rimY": 0.554,
@@ -258,11 +258,19 @@
         ],
         "max": [
           0.925,
-          0.78,
+          0.554,
           0.36
         ]
       },
-      "triangles": 2448
+      "triangles": 336,
+      "soilAnchor": [
+        0,
+        0.55,
+        0
+      ],
+      "soilWidth": 1.609,
+      "soilDepth": 0.467,
+      "plantedHeightM": "Depends on the live insert. The previous measurement of 0.78 m included the removed static blossoms."
     },
     "VillageTimberCart": {
       "placement": {
@@ -285,21 +293,29 @@
         ],
         "max": [
           0.963,
-          1.547013,
+          1.537716,
           2.317132
         ]
       },
-      "triangles": 5001,
-      "grade": "Local Y = 0 beneath both wheels and support feet. Keep clear of tall grass. No foundation on portable objects."
+      "triangles": 4277,
+      "grade": "Local Y = 0 beneath both wheels and support feet. Keep clear of tall grass. No foundation on portable objects.",
+      "soilAnchor": [
+        0.203,
+        1.216,
+        0.55
+      ],
+      "soilRadius": 0.245
     }
   },
-  "sha256": "6bfb0b40d6fb086221b85e2aa632788f53f1526200998d5470fa6ab4004dc2f4",
-  "bytes": 1092572,
-  "triangles": 15193,
+  "sha256": "9a64f7f658c202dac9c287c91e6ddf47f7f63a7f6d809989070e0ffcbdb13496",
+  "bytes": 846220,
+  "triangles": 12357,
   "compression": "KHR_draco_mesh_compression",
   "coordinates": "Right handed, Y up, metres. Rotations about +Y in radians.",
   "uvSets": [
     "TEXCOORD_0 for embedded materials, shared atlas swatches and repeating surfaces",
     "TEXCOORD_1 for independent, disjoint triangle and quad islands"
-  ]
+  ],
+  "floralInsert": "Plant VillageFlowerBoxFlora at soilAnchor. The trough and cart now contain textured loam.",
+  "replacesSha256": "6bfb0b40d6fb086221b85e2aa632788f53f1526200998d5470fa6ab4004dc2f4"
 }

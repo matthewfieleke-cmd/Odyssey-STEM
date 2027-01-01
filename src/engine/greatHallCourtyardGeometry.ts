@@ -53,9 +53,10 @@ import {
   isInsideBrookCottageFootprint,
   isNearCottageFootpath,
   sampleAbbeyValleySurface,
-  sampleBridgeBrookWaterY,
+  sampleCotswoldBrookWaterY,
   worldToAbbeyBridgeLocal,
 } from './abbeyValleyMath';
+import { worldToVillageInnLocal } from './abbeyfordVillageMath';
 
 export { getOuterCountrysideY, getOuterMeadowBrookZ, getSouthLaneCenterX };
 
@@ -100,6 +101,7 @@ export interface GreatHallCourtyardStageAssembly {
   disposeProceduralIvy: () => void;
   disposeProceduralShrubs: () => void;
   disposeProceduralInteriorLawn: () => void;
+  disposeProceduralValleyPathKerbs: () => void;
   update: (timeSec: number, cameraWorldPos: THREE.Vector3, reducedMotion: boolean) => void;
   dispose: () => void;
 }
@@ -2787,6 +2789,24 @@ export function createGreatHallCourtyardStageAssembly(
     dummyLawnContactTex.flipY = false;
     dummyLawnContactTex.needsUpdate = true;
   }
+  // 1x1 neutral flat normal & neutral ORM (AO=1, rough=0.90, metal=0) pre-bound on channel 0
+  // so `applyAbbeyLawnGroundTextures()` never flips USE_NORMALMAP/USE_AOMAP/USE_ROUGHNESSMAP mid-frame!
+  const neutralFlatNormalTex = trackTex(
+    new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType)
+  );
+  if (neutralFlatNormalTex) {
+    neutralFlatNormalTex.colorSpace = THREE.NoColorSpace;
+    neutralFlatNormalTex.channel = 0;
+    neutralFlatNormalTex.needsUpdate = true;
+  }
+  const neutralOrmTex = trackTex(
+    new THREE.DataTexture(new Uint8Array([255, 230, 0, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType)
+  );
+  if (neutralOrmTex) {
+    neutralOrmTex.colorSpace = THREE.NoColorSpace;
+    neutralOrmTex.channel = 0;
+    neutralOrmTex.needsUpdate = true;
+  }
   const meadowContactUniforms = {
     uLawnContactField: { value: dummyLawnContactTex as THREE.DataTexture | null },
     uLawnContactRect: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -2796,9 +2816,14 @@ export function createGreatHallCourtyardStageAssembly(
     new THREE.MeshStandardMaterial({
       color: lawnTex ? 0xffffff : 0x455c35,
       map: lawnTex,
-      bumpMap: lawnTex,
+      normalMap: !lowPoly ? neutralFlatNormalTex : null,
+      normalScale: new THREE.Vector2(0, 0),
+      aoMap: !lowPoly ? neutralOrmTex : null,
+      roughnessMap: !lowPoly ? neutralOrmTex : null,
+      metalnessMap: !lowPoly ? neutralOrmTex : null,
+      bumpMap: lowPoly ? lawnTex : null,
       bumpScale: 0.024,
-      roughness: 0.90,
+      roughness: !lowPoly ? 1.0 : 0.90,
       metalness: 0.0,
     })
   );
@@ -2846,14 +2871,22 @@ if (uLawnContactEnabled > 0.5) {
       color: 0xffffff,
       vertexColors: true,
       map: lawnTex,
-      bumpMap: lawnTex,
+      normalMap: !lowPoly ? neutralFlatNormalTex : null,
+      normalScale: new THREE.Vector2(0, 0),
+      aoMap: !lowPoly ? neutralOrmTex : null,
+      roughnessMap: !lowPoly ? neutralOrmTex : null,
+      metalnessMap: !lowPoly ? neutralOrmTex : null,
+      bumpMap: lowPoly ? lawnTex : null,
       bumpScale: 0.018,
-      roughness: 0.90,
+      roughness: !lowPoly ? 1.0 : 0.90,
       metalness: 0.0,
     })
   );
   if (!lowPoly) {
     outerPastureMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uLawnContactField = meadowContactUniforms.uLawnContactField;
+      shader.uniforms.uLawnContactRect = meadowContactUniforms.uLawnContactRect;
+      shader.uniforms.uLawnContactEnabled = meadowContactUniforms.uLawnContactEnabled;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -2870,6 +2903,9 @@ vPastureWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
           '#include <common>',
           `#include <common>
 varying vec3 vPastureWorldPos;
+uniform sampler2D uLawnContactField;
+uniform vec4 uLawnContactRect;
+uniform float uLawnContactEnabled;
 float pHash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
   p += dot(p, p + 34.53);
@@ -2893,19 +2929,30 @@ vec2 pXZ = vPastureWorldPos.xz;
 float fieldMacro = pNoise(pXZ * 0.032 + vec2(2.3, 6.1));
 float fieldPatch = pNoise(pXZ * 0.085 - vec2(4.7, 1.9));
 float wildFlecks = smoothstep(0.76, 0.93, pNoise(pXZ * 0.55 + vec2(9.1, 3.4)));
-// Blend sunlit emerald meadow, golden hay pasture, and delicate Cotswold buttercup/clover flecks!
-vec3 meadowEmerald = vec3(0.84, 1.04, 0.72);
-vec3 goldenHay = vec3(1.16, 1.06, 0.68);
+// Keep walkable Abbey Valley, Brook Cottage yard, and Abbeyford Village Green lawns closely
+// harmonized with the courtyard turf & 3D AbbeyLawnGrass blades, saving warmer hay variation for outer pastures!
+float nearWalkX = 1.0 - smoothstep(26.0, 42.0, abs(pXZ.x));
+float nearWalkZ = smoothstep(38.5, 42.5, pXZ.y) * (1.0 - smoothstep(168.0, 184.0, pXZ.y));
+float lawnMatch01 = nearWalkX * nearWalkZ;
+vec3 meadowEmerald = mix(vec3(0.84, 1.04, 0.72), vec3(0.95, 1.01, 0.92), lawnMatch01);
+vec3 goldenHay = mix(vec3(1.16, 1.06, 0.68), vec3(1.04, 1.03, 0.88), lawnMatch01);
 vec3 pastureTint = mix(meadowEmerald, goldenHay, smoothstep(0.28, 0.78, fieldMacro * 0.65 + fieldPatch * 0.35));
-pastureTint = mix(pastureTint, vec3(1.24, 1.18, 0.74), wildFlecks * 0.24);
+pastureTint = mix(pastureTint, vec3(1.14, 1.12, 0.82), wildFlecks * (0.24 - 0.14 * lawnMatch01));
 diffuseColor.rgb *= pastureTint;
+if (uLawnContactEnabled > 0.5) {
+  vec2 lawnCUV = (pXZ - uLawnContactRect.xy) / uLawnContactRect.zw;
+  if (all(greaterThanEqual(lawnCUV, vec2(0.0))) && all(lessThanEqual(lawnCUV, vec2(1.0)))) {
+    float lawnCAo = clamp(texture2D(uLawnContactField, lawnCUV).a, 0.0, 1.0);
+    diffuseColor.rgb *= mix(1.0, 0.62, lawnCAo);
+  }
+}
 // Soft late-afternoon valley haze toward outer edge so pasture meets the 158m Cotswold hills seamlessly!
 float radialDist = length(pXZ - vec2(4.0, 62.0));
 float edgeMist = smoothstep(128.0, 178.0, radialDist) * 0.42;
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.66, 0.50), edgeMist);`
         );
     };
-    outerPastureMat.customProgramCacheKey = () => 'cotswold-outer-pasture-v3';
+    outerPastureMat.customProgramCacheKey = () => 'cotswold-outer-pasture-v4';
   }
   const courtyardFlagstoneMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -3112,7 +3159,7 @@ diffuseColor.rgb *= grvTint;`
     target.push(g);
   };
   const IN_HX = COURTYARD_WALL_HALF_X + 1.4; // 22.4m
-  const IN_SZ = COURTYARD_SOUTH_WALL_Z + 1.6; // 40.6m
+  const IN_SZ = COURTYARD_SOUTH_WALL_Z + 0.18; // 39.18m (stops cleanly under South wall, never protruding into valley!)
   const IN_NZ = COURTYARD_NORTH_WALL_Z - 1.5; // -48.0m
   pushWorldMetricLawnSlab(lawnParts, -IN_HX, IN_HX, 3.95, IN_SZ, COURTYARD_LAWN_SLAB_Y); // South courtyard lawn
   pushWorldMetricLawnSlab(lawnParts, -IN_HX, IN_HX, IN_NZ, -35.25, COURTYARD_LAWN_SLAB_Y); // North Apse orchard lawn
@@ -3129,6 +3176,7 @@ diffuseColor.rgb *= grvTint;`
   //     pasture patchwork, golden grass drifts, and a winding gravel lane leading out from the South gate!
   const brookUniforms = { uTime: { value: 0 } };
   let southLaneBridgeSpanMesh: THREE.Mesh | null = null;
+  const villagePlazaKerbSegments: Array<readonly [number, number, number, number]> = [];
   {
     // Slight 0.25m overlap skirts along shared outer corners guarantee ZERO hairline white seam cracks from aerial views!
     const outerPatches: Array<[number, number, number, number, number, number]> = [
@@ -3173,7 +3221,8 @@ diffuseColor.rgb *= grvTint;`
         }
         const wy = getOuterCountrysideY(wx, wz);
         pos.setXYZ(i, wx, wy, wz);
-        uv.setXY(i, wx * 0.14, wz * 0.14);
+        // Exact 1.2 m/tile metric UV matching the courtyard AbbeyLawnGrass photographic turf bake!
+        uv.setXY(i, wx / ABBEY_LAWN_GROUND_REPEAT_M, -wz / ABBEY_LAWN_GROUND_REPEAT_M);
 
         // Natural sunlit English Cotswold pasture patchwork + golden wildflower meadow warmth
         const fieldWave =
@@ -3318,17 +3367,17 @@ diffuseColor.rgb *= grvTint;`
       let bArc = 0;
       let prevZ = getOuterMeadowBrookZ(brookXs[0]!);
       let prevX = brookXs[0]!;
-      const bedCross = [-1.14, -0.82, -0.35, 0.35, 0.82, 1.14] as const;
-      const bedDepthOff = [-0.08, -0.04, -0.24, -0.24, -0.04, -0.08] as const;
+      const bedCross = [-1.26, -0.96, -0.44, 0.44, 0.96, 1.26] as const;
+      const bedDepthOff = [0.06, -0.09, -0.40, -0.40, -0.09, 0.06] as const;
       const bedShade = [
-        [0.64, 0.72, 0.48], // mossy damp bank transition
-        [0.98, 0.94, 0.84], // sunlit wet shallow shore pebbles
-        [0.54, 0.60, 0.52], // deeper shaded center channel pebbles
-        [0.54, 0.60, 0.52],
-        [0.98, 0.94, 0.84],
-        [0.64, 0.72, 0.48],
+        [0.48, 0.58, 0.36], // rich mossy bank slope blending into meadow turf
+        [0.90, 0.85, 0.72], // sunlit wet shallow honey-limestone shore pebbles
+        [0.42, 0.49, 0.43], // deeper shaded center channel cobbles
+        [0.42, 0.49, 0.43],
+        [0.90, 0.85, 0.72],
+        [0.48, 0.58, 0.36],
       ] as const;
-      const waterCross = [-1.0, -0.36, 0.36, 1.0] as const;
+      const waterCross = [-1.04, -0.68, -0.24, 0.24, 0.68, 1.04] as const;
 
       for (let i = 0; i < brookXs.length; i++) {
         const bx = brookXs[i]!;
@@ -3342,23 +3391,22 @@ diffuseColor.rgb *= grvTint;`
         if (i > 0) bArc += Math.hypot(bx - prevX, bz - prevZ);
         prevX = bx;
         prevZ = bz;
-        const halfW = 1.98 + Math.sin(bx * 0.09 + 1.2) * 0.40;
-        // Blend brook water level cleanly to `0.111 m` across the stone bridge vault (`0.66 m` arch clearance!)
-        const rawWaterY = getOuterCountrysideY(bx, bz) + 0.34;
-        const waterY = sampleBridgeBrookWaterY(bx, bz, rawWaterY);
+        const halfW = 1.92 + Math.sin(bx * 0.09 + 1.2) * 0.36;
+        // Single authoritative waterline shared with `BrookRiparianPack.glb` (`16-28 cm` below grassy banks; `0.111 m` through bridge arch!)
+        const waterY = sampleCotswoldBrookWaterY(bx);
 
         for (let c = 0; c < bedCross.length; c++) {
           const cf = bedCross[c]!;
           const vx = bx + nx * cf * halfW;
           const vz = bz + nz * cf * halfW;
           const terrainAt = getOuterCountrysideY(vx, vz);
-          // Outer edge blends slightly beneath surrounding meadow grass; inner floor carves clean pebble trough!
+          // Outer rim tucks cleanly beneath the grassy bank slope; inner floor carves a real wet pebble trough!
           const vy =
             c === 0 || c === bedCross.length - 1
-              ? Math.min(waterY + 0.04, terrainAt - 0.04)
-              : waterY + bedDepthOff[c]!;
+              ? Math.max(waterY + 0.03, terrainAt - 0.035)
+              : Math.min(terrainAt + 0.02, waterY + bedDepthOff[c]!);
           bedVerts.push(vx, vy, vz);
-          bedUvs.push((cf + 1.14) * 0.95, bArc * 0.38);
+          bedUvs.push((cf + 1.26) * 0.92, bArc * 0.42);
           bedCols.push(bedShade[c]![0], bedShade[c]![1], bedShade[c]![2]);
         }
         if (i < brookXs.length - 1) {
@@ -3372,7 +3420,7 @@ diffuseColor.rgb *= grvTint;`
         for (let c = 0; c < waterCross.length; c++) {
           const wf = waterCross[c]!;
           bVerts.push(bx + nx * wf * halfW, waterY, bz + nz * wf * halfW);
-          bUvs.push((wf + 1) * 0.5, bArc * 0.22);
+          bUvs.push((wf / 1.04 + 1) * 0.5, bArc * 0.24);
         }
         if (i < brookXs.length - 1) {
           const r0 = i * waterCross.length;
@@ -3449,10 +3497,10 @@ diffuseColor.rgb *= grvTint;`
       bedGeo.computeVertexNormals();
       const bedMat = trackMat(
         new THREE.MeshStandardMaterial({
-          ...(brookBedTex ? { map: brookBedTex } : {}),
+          ...(brookBedTex ? { map: brookBedTex, bumpMap: brookBedTex, bumpScale: 0.085, roughnessMap: brookBedTex } : {}),
           color: 0xffffff,
           vertexColors: true,
-          roughness: 0.74,
+          roughness: 0.56,
           metalness: 0.04,
         })
       );
@@ -3466,10 +3514,10 @@ diffuseColor.rgb *= grvTint;`
         for (const p of bankStoneParts) p.dispose();
         const bankStoneMat = trackMat(
           new THREE.MeshStandardMaterial({
-            ...(brookBedTex ? { map: brookBedTex } : {}),
+            ...(brookBedTex ? { map: brookBedTex, bumpMap: brookBedTex, bumpScale: 0.06 } : {}),
             color: 0xffffff,
             vertexColors: true,
-            roughness: 0.9,
+            roughness: 0.84,
             metalness: 0.02,
             flatShading: true,
           })
@@ -3489,23 +3537,50 @@ diffuseColor.rgb *= grvTint;`
         new THREE.ShaderMaterial({
           transparent: true,
           depthWrite: false,
-          uniforms: {
-            uTime: brookUniforms.uTime,
-            uSunDir: { value: LATE_AFTERNOON_SUN_DIR.clone() },
-          },
+          fog: true,
+          uniforms: THREE.UniformsUtils.merge([
+            THREE.UniformsLib.fog,
+            {
+              uTime: brookUniforms.uTime,
+              uSunDir: { value: LATE_AFTERNOON_SUN_DIR.clone() },
+              uBridgeCenter: { value: new THREE.Vector2(ABBEY_VALLEY_BRIDGE.centerX, ABBEY_VALLEY_BRIDGE.centerZ) },
+              uBridgeRotCS: {
+                value: new THREE.Vector2(
+                  Math.cos(ABBEY_VALLEY_BRIDGE.rotationYRad),
+                  Math.sin(ABBEY_VALLEY_BRIDGE.rotationYRad)
+                ),
+              },
+            },
+          ]),
           vertexShader: /* glsl */ `
+            #include <common>
+            #include <fog_pars_vertex>
+            uniform float uTime;
             varying vec2 vUv;
             varying vec3 vWorldPos;
             void main() {
               vUv = uv;
-              vec4 wp = modelMatrix * vec4(position, 1.0);
+              vec3 pos = position;
+              float edgeDist = min(uv.x, 1.0 - uv.x);
+              float midMask = smoothstep(0.04, 0.36, edgeDist);
+              // Gentle live 3D stream ripples flowing downhill East -> West (+uv.y = East -> +uTime flows West!)
+              float w1 = sin(uv.y * 14.0 + uTime * 2.75 + uv.x * 5.2);
+              float w2 = cos(uv.y * 23.0 + uTime * 3.85 - uv.x * 8.4);
+              pos.y += (w1 * 0.62 + w2 * 0.38) * 0.014 * midMask;
+              vec4 wp = modelMatrix * vec4(pos, 1.0);
               vWorldPos = wp.xyz;
-              gl_Position = projectionMatrix * viewMatrix * wp;
+              vec4 mvPosition = viewMatrix * wp;
+              gl_Position = projectionMatrix * mvPosition;
+              #include <fog_vertex>
             }
           `,
           fragmentShader: /* glsl */ `
+            #include <common>
+            #include <fog_pars_fragment>
             uniform float uTime;
             uniform vec3 uSunDir;
+            uniform vec2 uBridgeCenter;
+            uniform vec2 uBridgeRotCS;
             varying vec2 vUv;
             varying vec3 vWorldPos;
 
@@ -3526,59 +3601,98 @@ diffuseColor.rgb *= grvTint;`
               );
             }
 
-            void main() {
-              // Subtle natural wavy shoreline edge hugging the pebble banks (zero ruler-straight blur!)
-              float shoreWarp = (vNoise(vec2(vUv.y * 3.5, 1.7)) - 0.5) * 0.09;
-              float distFromEdge = min(vUv.x, 1.0 - vUv.x) + shoreWarp;
-              float bankMask = smoothstep(0.01, 0.14, distFromEdge);
-              float depth01 = smoothstep(0.06, 0.44, distFromEdge);
+            float fbm3(vec2 p) {
+              float v = 0.0;
+              float a = 0.52;
+              for (int i = 0; i < 3; i++) {
+                v += a * vNoise(p);
+                p = p * 2.07 + vec2(3.1, 7.4);
+                a *= 0.48;
+              }
+              return v;
+            }
 
-              // Faster mid-stream current creating natural parabolic English brook flow lines
-              float flowSpeed = 0.72 + depth01 * 0.48;
-              vec2 flowUv1 = vec2(vUv.x * 4.6, vUv.y * 5.2 - uTime * 0.92 * flowSpeed);
-              vec2 flowUv2 = vec2(vUv.x * 8.4 + 2.1, vUv.y * 9.6 - uTime * 1.38 * flowSpeed);
-              float n1 = vNoise(flowUv1);
-              float n2 = vNoise(flowUv2);
-              float ripWave = sin(vUv.y * 19.0 - uTime * 2.9 * flowSpeed + (n1 - 0.5) * 4.5 + sin(vUv.x * 9.5) * 1.2);
-              float crossWave = cos(vUv.y * 28.0 - uTime * 3.7 * flowSpeed - vUv.x * 13.0 + n2 * 3.2);
+            void main() {
+              // Organic wavy waterline hugging the wet pebbled shore (zero straight mathematical stripe!)
+              float shoreWarp = (vNoise(vec2(vUv.y * 4.2, 2.3)) - 0.5) * 0.085;
+              float distFromEdge = min(vUv.x, 1.0 - vUv.x) + shoreWarp;
+              float bankMask = smoothstep(0.005, 0.125, distFromEdge);
+              if (bankMask < 0.005) discard;
+              float depth01 = smoothstep(0.04, 0.42, distFromEdge);
+
+              // Bridge-arch vault shadow & ambient occlusion (|blX| <= 5.5, |blZ| <= 3.1)
+              vec2 dBridge = vWorldPos.xz - uBridgeCenter;
+              float blX = dBridge.x * uBridgeRotCS.x - dBridge.y * uBridgeRotCS.y;
+              float blZ = dBridge.x * uBridgeRotCS.y + dBridge.y * uBridgeRotCS.x;
+              float underArch =
+                (1.0 - smoothstep(2.4, 5.8, abs(blX))) *
+                (1.0 - smoothstep(1.9, 3.6, abs(blZ)));
+              float sunVis = 1.0 - underArch * 0.86;
+
+              // Downhill East -> West parabolic English stream current (fastest along center thread!)
+              float flowSpeed = 0.68 + depth01 * 0.54;
+              vec2 warpUv = vec2(vUv.x * 3.2, vUv.y * 3.6 + uTime * 0.55 * flowSpeed);
+              float domainWarp = (vNoise(warpUv) - 0.5) * 0.65;
+
+              vec2 flowUv1 = vec2(vUv.x * 4.8 + domainWarp, vUv.y * 5.6 + uTime * 0.96 * flowSpeed);
+              vec2 flowUv2 = vec2(vUv.x * 9.2 - domainWarp * 0.8 + 1.9, vUv.y * 10.4 + uTime * 1.48 * flowSpeed);
+              float h0 = fbm3(flowUv1);
+              float h1 = fbm3(flowUv2);
+              // Analytical finite-difference normal perturbation for crisp liquid facets!
+              float hx = fbm3(flowUv1 + vec2(0.09, 0.0)) - h0;
+              float hz = fbm3(flowUv1 + vec2(0.0, 0.09)) - h0;
+              float ripWave = sin(vUv.y * 22.0 + uTime * 3.2 * flowSpeed + (h0 - 0.5) * 5.2 + sin(vUv.x * 10.5) * 1.3);
+              float crossWave = cos(vUv.y * 31.0 + uTime * 4.1 * flowSpeed - vUv.x * 14.0 + h1 * 3.8);
 
               vec3 viewDir = normalize(cameraPosition - vWorldPos);
               vec3 nrm = normalize(vec3(
-                (n1 - 0.5) * 0.22 + ripWave * 0.08,
+                hx * 1.45 + ripWave * 0.09 + (h1 - 0.5) * 0.14,
                 1.0,
-                (n2 - 0.5) * 0.22 + crossWave * 0.08
+                hz * 1.45 + crossWave * 0.09 + (h0 - 0.5) * 0.14
               ));
 
-              // True shallow-to-deep optical water color: clear sunlit olive-amber shallows -> rich mossy Cotswold brook teal
-              vec3 shallowTint = vec3(0.19, 0.28, 0.18);
-              vec3 deepTint = vec3(0.05, 0.17, 0.18);
+              // Optical Cotswold limestone-brook absorption: clear amber-olive shallows -> cool mossy emerald-teal center
+              vec3 shallowTint = vec3(0.21, 0.27, 0.16);
+              vec3 deepTint = vec3(0.04, 0.15, 0.16);
               vec3 waterBody = mix(shallowTint, deepTint, depth01);
+              // Deepen into cool shadowed stone-vault water beneath the stone arch!
+              waterBody *= mix(1.0, 0.42, underArch);
 
-              // Sunlit underwater caustic shimmer streaks dancing across the shallow pebble floor
-              float caustic = pow(clamp(n1 * n2 * 1.95, 0.0, 1.0), 3.2) * (0.45 + 0.55 * (1.0 - depth01));
-              waterBody += vec3(0.32, 0.34, 0.20) * caustic * 0.72;
+              // Dappled underwater sunlit caustic ribbons across shallow limestone cobbles
+              float caustic = pow(clamp(h0 * h1 * 2.15, 0.0, 1.0), 3.0) * (0.42 + 0.58 * (1.0 - depth01)) * sunVis;
+              waterBody += vec3(0.38, 0.36, 0.20) * caustic * 0.82;
 
-              // Restrained crisp sky Fresnel & golden late-afternoon solar glints (ZERO milky white-grey washout!)
-              float fresnel = pow(1.0 - max(dot(viewDir, nrm), 0.0), 4.0);
-              vec3 skyReflect = vec3(0.30, 0.45, 0.58);
-              vec3 col = mix(waterBody, skyReflect, clamp(0.08 + fresnel * 0.46, 0.0, 0.54));
+              // Schlick Fresnel reflection mixing golden-hour sky blue & warm horizon gold + bank-foliage green
+              float ndv = max(dot(viewDir, nrm), 0.0);
+              float fresnel = 0.03 + 0.97 * pow(1.0 - ndv, 4.5);
+              vec3 skyReflect = mix(vec3(0.36, 0.52, 0.66), vec3(0.76, 0.66, 0.48), clamp(0.18 + (1.0 - ndv) * 0.52, 0.0, 0.72));
+              vec3 reflectCol = mix(skyReflect, vec3(0.16, 0.24, 0.15), (1.0 - depth01) * 0.42);
+              reflectCol *= mix(1.0, 0.36, underArch);
+              vec3 col = mix(waterBody, reflectCol, clamp(0.10 + fresnel * 0.62, 0.0, 0.72));
 
+              // Crisp late-afternoon golden sun sparkle glints (extinguished cleanly beneath the solid bridge arch!)
               vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-              float specSharp = pow(max(dot(nrm, halfVec), 0.0), 96.0);
-              float specBroad = pow(max(dot(nrm, halfVec), 0.0), 22.0);
-              col += vec3(1.0, 0.86, 0.58) * (specSharp * 1.15 + specBroad * 0.16);
+              float specPin = pow(max(dot(nrm, halfVec), 0.0), 160.0) * sunVis;
+              float specBroad = pow(max(dot(nrm, halfVec), 0.0), 28.0) * sunVis;
+              col += vec3(1.0, 0.88, 0.60) * (specPin * 1.65 + specBroad * 0.20);
 
-              // Subtle wispy current riffle highlights along faster water threads & stone bank ripples
-              float riffle = smoothstep(0.68, 0.90, n1 * 0.55 + n2 * 0.45 + max(0.0, ripWave) * 0.24);
-              float edgeLap = (1.0 - smoothstep(0.04, 0.16, distFromEdge)) * smoothstep(0.01, 0.06, distFromEdge) * smoothstep(0.45, 0.75, n2);
-              col = mix(col, vec3(0.84, 0.89, 0.88), clamp(riffle * 0.24 + edgeLap * 0.22, 0.0, 0.32));
+              // Lacy shoreline foam laps, riffle crests, & subtle wakes around the two stepping-stone fords (x ~= -8.8, +17.6)
+              float fordWest = exp(-pow((vWorldPos.x + 8.8) * 0.52, 2.0));
+              float fordEast = exp(-pow((vWorldPos.x - 17.6) * 0.52, 2.0));
+              float fordChurn = (fordWest + fordEast) * smoothstep(0.32, 0.76, h1 + max(0.0, ripWave) * 0.28);
+              float riffle = smoothstep(0.66, 0.88, h0 * 0.52 + h1 * 0.48 + max(0.0, ripWave) * 0.26);
+              float edgeFoam = (1.0 - smoothstep(0.03, 0.15, distFromEdge)) * smoothstep(0.008, 0.055, distFromEdge) * smoothstep(0.42, 0.74, h1);
+              float foamAmt = clamp(riffle * 0.26 + edgeFoam * 0.34 + fordChurn * 0.42, 0.0, 0.58);
+              vec3 foamCol = mix(vec3(0.88, 0.91, 0.89), vec3(0.44, 0.49, 0.48), underArch * 0.75);
+              col = mix(col, foamCol, foamAmt);
 
-              // Translucent shallows let the pebble bed shine through clearly; deeper center richer & more reflective
-              float alpha = bankMask * mix(0.36, 0.80, depth01);
-              alpha = clamp(alpha + specSharp * 0.28 + riffle * 0.10, 0.0, 0.92);
+              // Crystal-clear translucent shallows revealing cobbles -> rich reflective center channel!
+              float alpha = bankMask * mix(0.32, 0.84, depth01);
+              alpha = clamp(alpha + specPin * 0.34 + foamAmt * 0.36 + fresnel * 0.18, 0.0, 0.95);
               gl_FragColor = vec4(col, alpha);
               #include <tonemapping_fragment>
               #include <colorspace_fragment>
+              #include <fog_fragment>
             }
           `,
         })
@@ -3589,12 +3703,12 @@ diffuseColor.rgb *= grvTint;`
     }
 
     // Winding Cotswold Gravel Country Lane leading cleanly out from the South Wrought-Iron Vista Gate
-    // (`z = 39.0..159.0m`) straight through the Abbeyford Lychgate onto the sunlit Village Green!
+    // (`z = 39.1..143.75m`) straight through the Abbeyford Lychgate to meet `AbbeyfordVillagePlaza` flush (0 overlap)!
     // Road triangles directly under the hero stone bridge (`|bridgeLocalX| <= 5.50`) are placed in a separate
     // mesh `SouthGravelLaneBridgeSpan` so loading `WalkableCotswoldBridge.glb` hides the duplicate road cleanly!
-    const laneSteps = lowPoly ? 96 : 156;
+    const laneSteps = lowPoly ? 92 : 148;
     const laneZ0 = COURTYARD_SOUTH_WALL_Z + 0.10;
-    const laneZ1 = 159.0;
+    const laneZ1 = 143.75;
     const laneVerts: number[] = [];
     const laneUvs: number[] = [];
     const laneMainIndices: number[] = [];
@@ -3645,23 +3759,29 @@ diffuseColor.rgb *= grvTint;`
         // Start square to the flagstones, 10 mm under their far edge at Z 39.20.
         const px = i === 0 ? off : lcx + nx * off;
         const pz = i === 0 ? COURTYARD_SOUTH_WALL_Z + 0.19 : wz + nz * off;
-        const crown = c === 0 || c === 4 ? 0.014 : c === 2 ? 0.050 : 0.038;
+        const crown = c === 0 || c === 4 ? 0.018 : c === 2 ? 0.052 : 0.040;
         let py: number;
         if (i === 0) {
           py = 0.004;
         } else {
           const bl = worldToAbbeyBridgeLocal(px, pz);
+          const terrainHere = getOuterCountrysideY(px, pz);
           if (Math.abs(bl.lx) <= ABBEY_VALLEY_BRIDGE.halfSpanX + ABBEY_VALLEY_BRIDGE.approachBlendM) {
             // Exact match to Phase 2 walkable bridge deck & 6 m smooth approach ramps!
             const edgeDrop =
               Math.abs(bl.lx) <= ABBEY_VALLEY_BRIDGE.halfSpanX + 0.4
                 ? 0.004
                 : c === 0 || c === 4
-                  ? 0.024
+                  ? 0.018
                   : 0.004;
             py = sampleAbbeyValleySurface(px, pz).y - edgeDrop;
+            // On approach ramps outside the masonry span, guarantee gravel stays strictly above hillside terrain (eliminates south bridge green patch!)
+            if (Math.abs(bl.lx) > ABBEY_VALLEY_BRIDGE.halfSpanX + 0.15) {
+              const minAboveTerrain = terrainHere + (c === 0 || c === 4 ? 0.024 : 0.044);
+              if (py < minAboveTerrain) py = minAboveTerrain;
+            }
           } else {
-            py = getOuterCountrysideY(px, pz) + crown;
+            py = terrainHere + crown;
           }
         }
         laneVerts.push(px, py, pz);
@@ -3704,95 +3824,122 @@ diffuseColor.rgb *= grvTint;`
       rootGroup.add(southLaneBridgeSpanMesh);
     }
 
-    // Phase 3 Abbeyford Village Green Gravel Plaza: sculpted circular Market Cross square + warm gravel spurs
-    // meeting The Sun & Owl porch landing (`(3.01, 4.05, 145.28)`), Weavers' House, and Smithy Barn yard seamlessly!
+    // Phase 3 Abbeyford Village Green Gravel Plaza: ONE unified non-overlapping terrain-fitted mesh
+    // combining the circular Market Cross square, North lane join, West Inn spur (trimmed cleanly along
+    // The Sun & Owl's rotated porch line `local Z >= 6.08` so ZERO gravel cuts onto the porch!),
+    // East Weavers' House spur, SE Smithy Barn yard, and South Garden Cottage approach!
     {
-      const plazaParts: THREE.BufferGeometry[] = [];
-      const addTerrainFittedGravelRect = (
-        x0: number,
-        x1: number,
-        z0: number,
-        z1: number,
-        sx: number,
-        sz: number,
-        liftCenter: number,
-        liftEdge: number
-      ) => {
-        const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0, sx, sz);
-        g.rotateX(-Math.PI * 0.5);
-        const pos = g.attributes.position;
-        const uv = g.attributes.uv;
-        const cx = (x0 + x1) * 0.5;
-        const cz = (z0 + z1) * 0.5;
-        const hw = Math.max(0.1, (x1 - x0) * 0.5);
-        const hd = Math.max(0.1, (z1 - z0) * 0.5);
-        for (let vi = 0; vi < pos.count; vi++) {
-          const lx = pos.getX(vi);
-          const lz = pos.getZ(vi);
-          const wx = cx + lx;
-          const wz = cz + lz;
-          const edge01 = Math.max(Math.abs(lx) / hw, Math.abs(lz) / hd);
-          const lift = liftCenter + (liftEdge - liftCenter) * Math.max(0, (edge01 - 0.72) / 0.28);
-          pos.setXYZ(vi, wx, getOuterCountrysideY(wx, wz) + lift, wz);
-          uv.setXY(vi, wx * 0.42, wz * 0.42);
-        }
-        pos.needsUpdate = true;
-        uv.needsUpdate = true;
-        g.computeVertexNormals();
-        plazaParts.push(g);
+      const minX = 1.6;
+      const maxX = 21.0;
+      const minZ = laneZ1; // Starts at exact Z = 143.75 where SouthGravelLane ends — zero overlap!
+      const maxZ = 158.35;
+      const cols = lowPoly ? 28 : 44;
+      const rows = lowPoly ? 22 : 34;
+      const dx = (maxX - minX) / cols;
+      const dz = (maxZ - minZ) / rows;
+
+      const isInsideUnifiedPlaza = (wx: number, wz: number): boolean => {
+        // Strictly trim out The Sun & Owl's rotated front porch & stone shell (`local Z < 6.08`)
+        const il = worldToVillageInnLocal(wx, wz);
+        if (il.lz < 6.08 && Math.abs(il.lx) < 2.55) return false;
+        // 1. Central Market Cross rounded square (`center (11.4, 149.2), r = 5.65 m`)
+        if (Math.hypot(wx - 11.4, wz - 149.2) <= 5.65) return true;
+        // 2. North lane join apron (`x ∈ [7.01..11.51], z ∈ [143.75..147.8]`)
+        if (wx >= 7.01 && wx <= 11.51 && wz >= minZ && wz <= 147.8) return true;
+        // 3. West spur meeting The Sun & Owl porch landing cleanly (`z ∈ [143.75..148.0]`)
+        if (wx >= 2.2 && wx <= 11.2 && wz >= minZ && wz <= 148.0) return true;
+        // 4. East spur reaching Weavers' House front door (`x ∈ [11.6..20.5], z ∈ [143.75..146.4]`)
+        if (wx >= 11.6 && wx <= 20.5 && wz >= minZ && wz <= 146.4) return true;
+        // 5. South-East smithy & timber cart gravel apron (`x ∈ [13.8..20.6], z ∈ [149.2..156.1]`)
+        if (wx >= 13.8 && wx <= 20.6 && wz >= 149.2 && wz <= 156.1) return true;
+        // 6. South lane apron leading gently to the Flowering-Vine Cottage front garden gate (`x ∈ [7.05..11.45], z ∈ [154.0..158.1]`)
+        if (wx >= 7.05 && wx <= 11.45 && wz >= 154.0 && wz <= 158.1) return true;
+        return false;
       };
 
-      // 1. Central Market Cross rounded village square (`center (11.4, 149.2), r = 5.65 m`)
-      {
-        const ringSegs = lowPoly ? 24 : 40;
-        const rings = 4;
-        const rad = 5.65;
-        const cX = 11.4;
-        const cZ = 149.2;
-        const verts: number[] = [cX, getOuterCountrysideY(cX, cZ) + 0.036, cZ];
-        const uvs: number[] = [cX * 0.42, cZ * 0.42];
-        const idxs: number[] = [];
-        for (let r = 1; r <= rings; r++) {
-          const rf = r / rings;
-          const lift = r === rings ? 0.008 : 0.036 - rf * 0.008;
-          for (let s = 0; s < ringSegs; s++) {
-            const a = (s / ringSegs) * Math.PI * 2;
-            const wx = cX + Math.cos(a) * rad * rf;
-            const wz = cZ + Math.sin(a) * rad * rf;
-            verts.push(wx, getOuterCountrysideY(wx, wz) + lift, wz);
-            uvs.push(wx * 0.42, wz * 0.42);
-          }
+      const cellFilled: boolean[] = new Array(cols * rows).fill(false);
+      for (let r = 0; r < rows; r++) {
+        const cz = minZ + (r + 0.5) * dz;
+        for (let c = 0; c < cols; c++) {
+          const cx = minX + (c + 0.5) * dx;
+          cellFilled[r * cols + c] = isInsideUnifiedPlaza(cx, cz);
         }
-        for (let s = 0; s < ringSegs; s++) {
-          const next = (s + 1) % ringSegs;
-          idxs.push(0, 1 + next, 1 + s);
-        }
-        for (let r = 1; r < rings; r++) {
-          const r0 = 1 + (r - 1) * ringSegs;
-          const r1 = 1 + r * ringSegs;
-          for (let s = 0; s < ringSegs; s++) {
-            const next = (s + 1) % ringSegs;
-            idxs.push(r0 + s, r0 + next, r1 + s);
-            idxs.push(r0 + next, r1 + next, r1 + s);
-          }
-        }
-        const diskGeo = new THREE.BufferGeometry();
-        diskGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-        diskGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-        diskGeo.setIndex(idxs);
-        diskGeo.computeVertexNormals();
-        plazaParts.push(diskGeo);
       }
 
-      // 2. West spur meeting The Sun & Owl porch landing flush (`4.05 m`)
-      addTerrainFittedGravelRect(2.75, 11.2, 143.1, 148.0, 10, 6, 0.028, 0.006);
-      // 3. East spur reaching Weavers' House front door
-      addTerrainFittedGravelRect(11.6, 20.6, 142.8, 146.4, 8, 5, 0.028, 0.006);
-      // 4. South-East smithy & timber cart gravel apron
-      addTerrainFittedGravelRect(13.8, 20.8, 149.2, 156.2, 8, 6, 0.026, 0.006);
+      const isCell = (c: number, r: number): boolean =>
+        c >= 0 && c < cols && r >= 0 && r < rows && cellFilled[r * cols + c];
 
-      const plazaGeo = trackGeo(mergeStaticGeometries(plazaParts));
-      for (const p of plazaParts) p.dispose();
+      const vCols = cols + 1;
+      const vRows = rows + 1;
+      const verts: number[] = [];
+      const uvs: number[] = [];
+      for (let r = 0; r < vRows; r++) {
+        const wz = minZ + r * dz;
+        for (let c = 0; c < vCols; c++) {
+          const wx = minX + c * dx;
+          const nCount =
+            (isCell(c - 1, r - 1) ? 1 : 0) +
+            (isCell(c, r - 1) ? 1 : 0) +
+            (isCell(c - 1, r) ? 1 : 0) +
+            (isCell(c, r) ? 1 : 0);
+          // Match SouthGravelLane seam height smoothly at z = laneZ1, feather gently at grass borders
+          const atNorthLaneJoin = r === 0 && wx >= 7.0 && wx <= 11.55;
+          const lift = atNorthLaneJoin ? 0.038 : nCount === 4 ? 0.032 : 0.014;
+          verts.push(wx, getOuterCountrysideY(wx, wz) + lift, wz);
+          uvs.push(wx * 0.42, wz * 0.42);
+        }
+      }
+
+      const idxs: number[] = [];
+      const shouldSkipPlazaKerbEdge = (mx: number, mz: number): boolean => {
+        // Leave open where SouthGravelLane joins on the North
+        if (mz <= minZ + 0.25 && mx >= 6.8 && mx <= 11.7) return true;
+        // Leave open right across The Sun & Owl's front porch threshold
+        const il = worldToVillageInnLocal(mx, mz);
+        if (il.lz <= 6.55 && Math.abs(il.lx) <= 2.45) return true;
+        // Leave open at Weavers' House front entrance step & Smithy Barn yard edge & South Cottage gate
+        if (mx >= 20.0 && mz >= 143.6 && mz <= 146.6) return true;
+        if (mx >= 20.0 && mz >= 150.2 && mz <= 156.2) return true;
+        if (mz >= 157.7 && mx >= 7.0 && mx <= 11.6) return true;
+        return false;
+      };
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (!cellFilled[r * cols + c]) continue;
+          const v00 = r * vCols + c;
+          const v10 = v00 + 1;
+          const v01 = (r + 1) * vCols + c;
+          const v11 = v01 + 1;
+          // Strictly upward-wound (+Y normal) triangles matching SouthGravelLane winding!
+          idxs.push(v00, v01, v10);
+          idxs.push(v10, v01, v11);
+
+          // Collect exposed grass/gravel perimeter edges for weathered Cotswold stone kerbing!
+          const x0 = minX + c * dx;
+          const x1 = x0 + dx;
+          const z0 = minZ + r * dz;
+          const z1 = z0 + dz;
+          if (!isCell(c, r - 1) && !shouldSkipPlazaKerbEdge((x0 + x1) * 0.5, z0)) {
+            villagePlazaKerbSegments.push([x0, z0, x1, z0]);
+          }
+          if (!isCell(c, r + 1) && !shouldSkipPlazaKerbEdge((x0 + x1) * 0.5, z1)) {
+            villagePlazaKerbSegments.push([x0, z1, x1, z1]);
+          }
+          if (!isCell(c - 1, r) && !shouldSkipPlazaKerbEdge(x0, (z0 + z1) * 0.5)) {
+            villagePlazaKerbSegments.push([x0, z0, x0, z1]);
+          }
+          if (!isCell(c + 1, r) && !shouldSkipPlazaKerbEdge(x1, (z0 + z1) * 0.5)) {
+            villagePlazaKerbSegments.push([x1, z0, x1, z1]);
+          }
+        }
+      }
+
+      const plazaGeo = trackGeo(new THREE.BufferGeometry());
+      plazaGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      plazaGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      plazaGeo.setIndex(idxs);
+      plazaGeo.computeVertexNormals();
       const plazaMesh = new THREE.Mesh(plazaGeo, gravelMat);
       plazaMesh.name = 'AbbeyfordVillagePlaza';
       plazaMesh.receiveShadow = !lowPoly;
@@ -4738,79 +4885,295 @@ diffuseColor.rgb *= grvTint;`
     void CROWN_HW;
   }
 
-  // 7. Near-Countryside Weathered Cotswold Dry-Stone Pasture Walls & Rolling Hedgerow Banks!
-  //    Flanks the winding South country lane (`z = 40.5..96m`) and divides the outer Cotswold meadows
-  //    visible through the wrought-iron gate and above all 4 abbey perimeter walls!
   const outerHedgerowParts: THREE.BufferGeometry[] = [];
   const nearLaneHedgerowFallbackParts: THREE.BufferGeometry[] = [];
+  const valleyPathKerbParts: THREE.BufferGeometry[] = [];
+  // 6B. Weathered Cotswold Limestone Kerb Edging fallback along SouthGravelLane & AbbeyfordVillagePlaza!
+  //     Retired automatically on Desktop/Mobile once sculpted `CotswoldPathEdging.glb` mounts, while Lite keeps it!
   {
-    const randHedge = seededRand(8123);
-    const pushDryStoneWallPolyline = (
-      pts: ReadonlyArray<readonly [number, number]>,
-      wallH = 1.06,
-      wallT = 0.48,
-      hedgeMode: 'none' | 'near-lane-fallback' | 'far-pasture' = 'far-pasture',
-      hedgeSideSign: -1 | 1 = 1
-    ) => {
-      for (let i = 0; i < pts.length - 1; i++) {
-        const [x0, z0] = pts[i];
-        const [x1, z1] = pts[i + 1];
+      const pushMiteredStoneRibbon = (
+        pts: ReadonlyArray<readonly [number, number]>,
+        halfW: number,
+        bottomOffsetY: number,
+        topOffsetY: number,
+        uvScale: number,
+        dest: THREE.BufferGeometry[],
+        sampleYAt?: (x: number, z: number) => number
+      ) => {
+        if (pts.length < 2) return;
+        const n = pts.length;
+        const lx: number[] = new Array(n);
+        const lz: number[] = new Array(n);
+        const rx: number[] = new Array(n);
+        const rz: number[] = new Array(n);
+        const yb: number[] = new Array(n);
+        const yt: number[] = new Array(n);
+        const sCum: number[] = new Array(n);
+        sCum[0] = 0;
+
+        const segNx: number[] = [];
+        const segNz: number[] = [];
+        for (let i = 0; i < n - 1; i++) {
+          const dx = pts[i + 1][0] - pts[i][0];
+          const dz = pts[i + 1][1] - pts[i][1];
+          const len = Math.max(1e-4, Math.hypot(dx, dz));
+          sCum[i + 1] = sCum[i] + len;
+          segNx.push(dz / len);
+          segNz.push(-dx / len);
+        }
+
+        for (let i = 0; i < n; i++) {
+          const [px, pz] = pts[i];
+          let mnx: number;
+          let mnz: number;
+          let miterScale = 1.0;
+          if (i === 0) {
+            mnx = segNx[0];
+            mnz = segNz[0];
+          } else if (i === n - 1) {
+            mnx = segNx[n - 2];
+            mnz = segNz[n - 2];
+          } else {
+            const ax = segNx[i - 1] + segNx[i];
+            const az = segNz[i - 1] + segNz[i];
+            const aLen = Math.hypot(ax, az);
+            if (aLen < 1e-4) {
+              mnx = segNx[i];
+              mnz = segNz[i];
+            } else {
+              mnx = ax / aLen;
+              mnz = az / aLen;
+              const dot = Math.max(0.58, mnx * segNx[i] + mnz * segNz[i]);
+              miterScale = Math.min(1.55, 1 / dot);
+            }
+          }
+          const off = halfW * miterScale;
+          lx[i] = px - mnx * off;
+          lz[i] = pz - mnz * off;
+          rx[i] = px + mnx * off;
+          rz[i] = pz + mnz * off;
+          const groundY = sampleYAt ? sampleYAt(px, pz) : getOuterCountrysideY(px, pz);
+          yb[i] = groundY + bottomOffsetY;
+          yt[i] = groundY + topOffsetY;
+        }
+
+        const pos: number[] = [];
+        const uv: number[] = [];
+        const pushQuad = (
+          ax: number, ay: number, az: number, au: number, av: number,
+          bx: number, by: number, bz: number, bu: number, bv: number,
+          cx: number, cy: number, cz: number, cu: number, cv: number,
+          dx: number, dy: number, dz: number, du: number, dv: number
+        ) => {
+          pos.push(ax, ay, az, bx, by, bz, cx, cy, cz, ax, ay, az, cx, cy, cz, dx, dy, dz);
+          uv.push(au, av, bu, bv, cu, cv, au, av, cu, cv, du, dv);
+        };
+
+        const wUv = halfW * 2 * uvScale;
+        for (let i = 0; i < n - 1; i++) {
+          const u0 = sCum[i] * uvScale;
+          const u1 = sCum[i + 1] * uvScale;
+          const h0 = (yt[i] - yb[i]) * uvScale;
+          const h1 = (yt[i + 1] - yb[i + 1]) * uvScale;
+          // Top face (+Y normal)
+          pushQuad(
+            lx[i], yt[i], lz[i], u0, 0,
+            lx[i + 1], yt[i + 1], lz[i + 1], u1, 0,
+            rx[i + 1], yt[i + 1], rz[i + 1], u1, wUv,
+            rx[i], yt[i], rz[i], u0, wUv
+          );
+          // Left face (-N outward)
+          pushQuad(
+            lx[i + 1], yb[i + 1], lz[i + 1], u1, 0,
+            lx[i], yb[i], lz[i], u0, 0,
+            lx[i], yt[i], lz[i], u0, h0,
+            lx[i + 1], yt[i + 1], lz[i + 1], u1, h1
+          );
+          // Right face (+N outward)
+          pushQuad(
+            rx[i], yb[i], rz[i], u0, 0,
+            rx[i + 1], yb[i + 1], rz[i + 1], u1, 0,
+            rx[i + 1], yt[i + 1], rz[i + 1], u1, h1,
+            rx[i], yt[i], rz[i], u0, h0
+          );
+        }
+        // Start & end caps
+        const hStart = (yt[0] - yb[0]) * uvScale;
+        pushQuad(
+          lx[0], yb[0], lz[0], 0, 0,
+          rx[0], yb[0], rz[0], wUv, 0,
+          rx[0], yt[0], rz[0], wUv, hStart,
+          lx[0], yt[0], lz[0], 0, hStart
+        );
+        const last = n - 1;
+        const hEnd = (yt[last] - yb[last]) * uvScale;
+        pushQuad(
+          rx[last], yb[last], rz[last], 0, 0,
+          lx[last], yb[last], lz[last], wUv, 0,
+          lx[last], yt[last], lz[last], wUv, hEnd,
+          rx[last], yt[last], rz[last], 0, hEnd
+        );
+
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.computeVertexNormals();
+        dest.push(g);
+      };
+
+      // A. Continuous mitered limestone kerbs bordering BOTH sides of SouthGravelLane (`z = 40.2..143.6 m`)
+      const pushLaneKerbs = (sideSign: -1 | 1) => {
+        let run: Array<[number, number]> = [];
+        const flush = () => {
+          if (run.length >= 2) {
+            pushMiteredStoneRibbon(
+              run,
+              0.115,
+              -0.06,
+              0.088,
+              STONE_TILES_PER_METER * 1.4,
+              valleyPathKerbParts,
+              (x, z) => {
+                const bl = worldToAbbeyBridgeLocal(x, z);
+                const tY = getOuterCountrysideY(x, z);
+                if (Math.abs(bl.lx) <= ABBEY_VALLEY_BRIDGE.halfSpanX + ABBEY_VALLEY_BRIDGE.approachBlendM) {
+                  return Math.max(tY, sampleAbbeyValleySurface(x, z).y - 0.02);
+                }
+                return tY;
+              }
+            );
+          }
+          run = [];
+        };
+        const stepZ = lowPoly ? 2.4 : 1.45;
+        for (let wz = 40.2; wz <= 143.65; wz += stepZ) {
+          const zc = Math.min(143.65, wz);
+          // Break cleanly across West cottage footpath fork, Stone Brook Bridge span, Meadow Brook Bench verge, & Lychgate piers
+          if (sideSign === -1 && zc >= 44.1 && zc <= 51.4) {
+            flush();
+            continue;
+          }
+          if (sideSign === -1 && zc >= 70.6 && zc <= 74.2) {
+            flush();
+            continue;
+          }
+          if (zc >= 126.1 && zc <= 129.2) {
+            flush();
+            continue;
+          }
+          const lcx = getSouthLaneCenterX(zc);
+          const lcxN = getSouthLaneCenterX(zc + 0.4);
+          const inv = 1 / Math.hypot(lcxN - lcx, 0.4);
+          const nx = 0.4 * inv;
+          const nz = -(lcxN - lcx) * inv;
+          const blC = worldToAbbeyBridgeLocal(lcx, zc);
+          const absBridgeLx = Math.abs(blC.lx);
+          if (absBridgeLx <= ABBEY_VALLEY_BRIDGE.halfSpanX + 0.35) {
+            flush();
+            continue;
+          }
+          const baseHalfW = zc >= 122.0 ? 2.25 : 2.70 - Math.min(1, (zc - 39.1) / 74.0) * 0.48;
+          const portalBlend =
+            absBridgeLx <= ABBEY_VALLEY_BRIDGE.halfSpanX + ABBEY_VALLEY_BRIDGE.approachBlendM
+              ? 1 -
+                Math.min(
+                  1,
+                  Math.max(0, (absBridgeLx - ABBEY_VALLEY_BRIDGE.halfSpanX) / ABBEY_VALLEY_BRIDGE.approachBlendM)
+                )
+              : 0;
+          const halfW = baseHalfW * (1 - portalBlend) + (ABBEY_VALLEY_BRIDGE.wingInnerHalfWidthZ - 0.06) * portalBlend;
+          const off = sideSign * (halfW + 0.095);
+          run.push([lcx + nx * off, zc + nz * off]);
+        }
+        flush();
+      };
+      pushLaneKerbs(-1);
+      pushLaneKerbs(1);
+
+      // B. Sculpted Cotswold stone kerbing bordering AbbeyfordVillagePlaza's grass/gravel perimeter!
+      for (let i = 0; i < villagePlazaKerbSegments.length; i++) {
+        const [x0, z0, x1, z1] = villagePlazaKerbSegments[i];
         const dx = x1 - x0;
         const dz = z1 - z0;
-        const segLen = Math.hypot(dx, dz);
-        if (segLen < 0.25) continue;
-        const yaw = Math.atan2(dx, dz);
+        const len = Math.hypot(dx, dz);
+        if (len < 0.08) continue;
         const mx = (x0 + x1) * 0.5;
         const mz = (z0 + z1) * 0.5;
-        const y0 = getOuterCountrysideY(x0, z0);
-        const y1 = getOuterCountrysideY(x1, z1);
-        const yBase = Math.min(y0, y1) - 0.24;
-        const yTop = (y0 + y1) * 0.5 + wallH;
-        const actualH = Math.max(0.65, yTop - yBase);
-
-        const body = applyMetricBoxUvs(
-          new THREE.BoxGeometry(wallT, actualH, segLen + 0.16),
-          STONE_TILES_PER_METER * 1.1
+        const gy = getOuterCountrysideY(mx, mz);
+        const kerb = applyMetricBoxUvs(
+          new THREE.BoxGeometry(len + 0.015, 0.13, 0.18),
+          STONE_TILES_PER_METER * 1.4
         );
-        body.rotateY(yaw);
-        body.translate(mx, yBase + actualH * 0.5, mz);
-        ashlarParts.push(body);
+        kerb.rotateY(Math.atan2(-dz, dx));
+        kerb.translate(mx, gy + 0.022, mz);
+        valleyPathKerbParts.push(kerb);
+      }
 
-        // Weathered Cotswold dry-stone coping stones crowning the pasture wall
-        const cap = applyMetricBoxUvs(
-          new THREE.BoxGeometry(wallT + 0.10, 0.16, segLen + 0.18),
-          STONE_TILES_PER_METER * 1.25
+      // 7. Near-Countryside Weathered Cotswold Dry-Stone Pasture Walls & Rolling Hedgerow Banks!
+      //    Built as continuous mitered non-overlapping ribbons (ZERO overlapping box faces -> ZERO Z-fighting!)
+      const randHedge = seededRand(8123);
+      const pushDryStoneWallPolyline = (
+        pts: ReadonlyArray<readonly [number, number]>,
+        wallH = 1.06,
+        wallT = 0.48,
+        hedgeMode: 'none' | 'near-lane-fallback' | 'far-pasture' = 'far-pasture',
+        hedgeSideSign: -1 | 1 = 1
+      ) => {
+        if (pts.length < 2) return;
+        // Continuous mitered stone wall body (`-0.28..+wallH`) — zero overlapping side faces between segments!
+        pushMiteredStoneRibbon(
+          pts,
+          wallT * 0.5,
+          -0.28,
+          wallH,
+          STONE_TILES_PER_METER * 1.1,
+          ashlarParts
         );
-        cap.rotateY(yaw);
-        cap.translate(mx, yTop + 0.06, mz);
-        trimParts.push(cap);
+        // Continuous mitered coping stones crowning the wall (`+0.002 m` clean lift above body top — zero coplanar overlap!)
+        pushMiteredStoneRibbon(
+          pts,
+          wallT * 0.5 + 0.055,
+          wallH + 0.002,
+          wallH + 0.148,
+          STONE_TILES_PER_METER * 1.25,
+          trimParts
+        );
 
         // Tuck hedgerows neatly on the pasture side behind the dry-stone wall so weathered stone remains proudly visible!
-        if (hedgeMode !== 'none' && (!lowPoly || i % 2 === 0)) {
-          const targetArr =
-            hedgeMode === 'near-lane-fallback' ? nearLaneHedgerowFallbackParts : outerHedgerowParts;
-          const tufts = Math.max(1, Math.round(segLen / (lowPoly ? 4.8 : 3.2)));
-          const perpX = Math.cos(yaw);
-          const perpZ = -Math.sin(yaw);
-          for (let ti = 0; ti < tufts; ti++) {
-            const frac = (ti + 0.5) / tufts;
-            const sideOff = hedgeSideSign * (0.95 + randHedge() * 0.45);
-            const hx = x0 + dx * frac + perpX * sideOff;
-            const hz = z0 + dz * frac + perpZ * sideOff;
-            if (isNearCottageFootpath(hx, hz, 2.85) || isInsideBrookCottageFootprint(hx, hz, 1.1)) continue;
-            if (Math.abs(worldToAbbeyBridgeLocal(hx, hz).lx) < ABBEY_VALLEY_BRIDGE.halfSpanX + 1.4) continue;
-            const hy = getOuterCountrysideY(hx, hz);
-            const r = 0.72 + randHedge() * 0.52;
-            const hSc = 0.74 + randHedge() * 0.34;
-            const lobe = new THREE.IcosahedronGeometry(r, lowPoly ? 0 : 1);
-            lobe.scale(1.20, hSc, 1.05);
-            lobe.rotateY(randHedge() * Math.PI);
-            lobe.translate(hx, hy + r * hSc * 0.56, hz);
-            targetArr.push(lobe);
+        if (hedgeMode !== 'none') {
+          for (let i = 0; i < pts.length - 1; i++) {
+            if (lowPoly && i % 2 !== 0) continue;
+            const [x0, z0] = pts[i];
+            const [x1, z1] = pts[i + 1];
+            const dx = x1 - x0;
+            const dz = z1 - z0;
+            const segLen = Math.hypot(dx, dz);
+            if (segLen < 0.25) continue;
+            const yaw = Math.atan2(dx, dz);
+            const targetArr =
+              hedgeMode === 'near-lane-fallback' ? nearLaneHedgerowFallbackParts : outerHedgerowParts;
+            const tufts = Math.max(1, Math.round(segLen / (lowPoly ? 4.8 : 3.2)));
+            const perpX = Math.cos(yaw);
+            const perpZ = -Math.sin(yaw);
+            for (let ti = 0; ti < tufts; ti++) {
+              const frac = (ti + 0.5) / tufts;
+              const sideOff = hedgeSideSign * (0.95 + randHedge() * 0.45);
+              const hx = x0 + dx * frac + perpX * sideOff;
+              const hz = z0 + dz * frac + perpZ * sideOff;
+              if (isNearCottageFootpath(hx, hz, 2.85) || isInsideBrookCottageFootprint(hx, hz, 1.1)) continue;
+              if (Math.abs(worldToAbbeyBridgeLocal(hx, hz).lx) < ABBEY_VALLEY_BRIDGE.halfSpanX + 1.4) continue;
+              const hy = getOuterCountrysideY(hx, hz);
+              const r = 0.72 + randHedge() * 0.52;
+              const hSc = 0.74 + randHedge() * 0.34;
+              const lobe = new THREE.IcosahedronGeometry(r, lowPoly ? 0 : 1);
+              lobe.scale(1.20, hSc, 1.05);
+              lobe.rotateY(randHedge() * Math.PI);
+              lobe.translate(hx, hy + r * hSc * 0.56, hz);
+              targetArr.push(lobe);
+            }
           }
         }
-      }
-    };
+      };
 
     // Twin curving Cotswold dry-stone walls flanking the winding South country lane!
     //   • `westLaneWall` starts at `SOUTH_GATE_SPEC.westLaneWallSafeStartZ` (`42.8m`) for full SouthGateRight clearance
@@ -4985,16 +5348,20 @@ diffuseColor.rgb *= grvTint;`
   proceduralShrubsGroup.name = 'CourtyardProceduralShrubsFallback';
   const proceduralInteriorLawnGroup = new THREE.Group();
   proceduralInteriorLawnGroup.name = 'CourtyardProceduralInteriorLawnFallback';
+  const proceduralValleyPathKerbsGroup = new THREE.Group();
+  proceduralValleyPathKerbsGroup.name = 'CourtyardProceduralValleyPathKerbsFallback';
   rootGroup.add(
     proceduralHedgesGroup,
     proceduralFlowersGroup,
     proceduralIvyGroup,
     proceduralShrubsGroup,
-    proceduralInteriorLawnGroup
+    proceduralInteriorLawnGroup,
+    proceduralValleyPathKerbsGroup
   );
 
   addMerged(ashlarParts, sharedMats.pierStoneMat, true);
   addMerged(trimParts, sharedMats.trimStoneMat, true);
+  addMerged(valleyPathKerbParts, sharedMats.trimStoneMat, true, proceduralValleyPathKerbsGroup);
   addMerged(oakParts, sharedMats.englishOakMat, true);
   addMerged(ironParts, sharedMats.forgedIronMat, false);
   addMerged(brassParts, sharedMats.antiqueBrassMat, false);
@@ -5548,7 +5915,7 @@ varying vec3 vBladeWorldPos;`
   );
   void grassMatrices;
   addInstancedCards(lawnBladeGeo, lawnBladeMat, interiorLawnGrassMatrices, false, proceduralInteriorLawnGroup);
-  addInstancedCards(lawnBladeGeo, lawnBladeMat, outerLawnGrassMatrices);
+  addInstancedCards(lawnBladeGeo, lawnBladeMat, outerLawnGrassMatrices, false, proceduralInteriorLawnGroup);
   addInstancedCards(
     ivyClimbGeo,
     makeSwayFoliageMat(ivyClimbTex, 0x264121, 0.012, 0.32),
@@ -5605,7 +5972,7 @@ varying vec3 vBladeWorldPos;`
       if (obj instanceof THREE.Mesh) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
-          if (m && m !== hedgeCoreMat && m !== lawnBladeMat) localMats.add(m);
+          if (m && m !== hedgeCoreMat && m !== lawnBladeMat && m !== sharedMats.trimStoneMat) localMats.add(m);
         }
       }
     });
@@ -5675,16 +6042,23 @@ varying vec3 vBladeWorldPos;`
   rootGroup.add(motePoints);
 
   const applyAbbeyLawnGroundTextures = (textures: AbbeyLawnGroundTextureSet | null) => {
+    const fallbackNormal = !lowPoly ? neutralFlatNormalTex : null;
+    const fallbackOrm = !lowPoly ? neutralOrmTex : null;
     if (textures) {
+      const prevHasMap = Boolean(meadowMat.map);
       meadowMat.color.setHex(0xffffff);
       meadowMat.map = textures.map;
-      meadowMat.normalMap = textures.normalMap;
-      meadowMat.normalScale.set(0.78, 0.78);
-      meadowMat.aoMap = textures.ormMap;
-      meadowMat.roughnessMap = textures.ormMap;
-      meadowMat.metalnessMap = textures.ormMap;
-      meadowMat.bumpMap = null;
-      meadowMat.roughness = textures.ormMap ? 1.0 : 0.90;
+      if (!lowPoly) {
+        meadowMat.normalMap = textures.normalMap ?? fallbackNormal;
+        meadowMat.normalScale.set(textures.normalMap ? 0.78 : 0, textures.normalMap ? 0.78 : 0);
+        meadowMat.aoMap = textures.ormMap ?? fallbackOrm;
+        meadowMat.roughnessMap = textures.ormMap ?? fallbackOrm;
+        meadowMat.metalnessMap = textures.ormMap ?? fallbackOrm;
+        meadowMat.roughness = 1.0;
+      } else {
+        meadowMat.bumpMap = textures.map;
+        meadowMat.roughness = 0.90;
+      }
       meadowMat.metalness = 0.0;
       if (textures.contactFieldTexture) {
         meadowContactUniforms.uLawnContactField.value = textures.contactFieldTexture;
@@ -5694,43 +6068,61 @@ varying vec3 vBladeWorldPos;`
         meadowContactUniforms.uLawnContactField.value = dummyLawnContactTex;
         meadowContactUniforms.uLawnContactEnabled.value = 0.0;
       }
-      meadowMat.needsUpdate = true;
+      if (!prevHasMap) meadowMat.needsUpdate = true;
+
       // Match Abbey Valley rolling meadows seamlessly to the same photographic English turf bake (zero extra VRAM!)
+      const prevOuterHasMap = Boolean(outerPastureMat.map);
       outerPastureMat.color.setHex(0xffffff);
       outerPastureMat.map = textures.map;
-      outerPastureMat.normalMap = textures.normalMap;
-      outerPastureMat.normalScale.set(0.68, 0.68);
-      outerPastureMat.aoMap = textures.ormMap;
-      outerPastureMat.roughnessMap = textures.ormMap;
-      outerPastureMat.metalnessMap = textures.ormMap;
-      outerPastureMat.bumpMap = null;
-      outerPastureMat.roughness = textures.ormMap ? 1.0 : 0.90;
+      if (!lowPoly) {
+        outerPastureMat.normalMap = textures.normalMap ?? fallbackNormal;
+        outerPastureMat.normalScale.set(textures.normalMap ? 0.68 : 0, textures.normalMap ? 0.68 : 0);
+        outerPastureMat.aoMap = textures.ormMap ?? fallbackOrm;
+        outerPastureMat.roughnessMap = textures.ormMap ?? fallbackOrm;
+        outerPastureMat.metalnessMap = textures.ormMap ?? fallbackOrm;
+        outerPastureMat.roughness = 1.0;
+      } else {
+        outerPastureMat.bumpMap = textures.map;
+        outerPastureMat.roughness = 0.90;
+      }
       outerPastureMat.metalness = 0.0;
-      outerPastureMat.needsUpdate = true;
+      if (!prevOuterHasMap) outerPastureMat.needsUpdate = true;
     } else {
+      const prevHasMap = Boolean(meadowMat.map);
       meadowMat.color.setHex(lawnTex ? 0xffffff : 0x455c35);
       meadowMat.map = lawnTex;
-      meadowMat.normalMap = null;
-      meadowMat.aoMap = null;
-      meadowMat.roughnessMap = null;
-      meadowMat.metalnessMap = null;
-      meadowMat.bumpMap = lawnTex;
-      meadowMat.roughness = 0.90;
+      if (!lowPoly) {
+        meadowMat.normalMap = fallbackNormal;
+        meadowMat.normalScale.set(0, 0);
+        meadowMat.aoMap = fallbackOrm;
+        meadowMat.roughnessMap = fallbackOrm;
+        meadowMat.metalnessMap = fallbackOrm;
+        meadowMat.roughness = 1.0;
+      } else {
+        meadowMat.bumpMap = lawnTex;
+        meadowMat.roughness = 0.90;
+      }
       meadowMat.metalness = 0.0;
       meadowContactUniforms.uLawnContactField.value = dummyLawnContactTex;
       meadowContactUniforms.uLawnContactEnabled.value = 0.0;
-      meadowMat.needsUpdate = true;
+      if (prevHasMap !== Boolean(lawnTex)) meadowMat.needsUpdate = true;
 
+      const prevOuterHasMap = Boolean(outerPastureMat.map);
       outerPastureMat.color.setHex(0xffffff);
       outerPastureMat.map = lawnTex;
-      outerPastureMat.normalMap = null;
-      outerPastureMat.aoMap = null;
-      outerPastureMat.roughnessMap = null;
-      outerPastureMat.metalnessMap = null;
-      outerPastureMat.bumpMap = lawnTex;
-      outerPastureMat.roughness = 0.90;
+      if (!lowPoly) {
+        outerPastureMat.normalMap = fallbackNormal;
+        outerPastureMat.normalScale.set(0, 0);
+        outerPastureMat.aoMap = fallbackOrm;
+        outerPastureMat.roughnessMap = fallbackOrm;
+        outerPastureMat.metalnessMap = fallbackOrm;
+        outerPastureMat.roughness = 1.0;
+      } else {
+        outerPastureMat.bumpMap = lawnTex;
+        outerPastureMat.roughness = 0.90;
+      }
       outerPastureMat.metalness = 0.0;
-      outerPastureMat.needsUpdate = true;
+      if (prevOuterHasMap !== Boolean(lawnTex)) outerPastureMat.needsUpdate = true;
     }
   };
 
@@ -5785,6 +6177,9 @@ varying vec3 vBladeWorldPos;`
     },
     disposeProceduralInteriorLawn: () => {
       disposeFallbackGroup(proceduralInteriorLawnGroup, []);
+    },
+    disposeProceduralValleyPathKerbs: () => {
+      disposeFallbackGroup(proceduralValleyPathKerbsGroup, []);
     },
     update: (timeSec: number, cameraWorldPos: THREE.Vector3, reducedMotion: boolean) => {
       skyDome.mesh.position.copy(cameraWorldPos);

@@ -10,15 +10,18 @@ import {
   ABBEYFORD_VILLAGE_INN,
   ABBEYFORD_VILLAGE_PROPS,
   VALLEY_EAGLE_CIRCUIT_LENGTH_M,
+  VALLEY_EAGLE_PERCHES,
   VALLEY_EAGLE_SPEC,
   clampInsideVillageInnIfApplicable,
   computeSafeVillageInnDoorStandPos,
+  computeVillageInnArmchairSitPose,
   createValleyEagleState,
   deflectOutdoorFromAbbeyfordVillage,
   evaluateVillageInnDoorProximity,
   isInsideAbbeyfordVillageOccupiedFootprint,
   isInsideVillageInnDoorSweepArc,
   isInsideVillageInnRug,
+  isNearVillageInnReadingArmchair,
   isOnAbbeyfordVillageGravelPlaza,
   localToWorldY,
   sampleValleyEagleCircuitPoint,
@@ -37,8 +40,10 @@ import {
   computeValleyBenchSitPose,
   findNearestValleyBench,
   getOuterCountrysideY,
+  getOuterMeadowBrookZ,
   getSouthLaneCenterX,
   sampleAbbeyValleySurface,
+  sampleCotswoldBrookWaterY,
 } from './abbeyValleyMath';
 import {
   isPointOnAbbeyValleyMeadowLawn,
@@ -51,6 +56,7 @@ import {
   stepGreatHallState,
 } from './greatHallMath';
 import { updateCameraFocusTargetKinematics } from './cameraPovMath';
+import { bindChairRelaxClips } from './odysseusExplorerV4';
 
 function assertAllMeshTrianglesUpward(mesh: THREE.Mesh, label: string): void {
   const geo = mesh.geometry;
@@ -85,10 +91,10 @@ function assertAllMeshTrianglesUpward(mesh: THREE.Mesh, label: string): void {
 test('Phase 3 Abbeyford Village & ValleyEagle GLB assets and manifests exist with verified SHA-256 checksums', () => {
   const repoRoot = process.cwd();
   const expectedAssets: readonly { relPath: string; sha256Prefix: string }[] = [
-    { relPath: 'public/assets/models/courtyard/AbbeyfordVillageInn.glb', sha256Prefix: 'f1dd16b9' },
-    { relPath: 'public/assets/models/courtyard/CotswoldVillageCluster.glb', sha256Prefix: 'bb053bca' },
-    { relPath: 'public/assets/models/courtyard/AbbeyfordVillageProps.glb', sha256Prefix: '6bfb0b40' },
-    { relPath: 'public/assets/models/wildlife/ValleyEagle.glb', sha256Prefix: '1e856ad3' },
+    { relPath: 'public/assets/models/courtyard/AbbeyfordVillageInn.glb', sha256Prefix: '987078e9' },
+    { relPath: 'public/assets/models/courtyard/CotswoldVillageCluster.glb', sha256Prefix: 'cc25b497' },
+    { relPath: 'public/assets/models/courtyard/AbbeyfordVillageProps.glb', sha256Prefix: '9a64f7f6' },
+    { relPath: 'public/assets/models/wildlife/ValleyEagle.glb', sha256Prefix: 'ce1a5bc9' },
   ];
 
   for (const item of expectedAssets) {
@@ -145,12 +151,19 @@ test('South Ridge terrain pad grading aligns every village building & prop and d
     );
   }
 
-  // Inn porch landing sits flush at 4.05 m
-  const porchWorld = villageInnLocalToWorld(0, 5.5);
-  const porchY = getOuterCountrysideY(porchWorld.x, porchWorld.z);
+  // Inn front gravel landing just outside porch skirt (`lz = 6.45`) sits flush at 4.05 m,
+  // while terrain directly beneath `InnFlagstones` (`lz = 5.2`) is depressed strictly below 4.05 m to eliminate door Z-fighting!
+  const porchApproachWorld = villageInnLocalToWorld(0, 6.45);
+  const porchApproachY = getOuterCountrysideY(porchApproachWorld.x, porchApproachWorld.z);
   assert.ok(
-    Math.abs(porchY - ABBEYFORD_VILLAGE_INN.baseY) <= 0.04,
-    `The Sun & Owl porch terrain Y (${porchY.toFixed(3)}) must be flush with baseY (${ABBEYFORD_VILLAGE_INN.baseY})`
+    Math.abs(porchApproachY - ABBEYFORD_VILLAGE_INN.baseY) <= 0.04,
+    `The Sun & Owl outer porch approach terrain Y (${porchApproachY.toFixed(3)}) must be flush with baseY (${ABBEYFORD_VILLAGE_INN.baseY})`
+  );
+  const underPorchWorld = villageInnLocalToWorld(0, 5.2);
+  const underPorchY = getOuterCountrysideY(underPorchWorld.x, underPorchWorld.z);
+  assert.ok(
+    underPorchY <= ABBEYFORD_VILLAGE_INN.baseY - 0.12,
+    `Terrain directly beneath The Sun & Owl porch flagstones (${underPorchY.toFixed(3)}) must sit cleanly below ${ABBEYFORD_VILLAGE_INN.baseY} to avoid Z-fighting`
   );
 
   // Every interior floor sample inside [-6..6] x [-3.5..3.5] sits strictly below 3.92 m (zero soil bleed!)
@@ -620,3 +633,186 @@ test('Soaring Golden Eagle 509 m circuit spans Abbey -> Valley -> Village, drive
     `Third-person camera must stay within normal follow distance on Village Green (got dist=${Math.hypot(greenCam.camX - walkNav.wizardX, greenCam.camZ - walkNav.wizardZ).toFixed(2)}m)`
   );
 });
+
+test('All 9 newly delivered Abbey & Valley GLBs verify SHA-256 checksums, village outdoor camera guard blocks building clipping, and Cotswold brook flows below grassy banks', () => {
+  const modelsRoot = path.resolve(process.cwd(), 'public/assets/models');
+  const deliveredNewAssets: ReadonlyArray<readonly [string, string]> = [
+    ['trees/AppleTree.glb', 'trees/AppleTree.meta.json'],
+    ['courtyard/BrookRiparianPack.glb', 'courtyard/BrookRiparianPack.meta.json'],
+    ['courtyard/CathedralWestworkTrim.glb', 'courtyard/CathedralWestworkTrim.meta.json'],
+    ['courtyard/ClimbingFloweringVine.glb', 'courtyard/ClimbingFloweringVine.meta.json'],
+    ['courtyard/CotswoldPathEdging.glb', 'courtyard/CotswoldPathEdging.meta.json'],
+    ['courtyard/StrawberryPatch.glb', 'courtyard/StrawberryPatch.meta.json'],
+    ['courtyard/SunflowerField.glb', 'courtyard/SunflowerField.meta.json'],
+    ['courtyard/VillageFlowerBoxFlora.glb', 'courtyard/VillageFlowerBoxFlora.meta.json'],
+    ['animations/Odysseus-ChairRelax.glb', 'animations/Odysseus-ChairRelax.events.json'],
+  ];
+
+  for (const [glbRel, metaRel] of deliveredNewAssets) {
+    const glbPath = path.join(modelsRoot, glbRel);
+    const metaPath = path.join(modelsRoot, metaRel);
+    assert.ok(fs.existsSync(glbPath), `Missing delivered GLB ${glbRel}`);
+    assert.ok(fs.existsSync(metaPath), `Missing delivered manifest ${metaRel}`);
+    const glbBytes = fs.readFileSync(glbPath);
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as { sha256: string; bytes?: number };
+    const actualSha = crypto.createHash('sha256').update(glbBytes).digest('hex');
+    assert.equal(actualSha, meta.sha256, `${glbRel} SHA-256 mismatch vs ${metaRel}`);
+    if (typeof meta.bytes === 'number') {
+      assert.equal(glbBytes.byteLength, meta.bytes, `${glbRel} byte length mismatch vs ${metaRel}`);
+    }
+  }
+
+  // Outdoor village camera guard pushes camera cleanly outside closed village cottages, barn, and Inn exterior
+  const outdoorOpts = {
+    villageInnReady: true,
+    villageInnDoorOpen01: 0,
+    villageClusterMounted: true,
+    villagePropsMounted: true,
+  };
+  const cs = ABBEYFORD_VILLAGE_CLUSTER.cottageSouth;
+  const guardedSouth = applyAbbeyValleyCameraGuard(
+    cs.x,
+    cs.y + 2.4,
+    cs.z,
+    cs.x,
+    cs.z - 6.5,
+    outdoorOpts
+  );
+  const localSouth = worldToLocalY(guardedSouth.x, guardedSouth.z, cs.x, cs.z, cs.rotY);
+  assert.ok(
+    Math.abs(localSouth.lx) > cs.halfX - 0.1 || Math.abs(localSouth.lz) > cs.halfZ - 0.1,
+    'Outdoor camera guard must never allow camera inside VillageCottageSouth walls'
+  );
+
+  // Cotswold Meadow Brook flows strictly below grassy meadow banks across the valley outside the stone bridge arch
+  for (const bx of [-28, -22, -16, -10, -4, 14, 20, 26, 32]) {
+    const bz = getOuterMeadowBrookZ(bx);
+    const waterY = sampleCotswoldBrookWaterY(bx);
+    const bedY = getOuterCountrysideY(bx, bz);
+    const bankMinY = Math.min(getOuterCountrysideY(bx, bz - 2.45), getOuterCountrysideY(bx, bz + 2.45));
+    assert.ok(
+      waterY > bedY + 0.35,
+      `Brook at x=${bx} must have deep water channel over pebble bed (depth=${(waterY - bedY).toFixed(2)}m)`
+    );
+    assert.ok(
+      bankMinY >= waterY + 0.15,
+      `Brook water at x=${bx} (${waterY.toFixed(2)}m) must flow below grassy banks (${bankMinY.toFixed(2)}m)`
+    );
+  }
+
+  // Eagle dual perches (East Cathedral Belfry Spire + Flowering-Vine Building) are configured with exact heights
+  assert.equal(VALLEY_EAGLE_PERCHES.length, 2);
+  assert.ok(VALLEY_EAGLE_PERCHES.some((p) => p.id === 'cathedral-east-belfry' && p.supportY > 25));
+  assert.ok(VALLEY_EAGLE_PERCHES.some((p) => p.id === 'village-vine-cottage' && p.supportZ > 155));
+});
+
+test('The Sun & Owl comfy ReadingArmchair idle computes exact world sit mark, bypasses collider on stand-up, and binds Explorer morph & Fire TV Lite tracks cleanly', () => {
+  // 1. Exact world mark matches Odysseus-ChairRelax.events.json worldExample to sub-millimeter precision
+  const sitPose = computeVillageInnArmchairSitPose();
+  assert.ok(Math.abs(sitPose.sitX - -0.8498469) < 1e-4, `Expected sitX -0.8498, got ${sitPose.sitX}`);
+  assert.equal(sitPose.sitY, ABBEYFORD_VILLAGE_INN.baseY);
+  assert.ok(Math.abs(sitPose.sitZ - 141.8619353) < 1e-4, `Expected sitZ 141.8619, got ${sitPose.sitZ}`);
+  assert.equal(sitPose.facingYawRad, ABBEYFORD_VILLAGE_INN.rotationYRad);
+
+  // 2. Proximity detection fires strictly in front of ReadingArmchair inside the Inn
+  const inFrontOfChair = villageInnLocalToWorld(3.5, 1.8);
+  assert.equal(isNearVillageInnReadingArmchair(inFrontOfChair.x, inFrontOfChair.z), true);
+  const acrossRoom = villageInnLocalToWorld(-3.5, -1.5);
+  assert.equal(isNearVillageInnReadingArmchair(acrossRoom.x, acrossRoom.z), false);
+
+  // 3. ignoreReadingArmchair lets Odysseus stand at [3.853, 2.627] cleanly without deflection
+  const blocked = clampInsideVillageInnIfApplicable(sitPose.sitX, sitPose.sitZ, {
+    innReady: true,
+    innDoorOpen01: 0,
+    innDoorMoving: false,
+    clusterLoaded: true,
+    propsLoaded: true,
+    ignoreReadingArmchair: false,
+  });
+  const allowed = clampInsideVillageInnIfApplicable(sitPose.sitX, sitPose.sitZ, {
+    innReady: true,
+    innDoorOpen01: 0,
+    innDoorMoving: false,
+    clusterLoaded: true,
+    propsLoaded: true,
+    ignoreReadingArmchair: true,
+  });
+  assert.ok(blocked && allowed);
+  assert.ok(
+    Math.hypot(blocked.x - sitPose.sitX, blocked.z - sitPose.sitZ) > 0.25,
+    'Normal walking must deflect around ReadingArmchair'
+  );
+  assert.ok(
+    Math.hypot(allowed.x - sitPose.sitX, allowed.z - sitPose.sitZ) < 1e-3,
+    'ignoreReadingArmchair must allow Odysseus to stand cleanly on the armchair sit mark'
+  );
+
+  // 4. bindChairRelaxClips binds Explorer morph tracks AND Fire TV Lite translation fit tracks cleanly
+  const baseClip = new THREE.AnimationClip('ChairSitRelaxIdle', 7.8, [
+    new THREE.VectorKeyframeTrack('Pelvis.position', [0, 7.8], [0, 1, 0, 0, 1, 0]),
+  ]);
+  const chairGltf = {
+    animations: [baseClip],
+    userData: {
+      chairMorphTracks: {
+        ChairSitRelaxIdle: [
+          {
+            node: 'OdysseusSkin',
+            targetNames: ['Smile', 'Blink'],
+            rows: [
+              [0, 0, 0],
+              [3.1, 0.85, 0.1],
+            ],
+          },
+        ],
+      },
+      chairLiteTracks: {
+        ChairSitRelaxIdle: [
+          {
+            trackName: 'Pelvis.position',
+            rows: [
+              [0, 0, 0.94, 0],
+              [7.8, 0, 0.94, 0],
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  // Desktop Explorer rig (with morph targets)
+  const explorerScene = new THREE.Group();
+  const explorerSkin = new THREE.Mesh(new THREE.BufferGeometry());
+  explorerSkin.name = 'OdysseusSkin';
+  explorerSkin.morphTargetDictionary = { Blink: 0, Smile: 1 };
+  explorerSkin.morphTargetInfluences = [0, 0];
+  explorerScene.add(explorerSkin);
+  const [explorerBound] = bindChairRelaxClips(chairGltf, explorerScene);
+  assert.ok(
+    explorerBound.tracks.some((t) => t.name === 'OdysseusSkin.morphTargetInfluences'),
+    'Explorer binding must append OdysseusSkin.morphTargetInfluences track'
+  );
+
+  // Fire TV Lite rig (pinned vertex counts 12708 & 8143, no morph targets)
+  const liteScene = new THREE.Group();
+  const liteSkinGeo = new THREE.BufferGeometry();
+  liteSkinGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12708 * 3), 3));
+  const liteSkin = new THREE.Mesh(liteSkinGeo);
+  liteSkin.name = 'OdysseusSkin';
+  const liteTunicGeo = new THREE.BufferGeometry();
+  liteTunicGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8143 * 3), 3));
+  const liteTunic = new THREE.Mesh(liteTunicGeo);
+  liteTunic.name = 'OdysseusOuterTunic';
+  liteScene.add(liteSkin, liteTunic);
+  const [liteBound] = bindChairRelaxClips(chairGltf, liteScene);
+  assert.equal(
+    liteBound.tracks.some((t) => t.name.endsWith('.morphTargetInfluences')),
+    false,
+    'Fire TV Lite binding must omit morph tracks'
+  );
+  const pelvisTrack = liteBound.tracks.find((t) => t.name === 'Pelvis.position');
+  assert.ok(pelvisTrack && Math.abs(pelvisTrack.values[1] - 0.94) < 1e-5, 'Fire TV Lite binding must apply chairLiteTracks');
+  liteSkinGeo.dispose();
+  liteTunicGeo.dispose();
+});
+

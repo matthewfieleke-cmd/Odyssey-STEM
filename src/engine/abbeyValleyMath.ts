@@ -20,6 +20,7 @@ import {
 } from './greatHallCourtyardMath';
 import { SOUTH_GATE_SPEC } from './southGateKeyMath';
 import {
+  ABBEYFORD_VILLAGE_CLUSTER,
   ABBEYFORD_VILLAGE_INN,
   ABBEYFORD_VILLAGE_PROPS,
   ABBEYFORD_VILLAGE_WALK_BOUNDS,
@@ -206,7 +207,7 @@ export const ABBEY_VALLEY_BRIDGE = {
   /** Longitudinal half-extent along the brook where water stays strictly level at `worldWaterY`. */
   brookLevelThroughAbsZ: 3.25,
   /** Longitudinal half-extent along the brook where water finishes restoring to natural stream grade. */
-  brookRestoreByAbsZ: 8.25,
+  brookRestoreByAbsZ: 7.25,
   /** Minimum bed depth beneath `worldWaterY` inside the arch waterway (`0.20 m`). */
   brookMinBedDepthM: 0.2,
   /** Parapet top height above local deck surface. */
@@ -313,6 +314,15 @@ export function sampleBridgeBrookWaterY(
         (ABBEY_VALLEY_BRIDGE.brookRestoreByAbsZ - ABBEY_VALLEY_BRIDGE.brookLevelThroughAbsZ)
     );
   return sourceWorldWaterY + (ABBEY_VALLEY_BRIDGE.worldWaterY - sourceWorldWaterY) * w;
+}
+
+/** Vertical offset relative to raw uncarved brook centerline where the animated stream surface sits (`16-28 cm` below grassy banks!). */
+export const BROOK_WATER_SURFACE_OFFSET_Y = -0.03;
+
+/** Single authoritative world waterline Y for `CotswoldMeadowBrook` and all waterline riparian rocks/plants. */
+export function sampleCotswoldBrookWaterY(wx: number): number {
+  const bz = getOuterMeadowBrookZ(wx);
+  return sampleBridgeBrookWaterY(wx, bz, getRawOuterCountrysideY(wx, bz) + BROOK_WATER_SURFACE_OFFSET_Y);
 }
 
 /** Canonical Phase 2 Cotswold Brook Cottage site & walkable interior contract (`(-20.5, -1.500, 62.0)`). */
@@ -534,12 +544,62 @@ export function applyBridgeSiteTerrainY(wx: number, wz: number, currentY: number
   const alongT = smoothstepV01(
     (absLx - ABBEY_VALLEY_BRIDGE.halfSpanX) / ABBEY_VALLEY_BRIDGE.approachBlendM
   );
-  const latWeight = 1 - smoothstepV01((absLz - 2.75) / 2.45);
+  const latWeight = 1 - smoothstepV01((absLz - 3.0) / 2.25);
   const portalWorldY =
     ABBEY_VALLEY_BRIDGE.baseY +
     (bl.lx < 0 ? ABBEY_VALLEY_BRIDGE.northThresholdLocalY : ABBEY_VALLEY_BRIDGE.southThresholdLocalY);
-  const targetRoadTerrainY = lerpV(Math.min(currentY, portalWorldY - 0.06), currentY, alongT);
+  // Keep sub-grade cleanly below the crowned gravel approach deck across the entire 6 m blend
+  // so coarse hillside mesh triangles south of the bridge never poke through SouthGravelLane!
+  const targetRoadTerrainY = lerpV(Math.min(currentY, portalWorldY - 0.08), currentY - 0.035, alongT);
   return lerpV(currentY, targetRoadTerrainY, latWeight);
+}
+
+let cachedMeadowBrookBenchPadY: number | null = null;
+let cachedCottageGardenBenchPadY: number | null = null;
+
+/**
+ * Grades crisp flat resting pads beneath both valley brookside benches so:
+ *   • `valley-brook-east` (`(4.35, 72.4)`) sits 100% level at the gravel verge elevation right in
+ *     front of the bench — eliminating the 7.1 cm slope drop that melted Odysseus's boots into the path!
+ *   • `valley-cottage-garden` (`(-14.3, 68.35)`) sits cleanly level on the sunny cottage lawn.
+ */
+function applyValleyBenchPadsY(wx: number, wz: number, currentY: number): number {
+  let y = currentY;
+  // 1. Meadow Brook Bench by the stone bridge (`(4.35, 72.4)`, front feet at `(4.74, 72.33)`)
+  const dMeadow = Math.hypot(wx - 4.35, wz - 72.4);
+  if (dMeadow < 2.35) {
+    if (cachedMeadowBrookBenchPadY === null) {
+      const fx = 4.78;
+      const fz = 72.32;
+      const base = applyBridgeSiteTerrainY(fx, fz, getRawOuterCountrysideY(fx, fz));
+      cachedMeadowBrookBenchPadY = base + 0.022;
+    }
+    const w = 1 - smoothstepV01((dMeadow - 1.15) / 1.2);
+    y = lerpV(y, cachedMeadowBrookBenchPadY, w);
+  }
+  // 2. Brook Cottage Garden Bench (`(-14.3, 68.35)`)
+  const dGarden = Math.hypot(wx - -14.3, wz - 68.35);
+  if (dGarden < 2.35) {
+    if (cachedCottageGardenBenchPadY === null) {
+      cachedCottageGardenBenchPadY = getRawOuterCountrysideY(-14.3, 68.35);
+    }
+    const w = 1 - smoothstepV01((dGarden - 1.15) / 1.2);
+    y = lerpV(y, cachedCottageGardenBenchPadY, w);
+  }
+  return y;
+}
+
+/**
+ * Carves a crisp sunken Cotswold stream channel (`-0.58 m` center trough fading to `0` at `2.65 m`)
+ * so `CotswoldMeadowBrook` flows genuinely down INSIDE grassy banks while preserving `SOLVED_BRIDGE`,
+ * meadow benches, and Brook Cottage pad elevations untouched!
+ */
+function applyBrookChannelCarveY(wx: number, wz: number, currentY: number): number {
+  if (wz < 56.0 || wz > 92.0) return currentY;
+  const brookDist = Math.abs(wz - getOuterMeadowBrookZ(wx));
+  if (brookDist >= 2.65) return currentY;
+  const bankT = 1 - smoothstepV01((brookDist - 1.15) / 1.5);
+  return currentY - 0.58 * bankT;
 }
 
 /**
@@ -550,10 +610,12 @@ export function applyBridgeSiteTerrainY(wx: number, wz: number, currentY: number
 export function getOuterCountrysideY(x: number, z: number): number {
   let y = getRawOuterCountrysideY(x, z);
   if (z > COURTYARD_SOUTH_WALL_Z + 1.6) {
+    y = applyBrookChannelCarveY(x, z, y);
     y = applyCottageSiteTerrainY(x, z, y);
     y = applyPastureGatePadY(ABBEY_VALLEY_PASTURE_GATES[0], x, z, y);
     y = applyPastureGatePadY(ABBEY_VALLEY_PASTURE_GATES[1], x, z, y);
     y = applyBridgeSiteTerrainY(x, z, y);
+    y = applyValleyBenchPadsY(x, z, y);
     y = applyAbbeyfordVillageTerrainY(x, z, y);
   }
   return y;
@@ -1189,6 +1251,8 @@ export function clampToAbbeyValleyWalkable(
     innDoorMoving: Boolean(opts?.villageInnDoorMoving),
     clusterLoaded: Boolean(opts?.villageClusterMounted),
     propsLoaded: Boolean(opts?.villagePropsMounted),
+    ignoreReadingArmchair:
+      opts?.ignoreBenchId === ABBEYFORD_VILLAGE_INN.readingArmchairSit.benchId,
   };
   const innClamped = clampInsideVillageInnIfApplicable(rawX, rawZ, villageWalkState);
   if (innClamped) {
@@ -1491,9 +1555,147 @@ export function classifyAbbeyValleyRegion(
   return 'south-gate-lane';
 }
 
+interface OutdoorBuildingCameraBox {
+  readonly cx: number;
+  readonly cz: number;
+  readonly rotY: number;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+  readonly roofTopY: number;
+}
+
+const OUTDOOR_VALLEY_BUILDING_CAMERA_BOXES: readonly OutdoorBuildingCameraBox[] = [
+  // VillageCottageEast (Weavers' House)
+  {
+    cx: ABBEYFORD_VILLAGE_CLUSTER.cottageEast.x,
+    cz: ABBEYFORD_VILLAGE_CLUSTER.cottageEast.z,
+    rotY: ABBEYFORD_VILLAGE_CLUSTER.cottageEast.rotY,
+    minX: -ABBEYFORD_VILLAGE_CLUSTER.cottageEast.halfX,
+    maxX: ABBEYFORD_VILLAGE_CLUSTER.cottageEast.halfX,
+    minZ: -ABBEYFORD_VILLAGE_CLUSTER.cottageEast.halfZ,
+    maxZ: ABBEYFORD_VILLAGE_CLUSTER.cottageEast.halfZ,
+    roofTopY: ABBEYFORD_VILLAGE_CLUSTER.cottageEast.y + 10.2,
+  },
+  // VillageCottageSouth (Flowering-Vine Garden Cottage main block + front porch)
+  {
+    cx: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.x,
+    cz: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.z,
+    rotY: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.rotY,
+    minX: -ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.halfX,
+    maxX: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.halfX,
+    minZ: -ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.halfZ,
+    maxZ: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.halfZ,
+    roofTopY: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.y + 8.8,
+  },
+  {
+    cx: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.x,
+    cz: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.z,
+    rotY: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.rotY,
+    minX: -ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.porchHalfX,
+    maxX: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.porchHalfX,
+    minZ: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.halfZ - 0.2,
+    maxZ: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.porchMaxZ,
+    roofTopY: ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.y + 6.0,
+  },
+  // VillageStoneBarn (Tithe Barn & Smithy)
+  {
+    cx: ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.x,
+    cz: ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.z,
+    rotY: ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.rotY,
+    minX: -ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.halfX,
+    maxX: ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.halfX,
+    minZ: -ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.halfZ,
+    maxZ: ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.halfZ,
+    roofTopY: ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.y + 9.6,
+  },
+  // AbbeyfordVillageInn ("The Sun & Owl" closed stone shell when camera is outside — keeps open front porch free!)
+  {
+    cx: ABBEYFORD_VILLAGE_INN.centerX,
+    cz: ABBEYFORD_VILLAGE_INN.centerZ,
+    rotY: ABBEYFORD_VILLAGE_INN.rotationYRad,
+    minX: -5.48,
+    maxX: 5.48,
+    minZ: -3.72,
+    maxZ: 3.92,
+    roofTopY: ABBEYFORD_VILLAGE_INN.baseY + 10.6,
+  },
+  // CotswoldBrookCottage closed stone shell when camera is outside (keeps open front porch free!)
+  {
+    cx: ABBEY_VALLEY_COTTAGE.centerX,
+    cz: ABBEY_VALLEY_COTTAGE.centerZ,
+    rotY: ABBEY_VALLEY_COTTAGE.rotationYRad,
+    minX: -ABBEY_VALLEY_COTTAGE.exteriorHalfX,
+    maxX: ABBEY_VALLEY_COTTAGE.exteriorHalfX,
+    minZ: -3.18,
+    maxZ: 3.12,
+    roofTopY: ABBEY_VALLEY_COTTAGE.baseY + 7.2,
+  },
+] as const;
+
+function worldToBoxLocalXZ(wx: number, wz: number, b: OutdoorBuildingCameraBox): { lx: number; lz: number } {
+  const dx = wx - b.cx;
+  const dz = wz - b.cz;
+  const c = Math.cos(b.rotY);
+  const s = Math.sin(b.rotY);
+  return { lx: dx * c - dz * s, lz: dx * s + dz * c };
+}
+
+function boxLocalToWorldXZ(lx: number, lz: number, b: OutdoorBuildingCameraBox): { x: number; z: number } {
+  const c = Math.cos(b.rotY);
+  const s = Math.sin(b.rotY);
+  return { x: b.cx + lx * c + lz * s, z: b.cz - lx * s + lz * c };
+}
+
+/** 2D slab ray-vs-AABB hit test returning earliest entry `t ∈ [0..1]` or `null` when clear. */
+function intersectRayBox2D(
+  ox: number,
+  oz: number,
+  dx: number,
+  dz: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number
+): number | null {
+  let tMin = 0;
+  let tMax = 1;
+  if (Math.abs(dx) < 1e-6) {
+    if (ox < minX || ox > maxX) return null;
+  } else {
+    let t1 = (minX - ox) / dx;
+    let t2 = (maxX - ox) / dx;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return null;
+  }
+  if (Math.abs(dz) < 1e-6) {
+    if (oz < minZ || oz > maxZ) return null;
+  } else {
+    let t1 = (minZ - oz) / dz;
+    let t2 = (maxZ - oz) / dz;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return null;
+  }
+  return tMin;
+}
+
 /**
  * Ensures the third-person camera stays smoothly above undulating valley & village terrain, bridge ramps,
- * and strictly inside Brook Cottage or "The Sun & Owl" Village Inn walls & ceiling beams!
+ * outside solid Abbeyford Village / Brook Cottage stone shells when outdoors (so single-sided limestone
+ * walls NEVER vanish behind the camera!), and strictly inside Brook Cottage or "The Sun & Owl" Inn when indoors!
  */
 export function applyAbbeyValleyCameraGuard(
   camX: number,
@@ -1547,6 +1749,66 @@ export function applyAbbeyValleyCameraGuard(
       z = w.z;
       y = clampV(y, ABBEYFORD_VILLAGE_INN.baseY + 0.45, ABBEYFORD_VILLAGE_INN.baseY + 3.05);
       return { x, y, z };
+    }
+  }
+
+  // Outdoor Building Spring-Arm + OBB Camera Guard: pull the camera smoothly forward whenever an orbit
+  // arm would swing inside a closed village cottage, barn, Inn exterior, or Brook Cottage masonry wall!
+  if (z > 52.0) {
+    const pad = 0.42;
+    let bestT = 1.0;
+    for (let i = 0; i < OUTDOOR_VALLEY_BUILDING_CAMERA_BOXES.length; i++) {
+      const box = OUTDOOR_VALLEY_BUILDING_CAMERA_BOXES[i];
+      if (y >= box.roofTopY) continue;
+      if (Math.abs(x - box.cx) > 14 && Math.abs(pivotX - box.cx) > 14) continue;
+      if (Math.abs(z - box.cz) > 14 && Math.abs(pivotZ - box.cz) > 14) continue;
+      const pL = worldToBoxLocalXZ(pivotX, pivotZ, box);
+      const cL = worldToBoxLocalXZ(x, z, box);
+      const minX = box.minX - pad;
+      const maxX = box.maxX + pad;
+      const minZ = box.minZ - pad;
+      const maxZ = box.maxZ + pad;
+      // Only fire spring-arm when the pivot itself is outside this building shell
+      const pivotOutside = pL.lx < minX || pL.lx > maxX || pL.lz < minZ || pL.lz > maxZ;
+      if (pivotOutside) {
+        const hitT = intersectRayBox2D(
+          pL.lx,
+          pL.lz,
+          cL.lx - pL.lx,
+          cL.lz - pL.lz,
+          minX,
+          maxX,
+          minZ,
+          maxZ
+        );
+        if (hitT !== null && hitT < bestT) {
+          bestT = hitT;
+        }
+      }
+    }
+    if (bestT < 1.0) {
+      const safeT = Math.max(0.14, bestT - 0.03);
+      x = pivotX + (x - pivotX) * safeT;
+      z = pivotZ + (z - pivotZ) * safeT;
+    }
+    // Secondary point-containment pushout (handles free pan or near-tangent corners cleanly)
+    for (let i = 0; i < OUTDOOR_VALLEY_BUILDING_CAMERA_BOXES.length; i++) {
+      const box = OUTDOOR_VALLEY_BUILDING_CAMERA_BOXES[i];
+      if (y >= box.roofTopY) continue;
+      const cL = worldToBoxLocalXZ(x, z, box);
+      const def = deflectBoxOutside2D(
+        cL.lx,
+        cL.lz,
+        box.minX - pad,
+        box.maxX + pad,
+        box.minZ - pad,
+        box.maxZ + pad
+      );
+      if (def.x !== cL.lx || def.z !== cL.lz) {
+        const w = boxLocalToWorldXZ(def.x, def.z, box);
+        x = w.x;
+        z = w.z;
+      }
     }
   }
 

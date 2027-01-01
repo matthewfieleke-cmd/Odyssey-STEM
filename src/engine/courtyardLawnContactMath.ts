@@ -301,55 +301,145 @@ export function isPointOnAbbeyValleyMeadowLawn(
   // 1. Exclude South Gravel Lane (`z <= 159.0`) & both flanking dry-stone roadside walls (`z <= 125.0`)
   const laneCx = getSouthLaneCenterX(z);
   const absFromLane = Math.abs(x - laneCx);
-  if (z <= 159.0 && absFromLane < 2.88 + m) return false;
+  if (z <= 159.0 && absFromLane < 2.48 + m) return false;
   if (z <= 125.0) {
     const wallOff = 3.65 + Math.sin(z * 0.08) * 0.24;
     const inWestWallGap =
       x < laneCx &&
       z > ABBEY_VALLEY_FORK.westLaneWallGapMinZ - 0.3 &&
       z < ABBEY_VALLEY_FORK.westLaneWallGapMaxZ + 0.3;
-    if (!inWestWallGap && Math.abs(absFromLane - wallOff) < 0.38 + m) return false;
+    if (!inWestWallGap && Math.abs(absFromLane - wallOff) < 0.34 + m) return false;
   }
 
   // 2. Exclude Cotswold Meadow Brook water channel & wet pebble banks
   const brookZ = getOuterMeadowBrookZ(x);
-  if (Math.abs(z - brookZ) < 2.22 + m) return false;
+  if (Math.abs(z - brookZ) < 2.08 + m) return false;
 
   // 3. Exclude Walkable Stone Brook Bridge road deck & wing walls
   if (z > 69.0 && z < 93.0) {
     const bl = worldToAbbeyBridgeLocal(x, z);
-    if (Math.abs(bl.lx) < ABBEY_VALLEY_BRIDGE.halfSpanX + 0.88 + m && Math.abs(bl.lz) < 3.5 + m) {
+    if (Math.abs(bl.lx) < ABBEY_VALLEY_BRIDGE.halfSpanX + 0.72 + m && Math.abs(bl.lz) < 3.35 + m) {
       return false;
     }
   }
 
   // 4. Exclude Cottage gravel footpath & Brook Cottage masonry footprint + front porch apron
-  if (z > COURTYARD_SOUTH_WALL_Z + 2.5 && z < 76.0 && isNearCottageFootpath(x, z, 1.38 + m)) {
+  if (z > COURTYARD_SOUTH_WALL_Z + 2.5 && z < 76.0 && isNearCottageFootpath(x, z, 1.12 + m)) {
     return false;
   }
-  if (z > 52.0 && z < 74.0 && isInsideBrookCottageFootprint(x, z, 0.56 + m)) return false;
+  if (z > 52.0 && z < 74.0 && isInsideBrookCottageFootprint(x, z, 0.28 + m)) return false;
 
   // 5. Exclude Cottage Stone Well & Fork Fingerpost plinth
   if (
     Math.hypot(x - ABBEY_VALLEY_FORK.cottageWellPos[0], z - ABBEY_VALLEY_FORK.cottageWellPos[1]) <
-    1.08 + m
+    0.96 + m
   ) {
     return false;
   }
   if (
     Math.hypot(x - ABBEY_VALLEY_FORK.fingerpostPos[0], z - ABBEY_VALLEY_FORK.fingerpostPos[1]) <
-    0.66 + m
+    0.58 + m
   ) {
     return false;
   }
 
-  // 6. Exclude Abbeyford Village Green gravel plaza, The Sun & Owl Inn, cottages, barn, lychgate, cart, trough & dry-stone walls
+  // 6. Exclude StrawberryPatch.glb mulched garden beds west of South Gravel Lane (`X ∈ [-9.6..2.6], Z ∈ [91.0..109.2]`)
+  if (x >= -9.6 - m && x <= 2.6 + m && z >= 91.0 - m && z <= 109.2 + m) {
+    return false;
+  }
+
+  // 7. Exclude Abbeyford Village Green gravel plaza, The Sun & Owl Inn, cottages, barn, lychgate, cart, trough & dry-stone walls
   if (z >= 123.0) {
-    if (isOnAbbeyfordVillageGravelPlaza(x, z, 0.32 + m)) return false;
-    if (isInsideAbbeyfordVillageOccupiedFootprint(x, z, 0.52 + m)) return false;
+    if (isOnAbbeyfordVillageGravelPlaza(x, z, 0.14 + m)) return false;
+    if (isInsideAbbeyfordVillageOccupiedFootprint(x, z, 0.24 + m)) return false;
   }
 
   return true;
+}
+
+export interface AbbeyValleyLawnScatterStepper {
+  readonly done: boolean;
+  /** Generates up to `maxRows` lattice rows (or stops early when `budgetMs` elapses), appending into `out`. */
+  stepRows: (out: LawnPatchPlacement[], maxRows?: number, budgetMs?: number) => number;
+}
+
+/**
+ * Deterministic incremental row stepper for Abbey Valley & Abbeyford Village Green meadows so
+ * the WebGL stage can slice 3D lawn construction into `< 3.5 ms` chunks without ever freezing a frame!
+ */
+export function createAbbeyValleyMeadowLawnScatterStepper(
+  spacingM: number,
+  edgeMarginM: number,
+  seed: number
+): AbbeyValleyLawnScatterStepper {
+  if (!(spacingM > 0 && Number.isFinite(spacingM))) {
+    return { done: true, stepRows: () => 0 };
+  }
+  const stepM = spacingM * 1.06;
+  let s = (seed ^ 0x5f3759df) >>> 0;
+  const nextRand = () => {
+    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  const x0 = -33.6;
+  const x1 = 33.0;
+  const z0 = COURTYARD_SOUTH_WALL_Z + 0.8;
+  const z1 = ABBEYFORD_VILLAGE_WALK_BOUNDS.maxZ + 1.8;
+  const dz = stepM * 0.8660254;
+  const eps = 0.25;
+  let row = 0;
+  let z = z0;
+  let isDone = false;
+
+  return {
+    get done() {
+      return isDone;
+    },
+    stepRows: (out: LawnPatchPlacement[], maxRows = Infinity, budgetMs = Infinity): number => {
+      if (isDone) return 0;
+      const startMs =
+        budgetMs < Infinity && typeof performance !== 'undefined' ? performance.now() : 0;
+      let added = 0;
+      let rowsProcessed = 0;
+      while (z < z1 && rowsProcessed < maxRows) {
+        const xOffset = (row & 1) * stepM * 0.5;
+        for (let x = x0 + xOffset; x < x1; x += stepM) {
+          const px = x + stepM * (nextRand() - 0.5) * 0.42;
+          const pz = z + stepM * (nextRand() - 0.5) * 0.42;
+          const yawRad = nextRand() * Math.PI * 2;
+          if (!isPointOnAbbeyValleyMeadowLawn(px, pz, edgeMarginM)) continue;
+          const cy = getOuterCountrysideY(px, pz);
+          const dhdx = (getOuterCountrysideY(px + eps, pz) - getOuterCountrysideY(px - eps, pz)) / (2 * eps);
+          const dhdz = (getOuterCountrysideY(px, pz + eps) - getOuterCountrysideY(px, pz - eps)) / (2 * eps);
+          const invLen = 1 / Math.hypot(-dhdx, 1, -dhdz);
+          out.push({
+            x: px,
+            z: pz,
+            yawRad,
+            y: cy - 0.004,
+            nx: -dhdx * invLen,
+            ny: invLen,
+            nz: -dhdz * invLen,
+          });
+          added++;
+        }
+        z += dz;
+        row++;
+        rowsProcessed++;
+        if (
+          budgetMs < Infinity &&
+          typeof performance !== 'undefined' &&
+          performance.now() - startMs >= budgetMs
+        ) {
+          break;
+        }
+      }
+      if (z >= z1) {
+        isDone = true;
+      }
+      return added;
+    },
+  };
 }
 
 /**
@@ -362,44 +452,9 @@ export function scatterAbbeyValleyMeadowLawnPatches(
   edgeMarginM: number,
   seed: number
 ): LawnPatchPlacement[] {
-  if (!(spacingM > 0 && Number.isFinite(spacingM))) return [];
-  // Slightly wider lattice pitch in the expansive valley keeps CPU culling & instance pools snappy while staying lush up close
-  const stepM = spacingM * 1.24;
-  let s = (seed ^ 0x5f3759df) >>> 0;
-  const nextRand = () => {
-    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-  const x0 = -33.6;
-  const x1 = 33.0;
-  const z0 = COURTYARD_SOUTH_WALL_Z + 0.8;
-  const z1 = ABBEYFORD_VILLAGE_WALK_BOUNDS.maxZ + 1.8;
-  const dz = stepM * 0.8660254;
   const out: LawnPatchPlacement[] = [];
-  const eps = 0.25;
-  let row = 0;
-  for (let z = z0; z < z1; z += dz, row++) {
-    const xOffset = (row & 1) * stepM * 0.5;
-    for (let x = x0 + xOffset; x < x1; x += stepM) {
-      const px = x + stepM * (nextRand() - 0.5) * 0.42;
-      const pz = z + stepM * (nextRand() - 0.5) * 0.42;
-      const yawRad = nextRand() * Math.PI * 2;
-      if (!isPointOnAbbeyValleyMeadowLawn(px, pz, edgeMarginM)) continue;
-      const cy = getOuterCountrysideY(px, pz);
-      const dhdx = (getOuterCountrysideY(px + eps, pz) - getOuterCountrysideY(px - eps, pz)) / (2 * eps);
-      const dhdz = (getOuterCountrysideY(px, pz + eps) - getOuterCountrysideY(px, pz - eps)) / (2 * eps);
-      const invLen = 1 / Math.hypot(-dhdx, 1, -dhdz);
-      out.push({
-        x: px,
-        z: pz,
-        yawRad,
-        y: cy - 0.014,
-        nx: -dhdx * invLen,
-        ny: invLen,
-        nz: -dhdz * invLen,
-      });
-    }
-  }
+  const stepper = createAbbeyValleyMeadowLawnScatterStepper(spacingM, edgeMarginM, seed);
+  stepper.stepRows(out, Infinity, Infinity);
   return out;
 }
 
@@ -695,40 +750,38 @@ export function buildCourtyardLawnContactPads(
     }
   }
 
-  // 5. Odysseus boots when walking or standing on the outdoor courtyard lawn
-  if (
-    actors.odysseus &&
-    !actors.odysseus.isSeated &&
-    actors.odysseus.y < 0.15 &&
-    actors.odysseus.z > 3.9
-  ) {
+  // 5. Odysseus boots when walking or standing on the courtyard, valley, or village lawn
+  if (actors.odysseus && !actors.odysseus.isSeated && actors.odysseus.z > 3.9) {
     const od = actors.odysseus;
-    const ellipseYaw = -od.yawRad;
-    const stride = od.isMoving ? Math.sin(od.walkPhaseSec * 6.4) : 0;
-    const leftZ = stride * 0.22;
-    const rightZ = -stride * 0.22;
-    const leftWeight = od.isMoving ? 0.55 + 0.45 * Math.max(0, -Math.cos(od.walkPhaseSec * 6.4)) : 1.0;
-    const rightWeight = od.isMoving ? 0.55 + 0.45 * Math.max(0, Math.cos(od.walkPhaseSec * 6.4)) : 1.0;
-    const [lx, lz] = localToWorldXZ(od.x, od.z, od.yawRad, -0.13, leftZ);
-    const [rx, rz] = localToWorldXZ(od.x, od.z, od.yawRad, 0.13, rightZ);
-    out.push({
-      x: lx,
-      z: lz,
-      rx: 0.09,
-      rz: 0.16,
-      yaw: ellipseYaw,
-      strength: leftWeight,
-      shadow: 0.62,
-    });
-    out.push({
-      x: rx,
-      z: rz,
-      rx: 0.09,
-      rz: 0.16,
-      yaw: ellipseYaw,
-      strength: rightWeight,
-      shadow: 0.62,
-    });
+    const localGroundY = od.z > COURTYARD_SOUTH_WALL_Z ? getOuterCountrysideY(od.x, od.z) : 0;
+    if (Math.abs(od.y - localGroundY) < 0.28) {
+      const ellipseYaw = -od.yawRad;
+      const stride = od.isMoving ? Math.sin(od.walkPhaseSec * 6.4) : 0;
+      const leftZ = stride * 0.22;
+      const rightZ = -stride * 0.22;
+      const leftWeight = od.isMoving ? 0.55 + 0.45 * Math.max(0, -Math.cos(od.walkPhaseSec * 6.4)) : 1.0;
+      const rightWeight = od.isMoving ? 0.55 + 0.45 * Math.max(0, Math.cos(od.walkPhaseSec * 6.4)) : 1.0;
+      const [lx, lz] = localToWorldXZ(od.x, od.z, od.yawRad, -0.13, leftZ);
+      const [rx, rz] = localToWorldXZ(od.x, od.z, od.yawRad, 0.13, rightZ);
+      out.push({
+        x: lx,
+        z: lz,
+        rx: 0.09,
+        rz: 0.16,
+        yaw: ellipseYaw,
+        strength: leftWeight,
+        shadow: 0.62,
+      });
+      out.push({
+        x: rx,
+        z: rz,
+        rx: 0.09,
+        rz: 0.16,
+        yaw: ellipseYaw,
+        strength: rightWeight,
+        shadow: 0.62,
+      });
+    }
   }
 
   return out;

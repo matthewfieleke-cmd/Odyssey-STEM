@@ -1,0 +1,119 @@
+{
+  "asset": "Odysseus-ChairRelax.glb",
+  "units": "m",
+  "upAxis": "+Y",
+  "fps": 30,
+  "reference": {
+    "asset": "AbbeyfordVillageInn.glb",
+    "chair": "ReadingArmchair",
+    "coordinates": "Inn local. Parent the animation mixer root to a separate placement group. Preserve the actor’s native −Z forward.",
+    "actorPosition": [
+      3.853,
+      0,
+      2.627
+    ],
+    "actorYawRad": 0,
+    "actorForwardAxis": "-Z",
+    "worldExample": {
+      "innPlacement": [
+        -3,
+        4.05,
+        146
+      ],
+      "innRotationY": 1.69,
+      "position": [
+        -0.8498469,
+        4.05,
+        141.8619353
+      ],
+      "rotationY": 1.69
+    },
+    "cushionTopY": 0.5655,
+    "cushionBoundsXZ": [
+      [
+        3.413,
+        2.829
+      ],
+      [
+        4.293,
+        3.693
+      ]
+    ],
+    "chairCentreXZ": [
+      3.853,
+      3.261
+    ],
+    "armrestTopY": 0.87,
+    "innerArmClearWidthM": 0.766,
+    "armrestFrontZ": 2.7985,
+    "wingbackFrontZ": 3.541,
+    "floorY": 0,
+    "innSha256": "987078e9ab38c924825435f33496823b986155dac8aae6d7c7103e47aec350f9",
+    "cushionTopNominalY": 0.565
+  },
+  "clips": [
+    {
+      "name": "ChairSitDown",
+      "duration": 2,
+      "loop": false,
+      "events": [
+        {
+          "event": "cushionSettle",
+          "timeSec": 1.9,
+          "time": 1.9,
+          "frame": 57
+        }
+      ]
+    },
+    {
+      "name": "ChairSitRelaxIdle",
+      "duration": 7.8,
+      "loop": true,
+      "events": [
+        {
+          "event": "inhale",
+          "timeSec": 0.1,
+          "time": 0.1,
+          "frame": 3
+        },
+        {
+          "event": "sigh",
+          "timeSec": 1.5333333333333334,
+          "time": 1.5333333333333334,
+          "frame": 46,
+          "trigger": "First loop only. Start breath audio and the soft cushion creak at shoulder release."
+        },
+        {
+          "event": "smile",
+          "timeSec": 3.1,
+          "time": 3.1,
+          "frame": 93
+        }
+      ]
+    },
+    {
+      "name": "ChairStandUp",
+      "duration": 1.5,
+      "loop": false,
+      "events": [
+        {
+          "event": "leaveCushion",
+          "timeSec": 0.1,
+          "time": 0.1,
+          "frame": 3
+        }
+      ]
+    }
+  ],
+  "morphBinding": {
+    "source": "GLB root extras.chairMorphTracks, exposed as gltf.userData.chairMorphTracks by GLTFLoader r187",
+    "format": "Linear, seconds. Each row is [timeSec, ...weights] in targetNames order.",
+    "adapter": "verification/ChairBind.mjs",
+    "usage": "Call bindChairClips(chairGltf, actorScene) before creating mixer actions. On Explorer, bind the face and cloth curves. Mobile and Fire TV Lite have no morph targets, so the same clips automatically retain only body and mantle motion.",
+    "reason": "A native glTF weights channel requires a destination mesh with morph targets in the same asset. The animation file is intentionally meshless."
+  },
+  "liteFit": "The binder also applies six alternate translation tracks for the shorter Lite boot soles and deeper robe. Blend to the first ChairSitDown frame before reaching the mark. Blend back to standing after stepping clear.",
+  "sequence": "Lock the actor at the mark, hold the final sit frame, enter the looping idle at t=0 and leave near the loop boundary. Crossfade for early exits. Disable competing pose tracks. Restore standing Idle after ChairStandUp.",
+  "bytes": 367680,
+  "sha256": "f0bc43eb58ec7532180682c61bac8fdefe905d89bcacc4cc14705062677e26b8"
+}

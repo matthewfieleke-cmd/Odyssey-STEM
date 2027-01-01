@@ -94,6 +94,8 @@ import {
   hideLegacy,
   type CourtyardAction,
   type CourtyardActionDrive,
+  bindChairRelaxClips,
+  type ChairRelaxGltfLike,
   type ExplorerV4Player,
   type ExplorerV4Sample,
   type ExplorerViewBinding,
@@ -1165,6 +1167,7 @@ export class GreatHallGlbCharacterRuntime {
   private skipNextDistanceSample = false;
   private legacyWizardDrawAttemptsInV4 = 0;
   private externalClipsCache: THREE.AnimationClip[] = [];
+  private chairRelaxGltfCache: ChairRelaxGltfLike | null = null;
   private snapshot: HallGlbRuntimeSnapshot;
 
   constructor(
@@ -1786,6 +1789,20 @@ export class GreatHallGlbCharacterRuntime {
     }
   }
 
+  /** Registers `Odysseus-ChairRelax.glb`, binding Explorer morph curves & Fire TV Lite tracks per active actor rig. */
+  public registerChairRelaxGltf(chairGltf: ChairRelaxGltfLike): void {
+    if (this.disposed || !chairGltf || chairGltf.animations.length === 0) return;
+    this.chairRelaxGltfCache = chairGltf;
+    if (this.activeInstance?.kind === 'explorer-v4') {
+      try {
+        const bound = bindChairRelaxClips(chairGltf, this.activeInstance.root);
+        this.activeInstance.player.registerExternalClips(bound);
+      } catch (err) {
+        console.warn('[Odysseus] Failed to bind Odysseus-ChairRelax clips:', err);
+      }
+    }
+  }
+
   public hasExternalClip(clipName: string): boolean {
     if (
       this.disposed ||
@@ -2010,6 +2027,13 @@ export class GreatHallGlbCharacterRuntime {
         player = createExplorerV4(clonedRoot, template.animations);
         if (this.externalClipsCache.length > 0) {
           player.registerExternalClips(this.externalClipsCache);
+        }
+        if (this.chairRelaxGltfCache) {
+          try {
+            player.registerExternalClips(bindChairRelaxClips(this.chairRelaxGltfCache, clonedRoot));
+          } catch (chairErr) {
+            console.warn('[Odysseus] Failed to rebind Odysseus-ChairRelax clips on mount:', chairErr);
+          }
         }
       } catch (err) {
         this.reportFailurePreservingLastGood(

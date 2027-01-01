@@ -1,6 +1,6 @@
 {
   "asset": "CotswoldVillageCluster.glb",
-  "sha256": "bb053bca47afc0a3202d8727644e1710ae8e2435e66b16607828cecbde435c83",
+  "sha256": "cc25b4976fbf1887fed4df67a11cd24c7060886b1b27034177cf23b3b4040855",
   "format": "glTF 2.0",
   "axis": "right-handed, Y-up, +Z front, m",
   "origin": "Each top-level node has its own local ground origin. Apply each placement individually. Footprints are conservative pad outlines and exclude upper eaves.",
@@ -68,7 +68,94 @@
           4.1935
         ]
       },
-      "triangles": 11024,
+      "triangles": 9744,
+      "planters": [
+        {
+          "name": "NegativeXLower",
+          "soilCenter": [
+            -3.294,
+            0.935,
+            3.618
+          ],
+          "soilSizeXZ": [
+            2.083,
+            0.268
+          ],
+          "rimY": 0.962,
+          "frontAxis": "+Z",
+          "soilAnchor": [
+            -3.294,
+            0.935,
+            3.618
+          ],
+          "soilWidth": 2.083,
+          "soilDepth": 0.268
+        },
+        {
+          "name": "NegativeXUpper",
+          "soilCenter": [
+            -3.294,
+            3.358,
+            3.618
+          ],
+          "soilSizeXZ": [
+            1.638,
+            0.268
+          ],
+          "rimY": 3.385,
+          "frontAxis": "+Z",
+          "soilAnchor": [
+            -3.294,
+            3.358,
+            3.618
+          ],
+          "soilWidth": 1.638,
+          "soilDepth": 0.268
+        },
+        {
+          "name": "PositiveXLower",
+          "soilCenter": [
+            3.294,
+            0.935,
+            3.618
+          ],
+          "soilSizeXZ": [
+            2.083,
+            0.268
+          ],
+          "rimY": 0.962,
+          "frontAxis": "+Z",
+          "soilAnchor": [
+            3.294,
+            0.935,
+            3.618
+          ],
+          "soilWidth": 2.083,
+          "soilDepth": 0.268
+        },
+        {
+          "name": "PositiveXUpper",
+          "soilCenter": [
+            3.294,
+            3.358,
+            3.618
+          ],
+          "soilSizeXZ": [
+            1.638,
+            0.268
+          ],
+          "rimY": 3.385,
+          "frontAxis": "+Z",
+          "soilAnchor": [
+            3.294,
+            3.358,
+            3.618
+          ],
+          "soilWidth": 1.638,
+          "soilDepth": 0.268
+        }
+      ],
+      "glassProjectionM": 0.084,
       "foundationPolygonsXZ": [
         [
           [
@@ -84,19 +171,19 @@
             3.2
           ],
           [
-            1.4815,
+            1.3795,
             3.2
           ],
           [
-            1.4815,
-            3.941
+            1.3795,
+            3.8375
           ],
           [
-            -1.4815,
-            3.941
+            -1.3795,
+            3.8375
           ],
           [
-            -1.4815,
+            -1.3795,
             3.2
           ],
           [
@@ -155,24 +242,46 @@
           ],
           [
             20.8,
-            145.4815
+            145.3795
           ],
           [
-            20.059,
-            145.4815
+            20.1625,
+            145.3795
           ],
           [
-            20.059,
-            142.5185
+            20.1625,
+            142.6205
           ],
           [
             20.8,
-            142.5185
+            142.6205
           ],
           [
             20.8,
             138.564
           ]
+        ]
+      ],
+      "flueTops": [
+        [
+          -4.9575,
+          10.165,
+          -0.382
+        ],
+        [
+          -4.5505,
+          10.165,
+          -0.382
+        ],
+        [
+          4.5505,
+          10.165,
+          -0.382
+        ],
+        [
+          4.9575,
+          10.165,
+          -0.382
         ]
       ]
     },
@@ -239,7 +348,30 @@
           4.6305
         ]
       },
-      "triangles": 7666,
+      "triangles": 5928,
+      "vineFit": {
+        "frontAxis": "+Z",
+        "facadeZ": 2.886,
+        "porchFrontZ": 4.137,
+        "quoinFrontZ": 4.241,
+        "doorHalfWidth": 0.7405,
+        "springY": 1.882,
+        "riseY": 0.751,
+        "keystoneTopY": 2.963,
+        "keystoneMaxZ": 4.412,
+        "stepTopY": 0.1425,
+        "stemsXZ": [
+          [
+            -1.3,
+            4.27
+          ],
+          [
+            1.3,
+            4.27
+          ]
+        ]
+      },
+      "glassProjectionM": 0.084,
       "foundationPolygonsXZ": [
         [
           [
@@ -260,27 +392,27 @@
           ],
           [
             1.425,
-            4.0495
+            4.0655
           ],
           [
-            1.5855,
-            4.0495
+            1.509,
+            4.0655
           ],
           [
-            1.5855,
-            4.6305
+            1.509,
+            4.5485
           ],
           [
-            -1.5855,
-            4.6305
+            -1.509,
+            4.5485
           ],
           [
-            -1.5855,
-            4.0495
+            -1.509,
+            4.0655
           ],
           [
             -1.425,
-            4.0495
+            4.0655
           ],
           [
             -1.425,
@@ -346,27 +478,27 @@
           ],
           [
             7.835,
-            158.9505
+            158.9345
           ],
           [
-            7.6745,
-            158.9505
+            7.751,
+            158.9345
           ],
           [
-            7.6745,
-            158.3695
+            7.751,
+            158.4515
           ],
           [
-            10.8455,
-            158.3695
+            10.769,
+            158.4515
           ],
           [
-            10.8455,
-            158.9505
+            10.769,
+            158.9345
           ],
           [
             10.685,
-            158.9505
+            158.9345
           ],
           [
             10.685,
@@ -376,6 +508,28 @@
             13.903,
             160.114
           ]
+        ]
+      ],
+      "flueTops": [
+        [
+          -4.373,
+          8.749,
+          0.161
+        ],
+        [
+          -3.966,
+          8.749,
+          0.161
+        ],
+        [
+          -3.559,
+          8.749,
+          0.161
+        ],
+        [
+          3.982,
+          8.624,
+          -0.144
         ]
       ]
     },
@@ -430,6 +584,66 @@
         0,
         2.973
       ],
+      "woodShed": {
+        "postsX": [
+          3.103,
+          4.127
+        ],
+        "postCenterZ": 3.712,
+        "padBottomY": 0,
+        "padCapY": 0.17,
+        "headerSoffitY": 1.418,
+        "roofYAtPost": 1.627347,
+        "pierGapX": [
+          2.9505,
+          4.2825
+        ],
+        "sleeperCenterZ": [
+          3.143,
+          3.475
+        ],
+        "sleeperBaseY": 0,
+        "sleeperTopY": 0.128,
+        "stack": [
+          {
+            "baseY": 0.128,
+            "height": 0.174,
+            "count": 6
+          },
+          {
+            "baseY": 0.302,
+            "height": 0.191,
+            "count": 6
+          },
+          {
+            "baseY": 0.493,
+            "height": 0.155,
+            "count": 6
+          },
+          {
+            "baseY": 0.648,
+            "height": 0.202,
+            "count": 5
+          },
+          {
+            "baseY": 0.85,
+            "height": 0.188,
+            "count": 5
+          },
+          {
+            "baseY": 1.038,
+            "height": 0.171,
+            "count": 5
+          }
+        ],
+        "stackLogCount": 33,
+        "leaningLogCount": 2,
+        "stump": [
+          4.452,
+          0,
+          3.763
+        ]
+      },
       "localAABB": {
         "min": [
           -5.8705,
@@ -439,10 +653,11 @@
         "max": [
           5.8705,
           11.014,
-          3.867
+          3.887
         ]
       },
-      "triangles": 9544,
+      "triangles": 11394,
+      "glassProjectionM": 0.084,
       "foundationPolygonsXZ": [
         [
           [
@@ -993,42 +1208,68 @@
           1.546
         ]
       },
-      "triangles": 2728,
+      "triangles": 3268,
+      "carpentry": {
+        "postCenterXZ": [
+          [
+            -2.909,
+            -0.778
+          ],
+          [
+            -2.909,
+            0.778
+          ],
+          [
+            2.909,
+            -0.778
+          ],
+          [
+            2.909,
+            0.778
+          ]
+        ],
+        "sillTopY": 1.239,
+        "sillHalfDepth": 1.084,
+        "baseMinY": 1.239,
+        "baseMaxY": 1.562,
+        "baseHalfWidth": 0.253,
+        "outermostBaseZ": 1.031
+      },
       "foundationPolygonsXZ": [
         [
           [
-            -3.373,
-            -1.106
+            -3.314,
+            -1.082
           ],
           [
-            -2.445,
-            -1.106
+            -2.504,
+            -1.082
           ],
           [
-            -2.445,
-            1.106
+            -2.504,
+            1.082
           ],
           [
-            -3.373,
-            1.106
+            -3.314,
+            1.082
           ]
         ],
         [
           [
-            2.445,
-            -1.106
+            2.504,
+            -1.082
           ],
           [
-            3.373,
-            -1.106
+            3.314,
+            -1.082
           ],
           [
-            3.373,
-            1.106
+            3.314,
+            1.082
           ],
           [
-            2.445,
-            1.106
+            2.504,
+            1.082
           ]
         ]
       ],
@@ -1053,38 +1294,38 @@
       "worldFoundationPolygonsXZ": [
         [
           [
-            12.633,
-            128.756
+            12.574,
+            128.732
           ],
           [
-            11.705,
-            128.756
+            11.764,
+            128.732
           ],
           [
-            11.705,
-            126.544
+            11.764,
+            126.568
           ],
           [
-            12.633,
-            126.544
+            12.574,
+            126.568
           ]
         ],
         [
           [
-            6.815,
-            128.756
+            6.756,
+            128.732
           ],
           [
-            5.887,
-            128.756
+            5.946,
+            128.732
           ],
           [
-            5.887,
-            126.544
+            5.946,
+            126.568
           ],
           [
-            6.815,
-            126.544
+            6.756,
+            126.568
           ]
         ]
       ]
@@ -1136,32 +1377,32 @@
         "min": [
           -3,
           -0.45,
-          -0.334347
+          -0.329831
         ],
         "max": [
           3,
           1.08,
-          0.331292
+          0.328464
         ]
       },
-      "triangles": 2384,
+      "triangles": 2512,
       "foundationPolygonsXZ": [
         [
           [
             -3,
-            -0.3225
+            -0.216
           ],
           [
             3,
-            -0.3225
+            -0.216
           ],
           [
             3,
-            0.3225
+            0.216
           ],
           [
             -3,
-            0.3225
+            0.216
           ]
         ]
       ],
@@ -1187,35 +1428,38 @@
         [
           [
             -10,
-            164.6775
+            164.784
           ],
           [
             -4,
-            164.6775
+            164.784
           ],
           [
             -4,
-            165.3225
+            165.216
           ],
           [
             -10,
-            165.3225
+            165.216
           ]
         ]
       ]
     }
   },
-  "triangleCount": 33346,
+  "triangleCount": 32846,
   "materialCount": 5,
   "drawCalls": 21,
   "foundationSectionY": -0.315,
   "footprints": "foundationPolygonsXZ are exact section loops through buried masonry at foundationSectionY. footprintXZ is the conservative ground-level envelope. Keep throughOpening clear and collide only with the two listed piers at VillageLychgate.",
-  "bytes": 2248116,
-  "triangles": 33346,
+  "bytes": 2173732,
+  "triangles": 32846,
   "compression": "KHR_draco_mesh_compression",
   "coordinates": "Right handed, Y up, metres. Rotations about +Y in radians.",
   "uvSets": [
     "TEXCOORD_0 for embedded materials, shared atlas swatches and repeating surfaces",
     "TEXCOORD_1 for independent, disjoint triangle and quad islands"
-  ]
+  ],
+  "floralInsert": "Plant VillageFlowerBoxFlora.glb on the local soilAnchor of each planter. Dimensions in metres are the unoccluded bed surface. The town flower and vine meshes load separately.",
+  "replacesSha256": "bb053bca47afc0a3202d8727644e1710ae8e2435e66b16607828cecbde435c83",
+  "revision": "Joinery and planting revision"
 }

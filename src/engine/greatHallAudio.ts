@@ -1115,7 +1115,7 @@ export function playSouthGateKeyFanfare(muted: boolean): () => void {
   const nodes: AudioScheduledSourceNode[] = [];
   const pink = getPinkNoise(ctx);
 
-  // Act I (0.00s..0.68s): Warm low string fifth pad (`D3` + `A3`) rising under a celesta/harp Dmaj9 flourish
+  // Act I (0.00s..0.36s): Brisk shimmering celesta/harp Dmaj9 flourish leading straight into the key reveal
   for (const [hz, peak] of [
     [146.83, 0.042],
     [220.0, 0.032],
@@ -1126,29 +1126,29 @@ export function playSouthGateKeyFanfare(muted: boolean): () => void {
     pad.frequency.setValueAtTime(hz, now);
     const padLp = ctx.createBiquadFilter();
     padLp.type = 'lowpass';
-    padLp.frequency.setValueAtTime(420, now);
-    padLp.frequency.exponentialRampToValueAtTime(860, now + 0.75);
-    padLp.frequency.exponentialRampToValueAtTime(520, now + 2.65);
+    padLp.frequency.setValueAtTime(460, now);
+    padLp.frequency.exponentialRampToValueAtTime(860, now + 0.42);
+    padLp.frequency.exponentialRampToValueAtTime(520, now + 2.35);
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(peak, now + 0.68);
-    env.gain.setValueAtTime(peak * 0.92, now + 1.45);
-    env.gain.exponentialRampToValueAtTime(0.0001, now + 2.95);
+    env.gain.linearRampToValueAtTime(peak, now + 0.36);
+    env.gain.setValueAtTime(peak * 0.92, now + 1.15);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 2.65);
 
     pad.connect(padLp);
     padLp.connect(env);
     env.connect(master);
     env.connect(reverbSend);
     pad.start(now);
-    pad.stop(now + 3.05);
+    pad.stop(now + 2.75);
     nodes.push(pad);
   }
 
-  // Shimmering ascending harp/celesta prelude leading right into `accept` (`t = 0.70s`)
+  // Shimmering ascending harp/celesta prelude leading right into accelerated `accept` (`t = 0.38s`)
   const preludeNotes = [293.66, 369.99, 440.0, 554.37, 587.33, 659.25, 739.99];
   preludeNotes.forEach((hz, idx) => {
-    const t = now + 0.03 + idx * 0.088;
+    const t = now + 0.015 + idx * 0.048;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(hz, t);
@@ -1158,13 +1158,13 @@ export function playSouthGateKeyFanfare(muted: boolean): () => void {
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(0.034 + idx * 0.0025, t + 0.018);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.92);
+    env.gain.linearRampToValueAtTime(0.034 + idx * 0.0025, t + 0.015);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.82);
 
     const ovEnv = ctx.createGain();
     ovEnv.gain.setValueAtTime(0.0001, t);
-    ovEnv.gain.linearRampToValueAtTime(0.009, t + 0.012);
-    ovEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+    ovEnv.gain.linearRampToValueAtTime(0.009, t + 0.010);
+    ovEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
 
     osc.connect(env);
     overtone.connect(ovEnv);
@@ -1173,17 +1173,17 @@ export function playSouthGateKeyFanfare(muted: boolean): () => void {
     ovEnv.connect(master);
     ovEnv.connect(reverbSend);
     osc.start(t);
-    osc.stop(t + 0.96);
+    osc.stop(t + 0.86);
     overtone.start(t);
-    overtone.stop(t + 0.40);
+    overtone.stop(t + 0.36);
     nodes.push(osc, overtone);
   });
 
-  // Act II (`t = 0.68s`, synced to `accept` grasp at 0.70s): Noble French-horn motif (`D4 -> A4 -> D5`) + cathedral chime bloom
+  // Act II (`t = 0.36s`, synced to accelerated `accept` grasp at ~0.38s): Noble French-horn motif (`D4 -> A4 -> D5`) + cathedral chime bloom
   const hornMotif: Array<{ start: number; dur: number; hz: number; gain: number }> = [
-    { start: 0.68, dur: 0.34, hz: 293.66, gain: 0.052 },
-    { start: 0.98, dur: 0.36, hz: 440.0, gain: 0.058 },
-    { start: 1.28, dur: 1.38, hz: 587.33, gain: 0.068 },
+    { start: 0.36, dur: 0.34, hz: 293.66, gain: 0.052 },
+    { start: 0.66, dur: 0.36, hz: 440.0, gain: 0.058 },
+    { start: 0.96, dur: 1.38, hz: 587.33, gain: 0.068 },
   ];
   for (const note of hornMotif) {
     const t = now + note.start;
@@ -1220,15 +1220,15 @@ export function playSouthGateKeyFanfare(muted: boolean): () => void {
     }
   }
 
-  // Radiant golden bell chord burst right at `t = 0.70s` (key grasp) & soaring resolution at `t = 1.28s`
+  // Radiant golden bell chord burst right at `t = 0.38s` (key grasp) & soaring resolution at `t = 0.96s`
   const bellHits: Array<{ t: number; hz: number; gain: number; dur: number }> = [
-    { t: 0.70, hz: 587.33, gain: 0.044, dur: 1.45 },
-    { t: 0.72, hz: 880.0, gain: 0.036, dur: 1.35 },
-    { t: 0.75, hz: 1174.66, gain: 0.026, dur: 1.25 },
-    { t: 1.28, hz: 739.99, gain: 0.034, dur: 1.45 },
-    { t: 1.31, hz: 880.0, gain: 0.032, dur: 1.45 },
-    { t: 1.34, hz: 1174.66, gain: 0.034, dur: 1.60 },
-    { t: 1.39, hz: 1479.98, gain: 0.020, dur: 1.40 },
+    { t: 0.38, hz: 587.33, gain: 0.044, dur: 1.45 },
+    { t: 0.40, hz: 880.0, gain: 0.036, dur: 1.35 },
+    { t: 0.43, hz: 1174.66, gain: 0.026, dur: 1.25 },
+    { t: 0.96, hz: 739.99, gain: 0.034, dur: 1.45 },
+    { t: 0.99, hz: 880.0, gain: 0.032, dur: 1.45 },
+    { t: 1.02, hz: 1174.66, gain: 0.034, dur: 1.60 },
+    { t: 1.07, hz: 1479.98, gain: 0.020, dur: 1.40 },
   ];
   for (const hit of bellHits) {
     const t = now + hit.t;
@@ -1262,7 +1262,7 @@ export function playSouthGateKeyFanfare(muted: boolean): () => void {
     nodes.push(osc, shimmer);
   }
 
-  // Soft airy golden shimmer swell right at grasp (`t = 0.66s..1.45s`)
+  // Soft airy golden shimmer swell right at grasp (`t = 0.34s..1.25s`)
   {
     const shimmerNoise = ctx.createBufferSource();
     shimmerNoise.buffer = pink;
@@ -1270,27 +1270,27 @@ export function playSouthGateKeyFanfare(muted: boolean): () => void {
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.Q.value = 2.2;
-    bp.frequency.setValueAtTime(1400, now + 0.64);
-    bp.frequency.exponentialRampToValueAtTime(2600, now + 1.12);
-    bp.frequency.exponentialRampToValueAtTime(1600, now + 1.55);
+    bp.frequency.setValueAtTime(1400, now + 0.34);
+    bp.frequency.exponentialRampToValueAtTime(2600, now + 0.80);
+    bp.frequency.exponentialRampToValueAtTime(1600, now + 1.25);
 
     const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, now + 0.64);
-    env.gain.linearRampToValueAtTime(0.024, now + 0.80);
-    env.gain.exponentialRampToValueAtTime(0.0001, now + 1.58);
+    env.gain.setValueAtTime(0.0001, now + 0.34);
+    env.gain.linearRampToValueAtTime(0.024, now + 0.48);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 1.28);
 
     shimmerNoise.connect(bp);
     bp.connect(env);
     env.connect(master);
     env.connect(reverbSend);
-    shimmerNoise.start(now + 0.64);
-    shimmerNoise.stop(now + 1.62);
+    shimmerNoise.start(now + 0.34);
+    shimmerNoise.stop(now + 1.32);
     nodes.push(shimmerNoise);
   }
 
-  // Act III (`t = 2.45s`, synced to `stow` into belt keeper): Subtle antique brass clasp click + resolving twinkle
+  // Act III (`t = 2.13s`, synced to `stow` into belt keeper after accelerated reach-in): Subtle antique brass clasp click + resolving twinkle
   {
-    const stowT = now + 2.44;
+    const stowT = now + 2.12;
     const clasp = ctx.createOscillator();
     clasp.type = 'sine';
     clasp.frequency.setValueAtTime(420, stowT);
@@ -2012,4 +2012,145 @@ export function stopCourtyardAmbience(): void {
   }
   courtyardAmbienceNodes = null;
 }
+
+/**
+ * Soft cushioned leather & oak armchair settle SFX fired at `ChairSitDown` frame 57 (`t = 1.9 s`)
+ * as Odysseus eases into The Sun & Owl's fireside reading chair.
+ */
+export function playLeatherCushionSettle(muted: boolean): void {
+  if (muted) return;
+  const ctx = getCtx(true);
+  if (!ctx || ctx.state !== 'running') return;
+  const now = ctx.currentTime;
+  const pink = getPinkNoise(ctx);
+
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.24, now);
+  master.connect(ctx.destination);
+
+  // Layer 1: Warm padded wool/leather cushion air compression whoosh
+  const puff = ctx.createBufferSource();
+  puff.buffer = pink;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 1.25;
+  bp.frequency.setValueAtTime(280, now);
+  bp.frequency.exponentialRampToValueAtTime(135, now + 0.34);
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, now);
+  env.gain.linearRampToValueAtTime(0.32, now + 0.065);
+  env.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+  puff.connect(bp);
+  bp.connect(env);
+  env.connect(master);
+  puff.start(now, 0.23, 0.38);
+  puff.stop(now + 0.39);
+
+  // Layer 2: Subtle antique oak frame settle creak
+  const creak = ctx.createOscillator();
+  creak.type = 'sine';
+  creak.frequency.setValueAtTime(144, now + 0.04);
+  creak.frequency.exponentialRampToValueAtTime(108, now + 0.28);
+  const creakLp = ctx.createBiquadFilter();
+  creakLp.type = 'lowpass';
+  creakLp.frequency.setValueAtTime(260, now);
+  const creakEnv = ctx.createGain();
+  creakEnv.gain.setValueAtTime(0.0001, now + 0.04);
+  creakEnv.gain.linearRampToValueAtTime(0.085, now + 0.11);
+  creakEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.29);
+  creak.connect(creakLp);
+  creakLp.connect(creakEnv);
+  creakEnv.connect(master);
+  creak.start(now + 0.04);
+  creak.stop(now + 0.30);
+}
+
+/**
+ * Warm, relaxed fireside sigh & soft cushion release SFX fired ONCE on the first loop of
+ * `ChairSitRelaxIdle` at frame 46 (`t = 1.533 s`) as Odysseus's shoulders drop and he smiles.
+ */
+export function playOdysseusContentedSigh(muted: boolean): void {
+  if (muted) return;
+  const ctx = getCtx(true);
+  if (!ctx || ctx.state !== 'running') return;
+  const now = ctx.currentTime;
+  const pink = getPinkNoise(ctx);
+
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.28, now);
+  master.connect(ctx.destination);
+
+  // Layer 1: Dual vocal-tract formant breath exhale (F1 610->415 Hz, F2 1360->910 Hz)
+  const breath = ctx.createBufferSource();
+  breath.buffer = pink;
+  const f1 = ctx.createBiquadFilter();
+  f1.type = 'bandpass';
+  f1.Q.value = 2.6;
+  f1.frequency.setValueAtTime(610, now);
+  f1.frequency.exponentialRampToValueAtTime(415, now + 1.18);
+
+  const f2 = ctx.createBiquadFilter();
+  f2.type = 'bandpass';
+  f2.Q.value = 3.2;
+  f2.frequency.setValueAtTime(1360, now);
+  f2.frequency.exponentialRampToValueAtTime(910, now + 1.18);
+
+  const f1Gain = ctx.createGain();
+  f1Gain.gain.setValueAtTime(0.24, now);
+  const f2Gain = ctx.createGain();
+  f2Gain.gain.setValueAtTime(0.11, now);
+
+  const breathEnv = ctx.createGain();
+  breathEnv.gain.setValueAtTime(0.0001, now);
+  breathEnv.gain.linearRampToValueAtTime(0.95, now + 0.16);
+  breathEnv.gain.exponentialRampToValueAtTime(0.42, now + 0.62);
+  breathEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.24);
+
+  breath.connect(f1);
+  breath.connect(f2);
+  f1.connect(f1Gain);
+  f2.connect(f2Gain);
+  f1Gain.connect(breathEnv);
+  f2Gain.connect(breathEnv);
+  breathEnv.connect(master);
+  breath.start(now, 0.61, 1.28);
+  breath.stop(now + 1.29);
+
+  // Layer 2: Whisper-quiet warm chest release undertone
+  const chest = ctx.createOscillator();
+  chest.type = 'triangle';
+  chest.frequency.setValueAtTime(118, now + 0.04);
+  chest.frequency.exponentialRampToValueAtTime(92, now + 0.96);
+  const chestLp = ctx.createBiquadFilter();
+  chestLp.type = 'lowpass';
+  chestLp.frequency.setValueAtTime(205, now);
+  const chestEnv = ctx.createGain();
+  chestEnv.gain.setValueAtTime(0.0001, now + 0.04);
+  chestEnv.gain.linearRampToValueAtTime(0.045, now + 0.20);
+  chestEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.98);
+  chest.connect(chestLp);
+  chestLp.connect(chestEnv);
+  chestEnv.connect(master);
+  chest.start(now + 0.04);
+  chest.stop(now + 1.0);
+
+  // Layer 3: Soft leather cushion release creak as shoulders drop into the wingback
+  const creak = ctx.createBufferSource();
+  creak.buffer = pink;
+  const creakBp = ctx.createBiquadFilter();
+  creakBp.type = 'bandpass';
+  creakBp.Q.value = 1.9;
+  creakBp.frequency.setValueAtTime(340, now + 0.08);
+  creakBp.frequency.exponentialRampToValueAtTime(185, now + 0.38);
+  const creakEnv = ctx.createGain();
+  creakEnv.gain.setValueAtTime(0.0001, now + 0.08);
+  creakEnv.gain.linearRampToValueAtTime(0.14, now + 0.14);
+  creakEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.40);
+  creak.connect(creakBp);
+  creakBp.connect(creakEnv);
+  creakEnv.connect(master);
+  creak.start(now + 0.08, 0.91, 0.35);
+  creak.stop(now + 0.42);
+}
+
 

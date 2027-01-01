@@ -1,0 +1,252 @@
+{
+  "asset": "SunflowerField.glb",
+  "coordinates": "Right-handed, metres, Y up, front +Z.",
+  "compression": "KHR_draco_mesh_compression",
+  "triangles": 26928,
+  "draws": 3,
+  "uvSets": [
+    "TEXCOORD_0 embedded colour, OpenGL tangent normal, ORM",
+    "TEXCOORD_1 normalized wind weight and phase. Fixed surfaces use (0,0)."
+  ],
+  "site": {
+    "area": "East of the east dry-stone wall on South Ridge Meadow",
+    "worldX": [
+      15,
+      38
+    ],
+    "worldZ": [
+      88,
+      122
+    ]
+  },
+  "notes": "Choose one clump root per planting. Each has a fixed 120 mm burial skirt at the stem base. Orient yaw within ±0.45 rad of a common direction. Use selective visible instances for dense rows.",
+  "nodes": {
+    "SunGoldTrio": {
+      "stalks": 3,
+      "buriedM": 0.12,
+      "plants": [
+        {
+          "base": [
+            -0.42,
+            0,
+            0.1
+          ],
+          "centre": [
+            -0.569439,
+            1.825869,
+            0.176221
+          ],
+          "radiusM": 0.167667,
+          "phase": 0.855746
+        },
+        {
+          "base": [
+            0.005,
+            0,
+            -0.23
+          ],
+          "centre": [
+            -0.113596,
+            2.005165,
+            -0.086131
+          ],
+          "radiusM": 0.182532,
+          "phase": 0.175507
+        },
+        {
+          "base": [
+            0.42,
+            0,
+            0.1
+          ],
+          "centre": [
+            0.50668,
+            1.549321,
+            0.157201
+          ],
+          "radiusM": 0.164286,
+          "phase": 0.551619
+        }
+      ],
+      "triangles": 6732,
+      "localAABB": {
+        "min": [
+          -0.890698,
+          -0.12,
+          -0.679117
+        ],
+        "max": [
+          0.845672,
+          2.195751,
+          0.596687
+        ]
+      }
+    },
+    "SummerQuartet": {
+      "stalks": 4,
+      "buriedM": 0.12,
+      "plants": [
+        {
+          "base": [
+            -0.48,
+            0,
+            -0.33
+          ],
+          "centre": [
+            -0.571635,
+            2.006916,
+            -0.209428
+          ],
+          "radiusM": 0.185976,
+          "phase": 0.66377
+        },
+        {
+          "base": [
+            -0.18,
+            0,
+            0.27
+          ],
+          "centre": [
+            -0.184305,
+            1.554198,
+            0.403046
+          ],
+          "radiusM": 0.17065,
+          "phase": 0.191645
+        },
+        {
+          "base": [
+            0.33,
+            0,
+            -0.17
+          ],
+          "centre": [
+            0.411637,
+            1.926306,
+            0.001768
+          ],
+          "radiusM": 0.141353,
+          "phase": 0.814934
+        },
+        {
+          "base": [
+            0.63,
+            0,
+            0.315
+          ],
+          "centre": [
+            0.723477,
+            2.051659,
+            0.477191
+          ],
+          "radiusM": 0.171133,
+          "phase": 0.213324
+        }
+      ],
+      "triangles": 8976,
+      "localAABB": {
+        "min": [
+          -1.039236,
+          -0.12,
+          -0.793688
+        ],
+        "max": [
+          1.101561,
+          2.228239,
+          0.898023
+        ]
+      }
+    },
+    "MeadowFive": {
+      "stalks": 5,
+      "buriedM": 0.12,
+      "plants": [
+        {
+          "base": [
+            -0.59,
+            0,
+            0.27
+          ],
+          "centre": [
+            -0.55866,
+            1.519997,
+            0.457723
+          ],
+          "radiusM": 0.183036,
+          "phase": 0.066502
+        },
+        {
+          "base": [
+            -0.245,
+            0,
+            -0.34
+          ],
+          "centre": [
+            -0.166426,
+            1.931336,
+            -0.165637
+          ],
+          "radiusM": 0.15011,
+          "phase": 0.054156
+        },
+        {
+          "base": [
+            0.025,
+            0,
+            0.203
+          ],
+          "centre": [
+            0.007589,
+            2.033027,
+            0.385734
+          ],
+          "radiusM": 0.145401,
+          "phase": 0.855973
+        },
+        {
+          "base": [
+            0.325,
+            0,
+            -0.487
+          ],
+          "centre": [
+            0.402261,
+            1.827799,
+            -0.418419
+          ],
+          "radiusM": 0.141956,
+          "phase": 0.151641
+        },
+        {
+          "base": [
+            0.598,
+            0,
+            0.29
+          ],
+          "centre": [
+            0.594714,
+            2.028192,
+            0.432561
+          ],
+          "radiusM": 0.162823,
+          "phase": 0.620846
+        }
+      ],
+      "triangles": 11220,
+      "localAABB": {
+        "min": [
+          -1.031182,
+          -0.12,
+          -0.994517
+        ],
+        "max": [
+          1.016957,
+          2.198858,
+          0.802378
+        ]
+      }
+    }
+  },
+  "sha256": "41631c169106cc2b40743fc7718780bbc76932df5fd77d7d8ff970969a947daa",
+  "bytes": 668256
+}

@@ -60,11 +60,18 @@ export interface PeacockAgentState {
   doorTransitStage?: 'to-porch' | 'to-vestibule' | 'inside-hall' | 'out-vestibule' | 'out-porch' | null;
   /** Tracks brief low-progress walk ticks so the Peacock NEVER marches in place against any obstacle. */
   stallSec?: number;
+  /** Prevents the Peacock from looping Idle <-> Peck indefinitely at the same waypoint stop. */
+  hasPeckedAtStop?: boolean;
+  /** Sticky tangential turn-direction hysteresis (`-1 | 1`) preventing frame-to-frame ±180° steering jitter. */
+  avoidOrbitSign?: -1 | 1;
+  /** Hold timer (seconds) keeping `avoidOrbitSign` steady while sweeping smoothly past an obstacle. */
+  avoidOrbitHoldSec?: number;
 }
 
 /**
  * Curated sunlit 360° abbey promenade waypoints spanning the South Fountain Plaza, East/West
- * Cloister Walks, and North Apse Orchard (every sequential leg keeps clean unobstructed paths!).
+ * Cloister Walks, and North Apse Orchard (every sequential leg keeps clean unobstructed paths
+ * well clear of all 4 Boxwood Parterre Flowerbeds and cathedral flying buttresses!).
  */
 export const PEACOCK_WAYPOINTS: readonly { readonly x: number; readonly z: number }[] = [
   { x: 0.0, z: 12.2 }, // Center axial walkway admiring Great Hall porch
@@ -73,15 +80,15 @@ export const PEACOCK_WAYPOINTS: readonly { readonly x: number; readonly z: numbe
   { x: 0.0, z: 27.6 }, // Grand axial vista south of the Stone Fountain
   { x: 5.0, z: 24.4 }, // South-East Fountain terrace
   { x: 11.4, z: 20.0 }, // Sunny East cross-walk
-  { x: 16.5, z: 20.0 }, // East cross-walk & cloister intersection (strictly clears NE parterre bed!)
-  { x: 16.5, z: 10.5 }, // East Cloister Walk heading north past flying buttresses
-  { x: 16.5, z: -18.0 }, // Sunlit East Cathedral Flank Cloister
-  { x: 16.5, z: -41.0 }, // North-East Orchard corner
+  { x: 16.9, z: 20.0 }, // East cross-walk & cloister intersection (`+1.30m` clear of NE/SE parterres!)
+  { x: 16.9, z: 10.5 }, // East Cloister Walk heading north past flying buttresses
+  { x: 16.9, z: -18.0 }, // Sunlit East Cathedral Flank Cloister
+  { x: 16.9, z: -41.0 }, // North-East Orchard corner
   { x: 0.0, z: -41.2 }, // Quiet North Apse Orchard promenade
-  { x: -16.5, z: -41.0 }, // North-West Orchard corner
-  { x: -16.5, z: -18.0 }, // Sunlit West Cathedral Flank Cloister
-  { x: -16.5, z: 10.5 }, // West Cloister Walk returning south
-  { x: -16.5, z: 20.0 }, // West cross-walk & cloister intersection (strictly clears NW parterre bed!)
+  { x: -16.9, z: -41.0 }, // North-West Orchard corner
+  { x: -16.9, z: -18.0 }, // Sunlit West Cathedral Flank Cloister
+  { x: -16.9, z: 10.5 }, // West Cloister Walk returning south
+  { x: -16.9, z: 20.0 }, // West cross-walk & cloister intersection (`+1.30m` clear of NW/SW parterres!)
   { x: -11.4, z: 20.0 }, // Sunny West cross-walk
   { x: 3.4, z: 13.6 }, // North-East Fountain terrace returning toward porch
 ] as const;
@@ -96,8 +103,22 @@ export const PEACOCK_HALL_WAYPOINTS: readonly { readonly x: number; readonly z: 
 
 export const PEACOCK_WALK_SPEED_MPS = 0.65;
 
+const PEACOCK_CATH_MIN_X = -14.85;
+const PEACOCK_CATH_MAX_X = 14.85;
+const PEACOCK_CATH_MIN_Z = -36.45;
+const PEACOCK_CATH_MAX_Z = 5.55;
+/** Hard border pad outside Boxwood Parterre Flowerbeds (`0.72 m` keeps both feet & trailing train clear!). */
+const PEACOCK_PARTERRE_HARD_PAD = 0.72;
+/** Soft steering envelope outside each parterre bed so the Peacock curves gracefully before reaching the kerb. */
+const PEACOCK_PARTERRE_SOFT_PAD = 1.48;
+
 function clampNum(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
+}
+
+function smoothstep01(t: number): number {
+  const c = clampNum(t, 0, 1);
+  return c * c * (3 - 2 * c);
 }
 
 function wrapAngleRad(a: number): number {
@@ -112,8 +133,123 @@ function dampAngle(cur: number, target: number, lambda: number, dt: number): num
   return cur + diff * (1 - Math.exp(-lambda * dt));
 }
 
+function dampAngleRateLimited(
+  cur: number,
+  target: number,
+  lambda: number,
+  maxRadPerSec: number,
+  dt: number
+): number {
+  const diff = wrapAngleRad(target - cur);
+  const rawStep = diff * (1 - Math.exp(-lambda * dt));
+  const maxStep = maxRadPerSec * dt;
+  return cur + clampNum(rawStep, -maxStep, maxStep);
+}
+
 function yawFacing(fromX: number, fromZ: number, toX: number, toZ: number): number {
   return Math.atan2(-(toX - fromX), -(toZ - fromZ));
+}
+
+/** Exact Liang-Barsky 2D segment-vs-AABB intersection test for unobstructed Peacock LOS routing. */
+function segmentIntersectsRectXZ(
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number
+): boolean {
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-8) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  return (
+    clip(-dx, x0 - minX) &&
+    clip(dx, maxX - x0) &&
+    clip(-dz, z0 - minZ) &&
+    clip(dz, maxZ - z0) &&
+    t0 <= t1
+  );
+}
+
+function isOutdoorPeacockLegClear(x0: number, z0: number, x1: number, z1: number): boolean {
+  for (let i = 0; i < COURTYARD_PARTERRE_BEDS.length; i++) {
+    const bed = COURTYARD_PARTERRE_BEDS[i];
+    if (
+      segmentIntersectsRectXZ(
+        x0,
+        z0,
+        x1,
+        z1,
+        bed.minX - PEACOCK_PARTERRE_HARD_PAD,
+        bed.maxX + PEACOCK_PARTERRE_HARD_PAD,
+        bed.minZ - PEACOCK_PARTERRE_HARD_PAD,
+        bed.maxZ + PEACOCK_PARTERRE_HARD_PAD
+      )
+    ) {
+      return false;
+    }
+  }
+  if (
+    segmentIntersectsRectXZ(
+      x0,
+      z0,
+      x1,
+      z1,
+      PEACOCK_CATH_MIN_X,
+      PEACOCK_CATH_MAX_X,
+      PEACOCK_CATH_MIN_Z,
+      PEACOCK_CATH_MAX_Z
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Signed distance & outward unit normal from `(px, pz)` to an axis-aligned rectangle `[minX..maxX]×[minZ..maxZ]`.
+ * Positive `dist` means outside; negative `dist` means penetrating inside.
+ */
+function signedDistanceToRectXZ(
+  px: number,
+  pz: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number
+): { dist: number; nx: number; nz: number } {
+  const cx = clampNum(px, minX, maxX);
+  const cz = clampNum(pz, minZ, maxZ);
+  const dx = px - cx;
+  const dz = pz - cz;
+  const outDist = Math.hypot(dx, dz);
+  if (outDist > 1e-6) {
+    return { dist: outDist, nx: dx / outDist, nz: dz / outDist };
+  }
+  const dL = px - minX;
+  const dR = maxX - px;
+  const dN = pz - minZ;
+  const dS = maxZ - pz;
+  const m = Math.min(dL, dR, dN, dS);
+  if (m === dL) return { dist: -dL, nx: -1, nz: 0 };
+  if (m === dR) return { dist: -dR, nx: 1, nz: 0 };
+  if (m === dN) return { dist: -dN, nx: 0, nz: -1 };
+  return { dist: -dS, nx: 0, nz: 1 };
 }
 
 export function createInitialPeacockState(): PeacockAgentState {
@@ -134,6 +270,9 @@ export function createInitialPeacockState(): PeacockAgentState {
     fanCooldownSec: 3.0,
     doorTransitStage: null,
     stallSec: 0,
+    hasPeckedAtStop: false,
+    avoidOrbitSign: 1,
+    avoidOrbitHoldSec: 0,
   };
 }
 
@@ -146,6 +285,7 @@ export function stepPeacockState(
   p.stateTimerSec += dt;
   p.clipTimeSec += dt;
   p.fanCooldownSec = Math.max(0, p.fanCooldownSec - dt);
+  p.avoidOrbitHoldSec = Math.max(0, (p.avoidOrbitHoldSec ?? 0) - dt);
 
   const doorOpen = (odysseus.doorOpen01 ?? 0) >= ENTRANCE_DOOR_OPEN_PASS_MIN_01;
   const passBounds = getEntranceDoorPassBoundsX(odysseus.doorLeaf ?? 'left');
@@ -176,29 +316,51 @@ export function stepPeacockState(
     p.stallSec = 0;
   };
 
+  /** Picks a sticky orbit sign (`-1 | 1`) that latches cleanly across obstacle encounters to eliminate yaw jitter! */
+  const resolveStickyOrbitSign = (cross: number): -1 | 1 => {
+    if ((p.avoidOrbitHoldSec ?? 0) > 0 && p.avoidOrbitSign !== undefined) {
+      return p.avoidOrbitSign;
+    }
+    const chosen: -1 | 1 =
+      Math.abs(cross) > 0.08 ? (cross >= 0 ? 1 : -1) : (p.avoidOrbitSign ?? 1);
+    p.avoidOrbitSign = chosen;
+    p.avoidOrbitHoldSec = 0.95;
+    return chosen;
+  };
+
   const pickPeacockStepAwayDestination = () => {
     const waypoints = insideHall ? PEACOCK_HALL_WAYPOINTS : PEACOCK_WAYPOINTS;
-    let bestIdx = (p.waypointIdx + 1) % waypoints.length;
-    let bestScore = -1e9;
+    let bestClearIdx = -1;
+    let bestClearScore = -1e9;
+    let bestFallbackIdx = (p.waypointIdx + 1) % waypoints.length;
+    let bestFallbackScore = -1e9;
     for (let i = 0; i < waypoints.length; i++) {
       const wp = waypoints[i];
       const dOd = Math.hypot(wp.x - odysseus.x, wp.z - odysseus.z);
       const dMe = Math.hypot(wp.x - p.x, wp.z - p.z);
       if (dMe < 2.2 || dMe > 22) continue;
       const score = dOd - dMe * 0.35;
-      if (score > bestScore) {
-        bestScore = score;
-        bestIdx = i;
+      const clear = insideHall || isOutdoorPeacockLegClear(p.x, p.z, wp.x, wp.z);
+      if (clear && score > bestClearScore) {
+        bestClearScore = score;
+        bestClearIdx = i;
+      }
+      if (score > bestFallbackScore) {
+        bestFallbackScore = score;
+        bestFallbackIdx = i;
       }
     }
+    const bestIdx = bestClearIdx >= 0 ? bestClearIdx : bestFallbackIdx;
     p.waypointIdx = bestIdx;
     p.targetX = waypoints[bestIdx].x;
     p.targetZ = waypoints[bestIdx].z;
     p.doorTransitStage = insideHall ? 'inside-hall' : null;
+    p.hasPeckedAtStop = false;
     setMode('walk', 'Walk', 18.0);
   };
 
   const pickNextPeacockDestination = () => {
+    p.hasPeckedAtStop = false;
     if (insideHall) {
       // While exploring inside the Great Hall: wander among candlelit hall spots or head back out if doors are open!
       const wantsOutside = doorOpen && (p.waypointIdx % 3 === 2 || odysseus.z > 5.5);
@@ -244,8 +406,10 @@ export function stepPeacockState(
   };
 
   if (p.state === 'fan-open') {
-    const faceYaw = yawFacing(p.x, p.z, odysseus.x, odysseus.z);
-    p.yawRad = dampAngle(p.yawRad, faceYaw, 2.2, dt);
+    if (distToOd >= 0.75) {
+      const faceYaw = yawFacing(p.x, p.z, odysseus.x, odysseus.z);
+      p.yawRad = dampAngleRateLimited(p.yawRad, faceYaw, 2.0, 1.45, dt);
+    }
     if (p.stateTimerSec >= 2.0) {
       setMode('fan-idle', 'FanIdle', odSeatedNearby ? 8.0 : 5.2);
     }
@@ -253,8 +417,10 @@ export function stepPeacockState(
   }
 
   if (p.state === 'fan-idle') {
-    const faceYaw = yawFacing(p.x, p.z, odysseus.x, odysseus.z);
-    p.yawRad = dampAngle(p.yawRad, faceYaw, 1.5, dt);
+    if (distToOd >= 0.75) {
+      const faceYaw = yawFacing(p.x, p.z, odysseus.x, odysseus.z);
+      p.yawRad = dampAngleRateLimited(p.yawRad, faceYaw, 1.35, 0.95, dt);
+    }
     if (odRushingClose || (!odysseus.seatedBenchId && distToOd < 1.65) || p.stateTimerSec >= p.stateDurationSec) {
       setMode('fan-close', 'FanClose', 1.8);
     }
@@ -279,7 +445,7 @@ export function stepPeacockState(
       return;
     }
     if (p.stateTimerSec >= 2.2) {
-      setMode('idle', 'Idle', 2.2);
+      setMode('idle', 'Idle', 2.0);
     }
     return;
   }
@@ -294,8 +460,10 @@ export function stepPeacockState(
       return;
     }
     if (p.stateTimerSec >= p.stateDurationSec) {
-      const doPeck = (p.waypointIdx + Math.floor(p.x * 3 + p.z)) % 3 === 0;
+      const doPeck =
+        !p.hasPeckedAtStop && (p.waypointIdx + Math.floor(p.x * 3 + p.z)) % 3 === 0;
       if (doPeck) {
+        p.hasPeckedAtStop = true;
         setMode('peck', 'Peck', 2.2);
       } else {
         pickNextPeacockDestination();
@@ -304,7 +472,7 @@ export function stepPeacockState(
     return;
   }
 
-  // 'walk' state — smooth 0.65 m/s regal strut with tangential fountain-orbit & obstacle steering!
+  // 'walk' state — smooth 0.65 m/s regal strut with continuous C¹ obstacle steering & sticky orbit hysteresis!
   const dx = p.targetX - p.x;
   const dz = p.targetZ - p.z;
   const dist = Math.hypot(dx, dz);
@@ -352,12 +520,14 @@ export function stepPeacockState(
     if (!arrived && (p.doorTransitStage === 'to-porch' || p.doorTransitStage === 'out-vestibule')) {
       p.doorTransitStage = insideHall ? 'inside-hall' : null;
     }
+    p.hasPeckedAtStop = false;
     setMode('idle', 'Idle', odSeatedNearby ? 1.4 : 3.0);
     return;
   }
 
   let steerX = dx / Math.max(1e-4, dist);
   let steerZ = dz / Math.max(1e-4, dist);
+  let anyObstacleClose = false;
 
   const crossingDoorway =
     doorOpen &&
@@ -365,9 +535,8 @@ export function stepPeacockState(
     p.z >= 1.5 &&
     p.z <= 5.85;
 
-  // Smooth tangential orbit steering around the Central Stone Fountain (`r < 6.45m`) so the Peacock
-  // gracefully curves AROUND the octagonal fountain basin instead of ever facing/marching into it!
   if (!insideHall && !crossingDoorway) {
+    // 1. Smooth tangential orbit steering around the Central Stone Fountain (`r < 6.45m`) with sticky orbit sign
     const fRelX = p.x - COURTYARD_FOUNTAIN.x;
     const fRelZ = p.z - COURTYARD_FOUNTAIN.z;
     const fDist = Math.hypot(fRelX, fRelZ);
@@ -376,72 +545,145 @@ export function stepPeacockState(
     if (fDist < fAvoidStart && fDist > 1e-4) {
       const rx = fRelX / fDist;
       const rz = fRelZ / fDist;
-      // Only curve tangentially when our heading actually points inward toward the fountain!
       const inwardDot = -(steerX * rx + steerZ * rz);
-      if (inwardDot > -0.15 || fDist < fHardR + 0.45) {
-        const w = clampNum((fAvoidStart - fDist) / (fAvoidStart - fHardR), 0.15, 1.0);
-        // Pick the shorter CW/CCW tangent around the fountain toward (targetX, targetZ)
+      const dirBlend = Math.max(
+        smoothstep01((inwardDot + 0.35) / 0.55),
+        smoothstep01((fHardR + 0.65 - fDist) / 0.65)
+      );
+      if (dirBlend > 1e-3) {
+        anyObstacleClose = true;
+        const w = smoothstep01((fAvoidStart - fDist) / (fAvoidStart - fHardR)) * dirBlend;
         const cross = rx * steerZ - rz * steerX;
-        const orbSign = cross >= 0 ? 1 : -1;
+        const orbSign = resolveStickyOrbitSign(cross);
         const tangX = -rz * orbSign;
         const tangZ = rx * orbSign;
-        const outwardPush = fDist < fHardR + 0.35 ? 1.35 : 0.45;
+        const outwardPush = 0.45 + 0.90 * smoothstep01((fHardR + 0.55 - fDist) / 0.55);
         steerX = steerX * (1 - w * 0.72) + (tangX * 1.65 + rx * outwardPush) * w;
         steerZ = steerZ * (1 - w * 0.72) + (tangZ * 1.65 + rz * outwardPush) * w;
       }
     }
 
-    // Gentle tangential steering around Courtyard Benches so the Peacock sweeps smoothly around seats
+    // 2. Smooth continuous C¹ Boxwood Parterre Flowerbed avoidance (`1.48 m` envelope -> `0.72 m` hard margin)
+    //    Keeps the Peacock's beak AND trailing 1.35 m train cleanly gliding along gravel/flagstone walkways!
+    for (let i = 0; i < COURTYARD_PARTERRE_BEDS.length; i++) {
+      const bed = COURTYARD_PARTERRE_BEDS[i];
+      const sd = signedDistanceToRectXZ(p.x, p.z, bed.minX, bed.maxX, bed.minZ, bed.maxZ);
+      if (sd.dist < PEACOCK_PARTERRE_SOFT_PAD) {
+        const inwardDot = -(steerX * sd.nx + steerZ * sd.nz);
+        const dirBlend = Math.max(
+          smoothstep01((inwardDot + 0.40) / 0.55),
+          smoothstep01((PEACOCK_PARTERRE_HARD_PAD + 0.35 - sd.dist) / 0.35)
+        );
+        if (dirBlend > 1e-3) {
+          anyObstacleClose = true;
+          const span = Math.max(0.1, PEACOCK_PARTERRE_SOFT_PAD - PEACOCK_PARTERRE_HARD_PAD);
+          const w = smoothstep01((PEACOCK_PARTERRE_SOFT_PAD - sd.dist) / span) * dirBlend;
+          const cross = sd.nx * steerZ - sd.nz * steerX;
+          const orbSign = resolveStickyOrbitSign(cross);
+          const tangX = -sd.nz * orbSign;
+          const tangZ = sd.nx * orbSign;
+          const outward =
+            0.85 + 0.85 * smoothstep01((PEACOCK_PARTERRE_HARD_PAD + 0.28 - sd.dist) / 0.28);
+          steerX += (sd.nx * outward + tangX * 1.45) * w;
+          steerZ += (sd.nz * outward + tangZ * 1.45) * w;
+        }
+      }
+    }
+
+    // 3. Smooth tangential steering around Courtyard Benches (with sticky orbit sign!)
     for (let i = 0; i < COURTYARD_BENCHES.length; i++) {
       const b = COURTYARD_BENCHES[i];
       const bx = p.x - b.x;
       const bz = p.z - b.z;
       const bd = Math.hypot(bx, bz);
       if (bd < 2.25 && bd > 1e-4) {
-        const bw = clampNum((2.25 - bd) / 1.0, 0, 1);
+        anyObstacleClose = true;
+        const bw = smoothstep01((2.25 - bd) / 1.0);
         const rx = bx / bd;
         const rz = bz / bd;
         const cross = rx * steerZ - rz * steerX;
-        const sgn = cross >= 0 ? 1 : -1;
+        const sgn = resolveStickyOrbitSign(cross);
         steerX += (rx * 0.95 - rz * sgn * 1.1) * bw;
         steerZ += (rz * 0.95 + rx * sgn * 1.1) * bw;
       }
     }
 
-    // Soft cathedral exterior wall repulsion (`±14.8m × [-36.4..+5.55m]`) so Peacock curves cleanly around stonework
-    const wallPad = 0.85;
-    if (p.x > -14.8 - wallPad && p.x < 14.8 + wallPad && p.z > -36.4 - wallPad && p.z < 5.55 + wallPad) {
-      const dL = p.x - (-14.8 - wallPad);
-      const dR = (14.8 + wallPad) - p.x;
-      const dN = p.z - (-36.4 - wallPad);
-      const dS = (5.55 + wallPad) - p.z;
-      const m = Math.min(dL, dR, dN, dS);
-      if (m === dL && steerX > 0) steerX = Math.min(steerX, -0.35);
-      else if (m === dR && steerX < 0) steerX = Math.max(steerX, 0.35);
-      else if (m === dN && steerZ > 0) steerZ = Math.min(steerZ, -0.35);
-      else if (m === dS && steerZ < 0 && !(doorOpen && p.doorTransitStage === 'to-porch')) {
-        steerZ = Math.max(steerZ, 0.35);
+    // 4. Smooth steering around Courtyard Oak & Cypress trunks
+    for (let i = 0; i < COURTYARD_TREES.length; i++) {
+      const tr = COURTYARD_TREES[i];
+      const hardR = (tr.kind === 'oak' ? 1.08 : 0.68) + 0.48;
+      const softR = hardR + 0.85;
+      const tx = p.x - tr.x;
+      const tz = p.z - tr.z;
+      const td = Math.hypot(tx, tz);
+      if (td < softR && td > 1e-4) {
+        anyObstacleClose = true;
+        const tw = smoothstep01((softR - td) / (softR - hardR));
+        const rx = tx / td;
+        const rz = tz / td;
+        const cross = rx * steerZ - rz * steerX;
+        const sgn = resolveStickyOrbitSign(cross);
+        steerX += (rx * 1.1 - rz * sgn * 1.0) * tw;
+        steerZ += (rz * 1.1 + rx * sgn * 1.0) * tw;
+      }
+    }
+
+    // 5. Smooth continuous C¹ cathedral exterior wall repulsion + tangent slide (replaces jarring binary step!)
+    const headingIntoOpenPorch =
+      doorOpen &&
+      (p.doorTransitStage === 'to-porch' || p.doorTransitStage === 'to-vestibule') &&
+      Math.abs(p.x) <= 2.6 &&
+      p.z > 1.5;
+    if (!headingIntoOpenPorch) {
+      const cathSoft = 1.45;
+      const sdCath = signedDistanceToRectXZ(
+        p.x,
+        p.z,
+        PEACOCK_CATH_MIN_X,
+        PEACOCK_CATH_MAX_X,
+        PEACOCK_CATH_MIN_Z,
+        PEACOCK_CATH_MAX_Z
+      );
+      if (sdCath.dist < cathSoft) {
+        const inwardDot = -(steerX * sdCath.nx + steerZ * sdCath.nz);
+        const dirBlend = Math.max(
+          smoothstep01((inwardDot + 0.35) / 0.55),
+          smoothstep01((0.45 - sdCath.dist) / 0.45)
+        );
+        if (dirBlend > 1e-3) {
+          anyObstacleClose = true;
+          const cw = smoothstep01((cathSoft - sdCath.dist) / cathSoft) * dirBlend;
+          const cancelIn = Math.max(0, inwardDot) * cw;
+          steerX += sdCath.nx * (cancelIn + 0.75 * cw);
+          steerZ += sdCath.nz * (cancelIn + 0.75 * cw);
+        }
       }
     }
   }
 
-  // Polite personal-space steering around Odysseus so the Peacock NEVER walks into his cloak or boots!
+  // Polite personal-space steering around Odysseus (with sticky orbit sign so zero side-to-side shimmy!)
   const odClearance = crossingDoorway ? 1.15 : odysseus.seatedBenchId ? 1.55 : 1.95;
   const awayOdX = p.x - odysseus.x;
   const awayOdZ = p.z - odysseus.z;
   const awayOdD = Math.hypot(awayOdX, awayOdZ);
-  if (awayOdD < odClearance + 1.1 && awayOdD > 1e-4) {
-    const pushWeight = clampNum((odClearance + 1.1 - awayOdD) / 1.1, 0, 1);
+  if (awayOdD < odClearance + 1.15 && awayOdD > 1e-4) {
+    anyObstacleClose = true;
+    const pushWeight = smoothstep01((odClearance + 1.15 - awayOdD) / 1.15);
     const rx = awayOdX / awayOdD;
     const rz = awayOdZ / awayOdD;
     const cross = rx * steerZ - rz * steerX;
-    const sideSign = cross >= 0 ? 1 : -1;
+    const sideSign = resolveStickyOrbitSign(cross);
     steerX += (rx * 1.45 - rz * sideSign * 0.95) * pushWeight;
     steerZ += (rz * 1.45 + rx * sideSign * 0.95) * pushWeight;
   }
 
+  if (anyObstacleClose) {
+    p.avoidOrbitHoldSec = Math.max(p.avoidOrbitHoldSec ?? 0, 0.45);
+  }
+
+  // Rate-limited regal yaw damping (`<= 2.6 rad/s` max turn rate) prevents any rapid head/train shaking!
   const desiredYaw = Math.atan2(-steerX, -steerZ);
-  p.yawRad = dampAngle(p.yawRad, desiredYaw, 5.4, dt);
+  p.yawRad = dampAngleRateLimited(p.yawRad, desiredYaw, 4.4, 2.6, dt);
   const step = Math.min(dist, PEACOCK_WALK_SPEED_MPS * dt);
   const prevX = p.x;
   const prevZ = p.z;
@@ -477,7 +719,7 @@ export function stepPeacockState(
     const allowNearDoor = doorOpen && nx >= passBounds.minX + 0.10 && nx <= passBounds.maxX - 0.10;
     nz = clampNum(nz, -9.8, allowNearDoor ? 3.45 : 2.15);
   } else {
-    // Outside in the sunlit 360° Courtyard: curve around Central Stone Fountain (`r = 4.45m`), Cathedral & Parterres!
+    // Outside in the sunlit 360° Courtyard: curve around Central Stone Fountain (`r = 4.45m`), Cathedral, Trees & Parterres!
     const fx = nx - COURTYARD_FOUNTAIN.x;
     const fz = nz - COURTYARD_FOUNTAIN.z;
     const fd = Math.hypot(fx, fz);
@@ -487,28 +729,29 @@ export function stepPeacockState(
     }
     // Keep Peacock STRICTLY outside Great Hall exterior stone walls, South Belfry Towers, Entrance Porch cheeks
     // & flying buttresses at ALL times (whether the oak entrance doors are open OR closed!)
-    const CATH_MIN_X = -14.85;
-    const CATH_MAX_X = 14.85;
-    const CATH_MIN_Z = -36.45;
-    const CATH_MAX_Z = 5.55;
-    if (nx > CATH_MIN_X && nx < CATH_MAX_X && nz > CATH_MIN_Z && nz < CATH_MAX_Z) {
-      const dL = nx - CATH_MIN_X;
-      const dR = CATH_MAX_X - nx;
-      const dN = nz - CATH_MIN_Z;
-      const dS = CATH_MAX_Z - nz;
+    if (
+      nx > PEACOCK_CATH_MIN_X &&
+      nx < PEACOCK_CATH_MAX_X &&
+      nz > PEACOCK_CATH_MIN_Z &&
+      nz < PEACOCK_CATH_MAX_Z
+    ) {
+      const dL = nx - PEACOCK_CATH_MIN_X;
+      const dR = PEACOCK_CATH_MAX_X - nx;
+      const dN = nz - PEACOCK_CATH_MIN_Z;
+      const dS = PEACOCK_CATH_MAX_Z - nz;
       const m = Math.min(dL, dR, dN, dS);
-      if (m === dL) nx = CATH_MIN_X;
-      else if (m === dR) nx = CATH_MAX_X;
-      else if (m === dN) nz = CATH_MIN_Z;
-      else nz = CATH_MAX_Z;
+      if (m === dL) nx = PEACOCK_CATH_MIN_X;
+      else if (m === dR) nx = PEACOCK_CATH_MAX_X;
+      else if (m === dN) nz = PEACOCK_CATH_MIN_Z;
+      else nz = PEACOCK_CATH_MAX_Z;
     }
-    // Keep Peacock cleanly outside the 4 Boxwood Parterre Flowerbeds
+    // Keep Peacock cleanly outside all 4 Boxwood Parterre Flowerbeds (`0.72 m` border clearance!)
     for (let i = 0; i < COURTYARD_PARTERRE_BEDS.length; i++) {
       const bed = COURTYARD_PARTERRE_BEDS[i];
-      const minX = bed.minX - 0.55;
-      const maxX = bed.maxX + 0.55;
-      const minZ = bed.minZ - 0.55;
-      const maxZ = bed.maxZ + 0.55;
+      const minX = bed.minX - PEACOCK_PARTERRE_HARD_PAD;
+      const maxX = bed.maxX + PEACOCK_PARTERRE_HARD_PAD;
+      const minZ = bed.minZ - PEACOCK_PARTERRE_HARD_PAD;
+      const maxZ = bed.maxZ + PEACOCK_PARTERRE_HARD_PAD;
       if (nx > minX && nx < maxX && nz > minZ && nz < maxZ) {
         const dL = nx - minX;
         const dR = maxX - nx;
@@ -519,6 +762,18 @@ export function stepPeacockState(
         else if (m === dR) nx = maxX;
         else if (m === dN) nz = minZ;
         else nz = maxZ;
+      }
+    }
+    // Hard trunk clearance around Courtyard Oaks & Cypresses
+    for (let i = 0; i < COURTYARD_TREES.length; i++) {
+      const tr = COURTYARD_TREES[i];
+      const hardR = (tr.kind === 'oak' ? 1.08 : 0.68) + 0.46;
+      const tx = nx - tr.x;
+      const tz = nz - tr.z;
+      const td = Math.hypot(tx, tz);
+      if (td < hardR && td > 1e-4) {
+        nx = tr.x + (tx / td) * hardR;
+        nz = tr.z + (tz / td) * hardR;
       }
     }
     nx = clampNum(nx, -(COURTYARD_WALL_HALF_X - 2.0), COURTYARD_WALL_HALF_X - 2.0);
@@ -2230,6 +2485,12 @@ export interface SongbirdPerchPoint {
   readonly benchId?: string;
   /** True only when solid stone masonry sits directly behind the bird (auto-frames outward lookout vista). */
   readonly wallBacked?: boolean;
+  /** Optional perched camera orbit distance override (meters) for taller landmarks like marble statues. */
+  readonly perchCameraDistM?: number;
+  /** Optional perched camera pitch override (radians) for framing statues or high vistas cleanly. */
+  readonly perchCameraPitchRad?: number;
+  /** Optional vertical look-point offset (meters over vista ray) to showcase the statue below the bird. */
+  readonly perchLookDownOffsetY?: number;
 }
 
 /**
@@ -2270,18 +2531,21 @@ export const CATHEDRAL_INTERIOR_PERCHES: readonly SongbirdPerchPoint[] = [
     wallBacked: false,
   },
   // Stop 2: Grand Gothic Wrought-Iron & Brass Chandelier Upper Ring (Bay 0 East, `(3.92, 8.95, -11.4)`,
-  // scale `0.78`, `upperR = 0.4524m`, angle `202.5°` — cleanly between candles & crests, 100% open 360° orbit!)
+  // scale `0.78`, `upperR = 0.4524m`, angle `157.5°` — cleanly between upper candle `146.25°` & crest `168.75°`,
+  // facing NNW `yawRad = 0.36` down the nave so camera sits OUTSIDE the entire chandelier with ZERO centerpiece occlusion!)
   {
     id: 'interior-chandelier-east',
     x: 3.502,
     y: 9.394,
-    z: -11.573,
-    yawRad: Math.PI * 0.42,
+    z: -11.227,
+    yawRad: 0.36,
     kind: 'cathedral-interior',
     wallBacked: false,
+    perchCameraDistM: 0.86,
+    perchCameraPitchRad: -0.06,
   },
   // Stop 3: Gregor Mendel White-Marble Scholar Statue Crown (exact scaled `Mendel-Marble.glb` crown `y = 3.107m`,
-  // flat within 3.8 mm across 5 cm, freestanding in the heart of the central monument ring -> full 360° orbit!)
+  // camera pulls smoothly back to `2.28 m` looking gently downward across Mendel's face, shoulders & upper robes!)
   {
     id: 'interior-statue-mendel',
     x: 2.158,
@@ -2290,6 +2554,9 @@ export const CATHEDRAL_INTERIOR_PERCHES: readonly SongbirdPerchPoint[] = [
     yawRad: Math.PI * 0.25,
     kind: 'cathedral-interior',
     wallBacked: false,
+    perchCameraDistM: 2.28,
+    perchCameraPitchRad: -0.34,
+    perchLookDownOffsetY: -1.8,
   },
   // Stop 4: North Far Apse Sanctuary Altar Ledge (`y = 2.330m`, `z = -34.50` -> 29 cm clear of `-34.79` niche wall!)
   {
@@ -2460,6 +2727,10 @@ export interface SongbirdAgentState {
   isWallBackedPerch: boolean;
   /** Settled target facing yaw (radians) of the active perch while landing/perched, or null while airborne. */
   perchTargetYawRad: number | null;
+  /** Optional perched camera framing overrides carried from the active perch point. */
+  perchCameraDistM?: number;
+  perchCameraPitchRad?: number;
+  perchLookDownOffsetY?: number;
 }
 
 /** Curated scenic abbey mid-flight viewpoints (generous open-air standoff strictly outside cathedral walls & spire!). */
@@ -2745,6 +3016,9 @@ export function createCourtyardSongbirds(count: number): SongbirdAgentState[] {
       interiorTourCooldownSec: i === 0 ? 0 : i === 1 ? 6 : 10 + i * 4,
       isWallBackedPerch: Boolean(perch.wallBacked),
       perchTargetYawRad: perch.yawRad,
+      perchCameraDistM: perch.perchCameraDistM,
+      perchCameraPitchRad: perch.perchCameraPitchRad,
+      perchLookDownOffsetY: perch.perchLookDownOffsetY,
     });
   }
   return out;
@@ -3111,6 +3385,9 @@ export function stepSongbirdState(
   if (b.state === 'takeoff') {
     b.isWallBackedPerch = false;
     b.perchTargetYawRad = null;
+    b.perchCameraDistM = undefined;
+    b.perchCameraPitchRad = undefined;
+    b.perchLookDownOffsetY = undefined;
     // Spring cleanly UPWARD and OUTWARD away from walls/ledges/chandeliers during the 0.45s TakeOff clip
     // so the robin clears stone surfaces immediately and the follow camera never clips into it!
     b.y += 0.64 * dt;
@@ -3142,6 +3419,9 @@ export function stepSongbirdState(
   if (b.state === 'fly') {
     b.isWallBackedPerch = false;
     b.perchTargetYawRad = null;
+    b.perchCameraDistM = undefined;
+    b.perchCameraPitchRad = undefined;
+    b.perchLookDownOffsetY = undefined;
     // STRICT DOOR-OPEN SAFETY ABORT: if the player shuts the oak door while a bird is approaching it, abort cleanly!
     if (b.doorFlightStage === 'entering' && !doorOpen && b.z > 4.05) {
       const safeOut = pickExclusiveSongbirdPerchIdx(b, birdIndex, allBirds, 'fountain');
@@ -3250,6 +3530,9 @@ export function stepSongbirdState(
       : SONGBIRD_PERCHES[b.perchIdx];
   b.isWallBackedPerch = Boolean(activePerch.wallBacked);
   b.perchTargetYawRad = activePerch.yawRad;
+  b.perchCameraDistM = activePerch.perchCameraDistM;
+  b.perchCameraPitchRad = activePerch.perchCameraPitchRad;
+  b.perchLookDownOffsetY = activePerch.perchLookDownOffsetY;
 
   if (b.state === 'land') {
     b.x = activePerch.x;

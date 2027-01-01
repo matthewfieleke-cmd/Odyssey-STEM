@@ -1,0 +1,245 @@
+{
+  "asset": "VillageFlowerBoxFlora.glb",
+  "coordinates": "Right-handed, metres, Y up, front +Z.",
+  "compression": "KHR_draco_mesh_compression",
+  "triangles": 21202,
+  "draws": 3,
+  "uvSets": [
+    "TEXCOORD_0 embedded colour, OpenGL tangent normal, ORM",
+    "TEXCOORD_1 normalized wind weight and phase. Fixed surfaces use (0,0)."
+  ],
+  "placementFormat": [
+    "host",
+    "module",
+    "hostLocalXYZ",
+    "uniformScale"
+  ],
+  "suggestions": [
+    [
+      "AbbeyfordVillageInn",
+      "GeraniumRibbon",
+      [
+        -5.114,
+        0.8975,
+        4.761
+      ],
+      1.026
+    ],
+    [
+      "AbbeyfordVillageInn",
+      "GeraniumRibbon",
+      [
+        -4.22,
+        0.8975,
+        4.761
+      ],
+      1.026
+    ],
+    [
+      "AbbeyfordVillageInn",
+      "GeraniumRibbon",
+      [
+        -3.326,
+        0.8975,
+        4.761
+      ],
+      1.026
+    ],
+    [
+      "AbbeyfordVillageInn",
+      "GeraniumRibbon",
+      [
+        3.326,
+        0.8975,
+        4.761
+      ],
+      1.026
+    ],
+    [
+      "AbbeyfordVillageInn",
+      "GeraniumRibbon",
+      [
+        4.22,
+        0.8975,
+        4.761
+      ],
+      1.026
+    ],
+    [
+      "AbbeyfordVillageInn",
+      "GeraniumRibbon",
+      [
+        5.114,
+        0.8975,
+        4.761
+      ],
+      1.026
+    ],
+    [
+      "VillageCottageEast",
+      "GeraniumRibbon",
+      [
+        -3.785,
+        0.935,
+        3.618
+      ],
+      1.049
+    ],
+    [
+      "VillageCottageEast",
+      "GeraniumRibbon",
+      [
+        -3.684,
+        3.358,
+        3.618
+      ],
+      0.879
+    ],
+    [
+      "VillageCottageEast",
+      "GeraniumRibbon",
+      [
+        -2.803,
+        0.935,
+        3.618
+      ],
+      1.049
+    ],
+    [
+      "VillageCottageEast",
+      "GeraniumRibbon",
+      [
+        -2.904,
+        3.358,
+        3.618
+      ],
+      0.879
+    ],
+    [
+      "VillageCottageEast",
+      "GeraniumRibbon",
+      [
+        2.803,
+        0.935,
+        3.618
+      ],
+      1.049
+    ],
+    [
+      "VillageCottageEast",
+      "GeraniumRibbon",
+      [
+        2.904,
+        3.358,
+        3.618
+      ],
+      0.879
+    ],
+    [
+      "VillageCottageEast",
+      "GeraniumRibbon",
+      [
+        3.785,
+        0.935,
+        3.618
+      ],
+      1.049
+    ],
+    [
+      "VillageCottageEast",
+      "GeraniumRibbon",
+      [
+        3.684,
+        3.358,
+        3.618
+      ],
+      0.879
+    ],
+    [
+      "VillageFlowerTrough",
+      "CottagePosy",
+      [
+        -0.393,
+        0.55,
+        0
+      ],
+      0.923
+    ],
+    [
+      "VillageFlowerTrough",
+      "CottagePosy",
+      [
+        0.393,
+        0.55,
+        0
+      ],
+      0.923
+    ],
+    [
+      "VillageTimberCart",
+      "IvyCascade",
+      [
+        0.203,
+        1.216,
+        0.55
+      ],
+      0.756
+    ]
+  ],
+  "description": "Plant at soil height. Local +Z hangs over the front. Suggestions align to the revised asset anchors, expressed in the named host frame. Alternate the ribbon scales slightly for variation. Keep the entire module together.",
+  "nodes": {
+    "GeraniumRibbon": {
+      "spanM": 0.86,
+      "origin": "Soil centre",
+      "triangles": 7186,
+      "localAABB": {
+        "min": [
+          -0.453769,
+          -0.350015,
+          -0.229841
+        ],
+        "max": [
+          0.435195,
+          0.324984,
+          0.343863
+        ]
+      }
+    },
+    "IvyCascade": {
+      "spanM": 0.59,
+      "origin": "Soil centre",
+      "triangles": 5952,
+      "localAABB": {
+        "min": [
+          -0.300888,
+          -0.557418,
+          -0.237015
+        ],
+        "max": [
+          0.316078,
+          0.325697,
+          0.461605
+        ]
+      }
+    },
+    "CottagePosy": {
+      "spanM": 0.9,
+      "origin": "Soil centre",
+      "triangles": 8064,
+      "localAABB": {
+        "min": [
+          -0.459092,
+          -0.029765,
+          -0.252604
+        ],
+        "max": [
+          0.423142,
+          0.371664,
+          0.198036
+        ]
+      }
+    }
+  },
+  "sha256": "0fce783d93074d592a93a2dbd2addd171180b8e4a2e4169608d1daee52d071ad",
+  "bytes": 488508
+}

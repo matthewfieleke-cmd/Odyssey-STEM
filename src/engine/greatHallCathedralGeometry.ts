@@ -1182,7 +1182,7 @@ export function createSoaringGothicVaultGeometry(
  *   • Eight broad carved 3D curling acanthus leaf volutes (`stoneParts`)
  *   • Double-tiered chamfered octagonal Gothic abacus (`stoneParts`)
  */
-function pushFoliateGothicBellCapital(
+export function pushFoliateGothicBellCapital(
   stoneParts: THREE.BufferGeometry[],
   foliateCapParts: THREE.BufferGeometry[],
   ox: number,
@@ -1242,7 +1242,7 @@ function pushFoliateGothicBellCapital(
  * Traces a crisp, monolithic 3-lobed Pointed Gothic Cusped Trefoil hole (`THREE.Path`)
  * for punching cleanly into bevelled `ExtrudeGeometry` carved stone slabs (ZERO round tubes!).
  */
-function buildCuspedTrefoilPath(
+export function buildCuspedTrefoilPath(
   cx: number,
   halfW: number,
   baseY: number,
@@ -1272,7 +1272,7 @@ function buildCuspedTrefoilPath(
  * Traces a crisp, symmetrical 4-lobed Pointed Gothic Quatrefoil / Crown Medallion hole (`THREE.Path`)
  * with sharp inward Gothic cusps and pointed diamond-foil petals (NEVER a plain circle!).
  */
-function buildPointedQuatrefoilPath(cx: number, cy: number, rx: number, ry: number): THREE.Path {
+export function buildPointedQuatrefoilPath(cx: number, cy: number, rx: number, ry: number): THREE.Path {
   const path = new THREE.Path();
   const cuspX = rx * 0.38;
   const cuspY = ry * 0.38;
@@ -4972,13 +4972,27 @@ export function createFilmMatchedChandelierGeometries(lowPoly = false): {
   ironGeo: THREE.BufferGeometry;
   brassGeo: THREE.BufferGeometry;
   waxGeo: THREE.BufferGeometry;
-  flameGeo: THREE.BufferGeometry;
+  candleFlameOffsets: Array<{
+    x: number;
+    y: number;
+    z: number;
+    scale: number;
+    haloSx: number;
+    haloSy: number;
+  }>;
   candleHaloOffsets: Array<{ x: number; y: number; z: number; sx: number; sy: number }>;
 } {
   const ironParts: THREE.BufferGeometry[] = [];
   const brassParts: THREE.BufferGeometry[] = [];
   const waxParts: THREE.BufferGeometry[] = [];
-  const flameParts: THREE.BufferGeometry[] = [];
+  const candleFlameOffsets: Array<{
+    x: number;
+    y: number;
+    z: number;
+    scale: number;
+    haloSx: number;
+    haloSy: number;
+  }> = [];
   const candleHaloOffsets: Array<{ x: number; y: number; z: number; sx: number; sy: number }> = [];
 
   const lowerR = 1.02;
@@ -5094,33 +5108,71 @@ export function createFilmMatchedChandelierGeometries(lowPoly = false): {
     }
   }
 
+  // Hand-dipped organic beeswax pillar lathe template (base y=0, melted crown rim y=1, sunken crater y=0.92)
+  const waxLatheProfile = [
+    new THREE.Vector2(0.001, 0.0),
+    new THREE.Vector2(0.024, 0.0),
+    new THREE.Vector2(0.0235, 0.22),
+    new THREE.Vector2(0.022, 0.58),
+    new THREE.Vector2(0.0235, 0.90),
+    new THREE.Vector2(0.025, 0.97),
+    new THREE.Vector2(0.021, 1.005),
+    new THREE.Vector2(0.014, 0.955),
+    new THREE.Vector2(0.001, 0.93),
+  ];
+
   const addCandleAssembly = (
     cx: number,
     baseY: number,
     cz: number,
     candleH: number,
-    addHalo: boolean
+    dripSeedAngle: number
   ) => {
-    const saucer = new THREE.CylinderGeometry(0.062, 0.028, 0.024, lowPoly ? 5 : 8);
+    const saucer = new THREE.CylinderGeometry(0.064, 0.028, 0.024, lowPoly ? 6 : 9);
     saucer.translate(cx, baseY + 0.014, cz);
     brassParts.push(saucer);
 
-    const cup = new THREE.CylinderGeometry(0.028, 0.022, 0.050, lowPoly ? 5 : 7);
+    const cup = new THREE.CylinderGeometry(0.029, 0.022, 0.050, lowPoly ? 5 : 8);
     cup.translate(cx, baseY + 0.044, cz);
     brassParts.push(cup);
 
-    const wax = new THREE.CylinderGeometry(0.020, 0.023, candleH, lowPoly ? 5 : 7);
-    wax.translate(cx, baseY + 0.060 + candleH * 0.5, cz);
+    // Hand-dipped tapered beeswax candle body with melted lip & sunken dish
+    const waxStartY = baseY + 0.060;
+    const wax = new THREE.LatheGeometry(waxLatheProfile, lowPoly ? 6 : 10);
+    wax.scale(1, candleH, 1);
+    wax.translate(cx, waxStartY, cz);
     waxParts.push(wax);
 
-    const flameY = baseY + 0.060 + candleH + 0.045;
-    const flame = new THREE.ConeGeometry(0.024, 0.090, lowPoly ? 5 : 6);
-    flame.translate(cx, flameY, cz);
-    flameParts.push(flame);
-
-    if (addHalo) {
-      candleHaloOffsets.push({ x: cx, y: flameY + 0.01, z: cz, sx: 0.68, sy: 0.68 });
+    // Sculpted frozen wax drip trails hugging the outer wax pillar for close-up inspection (bird perch!)
+    if (!lowPoly) {
+      for (let di = 0; di < 2; di++) {
+        const da = dripSeedAngle + di * 2.45;
+        const dripLen = candleH * (di === 0 ? 0.48 : 0.30);
+        const dx = Math.cos(da) * 0.0235;
+        const dz = Math.sin(da) * 0.0235;
+        const drip = new THREE.CapsuleGeometry(0.0046, Math.max(0.015, dripLen - 0.01), 3, 5);
+        drip.translate(cx + dx, waxStartY + candleH - dripLen * 0.5 - 0.006, cz + dz);
+        waxParts.push(drip);
+      }
     }
+
+    // Tiny charred cotton wick rising cleanly from the melted dish center
+    const wickBaseY = waxStartY + candleH * 0.94;
+    const wick = new THREE.CylinderGeometry(0.0022, 0.0026, 0.024, 4);
+    wick.rotateZ(Math.cos(dripSeedAngle) * 0.14);
+    wick.translate(cx, wickBaseY + 0.011, cz);
+    ironParts.push(wick);
+
+    // Live instanced teardrop flame anchor sitting directly on the charred wick tip!
+    const flameBaseY = waxStartY + candleH + 0.008;
+    candleFlameOffsets.push({
+      x: cx,
+      y: flameBaseY,
+      z: cz,
+      scale: 0.72,
+      haloSx: 0.64,
+      haloSy: 0.64,
+    });
   };
 
   const lowCandleStep = lowPoly ? 2 : 1;
@@ -5128,8 +5180,8 @@ export function createFilmMatchedChandelierGeometries(lowPoly = false): {
     const a = (k / 16) * Math.PI * 2;
     const rx = Math.cos(a) * lowerR;
     const rz = Math.sin(a) * lowerR;
-    const candleH = 0.21 + (k % 3) * 0.020;
-    addCandleAssembly(rx, 0.065, rz, candleH, lowPoly ? k % 4 === 0 : k % 2 === 0);
+    const candleH = 0.21 + (k % 3) * 0.022;
+    addCandleAssembly(rx, 0.065, rz, candleH, a + k * 0.73);
 
     if (!lowPoly) {
       const boss = new THREE.SphereGeometry(0.028, 5, 5);
@@ -5149,7 +5201,7 @@ export function createFilmMatchedChandelierGeometries(lowPoly = false): {
     const a = (k / 8) * Math.PI * 2 + Math.PI / 16;
     const rx = Math.cos(a) * upperR;
     const rz = Math.sin(a) * upperR;
-    addCandleAssembly(rx, upperY + 0.048, rz, 0.19 + (k % 2) * 0.022, lowPoly ? k % 4 === 0 : k % 2 === 0);
+    addCandleAssembly(rx, upperY + 0.048, rz, 0.19 + (k % 2) * 0.024, a + k * 1.19);
 
     if (!lowPoly) {
       const midA = a + Math.PI / 8;
@@ -5160,19 +5212,18 @@ export function createFilmMatchedChandelierGeometries(lowPoly = false): {
     }
   }
 
-  candleHaloOffsets.push({ x: 0, y: 0.28, z: 0, sx: 2.15, sy: 1.35 });
+  // Soft warm collective chandelier core aura (toned cleanly so songbird-on-chandelier views stay crisp!)
+  candleHaloOffsets.push({ x: 0, y: 0.28, z: 0, sx: 1.48, sy: 0.94 });
 
   const ironGeo = mergeStaticGeometries(ironParts);
   const brassGeo = mergeStaticGeometries(brassParts);
   const waxGeo = mergeStaticGeometries(waxParts);
-  const flameGeo = mergeStaticGeometries(flameParts);
 
   for (const g of ironParts) g.dispose();
   for (const g of brassParts) g.dispose();
   for (const g of waxParts) g.dispose();
-  for (const g of flameParts) g.dispose();
 
-  return { ironGeo, brassGeo, waxGeo, flameGeo, candleHaloOffsets };
+  return { ironGeo, brassGeo, waxGeo, candleFlameOffsets, candleHaloOffsets };
 }
 
 export interface GreatHallOakEntranceDoorLeafGeometries {

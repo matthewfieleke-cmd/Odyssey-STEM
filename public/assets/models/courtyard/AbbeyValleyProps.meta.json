@@ -80,7 +80,7 @@
           "indexCount": 6,
           "origin": [
             0.145,
-            2.013,
+            2.956,
             -0.467
           ],
           "normal": [
@@ -112,7 +112,7 @@
           "indexCount": 6,
           "origin": [
             -0.467,
-            1.754,
+            2.697,
             0.145
           ],
           "normal": [
@@ -144,7 +144,7 @@
           "indexCount": 6,
           "origin": [
             0.145,
-            1.495,
+            2.438,
             0.467
           ],
           "normal": [
@@ -170,7 +170,13 @@
           ]
         }
       ],
-      "height": 2.45,
+      "height": 3.393,
+      "bladeMinY": 2.34,
+      "labelCentresY": [
+        2.956,
+        2.697,
+        2.438
+      ],
       "buriedTo": -0.3,
       "labelBinding": "SignBlade* nodes are face-local frames. The two UV triangles for each front are in CarvedOakSign.geometry.index at faceFirstIndex through faceFirstIndex+5. The 1024 px albedo uses independent top-left canvas rectangles [x,y,width,height]. Clone only the sign material and its atlas, draw the original image first, then paint labels within the rectangles. Leave flipY=false, preserve sRGB. Scale rectangles by canvas size / 1024. Rectangles have a 4.1011:1 physical aspect, so compose type at this ratio before drawing into each atlas rectangle. No additional meshes or draws.",
       "aabb": {
@@ -181,7 +187,7 @@
         ],
         "max": [
           0.2,
-          2.45,
+          3.393,
           1.012
         ]
       },
@@ -223,6 +229,10 @@
           0,
           0.162
         ],
+        "plankThicknessM": 0.066,
+        "seatUndersideY": 0.414,
+        "frontLipSetbackM": 0.106065,
+        "bolsterFrontZ": -0.049,
         "plankWidth": 0.156,
         "edgeChamfer": 0.0055
       },
@@ -230,6 +240,7 @@
         -0.77,
         0.77
       ],
+      "pierCenterZ": -0.032,
       "buriedTo": -0.25,
       "aabb": {
         "min": [
@@ -291,7 +302,16 @@
     "material": "One shared metal-rough PBR atlas, opaque and single-sided. Albedo 1024 square, metallic-roughness 256 square, normal 512 square, embedded JPEG.",
     "draws": 5,
     "triangles": 8572,
-    "glbBytes": 1193968
+    "glbBytes": 673324
   },
-  "sha256": "a46b212a54d3886e39edaf999fbb3d8c65f84f71ea9c5596b03168bbc137b8b4"
+  "sha256": "f29b672c83021d5739d3113f8f1f28ad78edc14c0b80fa28cf3c8a1aeab8bff4",
+  "bytes": 673324,
+  "triangles": 8572,
+  "compression": "KHR_draco_mesh_compression",
+  "coordinates": "Right handed, Y up, metres. Rotations about +Y in radians.",
+  "uvSets": [
+    "material atlas or repeating surface",
+    "disjoint planar islands"
+  ],
+  "replacesSha256": "a46b212a54d3886e39edaf999fbb3d8c65f84f71ea9c5596b03168bbc137b8b4"
 }

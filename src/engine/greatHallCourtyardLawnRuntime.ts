@@ -24,13 +24,15 @@ import {
   CourtyardLawnContactField,
   LAWN_CONTACT_MAX_DIR,
   buildCourtyardLawnContactPads,
+  createAbbeyValleyMeadowLawnScatterStepper,
   getAbbeyLawnQualityConfig,
-  scatterAbbeyValleyMeadowLawnPatches,
   scatterInteriorCourtyardLawnPatches,
   type AbbeyLawnPatchTierSpec,
   type AbbeyLawnQualityConfig,
+  type AbbeyValleyLawnScatterStepper,
   type LawnContactActorsSnapshot,
   type LawnContactPad,
+  type LawnPatchPlacement,
 } from './courtyardLawnContactMath';
 import type { GraphicsQualityTier } from './fireTvProfile';
 import { COURTYARD_SOUTH_WALL_Z } from './greatHallCourtyardMath';
@@ -91,8 +93,10 @@ interface LawnTierBatch {
   readonly batch: THREE.InstancedMesh;
   readonly geometry: THREE.BufferGeometry;
   readonly material: THREE.MeshStandardMaterial;
-  readonly poses: readonly THREE.Matrix4[];
+  readonly poses: THREE.Matrix4[];
+  readonly binMap: Map<string, SpatialCell>;
   readonly cells: SpatialCell[];
+  readonly valleyStepper: AbbeyValleyLawnScatterStepper;
   readonly radius: number;
   readonly minSq: number;
   readonly maxSq: number;
@@ -201,6 +205,58 @@ function disposeGltfSceneResources(root: THREE.Object3D): void {
   });
 }
 
+const _lawnUpVec = new THREE.Vector3(0, 1, 0);
+const _lawnNormVec = new THREE.Vector3();
+const _lawnSlopeQuat = new THREE.Quaternion();
+const _lawnYawQuat = new THREE.Quaternion();
+const _lawnPosVec = new THREE.Vector3();
+const _lawnUnitScale = new THREE.Vector3(1, 1, 1);
+
+function appendPlacementsToBatch(
+  placements: readonly LawnPatchPlacement[],
+  poses: THREE.Matrix4[],
+  binMap: Map<string, SpatialCell>,
+  cells: SpatialCell[]
+): void {
+  for (let i = 0; i < placements.length; i++) {
+    const p = placements[i];
+    const py = p.y ?? COURTYARD_LAWN_PATCH_Y;
+    let m: THREE.Matrix4;
+    if (p.nx !== undefined && p.ny !== undefined && p.nz !== undefined) {
+      _lawnNormVec.set(p.nx, p.ny, p.nz).normalize();
+      _lawnSlopeQuat.setFromUnitVectors(_lawnUpVec, _lawnNormVec);
+      _lawnYawQuat.setFromAxisAngle(_lawnUpVec, p.yawRad);
+      _lawnSlopeQuat.multiply(_lawnYawQuat);
+      _lawnPosVec.set(p.x, py, p.z);
+      m = new THREE.Matrix4().compose(_lawnPosVec, _lawnSlopeQuat, _lawnUnitScale);
+    } else {
+      m = new THREE.Matrix4().makeRotationY(p.yawRad).setPosition(p.x, py, p.z);
+    }
+    const poseIdx = poses.length;
+    poses.push(m);
+    const bx = Math.floor(p.x * 0.5);
+    const bz = Math.floor(p.z * 0.5);
+    const key = `${bx},${bz}`;
+    let cell = binMap.get(key);
+    if (!cell) {
+      cell = { cx: bx * 2 + 1, cz: bz * 2 + 1, ids: [], distSq: 0 };
+      binMap.set(key, cell);
+      cells.push(cell);
+    }
+    cell.ids.push(poseIdx);
+  }
+}
+
+function yieldOneAnimationFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => resolve());
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
 function buildTierBatch(
   sourceMesh: THREE.Mesh,
   spec: AbbeyLawnPatchTierSpec,
@@ -209,47 +265,22 @@ function buildTierBatch(
   contactRect: THREE.Vector4,
   receiveShadows: boolean
 ): LawnTierBatch | null {
-  const placements = scatterInteriorCourtyardLawnPatches(
+  const interiorPlacements = scatterInteriorCourtyardLawnPatches(
     spec.spacingM,
     spec.edgeMarginM,
     spec.seed
-  ).concat(scatterAbbeyValleyMeadowLawnPatches(spec.spacingM, spec.edgeMarginM, spec.seed));
-  if (placements.length === 0) return null;
+  );
+  const valleyStepper = createAbbeyValleyMeadowLawnScatterStepper(
+    spec.spacingM,
+    spec.edgeMarginM,
+    spec.seed
+  );
+  if (interiorPlacements.length === 0 && valleyStepper.done) return null;
 
-  const poses: THREE.Matrix4[] = new Array(placements.length);
+  const poses: THREE.Matrix4[] = [];
   const binMap = new Map<string, SpatialCell>();
-  const upVec = new THREE.Vector3(0, 1, 0);
-  const normVec = new THREE.Vector3();
-  const slopeQuat = new THREE.Quaternion();
-  const yawQuat = new THREE.Quaternion();
-  const posVec = new THREE.Vector3();
-  const unitScale = new THREE.Vector3(1, 1, 1);
-  for (let i = 0; i < placements.length; i++) {
-    const p = placements[i];
-    const py = p.y ?? COURTYARD_LAWN_PATCH_Y;
-    let m: THREE.Matrix4;
-    if (p.nx !== undefined && p.ny !== undefined && p.nz !== undefined) {
-      normVec.set(p.nx, p.ny, p.nz).normalize();
-      slopeQuat.setFromUnitVectors(upVec, normVec);
-      yawQuat.setFromAxisAngle(upVec, p.yawRad);
-      slopeQuat.multiply(yawQuat);
-      posVec.set(p.x, py, p.z);
-      m = new THREE.Matrix4().compose(posVec, slopeQuat, unitScale);
-    } else {
-      m = new THREE.Matrix4().makeRotationY(p.yawRad).setPosition(p.x, py, p.z);
-    }
-    poses[i] = m;
-    const bx = Math.floor(p.x * 0.5);
-    const bz = Math.floor(p.z * 0.5);
-    const key = `${bx},${bz}`;
-    let cell = binMap.get(key);
-    if (!cell) {
-      cell = { cx: bx * 2 + 1, cz: bz * 2 + 1, ids: [], distSq: 0 };
-      binMap.set(key, cell);
-    }
-    cell.ids.push(i);
-  }
-  const cells = Array.from(binMap.values());
+  const cells: SpatialCell[] = [];
+  appendPlacementsToBatch(interiorPlacements, poses, binMap, cells);
 
   const geo = sourceMesh.geometry.clone();
   const baseMat = Array.isArray(sourceMesh.material)
@@ -421,8 +452,8 @@ normal = normalize(mix(normal, viewMatrix[1].xyz, 0.58 * smoothstep(0.8, 4.8, vL
           ? 0.45
           : 0.65;
 
-  const capacity = Math.min(poses.length, spec.maxVisibleInstances);
-  const batch = new THREE.InstancedMesh(geo, mat, Math.max(1, capacity));
+  const capacity = Math.max(1, spec.maxVisibleInstances);
+  const batch = new THREE.InstancedMesh(geo, mat, capacity);
   batch.name = `${spec.meshName}Instances`;
   batch.count = 0;
   batch.frustumCulled = false;
@@ -440,12 +471,14 @@ normal = normalize(mix(normal, viewMatrix[1].xyz, 0.58 * smoothstep(0.8, 4.8, vL
     geometry: geo,
     material: mat,
     poses,
+    binMap,
     cells,
+    valleyStepper,
     radius: boundR,
     minSq: minR * minR,
     maxSq: maxR * maxR,
     capacity,
-    lastIndices: new Int32Array(Math.max(1, capacity)).fill(-1),
+    lastIndices: new Int32Array(capacity).fill(-1),
     timeUniform,
     windUniform,
     contactRectUniform,
@@ -641,6 +674,10 @@ export function createGreatHallCourtyardLawnRuntime(
 
       const built: LawnTierBatch[] = [];
       for (let i = 0; i < config.tiers.length; i++) {
+        if (i > 0) {
+          await yieldOneAnimationFrame();
+          if (disposed || gen !== loadGen) break;
+        }
         const spec = config.tiers[i];
         const srcMesh = findNamedMesh(gltf.scene, spec.meshName);
         if (!srcMesh) continue;
@@ -677,6 +714,8 @@ export function createGreatHallCourtyardLawnRuntime(
       }
     })();
   };
+
+  const _valleyChunkScratch: LawnPatchPlacement[] = [];
 
   const update = (
     timeSec: number,
@@ -716,6 +755,32 @@ export function createGreatHallCourtyardLawnRuntime(
     }
 
     if (batches.length === 0) return;
+
+    // 1B. Lazily stream Abbey Valley & Abbeyford Village 3D lawn patches in <= 3.2 ms slices once
+    // Odysseus or the camera approaches the South Gate (`z > 20`), eliminating the courtyard door-open freeze!
+    if (focusWorldXZ.z > 20 || _eye.z > 20) {
+      const sliceStartMs = typeof performance !== 'undefined' ? performance.now() : 0;
+      const frameBudgetMs = 3.2;
+      for (let bi = 0; bi < batches.length; bi++) {
+        const b = batches[bi];
+        if (b.valleyStepper.done) continue;
+        const elapsed =
+          typeof performance !== 'undefined' ? performance.now() - sliceStartMs : 0;
+        const remaining = frameBudgetMs - elapsed;
+        if (remaining <= 0.25 && bi > 0) break;
+        _valleyChunkScratch.length = 0;
+        const added = b.valleyStepper.stepRows(
+          _valleyChunkScratch,
+          48,
+          Math.max(0.6, remaining)
+        );
+        if (added > 0) {
+          appendPlacementsToBatch(_valleyChunkScratch, b.poses, b.binMap, b.cells);
+          forceCull = true;
+        }
+      }
+      _valleyChunkScratch.length = 0;
+    }
 
     // 2. Gentle late-afternoon English courtyard breeze (suppressed smoothly under contact pressure in GLSL)
     const t = reducedMotion ? 0 : timeSec;

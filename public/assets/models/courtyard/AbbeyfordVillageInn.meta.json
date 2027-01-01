@@ -1,6 +1,6 @@
 {
   "asset": "AbbeyfordVillageInn.glb",
-  "sha256": "f1dd16b96e9fe49b74bd41ec8caed7331c3a06deb8b639a2dae1a677cca90f83",
+  "sha256": "987078e9ab38c924825435f33496823b986155dac8aae6d7c7103e47aec350f9",
   "format": "glTF 2.0",
   "axis": "right-handed, Y-up, +Z front, m",
   "origin": "Flagstone floor centre. All coordinates local unless marked world.",
@@ -294,6 +294,50 @@
     ],
     "subtract": "Inset the floor boundary by 0.80 m except through the entrance. Expand obstacles by 0.80 m and exclude the open leaf. Keep the sweep empty during motion. Use the entry corridor only with the door fully open."
   },
+  "planters": [
+    {
+      "name": "SouthWindowBox",
+      "soilCenter": [
+        -4.22,
+        0.8975,
+        4.761
+      ],
+      "soilSizeXZ": [
+        2.824,
+        0.335
+      ],
+      "rimY": 0.9235,
+      "frontAxis": "+Z",
+      "soilAnchor": [
+        -4.22,
+        0.8975,
+        4.761
+      ],
+      "soilWidth": 2.824,
+      "soilDepth": 0.335
+    },
+    {
+      "name": "NorthWindowBox",
+      "soilCenter": [
+        4.22,
+        0.8975,
+        4.761
+      ],
+      "soilSizeXZ": [
+        2.824,
+        0.335
+      ],
+      "rimY": 0.9235,
+      "frontAxis": "+Z",
+      "soilAnchor": [
+        4.22,
+        0.8975,
+        4.761
+      ],
+      "soilWidth": 2.824,
+      "soilDepth": 0.335
+    }
+  ],
   "furnitureObstacles": [
     {
       "name": "CarvedHearth",
@@ -1025,15 +1069,40 @@
     ],
     "paintBottomY": 2.619
   },
-  "triangleCount": 30743,
+  "triangleCount": 29483,
   "materialCount": 8,
   "drawCalls": 11,
-  "bytes": 2382308,
-  "triangles": 30743,
+  "bytes": 2379764,
+  "triangles": 29483,
   "compression": "KHR_draco_mesh_compression",
   "coordinates": "Right handed, Y up, metres. Rotations about +Y in radians.",
   "uvSets": [
     "TEXCOORD_0 for embedded materials, shared atlas swatches and repeating surfaces",
     "TEXCOORD_1 for independent, disjoint triangle and quad islands"
-  ]
+  ],
+  "flueTops": [
+    [
+      -6.197,
+      10.69,
+      -0.185
+    ],
+    [
+      -5.545,
+      10.69,
+      -0.185
+    ],
+    [
+      5.545,
+      10.69,
+      -0.185
+    ],
+    [
+      6.197,
+      10.69,
+      -0.185
+    ]
+  ],
+  "floralInsert": "Plant VillageFlowerBoxFlora.glb on the local soilAnchor of each planter. Dimensions in metres are the unoccluded bed surface. The town flower and vine meshes load separately.",
+  "replacesSha256": "f1dd16b96e9fe49b74bd41ec8caed7331c3a06deb8b639a2dae1a677cca90f83",
+  "revision": "Joinery and planting revision"
 }

@@ -1,0 +1,140 @@
+{
+  "asset": "BrookRiparianPack.glb",
+  "coordinates": "Right-handed, metres, Y up, front +Z.",
+  "compression": "KHR_draco_mesh_compression",
+  "triangles": 15260,
+  "draws": 7,
+  "uvSets": [
+    "TEXCOORD_0 embedded colour, OpenGL tangent normal, ORM",
+    "TEXCOORD_1 normalized wind weight and phase. Fixed surfaces use (0,0)."
+  ],
+  "description": "Local Y 0 is the waterline on rocks, bed level for sedges and irises, bank surface for log and fern. Independent named roots share one colour, normal and ORM atlas.",
+  "rockSkirtM": 0.2,
+  "nodes": {
+    "BrookBoulder": {
+      "buriedM": 0.2,
+      "waterlineY": 0,
+      "triangles": 1962,
+      "localAABB": {
+        "min": [
+          -0.7232,
+          -0.2,
+          -0.483928
+        ],
+        "max": [
+          0.737748,
+          0.68045,
+          0.529302
+        ]
+      }
+    },
+    "FlatSteppingStone": {
+      "buriedM": 0.2,
+      "waterlineY": 0,
+      "triangles": 270,
+      "localAABB": {
+        "min": [
+          -0.463957,
+          -0.2,
+          -0.334091
+        ],
+        "max": [
+          0.454886,
+          0.141443,
+          0.340955
+        ]
+      }
+    },
+    "MossBackRock": {
+      "buriedM": 0.2,
+      "waterlineY": 0,
+      "triangles": 1962,
+      "localAABB": {
+        "min": [
+          -0.467495,
+          -0.2,
+          -0.382148
+        ],
+        "max": [
+          0.455856,
+          0.36939,
+          0.378388
+        ]
+      }
+    },
+    "WaterSedge": {
+      "recommendedDepthM": [
+        0,
+        0.055
+      ],
+      "triangles": 4416,
+      "localAABB": {
+        "min": [
+          -0.589024,
+          -0.052624,
+          -0.523626
+        ],
+        "max": [
+          0.581354,
+          1.052921,
+          0.616651
+        ]
+      }
+    },
+    "YellowFlagIris": {
+      "species": "Iris pseudacorus",
+      "recommendedDepthM": [
+        0,
+        0.09
+      ],
+      "triangles": 2748,
+      "localAABB": {
+        "min": [
+          -0.473325,
+          -0.056943,
+          -0.28347
+        ],
+        "max": [
+          0.444309,
+          1.112495,
+          0.404659
+        ]
+      }
+    },
+    "BankDriftwood": {
+      "origin": "Bank surface at middle of trunk",
+      "triangles": 1510,
+      "localAABB": {
+        "min": [
+          -1.341078,
+          -0.076285,
+          -0.443331
+        ],
+        "max": [
+          1.215568,
+          0.517308,
+          0.460448
+        ]
+      }
+    },
+    "HartFern": {
+      "origin": "Leaf crown at bank grade",
+      "triangles": 2392,
+      "localAABB": {
+        "min": [
+          -0.450658,
+          -0.031903,
+          -0.513967
+        ],
+        "max": [
+          0.56862,
+          0.463664,
+          0.368362
+        ]
+      },
+      "description": "Feathered fern fronds on one crown. Front silhouette includes fronds directed outward on each side."
+    }
+  },
+  "sha256": "8b62ea5d3af9d4fd209e5d896ef2cdcdfbe996be1a28e9d2dbe880684b3580ee",
+  "bytes": 373220
+}

@@ -1,0 +1,770 @@
+{
+  "asset": "CathedralWestworkTrim.glb",
+  "coordinates": "Right-handed, metres, Y up, front +Z.",
+  "compression": "KHR_draco_mesh_compression",
+  "triangles": 39522,
+  "draws": 31,
+  "uvSets": [
+    "TEXCOORD_0 embedded colour, OpenGL tangent normal, ORM",
+    "TEXCOORD_1 normalized wind weight and phase. Fixed surfaces use (0,0)."
+  ],
+  "mount": "Place the scene at the cathedral origin, identity rotation and unit scale. All separate modules have their own local anchors in that frame. Use the baked transforms once.",
+  "stone": "BathLimestone. Embedded warm oolitic limestone approximation. Rebind the matching host stone for identical weathering if needed.",
+  "replace": "Retire previous front lancet frames and module sills, central tower shaft, rose rings, rose jambs, relieving hood, four spandrel rings and three tympanum circles. Keep glazing, twin Odyssey birds, iron slit inserts, gable and belfry louvres, original main porch orders, stone walls and cornices. Preserve all side arcades.",
+  "keepClear": {
+    "birdReliefs": [
+      [
+        -9.89,
+        12.66,
+        4.22
+      ],
+      [
+        9.89,
+        12.66,
+        4.22
+      ]
+    ],
+    "birdHalfWidthHeightM": [
+      0.332,
+      0.319
+    ],
+    "roseRadiusM": 2.72
+  },
+  "nodes": {
+    "RoseEmbrasure": {
+      "placement": [
+        0,
+        14.45,
+        4.12
+      ],
+      "clearRadiusM": 2.72,
+      "orders": 3,
+      "triangles": 4592,
+      "localAABB": {
+        "min": [
+          -3.197,
+          -3.197,
+          -0.345
+        ],
+        "max": [
+          3.197,
+          3.197,
+          0.291
+        ]
+      }
+    },
+    "RoseDripMould": {
+      "placement": [
+        0,
+        14.4,
+        4.12
+      ],
+      "crownY": 18.25,
+      "triangles": 3516,
+      "localAABB": {
+        "min": [
+          -3.71915,
+          -3.051,
+          -0.08281
+        ],
+        "max": [
+          3.73485,
+          3.85,
+          0.359
+        ]
+      }
+    },
+    "QuatrefoilSpandrels": {
+      "placement": [
+        0,
+        14.45,
+        4.12
+      ],
+      "panelCount": 4,
+      "triangles": 5056,
+      "localAABB": {
+        "min": [
+          -3.245,
+          -2.783,
+          -0.016
+        ],
+        "max": [
+          3.245,
+          3.066,
+          0.160979
+        ]
+      }
+    },
+    "PorchTympanumTrefoils": {
+      "placement": [
+        0,
+        0,
+        4.34
+      ],
+      "triangles": 2868,
+      "localAABB": {
+        "min": [
+          -1.263,
+          5.497,
+          -0.016
+        ],
+        "max": [
+          1.263,
+          6.789,
+          0.200263
+        ]
+      }
+    },
+    "NaveLower01": {
+      "placement": [
+        -4.62,
+        1.34,
+        4.12
+      ],
+      "family": "NaveLower",
+      "springY": 5.55,
+      "crownCentrelineY": 7.15,
+      "halfSpanM": 0.56,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.689,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.689,
+          6.016861,
+          0.223
+        ]
+      }
+    },
+    "NaveLower02": {
+      "placement": [
+        -6.12,
+        1.34,
+        4.12
+      ],
+      "family": "NaveLower",
+      "springY": 5.55,
+      "crownCentrelineY": 7.15,
+      "halfSpanM": 0.56,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.689,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.689,
+          6.016861,
+          0.223
+        ]
+      }
+    },
+    "Gallery01": {
+      "placement": [
+        -4.35,
+        8.68,
+        4.12
+      ],
+      "family": "Gallery",
+      "springY": 10.18,
+      "crownCentrelineY": 11.02,
+      "halfSpanM": 0.52,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.649,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.649,
+          2.484121,
+          0.223
+        ]
+      }
+    },
+    "Gallery02": {
+      "placement": [
+        -5.78,
+        8.68,
+        4.12
+      ],
+      "family": "Gallery",
+      "springY": 10.18,
+      "crownCentrelineY": 11.02,
+      "halfSpanM": 0.52,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.649,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.649,
+          2.484121,
+          0.223
+        ]
+      }
+    },
+    "PorchCheek01": {
+      "placement": [
+        -2.96,
+        1.47,
+        5.3
+      ],
+      "family": "PorchCheek",
+      "springY": 4.29,
+      "crownCentrelineY": 4.72,
+      "halfSpanM": 0.22,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.294175,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.294175,
+          3.341464,
+          0.161
+        ]
+      }
+    },
+    "TowerLower01": {
+      "placement": [
+        -9.89,
+        1.34,
+        4.22
+      ],
+      "family": "TowerLower",
+      "springY": 5.25,
+      "crownCentrelineY": 7.15,
+      "halfSpanM": 1.05,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -1.20867,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          1.20867,
+          5.997402,
+          0.27429
+        ]
+      }
+    },
+    "TowerMid01": {
+      "placement": [
+        -10.57,
+        8.77,
+        4.22
+      ],
+      "family": "TowerMid",
+      "springY": 11.42,
+      "crownCentrelineY": 12.335,
+      "halfSpanM": 0.54,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.669,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.669,
+          3.712357,
+          0.223
+        ]
+      }
+    },
+    "TowerUpper01": {
+      "placement": [
+        -10.61,
+        13.78,
+        4.22
+      ],
+      "family": "TowerUpper",
+      "springY": 16.38,
+      "crownCentrelineY": 17.58,
+      "halfSpanM": 0.54,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.669,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.669,
+          3.972358,
+          0.223
+        ]
+      }
+    },
+    "Belfry01": {
+      "placement": [
+        -10.84,
+        18.78,
+        4.22
+      ],
+      "family": "Belfry",
+      "springY": 22.35,
+      "crownCentrelineY": 23.85,
+      "halfSpanM": 0.58,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.709,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.709,
+          5.26175,
+          0.223
+        ]
+      }
+    },
+    "TowerMid02": {
+      "placement": [
+        -9.21,
+        8.77,
+        4.22
+      ],
+      "family": "TowerMid",
+      "springY": 11.42,
+      "crownCentrelineY": 12.335,
+      "halfSpanM": 0.54,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.669,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.669,
+          3.712357,
+          0.223
+        ]
+      }
+    },
+    "TowerUpper02": {
+      "placement": [
+        -9.17,
+        13.78,
+        4.22
+      ],
+      "family": "TowerUpper",
+      "springY": 16.38,
+      "crownCentrelineY": 17.58,
+      "halfSpanM": 0.54,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.669,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.669,
+          3.972358,
+          0.223
+        ]
+      }
+    },
+    "Belfry02": {
+      "placement": [
+        -8.94,
+        18.78,
+        4.22
+      ],
+      "family": "Belfry",
+      "springY": 22.35,
+      "crownCentrelineY": 23.85,
+      "halfSpanM": 0.58,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.709,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.709,
+          5.26175,
+          0.223
+        ]
+      }
+    },
+    "NaveLower03": {
+      "placement": [
+        4.62,
+        1.34,
+        4.12
+      ],
+      "family": "NaveLower",
+      "springY": 5.55,
+      "crownCentrelineY": 7.15,
+      "halfSpanM": 0.56,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.689,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.689,
+          6.016861,
+          0.223
+        ]
+      }
+    },
+    "NaveLower04": {
+      "placement": [
+        6.12,
+        1.34,
+        4.12
+      ],
+      "family": "NaveLower",
+      "springY": 5.55,
+      "crownCentrelineY": 7.15,
+      "halfSpanM": 0.56,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.689,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.689,
+          6.016861,
+          0.223
+        ]
+      }
+    },
+    "Gallery03": {
+      "placement": [
+        4.35,
+        8.68,
+        4.12
+      ],
+      "family": "Gallery",
+      "springY": 10.18,
+      "crownCentrelineY": 11.02,
+      "halfSpanM": 0.52,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.649,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.649,
+          2.484121,
+          0.223
+        ]
+      }
+    },
+    "Gallery04": {
+      "placement": [
+        5.78,
+        8.68,
+        4.12
+      ],
+      "family": "Gallery",
+      "springY": 10.18,
+      "crownCentrelineY": 11.02,
+      "halfSpanM": 0.52,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.649,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.649,
+          2.484121,
+          0.223
+        ]
+      }
+    },
+    "PorchCheek02": {
+      "placement": [
+        2.96,
+        1.47,
+        5.3
+      ],
+      "family": "PorchCheek",
+      "springY": 4.29,
+      "crownCentrelineY": 4.72,
+      "halfSpanM": 0.22,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.294175,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.294175,
+          3.341464,
+          0.161
+        ]
+      }
+    },
+    "TowerLower02": {
+      "placement": [
+        9.89,
+        1.34,
+        4.22
+      ],
+      "family": "TowerLower",
+      "springY": 5.25,
+      "crownCentrelineY": 7.15,
+      "halfSpanM": 1.05,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -1.20867,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          1.20867,
+          5.997402,
+          0.27429
+        ]
+      }
+    },
+    "TowerMid03": {
+      "placement": [
+        9.21,
+        8.77,
+        4.22
+      ],
+      "family": "TowerMid",
+      "springY": 11.42,
+      "crownCentrelineY": 12.335,
+      "halfSpanM": 0.54,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.669,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.669,
+          3.712357,
+          0.223
+        ]
+      }
+    },
+    "TowerUpper03": {
+      "placement": [
+        9.17,
+        13.78,
+        4.22
+      ],
+      "family": "TowerUpper",
+      "springY": 16.38,
+      "crownCentrelineY": 17.58,
+      "halfSpanM": 0.54,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.669,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.669,
+          3.972358,
+          0.223
+        ]
+      }
+    },
+    "Belfry03": {
+      "placement": [
+        8.94,
+        18.78,
+        4.22
+      ],
+      "family": "Belfry",
+      "springY": 22.35,
+      "crownCentrelineY": 23.85,
+      "halfSpanM": 0.58,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.709,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.709,
+          5.26175,
+          0.223
+        ]
+      }
+    },
+    "TowerMid04": {
+      "placement": [
+        10.57,
+        8.77,
+        4.22
+      ],
+      "family": "TowerMid",
+      "springY": 11.42,
+      "crownCentrelineY": 12.335,
+      "halfSpanM": 0.54,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.669,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.669,
+          3.712357,
+          0.223
+        ]
+      }
+    },
+    "TowerUpper04": {
+      "placement": [
+        10.61,
+        13.78,
+        4.22
+      ],
+      "family": "TowerUpper",
+      "springY": 16.38,
+      "crownCentrelineY": 17.58,
+      "halfSpanM": 0.54,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.669,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.669,
+          3.972358,
+          0.223
+        ]
+      }
+    },
+    "Belfry04": {
+      "placement": [
+        10.84,
+        18.78,
+        4.22
+      ],
+      "family": "Belfry",
+      "springY": 22.35,
+      "crownCentrelineY": 23.85,
+      "halfSpanM": 0.58,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.709,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.709,
+          5.26175,
+          0.223
+        ]
+      }
+    },
+    "Gable01": {
+      "placement": [
+        -1.72,
+        18.742,
+        4.12
+      ],
+      "family": "Gable",
+      "springY": 19.94,
+      "crownCentrelineY": 20.78,
+      "halfSpanM": 0.48,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.609,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.609,
+          2.187732,
+          0.223
+        ]
+      }
+    },
+    "Gable02": {
+      "placement": [
+        0,
+        18.742,
+        4.12
+      ],
+      "family": "Gable",
+      "springY": 21.14,
+      "crownCentrelineY": 22.1,
+      "halfSpanM": 0.56,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.689,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.689,
+          3.506196,
+          0.223
+        ]
+      }
+    },
+    "Gable03": {
+      "placement": [
+        1.72,
+        18.742,
+        4.12
+      ],
+      "family": "Gable",
+      "springY": 19.94,
+      "crownCentrelineY": 20.78,
+      "halfSpanM": 0.48,
+      "triangles": 870,
+      "localAABB": {
+        "min": [
+          -0.609,
+          -0.077,
+          -0.037
+        ],
+        "max": [
+          0.609,
+          2.187732,
+          0.223
+        ]
+      }
+    }
+  },
+  "sha256": "970171b8afe32ac473683feeffedeeb7f7facec97885ba9d32e139e2bd4a29b7",
+  "bytes": 653260,
+  "modules": "The named nodes are laid out in the cathedral frame. Each placement array repeats the glTF node translation for reference only. Batch the single static material after placement where available."
+}

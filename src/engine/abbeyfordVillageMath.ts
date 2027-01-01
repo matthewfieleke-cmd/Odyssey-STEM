@@ -239,6 +239,22 @@ export const ABBEYFORD_VILLAGE_INN = {
     { minX: 2.64, maxX: 5.81, minZ: 4.44, maxZ: 5.25 },     // NorthWindowBox
     { minX: -5.81, maxX: -2.64, minZ: 4.44, maxZ: 5.25 },   // SouthWindowBox
   ] as readonly VillageBox2D[],
+  /** Exact ReadingArmchair sit pose & event timing (`Odysseus-ChairRelax.events.json`). */
+  readingArmchairSit: {
+    benchId: 'village-inn-reading-armchair' as const,
+    actorLocalX: 3.853,
+    actorLocalZ: 2.627,
+    chairCenterLocalX: 3.853,
+    chairCenterLocalZ: 3.261,
+    /** Native actor `-Z` heading inside the Inn frame (`actorYawRad = 0` -> world `rotationYRad = 1.69`). */
+    facingYawRad: 1.69,
+    triggerRadiusM: 2.65,
+    sitDownDurationSec: 2.0,
+    cushionSettleEventSec: 1.9,
+    relaxLoopDurationSec: 7.8,
+    sighEventSec: 1.5333333333333334,
+    standUpDurationSec: 1.5,
+  },
 } as const;
 
 export function worldToVillageInnLocal(x: number, z: number): { lx: number; lz: number } {
@@ -259,6 +275,37 @@ export function villageInnLocalToWorld(lx: number, lz: number): { x: number; z: 
     ABBEYFORD_VILLAGE_INN.centerZ,
     ABBEYFORD_VILLAGE_INN.rotationYRad
   );
+}
+
+/** Exact world sit mark & heading for `Odysseus-ChairRelax.glb` in The Sun & Owl's wingback `ReadingArmchair`. */
+export function computeVillageInnArmchairSitPose(): {
+  readonly sitX: number;
+  readonly sitY: number;
+  readonly sitZ: number;
+  readonly facingYawRad: number;
+} {
+  const s = ABBEYFORD_VILLAGE_INN.readingArmchairSit;
+  const wp = villageInnLocalToWorld(s.actorLocalX, s.actorLocalZ);
+  return {
+    sitX: wp.x,
+    sitY: ABBEYFORD_VILLAGE_INN.baseY,
+    sitZ: wp.z,
+    facingYawRad: s.facingYawRad,
+  };
+}
+
+/** True when Odysseus stands peacefully inside The Sun & Owl near the front of `ReadingArmchair`. */
+export function isNearVillageInnReadingArmchair(
+  x: number,
+  z: number,
+  maxDistM = ABBEYFORD_VILLAGE_INN.readingArmchairSit.triggerRadiusM
+): boolean {
+  const il = worldToVillageInnLocal(x, z);
+  const b = ABBEYFORD_VILLAGE_INN.interiorBounds;
+  if (il.lx < b.minX || il.lx > b.maxX || il.lz < b.minZ || il.lz > b.maxZ) return false;
+  const s = ABBEYFORD_VILLAGE_INN.readingArmchairSit;
+  if (il.lz > s.chairCenterLocalZ) return false;
+  return Math.hypot(il.lx - s.actorLocalX, il.lz - s.actorLocalZ) <= maxDistM;
 }
 
 /** Exact closed-form test against The Sun & Owl's braided oval wool hearth rug (drives wool footsteps!). */
@@ -385,7 +432,7 @@ export const ABBEYFORD_DRY_STONE_WALLS: readonly VillageDryStoneWallPlacement[] 
   // Flanking north entrance stone garden walls sweeping gracefully left & right from the Lychgate piers
   { x: 2.8, z: 127.65, rotY: 0.08 },
   { x: 15.72, z: 127.65, rotY: -0.08 },
-  { x: 21.55, z: 128.45, rotY: -0.22 },
+  { x: 21.74, z: 128.48, rotY: -0.22 },
   // East garden edging between Weavers' House and Stone Barn
   { x: 26.8, z: 153.2, rotY: Math.PI * 0.5 },
 ] as const;
@@ -626,9 +673,10 @@ export function applyAbbeyfordVillageTerrainY(wx: number, wz: number, currentY: 
   }
 
   // 3. Grade "The Sun & Owl" Inn pad (`(-3, 4.05, 146)`, `rotY = 1.69`):
-  //    • Exterior perimeter & porch landing flush at `4.05 m` (matches outer gravel apron seamlessly!)
-  //    • Interior footprint (`[-6.46..6.46] × [-3.96..3.96]`) depressed gently `-0.20 m` to `3.85 m`
-  //      so zero outdoor grass/soil triangles can ever poke through the interior stone flagstones!
+  //    • Outer gravel approach (`lz >= 6.08`) sits flush at `4.05 m` to meet `InnFlagstones` with zero step!
+  //    • Interior footprint (`[-6.46..6.46] × [-3.96..3.96]`) AND the entire front stone porch landing
+  //      (`[-2.02..2.02] × [3.72..5.90]`) are depressed cleanly `-0.18..-0.20 m` beneath `InnFlagstones`
+  //      so outdoor terrain triangles can NEVER Z-fight or flicker in front of the Inn door!
   const innLocal = worldToVillageInnLocal(wx, wz);
   const innOuterD = distToBox2D(innLocal.lx, innLocal.lz, -7.2, 7.2, -5.0, 6.4);
   if (innOuterD < 5.5) {
@@ -639,6 +687,11 @@ export function applyAbbeyfordVillageTerrainY(wx: number, wz: number, currentY: 
   if (innFloorD < 0.72) {
     const cutW = 1 - smoothstepN01(innFloorD / 0.72);
     y = lerpN(y, ABBEYFORD_VILLAGE_INN.baseY - 0.20, cutW);
+  }
+  const innPorchCutD = distToBox2D(innLocal.lx, innLocal.lz, -2.02, 2.02, 3.65, 5.86);
+  if (innPorchCutD < 0.42) {
+    const porchCutW = 1 - smoothstepN01(innPorchCutD / 0.42);
+    y = Math.min(y, lerpN(y, ABBEYFORD_VILLAGE_INN.baseY - 0.18, porchCutW));
   }
 
   return y;
@@ -819,6 +872,7 @@ export interface VillageInnWalkState {
   readonly innDoorMoving: boolean;
   readonly clusterLoaded: boolean;
   readonly propsLoaded: boolean;
+  readonly ignoreReadingArmchair?: boolean;
 }
 
 /**
@@ -888,8 +942,10 @@ export function clampInsideVillageInnIfApplicable(
     lz = lp.z;
   }
 
-  // Deflect smoothly around all 6 interior furniture obstacles (`+0.62 m` SunStaff/cloak margin!)
+  // Deflect smoothly around all 6 interior furniture obstacles (`+0.62 m` SunStaff/cloak margin!),
+  // skipping `ReadingArmchair` (index 3) while Odysseus steps clear after standing up!
   for (let i = 0; i < ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal.length; i++) {
+    if (i === 3 && state.ignoreReadingArmchair) continue;
     const ob = ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[i];
     const p = deflectBox2D(lx, lz, ob.minX - 0.62, ob.maxX + 0.62, ob.minZ - 0.62, ob.maxZ + 0.62);
     lx = p.x;
@@ -977,7 +1033,9 @@ export function deflectOutdoorFromAbbeyfordVillage(
   }
 
   // 2. Village Cluster (East Weavers' Cottage, South Garden Cottage, Stone Barn, Lychgate Piers, Dry-Stone Walls)
-  if (state.clusterLoaded) {
+  //    Always enforce solid footprints for the closed village buildings & lychgate piers even while streaming
+  //    so Odysseus can never walk inside a building shell before its GLB finishes decoding!
+  if (cz >= 122.0) {
     const bm = 0.62;
     // East Weavers' House
     {
@@ -1130,7 +1188,44 @@ export type ValleyEagleClipName =
   | 'BankLeft'
   | 'BankRight'
   | 'DiveSwoop'
-  | 'PerchIdle';
+  | 'PerchIdle'
+  | 'Land'
+  | 'TakeOff';
+
+/** Exact authored height-above-perch-origin profile for `Land` (`1.85 s`, touchdown at `1.035 s`). */
+const EAGLE_LAND_HEIGHT_PROFILE: readonly (readonly [number, number])[] = [
+  [0, 1.4],
+  [0.5, 0.65],
+  [0.8, 0.22],
+  [0.95, 0.045],
+  [1.035, 0],
+  [1.85, 0],
+] as const;
+
+/** Exact authored minimum lift profile for `TakeOff` (`1.55 s`, toe-off at `0.15 s`). */
+const EAGLE_TAKEOFF_LIFT_PROFILE: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0.15, 0],
+  [0.25, 0.06],
+  [0.4, 0.2],
+  [0.62, 0.48],
+  [0.88, 0.74],
+  [1.55, 1.32],
+] as const;
+
+function sampleProfileCurve(profile: readonly (readonly [number, number])[], tSec: number): number {
+  if (tSec <= profile[0][0]) return profile[0][1];
+  for (let i = 0; i < profile.length - 1; i++) {
+    const [t0, y0] = profile[i];
+    const [t1, y1] = profile[i + 1];
+    if (tSec <= t1) {
+      const f = clampN((tSec - t0) / Math.max(1e-5, t1 - t0), 0, 1);
+      const s = f * f * (3 - 2 * f);
+      return lerpN(y0, y1, s);
+    }
+  }
+  return profile[profile.length - 1][1];
+}
 
 /**
  * Exact 18 world-space centripetal Catmull-Rom flight knots from `ValleyEagle.meta.json`
@@ -1269,6 +1364,112 @@ export function sampleValleyEagleCircuitPoint(uRaw: number): { x: number; y: num
   };
 }
 
+export type ValleyEaglePerchId = 'cathedral-east-belfry' | 'village-vine-cottage';
+
+export type ValleyEagleMode =
+  | 'soar'
+  | 'approach'
+  | 'landing'
+  | 'perched'
+  | 'takeoff-launch'
+  | 'takeoff';
+
+export interface ValleyEaglePerchSpec {
+  readonly id: ValleyEaglePerchId;
+  readonly label: string;
+  readonly supportX: number;
+  readonly supportY: number;
+  readonly supportZ: number;
+  readonly perchY: number;
+  readonly gazeDirX: number;
+  readonly gazeDirZ: number;
+  /** Scene root Three.js `rotation.y` (`+Z` forward -> `Math.atan2(gazeDirX, gazeDirZ)`). */
+  readonly modelYawRad: number;
+  /** Canonical camera forward yaw (`-Z` forward -> `Math.atan2(-gazeDirX, -gazeDirZ)`). */
+  readonly cameraYawRad: number;
+  readonly perchCameraPitchRad: number;
+  readonly perchCameraDistM: number;
+  readonly triggerU: number;
+  readonly rejoinU: number;
+  readonly perchDurationSec: number;
+}
+
+function makeEaglePerchSpec(cfg: {
+  id: ValleyEaglePerchId;
+  label: string;
+  supportX: number;
+  supportY: number;
+  supportZ: number;
+  gazeTargetX: number;
+  gazeTargetZ: number;
+  perchCameraPitchRad: number;
+  perchCameraDistM: number;
+  triggerU: number;
+  rejoinU: number;
+  perchDurationSec: number;
+}): ValleyEaglePerchSpec {
+  const dx = cfg.gazeTargetX - cfg.supportX;
+  const dz = cfg.gazeTargetZ - cfg.supportZ;
+  const inv = 1 / Math.max(1e-5, Math.hypot(dx, dz));
+  const gazeDirX = dx * inv;
+  const gazeDirZ = dz * inv;
+  return {
+    id: cfg.id,
+    label: cfg.label,
+    supportX: cfg.supportX,
+    supportY: cfg.supportY,
+    supportZ: cfg.supportZ,
+    perchY: cfg.supportY + VALLEY_EAGLE_SPEC.perchFootOffsetY,
+    gazeDirX,
+    gazeDirZ,
+    modelYawRad: Math.atan2(gazeDirX, gazeDirZ),
+    cameraYawRad: Math.atan2(-gazeDirX, -gazeDirZ),
+    perchCameraPitchRad: cfg.perchCameraPitchRad,
+    perchCameraDistM: cfg.perchCameraDistM,
+    triggerU: cfg.triggerU,
+    rejoinU: cfg.rejoinU,
+    perchDurationSec: cfg.perchDurationSec,
+  };
+}
+
+/**
+ * Twin panoramic opposite Golden Eagle perches:
+ *   1. High East four-pinnacled Cathedral Belfry Tower (`(9.89, 27.700, 1.535)`), gazing South
+ *      over the South Courtyard, East Apple Orchard, Stone Brook Bridge, and Abbeyford Village.
+ *   2. Opposite Abbeyford Flowering-Vine Cottage (`VillageCottageSouth` ridge `(9.26, 12.098, 163.0)`),
+ *      gazing North across the Village Green & Valley straight back toward the Cathedral spires!
+ */
+export const VALLEY_EAGLE_PERCHES: readonly [ValleyEaglePerchSpec, ValleyEaglePerchSpec] = [
+  makeEaglePerchSpec({
+    id: 'cathedral-east-belfry',
+    label: 'East Cathedral Belfry Spire',
+    supportX: 9.89,
+    supportY: 27.7,
+    supportZ: 1.535,
+    gazeTargetX: 9.26,
+    gazeTargetZ: 163.0,
+    perchCameraPitchRad: -0.15,
+    perchCameraDistM: 2.95,
+    triggerU: 0.05,
+    rejoinU: 0.16,
+    perchDurationSec: 12.5,
+  }),
+  makeEaglePerchSpec({
+    id: 'village-vine-cottage',
+    label: 'Abbeyford Flowering-Vine Cottage',
+    supportX: 9.26,
+    supportY: 12.098,
+    supportZ: 163.0,
+    gazeTargetX: 9.89,
+    gazeTargetZ: 1.535,
+    perchCameraPitchRad: -0.05,
+    perchCameraDistM: 2.75,
+    triggerU: 0.45,
+    rejoinU: 0.56,
+    perchDurationSec: 12.5,
+  }),
+] as const;
+
 export interface ValleyEagleState {
   elapsedSec: number;
   circuitU: number;
@@ -1289,6 +1490,23 @@ export interface ValleyEagleState {
   clip: ValleyEagleClipName;
   /** Cooldown timer preventing rapid clip chatter on shallow curves. */
   clipHoldSec: number;
+  /** High-level flight/perch state machine (`soar -> approach -> perched -> takeoff -> soar`). */
+  mode: ValleyEagleMode;
+  /** Active or targeted perch index into `VALLEY_EAGLE_PERCHES`. */
+  targetPerchIdx: 0 | 1;
+  /** Active perch id while perched (or null when airborne). */
+  activePerchId: ValleyEaglePerchId | null;
+  /** Remaining soaring cooldown (s) before triggering the next perch approach. */
+  perchCountdownSec: number;
+  /** Elapsed time (s) within the current `approach`, `perched`, or `takeoff` phase. */
+  phaseTimerSec: number;
+  /** Total duration (s) of the current `approach`, `perched`, or `takeoff` phase. */
+  phaseDurationSec: number;
+  /** Cubic Bezier control points for smooth flare-landing approach and climbing takeoff. */
+  curveP0: [number, number, number];
+  curveP1: [number, number, number];
+  curveP2: [number, number, number];
+  curveP3: [number, number, number];
 }
 
 function wrapAnglePi(a: number): number {
@@ -1297,12 +1515,77 @@ function wrapAnglePi(a: number): number {
   return r - Math.PI;
 }
 
-/** Creates the initial Golden Eagle state starting cleanly over the sunlit Abbey South Courtyard looking toward the Valley & Village! */
-export function createValleyEagleState(initialU = 0.10): ValleyEagleState {
+function evalCubicBezier3(
+  p0: readonly [number, number, number],
+  p1: readonly [number, number, number],
+  p2: readonly [number, number, number],
+  p3: readonly [number, number, number],
+  t: number
+): [number, number, number] {
+  const u = 1 - t;
+  const u2 = u * u;
+  const t2 = t * t;
+  const w0 = u2 * u;
+  const w1 = 3 * u2 * t;
+  const w2 = 3 * u * t2;
+  const w3 = t2 * t;
+  return [
+    w0 * p0[0] + w1 * p1[0] + w2 * p2[0] + w3 * p3[0],
+    w0 * p0[1] + w1 * p1[1] + w2 * p2[1] + w3 * p3[1],
+    w0 * p0[2] + w1 * p1[2] + w2 * p2[2] + w3 * p3[2],
+  ];
+}
+
+function evalCubicBezierDeriv3(
+  p0: readonly [number, number, number],
+  p1: readonly [number, number, number],
+  p2: readonly [number, number, number],
+  p3: readonly [number, number, number],
+  t: number
+): [number, number, number] {
+  const u = 1 - t;
+  const a = 3 * u * u;
+  const b = 6 * u * t;
+  const c = 3 * t * t;
+  return [
+    a * (p1[0] - p0[0]) + b * (p2[0] - p1[0]) + c * (p3[0] - p2[0]),
+    a * (p1[1] - p0[1]) + b * (p2[1] - p1[1]) + c * (p3[1] - p2[1]),
+    a * (p1[2] - p0[2]) + b * (p2[2] - p1[2]) + c * (p3[2] - p2[2]),
+  ];
+}
+
+function sampleCircuitTangent(u: number): [number, number, number] {
+  const du = 0.0025;
+  const prev = sampleValleyEagleCircuitPoint(u - du);
+  const next = sampleValleyEagleCircuitPoint(u + du);
+  const tx = next.x - prev.x;
+  const ty = next.y - prev.y;
+  const tz = next.z - prev.z;
+  const inv = 1 / Math.max(1e-5, Math.hypot(tx, ty, tz));
+  return [tx * inv, ty * inv, tz * inv];
+}
+
+/**
+ * Creates the initial Golden Eagle state starting cleanly over the sunlit Abbey South Courtyard
+ * looking toward the Valley & Village!
+ * `initialPerchCountdownSec` defaults to `65 s` (1 full panoramic soaring lap before first perch);
+ * runtime callers may pass a shorter countdown (e.g. `14 s`) so players witness perches promptly.
+ */
+export function createValleyEagleState(
+  initialU = 0.1,
+  initialPerchCountdownSec = 65
+): ValleyEagleState {
   const lapSec = VALLEY_EAGLE_CIRCUIT_LENGTH_M / VALLEY_EAGLE_SPEC.speedMps;
+  const normU = ((initialU % 1) + 1) % 1;
+  // Choose whichever perch arrives next along the flight loop once the initial soaring countdown elapses
+  const futureU = (normU + initialPerchCountdownSec / lapSec) % 1;
+  const d0 = (VALLEY_EAGLE_PERCHES[0].triggerU - futureU + 1) % 1;
+  const d1 = (VALLEY_EAGLE_PERCHES[1].triggerU - futureU + 1) % 1;
+  const firstPerchIdx: 0 | 1 = d0 <= d1 ? 0 : 1;
+
   const state: ValleyEagleState = {
-    elapsedSec: initialU * lapSec,
-    circuitU: initialU,
+    elapsedSec: normU * lapSec,
+    circuitU: normU,
     x: 0,
     y: 34,
     z: 30,
@@ -1313,23 +1596,232 @@ export function createValleyEagleState(initialU = 0.10): ValleyEagleState {
     verticalVelMps: 0,
     clip: 'SoarGlide',
     clipHoldSec: 0,
+    mode: 'soar',
+    targetPerchIdx: firstPerchIdx,
+    activePerchId: null,
+    perchCountdownSec: Math.max(0, initialPerchCountdownSec),
+    phaseTimerSec: 0,
+    phaseDurationSec: 0,
+    curveP0: [0, 34, 30],
+    curveP1: [0, 34, 30],
+    curveP2: [0, 34, 30],
+    curveP3: [0, 34, 30],
   };
   stepValleyEagleState(state, 0);
   return state;
 }
 
 /**
- * Advances the Soaring Golden Eagle along its 509 m world circuit and selects the natural
- * skeletal flight clip (`SoarGlide`, `WingBeat`, `BankLeft`, `BankRight`, `DiveSwoop`).
+ * Advances the Soaring Golden Eagle along its 509 m world circuit AND its periodic panoramic
+ * perches on the East four-pinnacled Cathedral Belfry Spire (gazing South toward the village)
+ * and the Abbeyford Flowering-Vine Cottage roof ridge (gazing North toward the cathedral).
  * Per `ValleyEagle.meta.json`: `BankLeft`, `BankRight`, and `DiveSwoop` already include
  * authored body roll & pitch — callers MUST apply ONLY `rotation.set(0, modelYawRad, 0)`!
  */
 export function stepValleyEagleState(state: ValleyEagleState, dtSec: number): void {
   const dt = clampN(dtSec, 0, 0.25);
   const lapSec = VALLEY_EAGLE_CIRCUIT_LENGTH_M / VALLEY_EAGLE_SPEC.speedMps;
+
+  // ── 1. Glide Approach onto Pre-Landing Flare Point (`+1.40 m` above & `-1.6 m` behind perch) ─
+  if (state.mode === 'approach') {
+    const perch = VALLEY_EAGLE_PERCHES[state.targetPerchIdx];
+    state.phaseTimerSec += dt;
+    const rawT = clampN(state.phaseTimerSec / Math.max(0.1, state.phaseDurationSec), 0, 1);
+    const s = 1 - Math.pow(1 - rawT, 1.38);
+    const pos = evalCubicBezier3(state.curveP0, state.curveP1, state.curveP2, state.curveP3, s);
+    const tan = evalCubicBezierDeriv3(state.curveP0, state.curveP1, state.curveP2, state.curveP3, Math.min(0.985, s));
+    const tanLen = Math.max(1e-4, Math.hypot(tan[0], tan[1], tan[2]));
+    const dirX = tan[0] / tanLen;
+    const dirY = tan[1] / tanLen;
+    const dirZ = tan[2] / tanLen;
+    const horiz = Math.max(1e-4, Math.hypot(dirX, dirZ));
+    const travelModelYaw = Math.atan2(dirX, dirZ);
+    const yawAlignT = clampN((rawT - 0.65) / 0.35, 0, 1);
+    const blendedModelYaw =
+      travelModelYaw + wrapAnglePi(perch.modelYawRad - travelModelYaw) * (yawAlignT * yawAlignT * (3 - 2 * yawAlignT));
+
+    state.x = pos[0];
+    state.y = pos[1];
+    state.z = pos[2];
+    state.modelYawRad = blendedModelYaw;
+    state.cameraYawRad = wrapAnglePi(blendedModelYaw + Math.PI);
+    state.pitchRad = clampN(Math.atan2(dirY, horiz) * (1 - yawAlignT), -0.35, 0.35);
+    state.turnRateRadPerSec = 0;
+    state.verticalVelMps = dirY * (VALLEY_EAGLE_SPEC.speedMps * (1 - rawT * 0.45));
+    state.activePerchId = null;
+    // Match `Land` clip entry pose (`SoarGlide`) cleanly during the final approach glide!
+    state.clip = rawT < 0.55 ? 'DiveSwoop' : 'SoarGlide';
+
+    if (rawT >= 1) {
+      state.mode = 'landing';
+      state.activePerchId = null;
+      state.phaseTimerSec = 0;
+      state.phaseDurationSec = 1.85;
+      state.clip = 'Land';
+      state.clipHoldSec = 0;
+    }
+    return;
+  }
+
+  // ── 1B. Authored `Land` One-Shot (`1.85 s`, talons touch down at `1.035 s` per manifest!) ───
+  if (state.mode === 'landing') {
+    const perch = VALLEY_EAGLE_PERCHES[state.targetPerchIdx];
+    state.phaseTimerSec += dt;
+    const tSec = clampN(state.phaseTimerSec, 0, 1.85);
+    const liftY = sampleProfileCurve(EAGLE_LAND_HEIGHT_PROFILE, tSec);
+    // Smooth horizontal glide from `-1.6 m` behind the perch to exact `(supportX, supportZ)` at touchdown (`1.035 s`)
+    const horizT = clampN(tSec / 1.035, 0, 1);
+    const horizEase = 1 - Math.pow(1 - horizT, 2.1);
+    const backDist = 1.6 * (1 - horizEase);
+
+    state.x = perch.supportX - perch.gazeDirX * backDist;
+    state.y = perch.perchY + liftY;
+    state.z = perch.supportZ - perch.gazeDirZ * backDist;
+    state.modelYawRad = perch.modelYawRad;
+    state.cameraYawRad = perch.cameraYawRad;
+    state.pitchRad = 0;
+    state.turnRateRadPerSec = 0;
+    state.verticalVelMps = tSec < 1.035 ? -1.3 : 0;
+    state.activePerchId = tSec >= 1.035 ? perch.id : null;
+    state.clip = 'Land';
+
+    if (state.phaseTimerSec >= state.phaseDurationSec) {
+      state.mode = 'perched';
+      state.activePerchId = perch.id;
+      state.phaseTimerSec = 0;
+      state.phaseDurationSec = perch.perchDurationSec;
+      state.x = perch.supportX;
+      state.y = perch.perchY;
+      state.z = perch.supportZ;
+      state.modelYawRad = perch.modelYawRad;
+      state.cameraYawRad = perch.cameraYawRad;
+      state.pitchRad = 0;
+      state.verticalVelMps = 0;
+      state.clip = 'PerchIdle';
+      state.clipHoldSec = 0.5;
+    }
+    return;
+  }
+
+  // ── 2. Perched Lookout (`PerchIdle`) Gazing Across the Valley ───────────────────────────────
+  if (state.mode === 'perched') {
+    const perch = VALLEY_EAGLE_PERCHES[state.targetPerchIdx];
+    state.phaseTimerSec += dt;
+    state.x = perch.supportX;
+    state.y = perch.perchY;
+    state.z = perch.supportZ;
+    // Gentle regal lookout sway of body heading while camera vista remains locked straight across valley
+    state.modelYawRad = perch.modelYawRad + Math.sin(state.phaseTimerSec * 0.42) * 0.045;
+    state.cameraYawRad = perch.cameraYawRad;
+    state.pitchRad = 0;
+    state.turnRateRadPerSec = 0;
+    state.verticalVelMps = 0;
+    state.activePerchId = perch.id;
+    state.clip = 'PerchIdle';
+
+    if (state.phaseTimerSec >= state.phaseDurationSec) {
+      state.mode = 'takeoff-launch';
+      state.activePerchId = null;
+      state.phaseTimerSec = 0;
+      state.phaseDurationSec = 1.55;
+      state.clip = 'TakeOff';
+      state.clipHoldSec = 0;
+    }
+    return;
+  }
+
+  // ── 2B. Authored `TakeOff` One-Shot (`1.55 s`, toe-off at `0.15 s` -> `SoarGlide` exit!) ────
+  if (state.mode === 'takeoff-launch') {
+    const perch = VALLEY_EAGLE_PERCHES[state.targetPerchIdx];
+    state.phaseTimerSec += dt;
+    const tSec = clampN(state.phaseTimerSec, 0, 1.55);
+    const liftY = sampleProfileCurve(EAGLE_TAKEOFF_LIFT_PROFILE, tSec);
+    // Talons stay planted until `toeOffS = 0.15 s`, then launch forward along gaze direction
+    const fwdT = clampN((tSec - 0.15) / 1.4, 0, 1);
+    const fwdDist = 3.2 * fwdT * fwdT;
+
+    state.x = perch.supportX + perch.gazeDirX * fwdDist;
+    state.y = perch.perchY + liftY;
+    state.z = perch.supportZ + perch.gazeDirZ * fwdDist;
+    state.modelYawRad = perch.modelYawRad;
+    state.cameraYawRad = perch.cameraYawRad;
+    state.pitchRad = fwdT * 0.18;
+    state.turnRateRadPerSec = 0;
+    state.verticalVelMps = tSec > 0.15 ? 0.95 : 0;
+    state.activePerchId = null;
+    state.clip = 'TakeOff';
+
+    if (state.phaseTimerSec >= state.phaseDurationSec) {
+      const rejoinPt = sampleValleyEagleCircuitPoint(perch.rejoinU);
+      const rejoinTan = sampleCircuitTangent(perch.rejoinU);
+      state.mode = 'takeoff';
+      state.activePerchId = null;
+      state.phaseTimerSec = 0;
+      state.phaseDurationSec = 3.6;
+      state.curveP0 = [state.x, state.y, state.z];
+      state.curveP1 = [
+        state.x + perch.gazeDirX * 7.5,
+        state.y + 3.6,
+        state.z + perch.gazeDirZ * 7.5,
+      ];
+      state.curveP2 = [
+        rejoinPt.x - rejoinTan[0] * 9.5,
+        rejoinPt.y - rejoinTan[1] * 9.5,
+        rejoinPt.z - rejoinTan[2] * 9.5,
+      ];
+      state.curveP3 = [rejoinPt.x, rejoinPt.y, rejoinPt.z];
+      state.clip = 'SoarGlide';
+      state.clipHoldSec = 0.6;
+    }
+    return;
+  }
+
+  // ── 3. Climbing Takeoff Rejoining the Grand Valley Circuit ──────────────────────────────────
+  if (state.mode === 'takeoff') {
+    const perch = VALLEY_EAGLE_PERCHES[state.targetPerchIdx];
+    state.phaseTimerSec += dt;
+    const rawT = clampN(state.phaseTimerSec / Math.max(0.1, state.phaseDurationSec), 0, 1);
+    const s = Math.pow(rawT, 1.15);
+    const pos = evalCubicBezier3(state.curveP0, state.curveP1, state.curveP2, state.curveP3, s);
+    const tan = evalCubicBezierDeriv3(state.curveP0, state.curveP1, state.curveP2, state.curveP3, Math.max(0.02, s));
+    const tanLen = Math.max(1e-4, Math.hypot(tan[0], tan[1], tan[2]));
+    const dirX = tan[0] / tanLen;
+    const dirY = tan[1] / tanLen;
+    const dirZ = tan[2] / tanLen;
+    const horiz = Math.max(1e-4, Math.hypot(dirX, dirZ));
+
+    state.x = pos[0];
+    state.y = pos[1];
+    state.z = pos[2];
+    state.modelYawRad = Math.atan2(dirX, dirZ);
+    state.cameraYawRad = Math.atan2(-dirX, -dirZ);
+    state.pitchRad = clampN(Math.atan2(dirY, horiz), -0.35, 0.35);
+    state.turnRateRadPerSec = 0;
+    state.verticalVelMps = dirY * VALLEY_EAGLE_SPEC.speedMps;
+    state.activePerchId = null;
+    state.clip = rawT < 0.62 ? 'WingBeat' : 'SoarGlide';
+
+    if (rawT >= 1) {
+      state.mode = 'soar';
+      state.circuitU = perch.rejoinU;
+      state.elapsedSec = perch.rejoinU * lapSec;
+      state.targetPerchIdx = state.targetPerchIdx === 0 ? 1 : 0;
+      // Soar gracefully across the valley (~16 s) before banking in to perch on the opposite landmark
+      state.perchCountdownSec = 16;
+      state.phaseTimerSec = 0;
+      state.phaseDurationSec = 0;
+      state.clipHoldSec = 0.8;
+    }
+    return;
+  }
+
+  // ── 4. Grand Panoramic Valley Circuit Soaring ───────────────────────────────────────────────
+  const prevU = state.circuitU;
   state.elapsedSec += dt;
+  state.perchCountdownSec = Math.max(0, state.perchCountdownSec - dt);
   const u = (((state.elapsedSec / lapSec) % 1) + 1) % 1;
   state.circuitU = u;
+  state.activePerchId = null;
 
   const du = 0.0025; // ~1.27 m look-ahead chord for silky curvature & vertical velocity
   const cur = sampleValleyEagleCircuitPoint(u);
@@ -1387,6 +1879,32 @@ export function stepValleyEagleState(state: ValleyEagleState, dtSec: number): vo
     if (desired !== state.clip) {
       state.clip = desired;
       state.clipHoldSec = 1.6;
+    }
+  }
+
+  // Trigger smooth approach onto the next panoramic perch once soaring cooldown expires & passing its trigger window
+  if (dt > 0 && state.perchCountdownSec <= 0) {
+    const perch = VALLEY_EAGLE_PERCHES[state.targetPerchIdx];
+    const distPast = (u - perch.triggerU + 1) % 1;
+    const prevDistPast = (prevU - perch.triggerU + 1) % 1;
+    const crossedTrigger = distPast < 0.035 && (prevDistPast > 0.5 || prevDistPast <= distPast);
+    if (crossedTrigger) {
+      const landEntryX = perch.supportX - perch.gazeDirX * 1.6;
+      const landEntryY = perch.perchY + 1.4;
+      const landEntryZ = perch.supportZ - perch.gazeDirZ * 1.6;
+      state.mode = 'approach';
+      state.phaseTimerSec = 0;
+      state.phaseDurationSec = 3.8;
+      state.curveP0 = [cur.x, cur.y, cur.z];
+      state.curveP1 = [cur.x + dirX * 9.0, cur.y + dirY * 9.0, cur.z + dirZ * 9.0];
+      state.curveP2 = [
+        landEntryX - perch.gazeDirX * 6.0,
+        landEntryY + 2.2,
+        landEntryZ - perch.gazeDirZ * 6.0,
+      ];
+      state.curveP3 = [landEntryX, landEntryY, landEntryZ];
+      state.clip = 'DiveSwoop';
+      state.clipHoldSec = 0.8;
     }
   }
 }

@@ -1,0 +1,461 @@
+{
+  "asset": "CotswoldPathEdging.glb",
+  "coordinates": "Right-handed, metres, Y up, front +Z.",
+  "compression": "KHR_draco_mesh_compression",
+  "triangles": 2240,
+  "draws": 5,
+  "uvSets": [
+    "TEXCOORD_0 embedded colour, OpenGL tangent normal, ORM",
+    "TEXCOORD_1 normalized wind weight and phase. Fixed surfaces use (0,0)."
+  ],
+  "origin": "Each root is an independent kerb section. Its origin is on the centreline at half length, at finished grade Y=0.",
+  "axis": "+X through mid-course, +Y up. Forward tangents in entry and exit are travel directions.",
+  "palette": "Tumbled honey limestone with lichen and finer cobbles in a shared stone, normal and packed ORM atlas.",
+  "nominalWidthM": 0.16,
+  "crownY": 0.07,
+  "skirtY": -0.12,
+  "halfJointM": 0.003,
+  "snap": "Advance by centreline pitch, never by the visible stone bounding box. Rotate the incoming +X run so its entry tangent matches the previous exit tangent. Translate until anchors coincide. Both solids stop 3 mm short to preserve a narrow joint.",
+  "reverse": "To reverse curvature without negative scales, traverse the section from exit to entry, negate the corresponding tangents and add pi to their yaw values.",
+  "slope": "Position at path grade. For changing slopes, deform vertices or use a tangent frame following grade. Keep the connecting cross sections in the same plane.",
+  "nodes": {
+    "KerbStraight": {
+      "role": "Random-length limestone kerbstones",
+      "centrelineLengthM": 2,
+      "widthM": 0.16,
+      "gradeY": 0,
+      "crownY": 0.07,
+      "skirtDepthM": 0.12,
+      "entry": {
+        "position": [
+          -1,
+          0,
+          0
+        ],
+        "tangent": [
+          1,
+          0,
+          0
+        ],
+        "yawRad": 0
+      },
+      "exit": {
+        "position": [
+          1,
+          0,
+          0
+        ],
+        "tangent": [
+          1,
+          0,
+          0
+        ],
+        "yawRad": 0
+      },
+      "turnRad": 0,
+      "turnDeg": 0,
+      "radiusM": null,
+      "centrelineStationsM": [
+        -1,
+        -0.648,
+        -0.247,
+        0.249,
+        0.578,
+        1
+      ],
+      "stoneCount": 5,
+      "guideXZ": [
+        [
+          -1,
+          0
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "triangles": 400,
+      "localAABB": {
+        "min": [
+          -0.997,
+          -0.12,
+          -0.08
+        ],
+        "max": [
+          0.997,
+          0.07,
+          0.08
+        ]
+      }
+    },
+    "KerbCurve": {
+      "role": "Gentle radial sweep toward +Z",
+      "centrelineLengthM": 2,
+      "widthM": 0.16,
+      "gradeY": 0,
+      "crownY": 0.07,
+      "skirtDepthM": 0.12,
+      "entry": {
+        "position": [
+          -0.9949307700452986,
+          0,
+          0.0870451633720819
+        ],
+        "tangent": [
+          0.984807753012208,
+          0,
+          -0.17364817766693033
+        ],
+        "yawRad": 0.17453292519943295
+      },
+      "exit": {
+        "position": [
+          0.9949307700452986,
+          0,
+          0.0870451633720819
+        ],
+        "tangent": [
+          0.984807753012208,
+          0,
+          0.17364817766693033
+        ],
+        "yawRad": -0.17453292519943295
+      },
+      "turnRad": 0.3490658503988659,
+      "turnDeg": 20,
+      "radiusM": 5.729577951308232,
+      "centrelineStationsM": [
+        -1,
+        -0.687,
+        -0.318,
+        -0.043,
+        0.281,
+        0.644,
+        1
+      ],
+      "stoneCount": 6,
+      "guideXZ": [
+        [
+          -0.9949307700452986,
+          0.0870451633720819
+        ],
+        [
+          -0.8303983855289078,
+          0.06049495478856404
+        ],
+        [
+          -0.6651634010750392,
+          0.03874135639639764
+        ],
+        [
+          -0.49936562197687456,
+          0.02180277391160601
+        ],
+        [
+          -0.33314532970805183,
+          0.009693539066044643
+        ],
+        [
+          -0.16664316323053235,
+          0.0024238974813259873
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0.16664316323053247,
+          0.0024238974813259873
+        ],
+        [
+          0.33314532970805166,
+          0.009693539066044643
+        ],
+        [
+          0.49936562197687456,
+          0.02180277391160601
+        ],
+        [
+          0.6651634010750392,
+          0.03874135639639764
+        ],
+        [
+          0.8303983855289077,
+          0.06049495478856404
+        ],
+        [
+          0.9949307700452986,
+          0.0870451633720819
+        ]
+      ],
+      "triangles": 480,
+      "localAABB": {
+        "min": [
+          -1.002543,
+          -0.12,
+          -0.077744
+        ],
+        "max": [
+          1.002793,
+          0.07,
+          0.157996
+        ]
+      }
+    },
+    "KerbCorner": {
+      "role": "Quarter-round plaza return",
+      "centrelineLengthM": 0.6,
+      "widthM": 0.16,
+      "gradeY": 0,
+      "crownY": 0.07,
+      "skirtDepthM": 0.12,
+      "entry": {
+        "position": [
+          -0.2700948948471318,
+          0,
+          0.11187696857341695
+        ],
+        "tangent": [
+          0.7071067811865476,
+          0,
+          -0.7071067811865475
+        ],
+        "yawRad": 0.7853981633974483
+      },
+      "exit": {
+        "position": [
+          0.2700948948471318,
+          0,
+          0.11187696857341695
+        ],
+        "tangent": [
+          0.7071067811865476,
+          0,
+          0.7071067811865475
+        ],
+        "yawRad": -0.7853981633974483
+      },
+      "turnRad": 1.5707963267948966,
+      "turnDeg": 90,
+      "radiusM": 0.3819718634205488,
+      "centrelineStationsM": [
+        -0.3,
+        -0.154,
+        0.001,
+        0.137,
+        0.3
+      ],
+      "stoneCount": 4,
+      "guideXZ": [
+        [
+          -0.2700948948471318,
+          0.11187696857341695
+        ],
+        [
+          -0.23252973741701716,
+          0.07893320967858897
+        ],
+        [
+          -0.1909859317102744,
+          0.05117452616747359
+        ],
+        [
+          -0.1461743037606649,
+          0.029075876811107126
+        ],
+        [
+          -0.09886159294653693,
+          0.013015375626880044
+        ],
+        [
+          -0.049857332867481834,
+          0.003267822242866758
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0.04985733286748187,
+          0.003267822242866758
+        ],
+        [
+          0.0988615929465369,
+          0.013015375626880044
+        ],
+        [
+          0.1461743037606649,
+          0.029075876811107126
+        ],
+        [
+          0.1909859317102744,
+          0.05117452616747359
+        ],
+        [
+          0.23252973741701716,
+          0.07893320967858897
+        ],
+        [
+          0.2700948948471318,
+          0.11187696857341695
+        ]
+      ],
+      "triangles": 320,
+      "localAABB": {
+        "min": [
+          -0.313925,
+          -0.12,
+          -0.077326
+        ],
+        "max": [
+          0.305063,
+          0.07,
+          0.157608
+        ]
+      }
+    },
+    "KerbEnd": {
+      "role": "Single tumbled end or short straight infill",
+      "centrelineLengthM": 0.6,
+      "widthM": 0.16,
+      "gradeY": 0,
+      "crownY": 0.07,
+      "skirtDepthM": 0.12,
+      "entry": {
+        "position": [
+          -0.3,
+          0,
+          0
+        ],
+        "tangent": [
+          1,
+          0,
+          0
+        ],
+        "yawRad": 0
+      },
+      "exit": {
+        "position": [
+          0.3,
+          0,
+          0
+        ],
+        "tangent": [
+          1,
+          0,
+          0
+        ],
+        "yawRad": 0
+      },
+      "turnRad": 0,
+      "turnDeg": 0,
+      "radiusM": null,
+      "centrelineStationsM": [
+        -0.3,
+        0.3
+      ],
+      "stoneCount": 1,
+      "guideXZ": [
+        [
+          -0.3,
+          0
+        ],
+        [
+          0.3,
+          0
+        ]
+      ],
+      "triangles": 80,
+      "localAABB": {
+        "min": [
+          -0.297,
+          -0.12,
+          -0.08
+        ],
+        "max": [
+          0.297,
+          0.07,
+          0.08
+        ]
+      }
+    },
+    "CobbleVerge": {
+      "role": "Shorter limestone setts for cobbled verges",
+      "centrelineLengthM": 2,
+      "widthM": 0.16,
+      "gradeY": 0,
+      "crownY": 0.07,
+      "skirtDepthM": 0.12,
+      "entry": {
+        "position": [
+          -1,
+          0,
+          0
+        ],
+        "tangent": [
+          1,
+          0,
+          0
+        ],
+        "yawRad": 0
+      },
+      "exit": {
+        "position": [
+          1,
+          0,
+          0
+        ],
+        "tangent": [
+          1,
+          0,
+          0
+        ],
+        "yawRad": 0
+      },
+      "turnRad": 0,
+      "turnDeg": 0,
+      "radiusM": null,
+      "centrelineStationsM": [
+        -1,
+        -0.804,
+        -0.661,
+        -0.471,
+        -0.303,
+        -0.097,
+        0.061,
+        0.232,
+        0.366,
+        0.537,
+        0.697,
+        0.854,
+        1
+      ],
+      "stoneCount": 12,
+      "guideXZ": [
+        [
+          -1,
+          0
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "triangles": 960,
+      "localAABB": {
+        "min": [
+          -0.997,
+          -0.12,
+          -0.08
+        ],
+        "max": [
+          0.997,
+          0.07,
+          0.08
+        ]
+      }
+    }
+  },
+  "sha256": "35bf7bac05a980d15f9c2f226377fff8adb4758decdc82f468dca2f935f9d9a3",
+  "bytes": 120092
+}

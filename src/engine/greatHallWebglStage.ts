@@ -122,8 +122,10 @@ import {
 import {
   ABBEYFORD_VILLAGE_INN,
   computeSafeVillageInnDoorStandPos,
+  computeVillageInnArmchairSitPose,
   evaluateVillageInnDoorProximity,
   isInsideVillageInnDoorSweepArc,
+  isNearVillageInnReadingArmchair,
 } from './abbeyfordVillageMath';
 import { createAbbeyValleyRuntime } from './abbeyValleyRuntime';
 import {
@@ -402,6 +404,8 @@ export interface GreatHallWebglStageOptions {
   onFrame: (telemetry: GreatHallFrameTelemetry) => void;
   onContextLossChange?: (lost: boolean) => void;
   onDoorSound?: (opening: boolean) => void;
+  /** Fires cozy leather cushion settle (`ChairSitDown` frame 57) and first-loop contented sigh (`ChairSitRelaxIdle` frame 46). */
+  onChairRelaxSound?: (event: 'cushionSettle' | 'sigh') => void;
   onSouthGateKeyFanfareStart?: () => void;
   onSouthGateKeyFanfareCancel?: () => void;
   onSouthGateAudioEvent?: (
@@ -2369,12 +2373,6 @@ export function mountGreatHallWebglStage(
       emissiveIntensity: 0.52,
       roughness: 0.38,
       metalness: 0.0,
-    })
-  );
-
-  const flameMat = track(
-    new THREE.MeshBasicMaterial({
-      color: 0xfff3c4,
     })
   );
 
@@ -4357,12 +4355,11 @@ export function mountGreatHallWebglStage(
     staticArchGroup.add(archGroup);
   }
 
-  // ── 5. Film-Matched Two-Tier Wrought-Iron & Brass Chandeliers (Silhouetted Before Open 3D Upper Galleries!) + 80 Floating Candles ─
+  // ── 5. Film-Matched Two-Tier Wrought-Iron & Brass Chandeliers (Silhouetted Before Open 3D Upper Galleries!) ─
   const chandGeos = createFilmMatchedChandelierGeometries(fireTv.isFireTv);
   track(chandGeos.ironGeo);
   track(chandGeos.brassGeo);
   track(chandGeos.waxGeo);
-  track(chandGeos.flameGeo);
 
   const CHAND_SCALE = 0.78;
   const chandelierZonesZ = [-11.4, -17.8, -24.2, -30.6];
@@ -4374,9 +4371,20 @@ export function mountGreatHallWebglStage(
     chand.add(
       new THREE.Mesh(chandGeos.ironGeo, wroughtIronMat),
       new THREE.Mesh(chandGeos.brassGeo, antiqueBrassMat),
-      new THREE.Mesh(chandGeos.waxGeo, beeswaxMat),
-      new THREE.Mesh(chandGeos.flameGeo, flameMat)
+      new THREE.Mesh(chandGeos.waxGeo, beeswaxMat)
     );
+
+    // Every single chandelier candle gets a live dancing, draft-swaying teardrop flame + synchronized halo (0 extra draw calls!)
+    for (const cf of chandGeos.candleFlameOffsets) {
+      pushLiveSconceFlame(
+        cx + cf.x * scale,
+        cy + cf.y * scale,
+        cz + cf.z * scale,
+        cf.scale * scale,
+        cf.haloSx * scale,
+        cf.haloSy * scale
+      );
+    }
 
     for (const ho of chandGeos.candleHaloOffsets) {
       staticHaloAnchors.push({
@@ -4422,21 +4430,34 @@ export function mountGreatHallWebglStage(
   const extAshlarMesh = new THREE.Mesh(exteriorGeos.ashlarGeo, pierStoneMat);
   const extTrimMesh = new THREE.Mesh(exteriorGeos.trimGeo, trimStoneMat);
   const extPinnacleFallbackMesh = new THREE.Mesh(exteriorGeos.pinnacleFallbackGeo, trimStoneMat);
+  const extWestworkTrimFallbackMesh = new THREE.Mesh(exteriorGeos.westworkTrimFallbackGeo, trimStoneMat);
+  const extWestworkTrimFallbackIronMesh = new THREE.Mesh(exteriorGeos.westworkTrimFallbackIronGeo, doorForgedIronMat);
   const extSlateMesh = new THREE.Mesh(exteriorGeos.slateRoofGeo, slateRoofMat);
   const extIronMesh = new THREE.Mesh(exteriorGeos.darkIronGeo, doorForgedIronMat);
   const extBrassMesh = new THREE.Mesh(exteriorGeos.brassGeo, antiqueBrassMat);
-  for (const m of [extAshlarMesh, extTrimMesh, extPinnacleFallbackMesh, extSlateMesh]) {
+  for (const m of [extAshlarMesh, extTrimMesh, extPinnacleFallbackMesh, extWestworkTrimFallbackMesh, extSlateMesh]) {
     m.receiveShadow = !isSoftwareVisuals;
     m.castShadow = !isSoftwareVisuals && !fireTv.isFireTv;
   }
   // Never frustum-cull exterior cathedral roofs or masonry during steep aerial bird banking!
-  for (const m of [extAshlarMesh, extTrimMesh, extPinnacleFallbackMesh, extSlateMesh, extIronMesh, extBrassMesh]) {
+  for (const m of [
+    extAshlarMesh,
+    extTrimMesh,
+    extPinnacleFallbackMesh,
+    extWestworkTrimFallbackMesh,
+    extWestworkTrimFallbackIronMesh,
+    extSlateMesh,
+    extIronMesh,
+    extBrassMesh,
+  ]) {
     m.frustumCulled = false;
   }
   exteriorWorldGroup.add(
     extAshlarMesh,
     extTrimMesh,
     extPinnacleFallbackMesh,
+    extWestworkTrimFallbackMesh,
+    extWestworkTrimFallbackIronMesh,
     extSlateMesh,
     extIronMesh,
     extBrassMesh
@@ -4531,6 +4552,26 @@ export function mountGreatHallWebglStage(
       }
       requestRender();
     },
+    onWestworkTrimReady: () => {
+      if (disposed) return;
+      for (const fallbackMesh of [extWestworkTrimFallbackMesh, extWestworkTrimFallbackIronMesh]) {
+        fallbackMesh.visible = false;
+        if (fallbackMesh.parent) {
+          fallbackMesh.parent.remove(fallbackMesh);
+        }
+        try {
+          fallbackMesh.geometry.dispose();
+        } catch {
+          // Ignore
+        }
+      }
+      requestRender();
+    },
+    onPathEdgingReady: () => {
+      if (disposed) return;
+      courtyardAssembly.disposeProceduralValleyPathKerbs();
+      requestRender();
+    },
   });
   exteriorWorldGroup.add(courtyardSculpturesRuntime.group);
   const courtyardLawnRuntime = createGreatHallCourtyardLawnRuntime({
@@ -4562,6 +4603,18 @@ export function mountGreatHallWebglStage(
     },
   });
   exteriorWorldGroup.add(courtyardLawnRuntime.group);
+  // Pre-allocate 6 zero-intensity scene-level PointLights for Brook Cottage, Sun & Owl Inn, and
+  // Abbeyford Village lantern BEFORE `renderer.compile` so mounting valley GLBs never mutates `NUM_POINT_LIGHTS`!
+  const valleyPointLightPool: THREE.PointLight[] = [];
+  if (!useLiteMode && !fireTv.isFireTv) {
+    for (let pli = 0; pli < 6; pli++) {
+      const pl = new THREE.PointLight(0xffb866, 0, 9.5, 1.5);
+      pl.name = `AbbeyValleyPooledLight_${pli}`;
+      pl.castShadow = false;
+      scene.add(pl);
+      valleyPointLightPool.push(pl);
+    }
+  }
   const abbeyValleyRuntime = createAbbeyValleyRuntime({
     modelsBasePath: hallTextureUrls.courtyardModelsBasePath ?? './assets/models/courtyard/',
     glbQueue: courtyardGlbQueue,
@@ -4571,6 +4624,7 @@ export function mountGreatHallWebglStage(
     colorTexCap: quality.heroGlbColorCap,
     detailTexCap: quality.heroGlbDetailCap,
     disableMipmaps: useLiteMode,
+    sharedPointLightPool: valleyPointLightPool,
     onCottageLoaded: (loaded) => {
       if (disposed) return;
       courtyardSculpturesRuntime.setHeroCottageLoaded(loaded);
@@ -4657,6 +4711,9 @@ export function mountGreatHallWebglStage(
     turnDurationSec: number;
     elapsedSec: number;
     standUpRate: number;
+    mode?: 'bench' | 'inn-armchair';
+    cushionSettlePlayed?: boolean;
+    sighPlayed?: boolean;
   }
   let benchSitState: BenchSitState | null = null;
   let benchIdleTimerSec = 0;
@@ -4747,12 +4804,23 @@ export function mountGreatHallWebglStage(
     stairwellCandleLights.forEach((l) => scene.add(l));
   }
 
+  let interiorDetailLightsActive = true;
+
   // Map staticHaloIndex -> live sconce flicker pulse so every sconce halo breathes in lockstep with its live flame!
   const haloFlickerPulse = new Float32Array(staticHaloAnchors.length);
   haloFlickerPulse.fill(1);
 
   const updateFloatingCandles = (timeSec: number, reduced: boolean, camYaw = 0) => {
-    // Live animated wall-sconce & mezzanine candle flames (organic flicker + draft sway + synchronized warm halos!)
+    // Gentle collective candlelight breath for unlinked ambient chandelier core halos
+    for (let s = 0; s < staticHaloAnchors.length; s++) {
+      haloFlickerPulse[s] = reduced
+        ? 1.0
+        : 0.95 +
+          Math.sin(timeSec * 4.8 + s * 1.37) * 0.045 +
+          Math.cos(timeSec * 9.3 + s * 2.11) * 0.02;
+    }
+
+    // Live animated wall-sconce, chandelier & mezzanine candle flames (organic flicker + draft sway + synchronized warm halos!)
     for (let si = 0; si < SCONCE_FLAME_COUNT; si++) {
       const sf = liveSconceFlameAnchors[si];
       const fWave = reduced
@@ -4792,6 +4860,10 @@ export function mountGreatHallWebglStage(
 
     if (!fireTv.isFireTv && !isSoftwareVisuals) {
       for (let li = 0; li < stairwellCandleLights.length; li++) {
+        if (!interiorDetailLightsActive) {
+          stairwellCandleLights[li].intensity = 0;
+          continue;
+        }
         const lPulse = reduced
           ? 0
           : Math.sin(timeSec * 6.4 + li * 1.73) * 0.055 +
@@ -5285,11 +5357,12 @@ export function mountGreatHallWebglStage(
   odysseusStaffGlintMesh.renderOrder = 3;
   scene.add(odysseusStaffGlintMesh);
 
+  const bayLightBaseIntensities = [1.85, 1.75, 1.65, 1.55] as const;
   const bayLights = [
-    new THREE.PointLight(0xffb95c, 1.85, 19, 1.75),
-    new THREE.PointLight(0xffae4a, 1.75, 20, 1.75),
-    new THREE.PointLight(0xffb95c, 1.65, 20, 1.75),
-    new THREE.PointLight(0xffae4a, 1.55, 21, 1.75),
+    new THREE.PointLight(0xffb95c, bayLightBaseIntensities[0], 19, 1.75),
+    new THREE.PointLight(0xffae4a, bayLightBaseIntensities[1], 20, 1.75),
+    new THREE.PointLight(0xffb95c, bayLightBaseIntensities[2], 20, 1.75),
+    new THREE.PointLight(0xffae4a, bayLightBaseIntensities[3], 21, 1.75),
   ];
   bayLights[0].position.set(-1.8, 7.8, -11.4);
   bayLights[1].position.set(1.8, 7.8, -17.8);
@@ -5562,7 +5635,8 @@ export function mountGreatHallWebglStage(
 
   const keyFanfareLight = new THREE.PointLight(0xffda78, 0, 6.2, 1.4);
   keyFanfareLight.castShadow = false;
-  keyFanfareFxGroup.add(keyFanfareLight);
+  // Mount directly on `scene` (never inside hidden `keyFanfareFxGroup`) so `NUM_POINT_LIGHTS` stays invariant!
+  scene.add(keyFanfareLight);
 
   const KEY_FANFARE_SPARKLE_COUNT = 28;
   const keyFanfareSparklePos = new Float32Array(KEY_FANFARE_SPARKLE_COUNT * 3);
@@ -5601,9 +5675,9 @@ export function mountGreatHallWebglStage(
   ) => {
     keyFanfareFxGroup.visible = true;
     const totalDur = SOUTH_GATE_KEY_CLIPS.AcceptKey.duration;
-    // Envelope: gentle rise -> triumphant burst peak right at `t = 0.70 s` grasp -> warm admire glow -> soft fade after `2.45 s` stow
-    const rise01 = Math.min(1, elapsedSec / 0.42);
-    const graspBurst = Math.exp(-Math.pow((elapsedSec - 0.74) / 0.28, 2));
+    // Immediate bright shimmer from frame 0 -> triumphant burst peak right at `t = 0.70 s` clip grasp (`0.38 s` wall-clock) -> warm admire glow -> soft fade after `2.45 s` stow
+    const rise01 = 0.55 + 0.45 * Math.min(1, elapsedSec / 0.24);
+    const graspBurst = Math.exp(-Math.pow((elapsedSec - 0.70) / 0.26, 2));
     const stowFade01 = elapsedSec <= 2.45 ? 1 : Math.max(0, 1 - (elapsedSec - 2.45) / (totalDur - 2.45));
     const masterEnv = rise01 * stowFade01;
 
@@ -5844,6 +5918,8 @@ export function mountGreatHallWebglStage(
     }
   };
 
+  let southGateAssetsLoadState: 'loading' | 'loaded' | 'failed' = 'loading';
+
   void loadSouthGateKeyAssets({
     modelsBasePath: modelsRootBasePath,
     glbQueue: courtyardGlbQueue,
@@ -5851,12 +5927,31 @@ export function mountGreatHallWebglStage(
     .then((assets) => {
       if (disposed) return;
       loadedSouthGateAssets = assets;
+      southGateAssetsLoadState = assets ? 'loaded' : 'failed';
       ensureSouthGateKeyMountedOnCurrentActor();
       requestRender();
     })
     .catch(() => {
+      southGateAssetsLoadState = 'failed';
       // Non-fatal in previews without secondary GLB access
     });
+
+  let chairRelaxLoadStarted = false;
+  const ensureChairRelaxClipsLoaded = () => {
+    if (chairRelaxLoadStarted || disposed) return;
+    chairRelaxLoadStarted = true;
+    const url = `${modelsRootBasePath}animations/Odysseus-ChairRelax.glb`;
+    void courtyardGlbQueue
+      .load(url, 5)
+      .then((gltf) => {
+        if (disposed || !gltf) return;
+        devGlbRuntime?.registerChairRelaxGltf(gltf);
+        requestRender();
+      })
+      .catch(() => {
+        // Non-fatal in previews without secondary GLB access
+      });
+  };
 
   const finishKeyPresentation = (acknowledgeSave: boolean, cancelAudio = false) => {
     if (cancelAudio) {
@@ -5908,6 +6003,10 @@ export function mountGreatHallWebglStage(
       return false;
     }
     ensureSouthGateKeyMountedOnCurrentActor();
+    // Wait briefly if the 414 KB Priority-0 key + clip bundle is still finishing decode so we never skip the 3D presentation!
+    if (!options.reducedMotion && southGateAssetsLoadState === 'loading' && !southGateKeyKit) {
+      return false;
+    }
     devGlbRuntime?.cancelReviewAction();
     clearV4ManualInput();
     const canPlayClip =
@@ -6064,6 +6163,13 @@ export function mountGreatHallWebglStage(
     }
     scoreboardRevisionCounter += 1;
     scoreboardRevisionKey = `${scoreboardRevisionCounter}:${selectedScoreboardSubjectId ?? 'overview'}`;
+    if (
+      nextProgress.keyEarned === true &&
+      nextProgress.keyPresentationPending === true &&
+      nextProgress.southGateOpen !== true
+    ) {
+      cancelReturnAutoWalk();
+    }
     if (!keyPresentationChoreo && !southGateChoreo) {
       restoreSteadyKeyAndGateFromProgress();
     }
@@ -6119,7 +6225,15 @@ export function mountGreatHallWebglStage(
   });
 
   if (!isSoftwareGl && !fireTv.isFireTv) {
+    // Temporarily unhide exterior courtyard + sky dome during boot shader compile so opening
+    // the Great Hall oak doors never triggers a first-visibility GLSL compilation freeze!
+    const prevExtVis = exteriorWorldGroup.visible;
+    const prevSkyVis = courtyardAssembly.skyDomeMesh.visible;
+    exteriorWorldGroup.visible = true;
+    courtyardAssembly.skyDomeMesh.visible = true;
     renderer.compile(scene, camera);
+    exteriorWorldGroup.visible = prevExtVis;
+    courtyardAssembly.skyDomeMesh.visible = prevSkyVis;
     const initialRt = devGlbRuntime as GreatHallGlbCharacterRuntime | null;
     if (initialRt?.isExplorerV4Active()) {
       initialRt.prewarmV4DissolveShader(renderer, camera);
@@ -6214,13 +6328,22 @@ export function mountGreatHallWebglStage(
   const startBenchSitChoreo = (
     benchId: string,
     floorLevel: 'courtyard' | 'valley',
-    pose: { readonly sitX: number; readonly sitY: number; readonly sitZ: number; readonly facingYawRad: number }
+    pose: { readonly sitX: number; readonly sitY: number; readonly sitZ: number; readonly facingYawRad: number },
+    mode: 'bench' | 'inn-armchair' = 'bench'
   ): boolean => {
-    if (
-      disposed ||
-      !devGlbRuntime?.hasCourtyardAction('SitDown') ||
-      !devGlbRuntime?.hasCourtyardAction('SitIdle') ||
-      !devGlbRuntime?.hasCourtyardAction('StandUp')
+    if (disposed || !devGlbRuntime) return false;
+    if (mode === 'inn-armchair') {
+      if (
+        !devGlbRuntime.hasExternalClip('ChairSitDown') ||
+        !devGlbRuntime.hasExternalClip('ChairSitRelaxIdle') ||
+        !devGlbRuntime.hasExternalClip('ChairStandUp')
+      ) {
+        return false;
+      }
+    } else if (
+      !devGlbRuntime.hasCourtyardAction('SitDown') ||
+      !devGlbRuntime.hasCourtyardAction('SitIdle') ||
+      !devGlbRuntime.hasCourtyardAction('StandUp')
     ) {
       return false;
     }
@@ -6233,7 +6356,7 @@ export function mountGreatHallWebglStage(
     const dx = pose.sitX - navState.wizardX;
     const dz = pose.sitZ - navState.wizardZ;
     const dist = Math.hypot(dx, dz);
-    // Walk calmly (~1.05 m/s) facing travel direction -> come to a full stop & turn smoothly -> unhurried SitDown!
+    // Walk calmly (~1.05 m/s) facing travel direction -> come to a full stop & turn smoothly -> unhurried sit!
     const needsWalk = dist > 0.10;
     const walkYaw = needsWalk ? Math.atan2(-dx, -dz) : navState.wizardBodyYaw;
     const walkDurationSec = needsWalk ? Math.max(0.32, Math.min(2.1, dist / 1.05)) : 0;
@@ -6242,7 +6365,7 @@ export function mountGreatHallWebglStage(
       turnAngleRad > 0.08
         ? Math.max(0.34, Math.min(0.68, (turnAngleRad / Math.PI) * 0.64))
         : needsWalk
-          ? 0.24 // Brief calm settle pause after walking before bending knees into SitDown
+          ? 0.24 // Brief calm settle pause after walking before bending knees into sit
           : 0;
     benchIdleTimerSec = 0;
     activeSeatedBenchId = null;
@@ -6262,6 +6385,9 @@ export function mountGreatHallWebglStage(
       turnDurationSec,
       elapsedSec: 0,
       standUpRate: 1.0,
+      mode,
+      cushionSettlePlayed: false,
+      sighPlayed: false,
     };
     ensureMotionLoop();
     requestRender();
@@ -6270,12 +6396,45 @@ export function mountGreatHallWebglStage(
 
   const beginBenchSit = (bench: CourtyardBenchSpec): boolean => {
     const pose = computeBenchSitPose(bench);
-    return startBenchSitChoreo(bench.id, 'courtyard', { ...pose, sitY: 0 });
+    return startBenchSitChoreo(bench.id, 'courtyard', { ...pose, sitY: 0 }, 'bench');
   };
 
   const beginValleyBenchSit = (bench: AbbeyValleyBenchSpec): boolean => {
     const pose = computeValleyBenchSitPose(bench, navState.wizardX, navState.wizardZ);
-    return startBenchSitChoreo(bench.id, 'valley', pose);
+    const isThickTimberBench =
+      bench.id === 'valley-brook-east' || bench.id === 'valley-cottage-garden';
+    let sitX = pose.sitX;
+    let sitZ = pose.sitZ;
+    if (isThickTimberBench) {
+      // Shift +4.5 cm forward from the thicker 15.7 cm oak slab edge so Odysseus's draped robe clears the bench cleanly
+      const fx = -Math.sin(pose.facingYawRad);
+      const fz = -Math.cos(pose.facingYawRad);
+      sitX += fx * 0.045;
+      sitZ += fz * 0.045;
+    }
+    const localSurfY = sampleAbbeyValleySurface(sitX, sitZ, navState.valleyWalkOptions).y;
+    const sitY = Math.max(pose.sitY, localSurfY);
+    return startBenchSitChoreo(
+      bench.id,
+      'valley',
+      {
+        sitX,
+        sitY,
+        sitZ,
+        facingYawRad: pose.facingYawRad,
+      },
+      'bench'
+    );
+  };
+
+  const beginVillageInnArmchairSit = (): boolean => {
+    const pose = computeVillageInnArmchairSitPose();
+    return startBenchSitChoreo(
+      ABBEYFORD_VILLAGE_INN.readingArmchairSit.benchId,
+      'valley',
+      pose,
+      'inn-armchair'
+    );
   };
 
   /**
@@ -6371,6 +6530,14 @@ export function mountGreatHallWebglStage(
 
   const engageReturnMomentumWalk = (_distanceM?: number) => {
     if (disposed || navState.crossingSubjectId) return;
+    if (
+      syncedProgress.keyEarned === true &&
+      syncedProgress.keyPresentationPending === true &&
+      syncedProgress.southGateOpen !== true
+    ) {
+      cancelReturnAutoWalk();
+      return;
+    }
     devGlbRuntime?.cancelReviewAction();
     v4TouchRoute.end(true);
     navState.autoGlideSubjectId = null;
@@ -6550,7 +6717,10 @@ export function mountGreatHallWebglStage(
       const kp = keyPresentationChoreo;
       const clipSpec = SOUTH_GATE_KEY_CLIPS.AcceptKey;
       const prevT = kp.prevTimeSec;
-      kp.elapsedSec = Math.min(clipSpec.duration, kp.elapsedSec + simDtSec);
+      // Snappy 1.85x reach-in (`0..0.70 s` clip time completes in `0.38 s` wall-clock matching compressed fanfare),
+      // then natural 1.0x admire & belt-stow!
+      const keyClipRate = kp.elapsedSec < 0.70 ? 1.85 : 1.0;
+      kp.elapsedSec = Math.min(clipSpec.duration, kp.elapsedSec + simDtSec * keyClipRate);
       const nowT = kp.elapsedSec;
       kp.prevTimeSec = nowT;
       courtyardScriptedPose = {
@@ -6821,12 +6991,7 @@ export function mountGreatHallWebglStage(
           bs.elapsedSec = 0;
         }
       } else if (bs.phase === 'sit-down') {
-        // Unhurried dignified 2.35s SitDown (`0.68x` clip pace + silky `0.30s` smoothstep ease-in from Idle!)
         bs.elapsedSec += simDtSec;
-        const sitDownClipDur = 1.60;
-        const sitDownWallDur = 2.35;
-        const clipTime = Math.min(sitDownClipDur, (bs.elapsedSec / sitDownWallDur) * sitDownClipDur);
-        const w = Math.min(1, bs.elapsedSec / 0.30);
         courtyardScriptedPose = {
           x: bs.sitX,
           y: bs.sitY,
@@ -6835,15 +7000,40 @@ export function mountGreatHallWebglStage(
           floorLevel: bs.floorLevel,
           movedDist: 0,
         };
-        activeCourtyardAction = {
-          clip: 'SitDown',
-          timeSec: clipTime,
-          weight01: w * w * (3 - 2 * w),
-        };
-        if (bs.elapsedSec >= sitDownWallDur - 1e-4) {
-          bs.phase = 'sit-idle';
-          bs.elapsedSec = 0;
-          activeSeatedBenchId = bs.benchId;
+        if (bs.mode === 'inn-armchair') {
+          const sitSpec = ABBEYFORD_VILLAGE_INN.readingArmchairSit;
+          const dur = sitSpec.sitDownDurationSec;
+          const w = Math.min(1, bs.elapsedSec / 0.24);
+          if (!bs.cushionSettlePlayed && bs.elapsedSec >= sitSpec.cushionSettleEventSec) {
+            bs.cushionSettlePlayed = true;
+            options.onChairRelaxSound?.('cushionSettle');
+          }
+          activeExternalAction = {
+            clip: 'ChairSitDown',
+            timeSec: Math.min(dur, bs.elapsedSec),
+            weight01: w * w * (3 - 2 * w),
+          };
+          if (bs.elapsedSec >= dur - 1e-4) {
+            bs.phase = 'sit-idle';
+            bs.elapsedSec = 0;
+            activeSeatedBenchId = bs.benchId;
+          }
+        } else {
+          // Unhurried dignified 2.35s SitDown (`0.68x` clip pace + silky `0.30s` smoothstep ease-in from Idle!)
+          const sitDownClipDur = 1.60;
+          const sitDownWallDur = 2.35;
+          const clipTime = Math.min(sitDownClipDur, (bs.elapsedSec / sitDownWallDur) * sitDownClipDur);
+          const w = Math.min(1, bs.elapsedSec / 0.30);
+          activeCourtyardAction = {
+            clip: 'SitDown',
+            timeSec: clipTime,
+            weight01: w * w * (3 - 2 * w),
+          };
+          if (bs.elapsedSec >= sitDownWallDur - 1e-4) {
+            bs.phase = 'sit-idle';
+            bs.elapsedSec = 0;
+            activeSeatedBenchId = bs.benchId;
+          }
         }
       } else if (bs.phase === 'sit-idle') {
         bs.elapsedSec += simDtSec;
@@ -6856,16 +7046,26 @@ export function mountGreatHallWebglStage(
           floorLevel: bs.floorLevel,
           movedDist: 0,
         };
-        activeCourtyardAction = {
-          clip: 'SitIdle',
-          timeSec: bs.elapsedSec,
-          weight01: 1.0,
-        };
+        if (bs.mode === 'inn-armchair') {
+          const sitSpec = ABBEYFORD_VILLAGE_INN.readingArmchairSit;
+          if (!bs.sighPlayed && bs.elapsedSec >= sitSpec.sighEventSec) {
+            bs.sighPlayed = true;
+            options.onChairRelaxSound?.('sigh');
+          }
+          activeExternalAction = {
+            clip: 'ChairSitRelaxIdle',
+            timeSec: bs.elapsedSec,
+            weight01: 1.0,
+          };
+        } else {
+          activeCourtyardAction = {
+            clip: 'SitIdle',
+            timeSec: bs.elapsedSec,
+            weight01: 1.0,
+          };
+        }
       } else {
-        // Unhurried stand-up (1.30s clip)
         bs.elapsedSec += simDtSec * bs.standUpRate;
-        const standUpDur = 1.30;
-        const fadeOut = Math.max(0, Math.min(1, (standUpDur - bs.elapsedSec) / 0.20));
         activeSeatedBenchId = null;
         courtyardScriptedPose = {
           x: bs.sitX,
@@ -6875,14 +7075,31 @@ export function mountGreatHallWebglStage(
           floorLevel: bs.floorLevel,
           movedDist: 0,
         };
-        activeCourtyardAction = {
-          clip: 'StandUp',
-          timeSec: Math.min(standUpDur, bs.elapsedSec),
-          weight01: fadeOut * fadeOut * (3 - 2 * fadeOut),
-        };
-        if (bs.elapsedSec >= standUpDur - 1e-4) {
-          navState.exitingBenchId = bs.benchId;
-          benchSitState = null;
+        if (bs.mode === 'inn-armchair') {
+          const standUpDur = ABBEYFORD_VILLAGE_INN.readingArmchairSit.standUpDurationSec;
+          const fadeOut = Math.max(0, Math.min(1, (standUpDur - bs.elapsedSec) / 0.20));
+          activeExternalAction = {
+            clip: 'ChairStandUp',
+            timeSec: Math.min(standUpDur, bs.elapsedSec),
+            weight01: fadeOut * fadeOut * (3 - 2 * fadeOut),
+          };
+          if (bs.elapsedSec >= standUpDur - 1e-4) {
+            navState.exitingBenchId = bs.benchId;
+            benchSitState = null;
+          }
+        } else {
+          // Unhurried stand-up (1.30s clip)
+          const standUpDur = 1.30;
+          const fadeOut = Math.max(0, Math.min(1, (standUpDur - bs.elapsedSec) / 0.20));
+          activeCourtyardAction = {
+            clip: 'StandUp',
+            timeSec: Math.min(standUpDur, bs.elapsedSec),
+            weight01: fadeOut * fadeOut * (3 - 2 * fadeOut),
+          };
+          if (bs.elapsedSec >= standUpDur - 1e-4) {
+            navState.exitingBenchId = bs.benchId;
+            benchSitState = null;
+          }
         }
       }
     } else if (cottageDoorStepBack) {
@@ -7206,23 +7423,30 @@ export function mountGreatHallWebglStage(
           navState.exitingBenchId = null;
         }
       } else if (navState.floorLevel === 'valley') {
-        const exitValleyBench = ABBEY_VALLEY_BENCHES.find((b) => b.id === navState.exitingBenchId);
-        if (!exitValleyBench) {
-          navState.exitingBenchId = null;
-        } else {
-          const fx = -Math.sin(exitValleyBench.facingYawRad);
-          const fz = -Math.cos(exitValleyBench.facingYawRad);
-          const rx = Math.cos(exitValleyBench.facingYawRad);
-          const rz = -Math.sin(exitValleyBench.facingYawRad);
-          const dx = navState.wizardX - exitValleyBench.x;
-          const dz = navState.wizardZ - exitValleyBench.z;
-          const localU = Math.abs(dx * rx + dz * rz);
-          const localV = Math.abs(dx * fx + dz * fz);
-          if (
-            localU > exitValleyBench.halfLengthM + 0.56 ||
-            localV > exitValleyBench.halfDepthM + 0.54
-          ) {
+        if (navState.exitingBenchId === ABBEYFORD_VILLAGE_INN.readingArmchairSit.benchId) {
+          const chairPose = computeVillageInnArmchairSitPose();
+          if (Math.hypot(navState.wizardX - chairPose.sitX, navState.wizardZ - chairPose.sitZ) > 1.05) {
             navState.exitingBenchId = null;
+          }
+        } else {
+          const exitValleyBench = ABBEY_VALLEY_BENCHES.find((b) => b.id === navState.exitingBenchId);
+          if (!exitValleyBench) {
+            navState.exitingBenchId = null;
+          } else {
+            const fx = -Math.sin(exitValleyBench.facingYawRad);
+            const fz = -Math.cos(exitValleyBench.facingYawRad);
+            const rx = Math.cos(exitValleyBench.facingYawRad);
+            const rz = -Math.sin(exitValleyBench.facingYawRad);
+            const dx = navState.wizardX - exitValleyBench.x;
+            const dz = navState.wizardZ - exitValleyBench.z;
+            const localU = Math.abs(dx * rx + dz * rz);
+            const localV = Math.abs(dx * fx + dz * fz);
+            if (
+              localU > exitValleyBench.halfLengthM + 0.56 ||
+              localV > exitValleyBench.halfDepthM + 0.54
+            ) {
+              navState.exitingBenchId = null;
+            }
           }
         }
       } else {
@@ -7629,11 +7853,11 @@ export function mountGreatHallWebglStage(
         : isEagleFocus
           ? 0.28
           : activePov.focusTarget?.category === 'wildlife' && activePov.focusBlend01 > 0.05
-            ? 0.02
+            ? 0.025
             : camInsideCozyRoom
-              ? 0.08
-              : preShowExterior && camHeightAboveGround < 0.72
-                ? 0.025
+              ? 0.09
+              : preShowExterior && camHeightAboveGround < 0.36
+                ? 0.11
                 : 0.18;
     const fovChanged = Math.abs(camera.fov - activeCameraPose.fovDeg) > 0.05;
     const nearChanged = Math.abs(camera.near - targetCamNear) > 0.002;
@@ -7866,9 +8090,15 @@ export function mountGreatHallWebglStage(
         }
       }
 
-      // Automatic Bench-Sitting Idle Gesture: when Odysseus stands peacefully beside any of the
-      // 6 carved limestone/oak courtyard benches or 2 brookside Abbey Valley timber benches for ~5.5s,
-      // he naturally sits down (`SitDown` -> `SitIdle`)!
+      // Preload `Odysseus-ChairRelax.glb` lazily once Odysseus walks south toward Abbeyford Village!
+      if (navState.floorLevel === 'valley' && navState.wizardZ >= 95.0) {
+        ensureChairRelaxClipsLoaded();
+      }
+
+      // Automatic Bench & Fireside Armchair Sitting Idle Gesture:
+      //   • Inside The Sun & Owl near `ReadingArmchair`: after ~3.0s idle, Odysseus sits in the comfy chair,
+      //     settles into the cushion, sighs softly, smiles, and takes a load off (`ChairSitDown` -> `ChairSitRelaxIdle`)!
+      //   • Courtyard & valley timber benches: after ~5.5s idle in front of a bench (`SitDown` -> `SitIdle`)!
       if (
         (navState.floorLevel === 'courtyard' || navState.floorLevel === 'valley') &&
         !doorChoreography &&
@@ -7882,12 +8112,12 @@ export function mountGreatHallWebglStage(
         !steering &&
         frameMovedDist < 1e-3 &&
         navState.walkSpeedMps < 0.04 &&
-        devGlbRuntime.hasCourtyardAction('SitDown')
+        (devGlbRuntime.hasCourtyardAction('SitDown') || devGlbRuntime.hasExternalClip('ChairSitDown'))
       ) {
         if (navState.floorLevel === 'courtyard') {
           // Trigger ONLY when Odysseus stands calmly in FRONT of a bench (`requireFrontApproach = true`, <= 2.25m!)
           const nearBench = findNearestCourtyardBench(navState.wizardX, navState.wizardZ, 2.25, true);
-          if (nearBench) {
+          if (nearBench && devGlbRuntime.hasCourtyardAction('SitDown')) {
             benchIdleTimerSec += simDtSec;
             if (benchIdleTimerSec >= 5.5) {
               beginBenchSit(nearBench.bench);
@@ -7896,14 +8126,25 @@ export function mountGreatHallWebglStage(
             benchIdleTimerSec = 0;
           }
         } else {
-          const nearValleyBench = findNearestValleyBench(navState.wizardX, navState.wizardZ, 2.45);
-          if (nearValleyBench) {
+          const nearInnArmchair =
+            Boolean(navState.valleyWalkOptions?.villageInnReady) &&
+            isNearVillageInnReadingArmchair(navState.wizardX, navState.wizardZ) &&
+            devGlbRuntime.hasExternalClip('ChairSitDown');
+          if (nearInnArmchair) {
             benchIdleTimerSec += simDtSec;
-            if (benchIdleTimerSec >= 5.5) {
-              beginValleyBenchSit(nearValleyBench.bench);
+            if (benchIdleTimerSec >= 3.0) {
+              beginVillageInnArmchairSit();
             }
           } else {
-            benchIdleTimerSec = 0;
+            const nearValleyBench = findNearestValleyBench(navState.wizardX, navState.wizardZ, 2.45);
+            if (nearValleyBench && devGlbRuntime.hasCourtyardAction('SitDown')) {
+              benchIdleTimerSec += simDtSec;
+              if (benchIdleTimerSec >= 5.5) {
+                beginValleyBenchSit(nearValleyBench.bench);
+              }
+            } else {
+              benchIdleTimerSec = 0;
+            }
           }
         }
       } else if (!benchSitState) {
@@ -8050,11 +8291,24 @@ export function mountGreatHallWebglStage(
     floatingFlamesMesh.visible = zoneStep.interiorDetailVisible;
     floatingHalosMesh.visible = zoneStep.interiorDetailVisible;
     stairwellFloatingCandles.group.visible = zoneStep.interiorDetailVisible;
+    // Keep `.visible` invariant on all scene-level PointLights (modulate intensity to 0 instead!)
+    // so stepping through the Great Hall doorway NEVER triggers a `NUM_POINT_LIGHTS` shader recompile!
+    interiorDetailLightsActive = zoneStep.interiorDetailVisible;
     for (let li = 0; li < bayLights.length; li++) {
-      bayLights[li].visible = zoneStep.interiorDetailVisible;
+      if (!zoneStep.interiorDetailVisible) {
+        bayLights[li].intensity = 0;
+      } else {
+        const bFlicker = reduced
+          ? 0
+          : Math.sin(navState.timeSec * 5.8 + li * 1.91) * 0.042 +
+            Math.sin(navState.timeSec * 12.4 + li * 3.17) * 0.022;
+        bayLights[li].intensity = bayLightBaseIntensities[li] * (1 + bFlicker);
+      }
     }
-    for (let li = 0; li < stairwellCandleLights.length; li++) {
-      stairwellCandleLights[li].visible = zoneStep.interiorDetailVisible;
+    if (!zoneStep.interiorDetailVisible) {
+      for (let li = 0; li < stairwellCandleLights.length; li++) {
+        stairwellCandleLights[li].intensity = 0;
+      }
     }
 
     if (zoneStep.loadInterior) {
@@ -8066,12 +8320,24 @@ export function mountGreatHallWebglStage(
       courtyardTreesRuntime.startLoading();
       courtyardSculpturesRuntime.startLoading();
       courtyardLawnRuntime.startLoading();
-      abbeyValleyRuntime.startLoading();
     } else if (zoneStep.unloadCourtyardFoliage) {
       courtyardTreesRuntime.unload();
       courtyardSculpturesRuntime.unload();
       courtyardLawnRuntime.unload();
       abbeyValleyRuntime.unload();
+    }
+    // Defer Phase 2/3 Valley & Village GLB streaming until the South Gate is unlocked OR Odysseus approaches it,
+    // preventing 5.6+ MB of distant village assets from competing with courtyard opening!
+    if (
+      zoneStep.loadCourtyardFoliage &&
+      (syncedProgress.southGateOpen === true ||
+        navState.wizardZ > 22 ||
+        navState.floorLevel === 'valley')
+    ) {
+      abbeyValleyRuntime.startLoading();
+      if (navState.wizardZ > 64) {
+        abbeyValleyRuntime.promoteVillagePriority();
+      }
     }
     if (zoneStep.loadCourtyardWildlife) {
       wildlifeRuntime.ensureLoaded();
@@ -8236,7 +8502,7 @@ export function mountGreatHallWebglStage(
     if (useRealtimeShadows && quality.shadowUpdateStride > 1) {
       shadowFrameCounter += 1;
       const stride = outdoorBlend01 > 0.15 ? quality.shadowUpdateStride : Math.min(2, quality.shadowUpdateStride);
-      if (shadowFrameCounter <= 4 || shadowFrameCounter % stride === 0 || Math.abs(entranceDoorTarget01 - entranceDoorOpen01) > 0.01) {
+      if (shadowFrameCounter <= 4 || shadowFrameCounter % stride === 0) {
         renderer.shadowMap.needsUpdate = true;
       }
     }
@@ -8794,10 +9060,23 @@ export function mountGreatHallWebglStage(
 
   const collectInspectableEntries = (): StageInspectableEntry[] => {
     const entries: StageInspectableEntry[] = [];
+    const playerInsideHall =
+      navState.floorLevel !== 'courtyard' && navState.floorLevel !== 'valley';
     const wildlifeTargets = wildlifeRuntime.getInspectableTargets();
     for (let i = 0; i < wildlifeTargets.length; i++) {
       const w = wildlifeTargets[i];
       const kin = wildlifeRuntime.getTargetKinematicsById(w.id);
+      // When inside the Great Hall, never let a tap click through solid cathedral stone onto
+      // outdoor wildlife (like the Peacock in the East/West cloisters or North Orchard)!
+      // Still allow clicking wildlife clearly visible right outside the open South doorway.
+      if (playerInsideHall && !kin?.isInsideHall && w.id !== 'wildlife:eagle') {
+        const visibleThroughOpenDoor =
+          entranceDoorOpen01 >= 0.45 &&
+          Math.abs(w.x) < 3.4 &&
+          w.z > 3.4 &&
+          w.z < 18.0;
+        if (!visibleThroughOpenDoor) continue;
+      }
       entries.push({
         target: {
           id: w.id,
@@ -8808,6 +9087,9 @@ export function mountGreatHallWebglStage(
           z: w.z,
           yawRad: kin?.yawRad,
           perchYawRad: kin?.perchYawRad,
+          perchCameraDistM: kin?.perchCameraDistM,
+          perchCameraPitchRad: kin?.perchCameraPitchRad,
+          perchLookDownOffsetY: kin?.perchLookDownOffsetY,
           pitchRad: kin?.pitchRad,
           isFlying: kin?.isFlying,
           isInsideHall: kin?.isInsideHall,
@@ -8957,10 +9239,12 @@ export function mountGreatHallWebglStage(
       if (_projVec.z < -1 || _projVec.z > 1) continue;
 
       const camDistM = Math.hypot(toX, toY, toZ);
+      const isEagle = t.id === 'wildlife:eagle';
       const projectedRadiusPx =
         (entry.pickRadiusM / Math.max(0.45, depthAlongFwd)) * ((rect.height * 0.5) / tanHalfFov);
-      const minHaloPx = t.category === 'wildlife' ? 38 : 28;
-      const hitRadiusPx = clampHall(projectedRadiusPx, minHaloPx, 110);
+      const minHaloPx = isEagle ? 58 : t.category === 'wildlife' ? 38 : 28;
+      const maxHaloPx = isEagle ? 136 : 110;
+      const hitRadiusPx = clampHall(projectedRadiusPx, minHaloPx, maxHaloPx);
 
       candidates.push({
         target: t,
@@ -8968,6 +9252,8 @@ export function mountGreatHallWebglStage(
         ndcY: _projVec.y,
         cameraDistM: camDistM,
         hitRadiusPx,
+        maxPickDistM: isEagle ? 260 : 46,
+        depthBiasWeight: isEagle ? 0.0008 : undefined,
       });
       entryById.set(t.id, entry);
     }
@@ -9658,7 +9944,11 @@ export function mountGreatHallWebglStage(
       keyPresentationChoreo = null;
       southGateChoreo = null;
       keyFanfareFxGroup.removeFromParent();
+      keyFanfareLight.removeFromParent();
       keyPresentationPivot.removeFromParent();
+      for (let pli = 0; pli < valleyPointLightPool.length; pli++) {
+        valleyPointLightPool[pli].removeFromParent();
+      }
       if (southGateKeyKit) {
         southGateKeyKit.detach();
         southGateKeyKit = null;

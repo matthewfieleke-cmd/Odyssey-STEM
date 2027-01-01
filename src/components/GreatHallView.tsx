@@ -27,6 +27,8 @@ import {
 import {
   GreatHallSoundscapeController,
   playEntranceDoorSound,
+  playLeatherCushionSettle,
+  playOdysseusContentedSigh,
   playSouthGateIronCreak,
   playSouthGateKeyFanfare,
   playSouthGateLockSound,
@@ -1513,6 +1515,13 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         onContextLossChange: handleContextLossChange,
         onDoorSound: (opening) => {
           playEntranceDoorSound(opening, soundMutedRef.current);
+        },
+        onChairRelaxSound: (event) => {
+          if (event === 'cushionSettle') {
+            playLeatherCushionSettle(soundMutedRef.current);
+          } else {
+            playOdysseusContentedSigh(soundMutedRef.current);
+          }
         },
         onSouthGateKeyFanfareStart: () => {
           cancelKeyFanfareAudioRef.current?.();

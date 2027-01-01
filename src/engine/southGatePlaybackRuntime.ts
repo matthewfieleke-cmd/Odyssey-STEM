@@ -460,11 +460,11 @@ export async function loadSouthGateKeyAssets(opts: {
 }): Promise<LoadedSouthGateKeyAssets> {
   const prefix = opts.modelsBasePath.endsWith('/') ? opts.modelsBasePath : `${opts.modelsBasePath}/`;
   const [keyGltf, keeperGltf, acceptGltf, beltGltf, useGltf] = await Promise.all([
-    opts.glbQueue.load(`${prefix}props/SouthGateKey.glb`, 2),
-    opts.glbQueue.load(`${prefix}props/BeltKeeper.glb`, 2),
-    opts.glbQueue.load(`${prefix}${SOUTH_GATE_ANIMATION_GLB_REL_PATHS[0]}`, 2),
-    opts.glbQueue.load(`${prefix}${SOUTH_GATE_ANIMATION_GLB_REL_PATHS[1]}`, 2),
-    opts.glbQueue.load(`${prefix}${SOUTH_GATE_ANIMATION_GLB_REL_PATHS[2]}`, 2),
+    opts.glbQueue.load(`${prefix}props/SouthGateKey.glb`, 0),
+    opts.glbQueue.load(`${prefix}props/BeltKeeper.glb`, 0),
+    opts.glbQueue.load(`${prefix}${SOUTH_GATE_ANIMATION_GLB_REL_PATHS[0]}`, 0),
+    opts.glbQueue.load(`${prefix}${SOUTH_GATE_ANIMATION_GLB_REL_PATHS[1]}`, 0),
+    opts.glbQueue.load(`${prefix}${SOUTH_GATE_ANIMATION_GLB_REL_PATHS[2]}`, 0),
   ] as [
     Promise<GLTF | null>,
     Promise<GLTF | null>,

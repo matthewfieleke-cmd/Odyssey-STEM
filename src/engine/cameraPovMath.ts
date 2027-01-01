@@ -35,6 +35,12 @@ export interface CameraFocusTarget {
   yawRad?: number;
   /** Settled scenic perch facing yaw (radians) while landing or perched, avoiding mid-turn early latch. */
   perchYawRad?: number;
+  /** Optional perched camera orbit distance override (meters) for rich statue/spire framing. */
+  perchCameraDistM?: number;
+  /** Optional perched camera pitch override (radians) when framing perched vista stops. */
+  perchCameraPitchRad?: number;
+  /** Optional vertical look-point offset (meters over vista ray) to reveal tall perches like marble statues. */
+  perchLookDownOffsetY?: number;
   /** Optional live pitch (radians; positive = nose up) for flying birds & climbing squirrels. */
   pitchRad?: number;
   /** True while actively airborne so chase tracking stays strictly 2–3 ft away with zero lag. */
@@ -452,6 +458,9 @@ export function updateCameraFocusTargetKinematics(
     readonly z: number;
     readonly yawRad?: number;
     readonly perchYawRad?: number;
+    readonly perchCameraDistM?: number;
+    readonly perchCameraPitchRad?: number;
+    readonly perchLookDownOffsetY?: number;
     readonly pitchRad?: number;
     readonly isFlying?: boolean;
     readonly isInsideHall?: boolean;
@@ -468,6 +477,18 @@ export function updateCameraFocusTargetKinematics(
   if (typeof k.yawRad === 'number') pov.focusTarget.yawRad = k.yawRad;
   if ('perchYawRad' in k) {
     pov.focusTarget.perchYawRad = typeof k.perchYawRad === 'number' ? k.perchYawRad : undefined;
+  }
+  if ('perchCameraDistM' in k) {
+    pov.focusTarget.perchCameraDistM =
+      typeof k.perchCameraDistM === 'number' ? k.perchCameraDistM : undefined;
+  }
+  if ('perchCameraPitchRad' in k) {
+    pov.focusTarget.perchCameraPitchRad =
+      typeof k.perchCameraPitchRad === 'number' ? k.perchCameraPitchRad : undefined;
+  }
+  if ('perchLookDownOffsetY' in k) {
+    pov.focusTarget.perchLookDownOffsetY =
+      typeof k.perchLookDownOffsetY === 'number' ? k.perchLookDownOffsetY : undefined;
   }
   if (typeof k.pitchRad === 'number') pov.focusTarget.pitchRad = k.pitchRad;
   if (typeof k.isFlying === 'boolean') pov.focusTarget.isFlying = k.isFlying;
@@ -667,6 +688,10 @@ export interface InspectableScreenCandidate {
   readonly cameraDistM: number;
   /** Projected angular hit radius in pixels on the current viewport. */
   readonly hitRadiusPx: number;
+  /** Optional override for max clickable distance in meters (defaults to `46 m`; sky eagle uses `260 m`). */
+  readonly maxPickDistM?: number;
+  /** Optional override for depth bias denominator/scale so high-flying birds stay crisp to tap. */
+  readonly depthBiasWeight?: number;
 }
 
 /**
@@ -690,7 +715,8 @@ export function pickInspectableScreenCandidate(
 
   for (let i = 0; i < candidates.length; i++) {
     const c = candidates[i];
-    if (c.cameraDistM <= 0.15 || c.cameraDistM > 46) continue;
+    const maxDist = c.maxPickDistM ?? 46;
+    if (c.cameraDistM <= 0.15 || c.cameraDistM > maxDist) continue;
     const dxPx = (c.ndcX - tapNdcX) * halfW;
     const dyPx = (c.ndcY - tapNdcY) * halfH;
     const distPx = Math.hypot(dxPx, dyPx);
@@ -699,7 +725,7 @@ export function pickInspectableScreenCandidate(
     // Normalized score inside halo (`0` = dead center, `1` = edge); wildlife gets a strong tie-break bonus
     const normDist = distPx / Math.max(1, c.hitRadiusPx);
     const categoryBias = c.target.category === 'wildlife' ? -0.45 : 0;
-    const depthBias = Math.min(0.25, c.cameraDistM / 120);
+    const depthBias = Math.min(0.25, c.cameraDistM * (c.depthBiasWeight ?? 1 / 120));
     const score = normDist + categoryBias + depthBias;
     if (score < bestScore) {
       bestScore = score;

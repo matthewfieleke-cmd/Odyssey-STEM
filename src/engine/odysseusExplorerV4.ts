@@ -241,6 +241,104 @@ export function isSunStaffTrackName(trackName: string): boolean {
   return /^SunStaff\./.test(trackName);
 }
 
+export const ODYSSEUS_CHAIR_RELAX_CLIP_NAMES = [
+  'ChairSitDown',
+  'ChairSitRelaxIdle',
+  'ChairStandUp',
+] as const;
+
+export type OdysseusChairRelaxClipName = (typeof ODYSSEUS_CHAIR_RELAX_CLIP_NAMES)[number];
+
+interface ChairMorphTrackSpec {
+  readonly node: string;
+  readonly rows: readonly (readonly number[])[];
+  readonly targetNames: readonly string[];
+}
+
+interface ChairLiteTrackSpec {
+  readonly trackName: string;
+  readonly rows: readonly (readonly number[])[];
+}
+
+export interface ChairRelaxGltfLike {
+  readonly animations: readonly THREE.AnimationClip[];
+  readonly userData?: {
+    readonly chairMorphTracks?: Readonly<Record<string, readonly ChairMorphTrackSpec[]>>;
+    readonly chairLiteTracks?: Readonly<Record<string, readonly ChairLiteTrackSpec[]>>;
+  };
+  readonly parser?: {
+    readonly json?: {
+      readonly extras?: {
+        readonly chairMorphTracks?: Readonly<Record<string, readonly ChairMorphTrackSpec[]>>;
+        readonly chairLiteTracks?: Readonly<Record<string, readonly ChairLiteTrackSpec[]>>;
+      };
+    };
+  };
+}
+
+/**
+ * Returns freshly bound `ChairSitDown`, `ChairSitRelaxIdle`, and `ChairStandUp` clips for a mixer
+ * on `actorScene` without mutating either the pinned actor GLB or the cached ChairRelax GLB:
+ *   • Desktop Explorer: binds embedded `extras.chairMorphTracks` (`Smile`, `Blink`, tunic fold curves)
+ *     into `NumberKeyframeTrack` lanes mapped through each mesh's `morphTargetDictionary`.
+ *   • Mobile & Fire TV Lite: omits morph tracks cleanly (no morph targets on mesh) and applies the
+ *     6 `extras.chairLiteTracks` translation overrides when pinned Fire TV Lite vertex counts match.
+ */
+export function bindChairRelaxClips(
+  chairGltf: ChairRelaxGltfLike,
+  actorScene: THREE.Object3D
+): THREE.AnimationClip[] {
+  const source =
+    chairGltf.userData?.chairMorphTracks ?? chairGltf.parser?.json?.extras?.chairMorphTracks;
+  if (!source) {
+    throw new Error(
+      'Missing chair morph curves. Pass the complete Odysseus-ChairRelax GLTFLoader result.'
+    );
+  }
+  const skinMesh = actorScene.getObjectByName('OdysseusSkin') as THREE.Mesh | null;
+  const tunicMesh = actorScene.getObjectByName('OdysseusOuterTunic') as THREE.Mesh | null;
+  const isLiteRig =
+    skinMesh?.geometry?.attributes?.position?.count === 12708 &&
+    tunicMesh?.geometry?.attributes?.position?.count === 8143;
+  const fit =
+    chairGltf.userData?.chairLiteTracks ?? chairGltf.parser?.json?.extras?.chairLiteTracks;
+
+  return chairGltf.animations.map((original) => {
+    const clip = original.clone();
+    const morphEntries = source[clip.name] ?? [];
+    for (const { node, rows, targetNames } of morphEntries) {
+      const target = actorScene.getObjectByName(node) as THREE.Mesh | null;
+      const influences = target?.morphTargetInfluences;
+      if (!influences || influences.length === 0) continue;
+      const size = influences.length;
+      const data = new Float32Array(rows.length * size);
+      const times = rows.map((row, i) => {
+        for (let j = 0; j < targetNames.length; j++) {
+          const slot = target.morphTargetDictionary?.[targetNames[j]!];
+          if (slot !== undefined && slot < size) {
+            data[i * size + slot] = row[j + 1] ?? 0;
+          }
+        }
+        return row[0] ?? 0;
+      });
+      clip.tracks.push(new THREE.NumberKeyframeTrack(`${node}.morphTargetInfluences`, times, data));
+    }
+    if (isLiteRig && fit) {
+      const liteEntries = fit[clip.name] ?? [];
+      for (const { trackName, rows } of liteEntries) {
+        const index = clip.tracks.findIndex((track) => track.name === trackName);
+        if (index === -1) {
+          throw new Error(`Missing chair track ${trackName}`);
+        }
+        const times = rows.map((row) => row[0] ?? 0);
+        const values = rows.flatMap((row) => row.slice(1));
+        clip.tracks[index] = new THREE.VectorKeyframeTrack(trackName, times, values);
+      }
+    }
+    return clip;
+  });
+}
+
 // One intent per simulation step. x,z are a desired world heading, never the rendered yaw.
 // In wheel mode x,z point FORWARD. For a path, remaining is to its stopping point in meters.
 export type Motion = {
@@ -1021,10 +1119,16 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
       if (!c || !c.name || externalClips.has(c.name)) continue;
       const upper = action(c, false);
       const legs = action(c, true);
-      upper.setLoop(THREE.LoopOnce, 1);
-      upper.clampWhenFinished = true;
-      legs.setLoop(THREE.LoopOnce, 1);
-      legs.clampWhenFinished = true;
+      const isLoopingExternal = c.name === 'ChairSitRelaxIdle';
+      if (isLoopingExternal) {
+        upper.setLoop(THREE.LoopRepeat, Infinity);
+        legs.setLoop(THREE.LoopRepeat, Infinity);
+      } else {
+        upper.setLoop(THREE.LoopOnce, 1);
+        upper.clampWhenFinished = true;
+        legs.setLoop(THREE.LoopOnce, 1);
+        legs.clampWhenFinished = true;
+      }
       externalClips.set(c.name, { len: c.duration, upper, legs });
     }
   }
@@ -1221,7 +1325,12 @@ export function createExplorer(root: THREE.Object3D, clips: THREE.AnimationClip[
     }
     for (const [name, entry] of externalClips) {
       const isPlaying = requestedExternal !== null && requestedExternal.clip === name;
-      const time = isPlaying ? Math.min(entry.len, Math.max(0, requestedExternal!.timeSec)) : 0;
+      const rawTime = isPlaying ? requestedExternal!.timeSec : 0;
+      const time = isPlaying
+        ? name === 'ChairSitRelaxIdle' && entry.len > 1e-4
+          ? ((rawTime % entry.len) + entry.len) % entry.len
+          : Math.min(entry.len, Math.max(0, rawTime))
+        : 0;
       const uWeight = isPlaying ? externalUpperWeight : 0;
       const lWeight = isPlaying ? externalLegsWeight : 0;
       if (isPlaying) authoredStaffWeight = Math.max(authoredStaffWeight, uWeight);
