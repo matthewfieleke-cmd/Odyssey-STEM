@@ -37,6 +37,8 @@ import {
   isInsideBrookCottageFootprint,
   isInsideStrawberryPatch,
   isNearCottageFootpath,
+  isSafeOuterFloraSpot,
+  isSafeOuterRiparianFernSpot,
   sampleAbbeyValleySurface,
   sampleCotswoldBrookWaterY,
   worldToAbbeyBridgeLocal,
@@ -46,10 +48,8 @@ import {
   ABBEYFORD_VILLAGE_INN,
   ABBEYFORD_VILLAGE_PROPS,
   getAbbeyfordVillagePlazaKerbPolylines,
-  isInsideAbbeyfordVillageOccupiedFootprint,
-  isOnAbbeyfordVillageGravelPlaza,
-  villageInnLocalToWorld,
 } from './abbeyfordVillageMath';
+import { OUTER_FLOWER_SPOTS, OUTER_SHRUB_SPOTS } from './abbeyFloraColliders';
 import { EXTERIOR_PINNACLE_PLACEMENTS } from './greatHallExteriorGeometry';
 import {
   COURTYARD_RABBIT_MEADOW_CLUSTERS,
@@ -525,127 +525,17 @@ function buildEnglishFlowerMatrices(isMobile: boolean): {
     }
   }
 
-  // 5. Abbeyford Village Green Cottage Gardens, Flowering-Vine Blossoms & Overflowing Window Boxes!
-  //    Uses the exact same high-craft sculpted 3D EnglishFlowers.glb meshes so village blooms match or beat the courtyard!
-  {
-    const cs = ABBEYFORD_VILLAGE_CLUSTER.cottageSouth;
-    const ce = ABBEYFORD_VILLAGE_CLUSTER.cottageEast;
-    const pushGroundFlower = (
-      dest: THREE.Matrix4[],
-      wx: number,
-      wz: number,
-      scMin: number,
-      scMax: number,
-      yBoost = -0.01,
-      guardMargin = 0.28
-    ) => {
-      if (!isSafeOuterFloraSpot(wx, wz, guardMargin)) return;
-      pushCluster(dest, wx, getOuterCountrysideY(wx, wz) + yBoost, wz, scMin, scMax);
-    };
-
-    // 5A. Flowering-Vine Building (`VillageCottageSouth`): lush front ground garden border beds on grass flanks!
-    //     (Elevated vines & blossoms are driven by bespoke `ClimbingFloweringVine.glb`!)
-    for (const fx of [cs.x - 4.2, cs.x - 3.1, cs.x - 2.35, cs.x + 2.35, cs.x + 3.1, cs.x + 4.2]) {
-      pushGroundFlower(roses, fx, cs.z - cs.halfZ - 0.82, 0.92, 1.18, -0.01, 0.16);
-      pushGroundFlower(lavender, fx + (fx < cs.x ? -0.15 : 0.15), cs.z - cs.halfZ - 1.38, 0.88, 1.14, -0.01, 0.16);
-    }
-    pushGroundFlower(foxgloves, cs.x - 4.75, cs.z - cs.halfZ - 0.72, 0.96, 1.18, -0.01, 0.16);
-    pushGroundFlower(foxgloves, cs.x + 4.75, cs.z - cs.halfZ - 0.72, 0.96, 1.18, -0.01, 0.16);
-
-    // 5B. Weavers' House (`VillageCottageEast`) lush front ground garden border strictly inside its grass beds!
-    //     (All 8 upper & lower window boxes are driven by bespoke `VillageFlowerBoxFlora.glb`!)
-    for (const wzOff of [-4.6, -3.4, -2.3, 2.35, 3.4, 4.45]) {
-      pushGroundFlower(roses, ce.x - 4.45, ce.z + wzOff, 0.90, 1.16, -0.01, 0.14);
-      pushGroundFlower(lavender, ce.x - 4.98, ce.z + wzOff, 0.86, 1.12, -0.01, 0.14);
-    }
-    pushGroundFlower(foxgloves, ce.x - 4.45, ce.z - 5.2, 0.94, 1.18, -0.01, 0.14);
-    pushGroundFlower(foxgloves, ce.x - 4.45, ce.z + 5.05, 0.94, 1.18, -0.01, 0.14);
-
-    // 5C. The Sun & Owl Inn front porch ground garden borders (strictly on grass flanks clear of gravel spur!)
-    //     (All 6 Inn window-box planters, `VillageFlowerTrough`, & `VillageTimberCart` use `VillageFlowerBoxFlora.glb`!)
-    for (const lxOff of [-3.65, 3.65]) {
-      const bed = villageInnLocalToWorld(lxOff, 5.45);
-      pushGroundFlower(roses, bed.x, bed.z, 0.88, 1.14, -0.01, 0.14);
-      const bedLav = villageInnLocalToWorld(lxOff, 6.0);
-      pushGroundFlower(lavender, bedLav.x, bedLav.z, 0.86, 1.12, -0.01, 0.14);
-    }
-    const innFoxL = villageInnLocalToWorld(-5.35, 5.25);
-    const innFoxR = villageInnLocalToWorld(5.35, 5.25);
-    pushGroundFlower(foxgloves, innFoxL.x, innFoxL.z, 0.94, 1.18, -0.01, 0.14);
-    pushGroundFlower(foxgloves, innFoxR.x, innFoxR.z, 0.94, 1.18, -0.01, 0.14);
-
-    // 5E. Abbeyford Village Green & Brook Cottage scenic borders (strictly verified on lawn, ZERO path/building bleed!)
-    const greenFlowerSpots: ReadonlyArray<readonly [number, number, 'rose' | 'lavender' | 'foxglove']> = [
-      [4.6, 129.8, 'rose'],
-      [3.8, 130.6, 'lavender'],
-      [13.8, 129.8, 'rose'],
-      [14.8, 130.4, 'lavender'],
-      [4.6, 136.8, 'lavender'],
-      [13.8, 135.4, 'rose'],
-      [16.2, 132.4, 'foxglove'],
-      [17.4, 133.2, 'rose'],
-      [2.6, 133.8, 'rose'],
-      [3.4, 134.8, 'lavender'],
-      [4.4, 155.2, 'rose'],
-      [3.4, 156.4, 'foxglove'],
-      [15.4, 158.6, 'rose'],
-      [16.6, 158.4, 'lavender'],
-      [17.8, 157.8, 'foxglove'],
-      // Brook Cottage sunny garden beds & Stone Well borders (well clear of CottageFootpath & Cottage walls!)
-      [-23.2, 67.6, 'rose'],
-      [-24.8, 67.3, 'lavender'],
-      [-26.8, 65.8, 'foxglove'],
-      [-27.2, 63.6, 'rose'],
-      [-17.4, 62.6, 'rose'],
-      [-16.6, 69.2, 'lavender'],
-      // Stone Brook Bridge wing-wall wildflower banks & Meadow Brook Bench corner
-      [2.6, 74.2, 'lavender'],
-      [12.8, 75.4, 'rose'],
-      [13.6, 86.4, 'foxglove'],
-      [3.2, 87.2, 'rose'],
-      [-2.8, 43.8, 'lavender'],
-      [4.2, 43.6, 'rose'],
-    ];
-    for (let i = 0; i < greenFlowerSpots.length; i++) {
-      if (isMobile && i % 3 === 2) continue;
-      const [fx, fz, kind] = greenFlowerSpots[i];
-      const dest = kind === 'rose' ? roses : kind === 'lavender' ? lavender : foxgloves;
-      pushGroundFlower(dest, fx, fz, 0.88, 1.16, -0.01, 0.35);
-    }
+  // 5. Abbeyford Village Green Cottage Gardens, Flowering-Vine Borders, Inn Porch Borders & Brook Cottage Beds!
+  //    Consumes single-source-of-truth `OUTER_FLOWER_SPOTS` + `isSafeOuterFloraSpot` so EVERY rendered flower
+  //    cluster has a matching solid collider across both desktop and mobile!
+  for (let i = 0; i < OUTER_FLOWER_SPOTS.length; i++) {
+    const f = OUTER_FLOWER_SPOTS[i];
+    if (!isSafeOuterFloraSpot(f.x, f.z, f.guardMargin)) continue;
+    const dest = f.kind === 'rose' ? roses : f.kind === 'lavender' ? lavender : foxgloves;
+    pushCluster(dest, f.x, getOuterCountrysideY(f.x, f.z) + f.yBoost, f.z, f.scMin, f.scMax);
   }
 
   return { roses, lavender, foxgloves };
-}
-
-/**
- * Shared boundary safety validator guaranteeing ZERO outer shrubs, hydrangeas, ferns, or flowers
- * ever spawn inside Brook Cottage, on `CottageFootpath`, on `SouthGravelLane`, in `CotswoldMeadowBrook`,
- * on `AbbeyfordVillagePlaza`, or inside any Abbeyford Village building/prop/bench footprint!
- */
-function isSafeOuterFloraSpot(wx: number, wz: number, marginM = 0.45): boolean {
-  if (isInsideBrookCottageFootprint(wx, wz, marginM + 0.35)) return false;
-  if (isNearCottageFootpath(wx, wz, 1.38 + marginM * 0.45)) return false;
-  if (Math.abs(wz - getOuterMeadowBrookZ(wx)) < 2.65 + marginM * 0.4) return false;
-  if (wz >= 40.0 && wz < 144.2 && Math.abs(wx - getSouthLaneCenterX(wz)) < 2.85 + marginM * 0.45) {
-    return false;
-  }
-  if (
-    Math.hypot(wx - ABBEY_VALLEY_FORK.cottageWellPos[0], wz - ABBEY_VALLEY_FORK.cottageWellPos[1]) <
-    1.35 + marginM
-  ) {
-    return false;
-  }
-  if (Math.hypot(wx - -14.3, wz - 68.35) < 1.35 + marginM) return false; // Brook Cottage Garden Bench
-  if (Math.hypot(wx - 4.35, wz - 72.4) < 1.35 + marginM) return false; // Meadow Brook Bench
-  if (wz >= 123.5) {
-    if (isOnAbbeyfordVillageGravelPlaza(wx, wz, marginM)) return false;
-    if (isInsideAbbeyfordVillageOccupiedFootprint(wx, wz, marginM + 0.15)) return false;
-    for (let i = 0; i < ABBEYFORD_VILLAGE_PROPS.benches.length; i++) {
-      const b = ABBEYFORD_VILLAGE_PROPS.benches[i];
-      if (Math.hypot(wx - b.x, wz - b.z) < 1.45 + marginM) return false;
-    }
-  }
-  return true;
 }
 
 /**
@@ -824,59 +714,18 @@ function buildAbbeyShrubMatrices(isMobile: boolean): {
   }
 
   // 6. Abbeyford Village Green & Brook Cottage Hydrangeas + Riparian Meadow Brook Ferns!
-  //    Every single spot is strictly guarded via `isSafeOuterFloraSpot` so ZERO shrubs ever grow indoors,
-  //    on the Village gravel plaza, or across Brook Cottage's footpath!
-  const villageShrubSpots: ReadonlyArray<readonly [number, number, 'hydrangea' | 'fern']> = [
-    // Flanking Abbeyford Lychgate & north dry-stone village walls (strictly clear of walls & lane)
-    [3.8, 129.6, 'hydrangea'],
-    [14.8, 129.6, 'hydrangea'],
-    [19.0, 130.6, 'hydrangea'],
-    [1.8, 131.6, 'hydrangea'],
-    // Framing Flowering-Vine Cottage, Weavers' House south window garden bed, Smithy Barn, and The Sun & Owl
-    [2.6, 160.8, 'hydrangea'],
-    [15.8, 160.6, 'hydrangea'],
-    [18.8, 137.8, 'hydrangea'],
-    [18.6, 147.8, 'hydrangea'],
-    [25.6, 153.0, 'hydrangea'],
-    [2.0, 154.6, 'hydrangea'],
-    // Brook Cottage garden shrubs (strictly OUTSIDE Brook Cottage walls & footpath!)
-    [-27.8, 61.4, 'hydrangea'],
-    [-14.6, 61.0, 'hydrangea'],
-    [-11.6, 68.4, 'fern'],
-    // Lush riparian woodland ferns lining Cotswold Meadow Brook banks & Stone Brook Bridge abutments!
-    [-18.0, 74.2, 'fern'],
-    [-12.5, 74.8, 'fern'],
-    [-6.5, 75.6, 'fern'],
-    [-2.0, 76.2, 'fern'],
-    [1.8, 77.2, 'fern'],
-    [13.4, 78.6, 'fern'],
-    [18.5, 79.4, 'fern'],
-    [23.5, 80.2, 'fern'],
-    [-15.0, 81.8, 'fern'],
-    [-8.5, 82.6, 'fern'],
-    [-1.5, 84.2, 'fern'],
-    [13.6, 85.4, 'fern'],
-    [19.2, 86.2, 'fern'],
-  ];
-  for (let i = 0; i < villageShrubSpots.length; i++) {
-    if (isMobile && i % 2 === 1) continue;
-    const [sx, sz, kind] = villageShrubSpots[i];
-    if (kind === 'hydrangea') {
-      if (!isSafeOuterFloraSpot(sx, sz, 0.55)) continue;
-      const sy = getOuterCountrysideY(sx, sz) - 0.02;
-      pushShrub(hydrangeas, sx, sy, sz, 0.86, 1.12);
+  //    Consumes single-source-of-truth `OUTER_SHRUB_SPOTS` + shared safety validators so EVERY
+  //    rendered hydrangea & woodland fern has a matching solid collider across desktop & mobile!
+  for (let i = 0; i < OUTER_SHRUB_SPOTS.length; i++) {
+    const s = OUTER_SHRUB_SPOTS[i];
+    if (s.kind === 'hydrangea') {
+      if (!isSafeOuterFloraSpot(s.x, s.z, 0.55)) continue;
+      const sy = getOuterCountrysideY(s.x, s.z) - 0.02;
+      pushShrub(hydrangeas, s.x, sy, s.z, 0.86, 1.12);
     } else {
-      // Riparian ferns may sit closer to brook banks, but NEVER inside cottages, footpaths, plaza, or village buildings!
-      if (isInsideBrookCottageFootprint(sx, sz, 0.85) || isNearCottageFootpath(sx, sz, 1.55)) continue;
-      if (
-        sz >= 123.5 &&
-        (isOnAbbeyfordVillageGravelPlaza(sx, sz, 0.45) ||
-          isInsideAbbeyfordVillageOccupiedFootprint(sx, sz, 0.55))
-      ) {
-        continue;
-      }
-      const sy = getOuterCountrysideY(sx, sz) - 0.02;
-      pushShrub(ferns, sx, sy, sz, 0.82, 1.14);
+      if (!isSafeOuterRiparianFernSpot(s.x, s.z)) continue;
+      const sy = getOuterCountrysideY(s.x, s.z) - 0.02;
+      pushShrub(ferns, s.x, sy, s.z, 0.82, 1.14);
     }
   }
 
@@ -1004,13 +853,15 @@ function buildRabbitMeadowFloraMatrices(
   // Extend the exact same sculpted 3D wildflowers into Abbeyford Village Green, Brook Cottage lawn,
   // stone path verges, and window-box spilling accents (ZERO extra draw calls or VRAM!)
   const rand = seededRand(9241);
-  const kinds: readonly RabbitMeadowFloraKind[] = [
+  const vergeKinds: readonly RabbitMeadowFloraKind[] = [
     'clover',
     'dandelion',
     'chamomile',
     'calendula',
     'nasturtium',
   ];
+  // Low turf groundcover on open walkable lawns so tall bushy flowers stay strictly inside solid garden borders!
+  const walkableLawnKinds: readonly RabbitMeadowFloraKind[] = ['clover', 'dandelion', 'chamomile'];
   const pushOuterWild = (kind: RabbitMeadowFloraKind, x: number, y: number, z: number, sc: number) => {
     dummy.position.set(x, y, z);
     dummy.rotation.set(0, rand() * Math.PI * 2, 0);
@@ -1019,17 +870,17 @@ function buildRabbitMeadowFloraMatrices(
     out[kind].push(dummy.matrix.clone());
   };
 
-  // 1. Abbeyford Village Green sunlit wildflower pockets (strictly clear of gravel plaza, buildings & benches!)
+  // 1. Abbeyford Village Green sunlit turf wildflowers (low clover/dandelion/chamomile clear of plaza, buildings & benches!)
   const villageCount = isMobile ? 48 : 96;
   for (let i = 0; i < villageCount; i++) {
     const wx = -9.0 + rand() * 36.0;
     const wz = 128.8 + rand() * 36.5;
     if (!isSafeOuterFloraSpot(wx, wz, 0.42)) continue;
-    const kind = kinds[i % kinds.length];
+    const kind = walkableLawnKinds[i % walkableLawnKinds.length];
     pushOuterWild(kind, wx, getOuterCountrysideY(wx, wz) - 0.005, wz, 0.85 + rand() * 0.42);
   }
 
-  // 2. Roadside verges flanking SouthGravelLane & Brook Cottage sunlit meadow lawn
+  // 2. Roadside verges flanking SouthGravelLane (outside kerbstones -> full 5-species wildflowers incl. nasturtium/calendula!)
   const vergeStep = isMobile ? 4.8 : 2.8;
   for (let wz = 42.0; wz <= 124.0; wz += vergeStep) {
     if (wz >= 74.0 && wz <= 89.0) continue; // Keep Stone Brook Bridge abutments clean
@@ -1039,7 +890,7 @@ function buildRabbitMeadowFloraMatrices(
       const wx = lcx + side * (2.88 + rand() * 0.48);
       const wzJit = wz + (rand() - 0.5) * 1.1;
       if (!isSafeOuterFloraSpot(wx, wzJit, 0.22)) continue;
-      const kind = kinds[Math.floor(rand() * kinds.length)];
+      const kind = vergeKinds[Math.floor(rand() * vergeKinds.length)];
       pushOuterWild(kind, wx, getOuterCountrysideY(wx, wzJit) - 0.005, wzJit, 0.78 + rand() * 0.42);
     }
   }
@@ -1048,7 +899,7 @@ function buildRabbitMeadowFloraMatrices(
     const wx = -29.5 + rand() * 18.0;
     const wz = 54.0 + rand() * 17.5;
     if (!isSafeOuterFloraSpot(wx, wz, 0.35)) continue;
-    const kind = kinds[i % kinds.length];
+    const kind = walkableLawnKinds[i % walkableLawnKinds.length];
     pushOuterWild(kind, wx, getOuterCountrysideY(wx, wz) - 0.005, wz, 0.82 + rand() * 0.44);
   }
 
@@ -1640,11 +1491,11 @@ function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
       const [x0, z0] = sampleP(s0);
       const [x1, z1] = sampleP(s1);
       if (stepLen <= 0.85) {
-        kerbEnd.push(makeOrientedPiece(x0, z0, x1, z1, 0.6, 0.02));
+        kerbEnd.push(makeOrientedPiece(x0, z0, x1, z1, 0.6, -0.022));
       } else if (k % 3 === 1) {
-        cobbleVerge.push(makeOrientedPiece(x0, z0, x1, z1, 2.0, 0.02));
+        cobbleVerge.push(makeOrientedPiece(x0, z0, x1, z1, 2.0, -0.022));
       } else {
-        kerbStraight.push(makeOrientedPiece(x0, z0, x1, z1, 2.0, 0.02));
+        kerbStraight.push(makeOrientedPiece(x0, z0, x1, z1, 2.0, -0.022));
       }
     }
   }
@@ -1674,7 +1525,7 @@ function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
       let run: Array<readonly [number, number]> = [];
       const flush = () => {
         if (run.length >= 2) {
-          placePolylineRun(run, 'cobble', 0.024);
+          placePolylineRun(run, 'cobble', -0.014);
         }
         run = [];
       };

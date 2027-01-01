@@ -1926,10 +1926,13 @@ export function engageGreatHallCameraFocus(
     desiredYaw = Math.atan2(wallNormal.x, wallNormal.z);
     desiredPitch = -0.04;
   } else if (target.id === 'wildlife:eagle' && typeof (target.isFlying ? target.yawRad : (target.perchYawRad ?? target.yawRad)) === 'number') {
-    // Frame behind & gently downward over the soaring OR perched Golden Eagle looking out across the Abbey & Village!
+    // Frame behind & downward over the soaring OR perched Golden Eagle looking out across the Abbey & Village!
     if (!target.isFlying && typeof target.perchYawRad === 'number') {
       desiredYaw = target.perchYawRad;
-      desiredPitch = target.perchCameraPitchRad ?? -0.14;
+      desiredPitch = target.perchCameraPitchRad ?? -0.32;
+      if (typeof target.perchCameraDistM === 'number') {
+        pov.targetFocusOrbitDist = clampHall(target.perchCameraDistM, target.minDistM, target.maxDistM);
+      }
       pov.perchLookoutAligned = true;
     } else {
       desiredYaw = (target.yawRad ?? 0) + 0.16;
@@ -2768,6 +2771,17 @@ export function stepGreatHallState(
       state.targetGazePitch = dampHall(state.targetGazePitch, desiredVistaPitch, 3.0, dt);
       state.gazePitch = dampHall(state.gazePitch, state.targetGazePitch, 7.5, dt);
       if (
+        pov.focusTarget.id === 'wildlife:eagle' &&
+        typeof pov.focusTarget.perchCameraDistM === 'number'
+      ) {
+        const targetDist = clampHall(
+          pov.focusTarget.perchCameraDistM,
+          pov.focusTarget.minDistM,
+          pov.focusTarget.maxDistM
+        );
+        pov.targetFocusOrbitDist = dampHall(pov.targetFocusOrbitDist, targetDist, 3.0, dt);
+      }
+      if (
         Math.abs(shortestAngleDelta(state.targetGazeYaw, targetLookoutYaw)) < 0.04 &&
         Math.abs(state.targetGazePitch - desiredVistaPitch) < 0.04
       ) {
@@ -2850,8 +2864,8 @@ export function stepGreatHallState(
     const rawPanY = wizardYBase + pov.panY;
     const rawPanZ = state.wizardZ + pov.panZ;
     if (onValley) {
-      panAnchorX = clampHall(rawPanX, -32.0, 20.0);
-      panAnchorZ = clampHall(rawPanZ, 30.0, 114.0);
+      panAnchorX = clampHall(rawPanX, -34.0, 38.0);
+      panAnchorZ = clampHall(rawPanZ, 30.0, 176.0);
       panAnchorY = clampHall(rawPanY, wizardYBase - 1.5, wizardYBase + 6.5);
     } else if (onCourtyard) {
       panAnchorX = clampHall(rawPanX, -19.8, 19.8);
@@ -3310,6 +3324,7 @@ export function stepGreatHallState(
       fCamZ = clampHall(rawFocusCamZ, bMinZ, bMaxZ);
       fCamY = clampHall(rawFocusCamY, Math.max(0.45, wizardYBase + 0.42), 11.8);
     } else {
+      const focusInValley = onValley || fz > 39.0;
       const fArm = computeGreatHallGroundCameraSpringArmT({
         pivotX: fx,
         pivotY: fy,
@@ -3322,6 +3337,8 @@ export function stepGreatHallState(
         hallMinZ: HALL_MIN_Z - 1.5,
         doorOpen01,
         activeLeaf: activeDoorLeaf,
+        southGateOpen: Boolean(state.southGateOpen),
+        inValley: focusInValley,
       });
       const fScale = clampHall(fArm.tHit, 0.12, 1.0);
       fCamX = clampHall(
@@ -3335,7 +3352,19 @@ export function stepGreatHallState(
         fArm.outerBounds.maxZ
       );
       fCamY = Math.max(0.18, fy + (rawFocusCamY - fy) * Math.max(0.55, fScale));
-      if (focusIsCourtyard || fArm.inDoorPortalCorridor) {
+      if (focusInValley) {
+        const safeVal = applyAbbeyValleyCameraGuard(
+          fCamX,
+          fCamY,
+          fCamZ,
+          fx,
+          fz,
+          state.valleyWalkOptions
+        );
+        fCamX = safeVal.x;
+        fCamY = safeVal.y;
+        fCamZ = safeVal.z;
+      } else if (focusIsCourtyard || fArm.inDoorPortalCorridor) {
         const safeFocus = applyCourtyardFountainCamera3DGuard(fCamX, fCamY, fCamZ);
         const safeTree = applyCourtyardTreeTrunkCameraGuard(safeFocus.x, safeFocus.y, safeFocus.z);
         fCamX = safeTree.x;

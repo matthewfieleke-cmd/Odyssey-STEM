@@ -24,6 +24,7 @@ import {
 } from './glbTextureBudget';
 import { COURTYARD_TREES } from './greatHallCourtyardMath';
 import { getOuterCountrysideY } from './greatHallCourtyardGeometry';
+import { OUTER_COUNTRYSIDE_TREES } from './abbeyFloraColliders';
 
 interface TreeInstancePlacement {
   readonly x: number;
@@ -32,84 +33,6 @@ interface TreeInstancePlacement {
   readonly scale: number;
   readonly seed: number;
 }
-
-/**
- * Curated semi-open English Cotswold near-countryside oak groves & slender cypresses
- * outside all four abbey walls (flanking the winding South lane without blocking the open
- * valley sightline, and peeking picturesquely above the West, East, and North abbey walls!).
- */
-const OUTER_COUNTRYSIDE_TREES: ReadonlyArray<{
-  readonly kind: 'oak' | 'cypress';
-  readonly x: number;
-  readonly z: number;
-  readonly scale: number;
-  readonly seed: number;
-}> = [
-  // South Cotswold valley lane flanks & meadow brook groves (`z = 45..104m`, open sightline along lane & Brook Cottage!)
-  { kind: 'oak', x: -10.5, z: 43.2, scale: 1.12, seed: 211 },
-  { kind: 'oak', x: 14.5, z: 51.0, scale: 1.18, seed: 223 },
-  { kind: 'oak', x: -6.2, z: 65.5, scale: 1.24, seed: 233 },
-  { kind: 'oak', x: -29.8, z: 63.2, scale: 1.18, seed: 227 },
-  { kind: 'oak', x: 25.5, z: 68.0, scale: 1.22, seed: 229 },
-  { kind: 'oak', x: 18.5, z: 76.5, scale: 1.26, seed: 239 },
-  { kind: 'oak', x: -18.0, z: 84.5, scale: 1.28, seed: 347 },
-  { kind: 'oak', x: -42.0, z: 74.0, scale: 1.32, seed: 349 },
-  { kind: 'oak', x: -56.0, z: 58.0, scale: 1.26, seed: 353 },
-  { kind: 'oak', x: 44.0, z: 54.0, scale: 1.24, seed: 359 },
-  { kind: 'oak', x: 54.0, z: 76.0, scale: 1.30, seed: 367 },
-  { kind: 'oak', x: -34.0, z: 96.0, scale: 1.34, seed: 373 },
-  { kind: 'oak', x: 32.0, z: 98.0, scale: 1.32, seed: 379 },
-  { kind: 'oak', x: -68.0, z: 86.0, scale: 1.38, seed: 383 },
-  { kind: 'oak', x: 70.0, z: 88.0, scale: 1.36, seed: 389 },
-  { kind: 'cypress', x: -7.8, z: 43.4, scale: 1.00, seed: 241 },
-  { kind: 'cypress', x: 10.6, z: 46.8, scale: 1.04, seed: 251 },
-  { kind: 'cypress', x: -29.0, z: 50.5, scale: 1.08, seed: 397 },
-  { kind: 'cypress', x: 31.0, z: 52.0, scale: 1.10, seed: 401 },
-  // West rolling abbey meadows & layered woodland copses (`x = -29..-88m`)
-  { kind: 'oak', x: -30.5, z: 26.5, scale: 1.10, seed: 257 },
-  { kind: 'oak', x: -35.0, z: 6.5, scale: 1.16, seed: 263 },
-  { kind: 'oak', x: -32.0, z: -15.5, scale: 1.08, seed: 269 },
-  { kind: 'oak', x: -37.5, z: -38.0, scale: 1.18, seed: 271 },
-  { kind: 'oak', x: -52.0, z: 34.0, scale: 1.24, seed: 409 },
-  { kind: 'oak', x: -58.0, z: 12.0, scale: 1.28, seed: 419 },
-  { kind: 'oak', x: -54.0, z: -10.0, scale: 1.22, seed: 421 },
-  { kind: 'oak', x: -62.0, z: -34.0, scale: 1.30, seed: 431 },
-  { kind: 'oak', x: -78.0, z: 22.0, scale: 1.36, seed: 433 },
-  { kind: 'oak', x: -82.0, z: -22.0, scale: 1.34, seed: 439 },
-  { kind: 'cypress', x: -28.0, z: -4.5, scale: 1.04, seed: 277 },
-  { kind: 'cypress', x: -46.0, z: 20.0, scale: 1.12, seed: 443 },
-  { kind: 'cypress', x: -48.0, z: -26.0, scale: 1.08, seed: 449 },
-  // East distant woodland backdrop (`x >= 64m`); the near East Abbey meadow (`x = 28..62m, z = -34..+32m`)
-  // directly beneath the Golden Eagle's cathedral sweep is now a structured Cotswold Apple Orchard (`APPLE_ORCHARD_TREES`)!
-  { kind: 'oak', x: 66.0, z: -38.0, scale: 1.30, seed: 467 },
-  { kind: 'oak', x: 78.0, z: 20.0, scale: 1.36, seed: 479 },
-  { kind: 'oak', x: 82.0, z: -24.0, scale: 1.34, seed: 487 },
-  // North Apse distant orchard groves & rolling wooded downs (`z = -56..-96m`)
-  { kind: 'oak', x: -20.5, z: -58.5, scale: 1.14, seed: 313 },
-  { kind: 'oak', x: 6.5, z: -64.0, scale: 1.20, seed: 317 },
-  { kind: 'oak', x: 24.5, z: -57.0, scale: 1.12, seed: 331 },
-  { kind: 'oak', x: -46.0, z: -66.0, scale: 1.26, seed: 503 },
-  { kind: 'oak', x: 48.0, z: -68.0, scale: 1.28, seed: 509 },
-  { kind: 'oak', x: -16.0, z: -84.0, scale: 1.32, seed: 521 },
-  { kind: 'oak', x: 22.0, z: -86.0, scale: 1.34, seed: 523 },
-  { kind: 'cypress', x: -7.5, z: -56.5, scale: 0.98, seed: 337 },
-  { kind: 'cypress', x: 14.0, z: -55.5, scale: 1.04, seed: 541 },
-  // Phase 3 Abbeyford Village framing Cotswold oak groves (`z = 114..180m`, strictly clear of Inn, cottages, barn, lychgate & green!)
-  { kind: 'oak', x: -5.5, z: 116.0, scale: 1.22, seed: 547 },
-  { kind: 'oak', x: 22.5, z: 117.5, scale: 1.24, seed: 557 },
-  { kind: 'oak', x: -16.8, z: 132.5, scale: 1.20, seed: 563 },
-  { kind: 'oak', x: -18.5, z: 147.0, scale: 1.26, seed: 569 },
-  { kind: 'oak', x: -15.5, z: 162.5, scale: 1.22, seed: 571 },
-  { kind: 'oak', x: -2.0, z: 174.5, scale: 1.28, seed: 577 },
-  { kind: 'oak', x: 14.5, z: 176.0, scale: 1.30, seed: 587 },
-  { kind: 'oak', x: 34.5, z: 172.0, scale: 1.26, seed: 593 },
-  { kind: 'oak', x: 37.5, z: 152.0, scale: 1.24, seed: 599 },
-  { kind: 'oak', x: 35.5, z: 134.5, scale: 1.22, seed: 601 },
-  { kind: 'oak', x: 26.5, z: 125.0, scale: 1.15, seed: 607 },
-  { kind: 'oak', x: -4.2, z: 126.5, scale: 1.14, seed: 613 },
-  { kind: 'cypress', x: -12.5, z: 138.0, scale: 1.06, seed: 617 },
-  { kind: 'cypress', x: 31.8, z: 140.5, scale: 1.08, seed: 619 },
-];
 
 /**
  * Heritage Cotswold Apple Orchard planted outside the East Cathedral wall & along the sunlit

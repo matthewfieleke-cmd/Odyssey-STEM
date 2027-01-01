@@ -624,17 +624,40 @@ export function clampToGreatHallCourtyard(
   }
 
   // Phase 2 continuous exploration: when the South Wrought-Iron Vista Gate is unlocked & open,
-  // allow walking smoothly straight through the clear 4.31m span between the open gate leaves!
+  // allow walking smoothly straight through the clear span strictly inside the open wrought-iron wings
+  // (tips sit at (±2.155, 42.062) -> ±1.72 m clears every spear finial with full cloak & SunStaff margin!).
   if (
     southGateOpen &&
     z >= COURTYARD_WALK_MAX_Z - 0.25 &&
     Math.abs(x) <= 2.35
   ) {
-    const gatePassX = clampNum(x, -2.05, 2.05);
-    const enteredValley = z >= COURTYARD_SOUTH_WALL_Z - 0.1;
+    let gx = clampNum(x, -1.72, 1.72);
+    let gz = z;
+    const openCos = Math.cos((75 * Math.PI) / 180);
+    const openSin = Math.sin((75 * Math.PI) / 180);
+    for (const side of [-1, 1] as const) {
+      // Hinge at (±2.90, 39.28), leaf length 2.88 m swinging +75° outward (+Z)
+      const hx = side * 2.9;
+      const hz = 39.28;
+      const ux = -side * openCos;
+      const uz = openSin;
+      const rx = -uz;
+      const rz = ux;
+      const dx = gx - hx;
+      const dz = gz - hz;
+      const u = dx * ux + dz * uz;
+      const v = dx * rx + dz * rz;
+      if (u > -0.28 && u < 3.18 && Math.abs(v) < 0.42) {
+        const pushV = v >= 0 ? 0.42 - v : -0.42 - v;
+        gx += rx * pushV;
+        gz += rz * pushV;
+      }
+    }
+    gx = clampNum(gx, -1.72, 1.72);
+    const enteredValley = gz >= COURTYARD_SOUTH_WALL_Z - 0.1;
     return {
-      x: gatePassX,
-      z,
+      x: gx,
+      z: gz,
       enteredInteriorHall: false,
       enteredValley,
     };

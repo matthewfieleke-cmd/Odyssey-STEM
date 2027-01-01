@@ -2076,35 +2076,36 @@ export function playOdysseusContentedSigh(muted: boolean): void {
   const now = ctx.currentTime;
   const pink = getPinkNoise(ctx);
 
+  // Quiet, intimate fireside volume (`0.12` vs old loud `0.28`)
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.28, now);
+  master.gain.setValueAtTime(0.12, now);
   master.connect(ctx.destination);
 
-  // Layer 1: Dual vocal-tract formant breath exhale (F1 610->415 Hz, F2 1360->910 Hz)
+  // Layer 1: Gentle, unhurried soft vocal-tract breath release (lower warmer formants, silky slow swell)
   const breath = ctx.createBufferSource();
   breath.buffer = pink;
   const f1 = ctx.createBiquadFilter();
   f1.type = 'bandpass';
-  f1.Q.value = 2.6;
-  f1.frequency.setValueAtTime(610, now);
-  f1.frequency.exponentialRampToValueAtTime(415, now + 1.18);
+  f1.Q.value = 3.4;
+  f1.frequency.setValueAtTime(470, now);
+  f1.frequency.exponentialRampToValueAtTime(325, now + 1.38);
 
   const f2 = ctx.createBiquadFilter();
   f2.type = 'bandpass';
-  f2.Q.value = 3.2;
-  f2.frequency.setValueAtTime(1360, now);
-  f2.frequency.exponentialRampToValueAtTime(910, now + 1.18);
+  f2.Q.value = 3.8;
+  f2.frequency.setValueAtTime(1020, now);
+  f2.frequency.exponentialRampToValueAtTime(690, now + 1.38);
 
   const f1Gain = ctx.createGain();
-  f1Gain.gain.setValueAtTime(0.24, now);
+  f1Gain.gain.setValueAtTime(0.20, now);
   const f2Gain = ctx.createGain();
-  f2Gain.gain.setValueAtTime(0.11, now);
+  f2Gain.gain.setValueAtTime(0.06, now);
 
   const breathEnv = ctx.createGain();
   breathEnv.gain.setValueAtTime(0.0001, now);
-  breathEnv.gain.linearRampToValueAtTime(0.95, now + 0.16);
-  breathEnv.gain.exponentialRampToValueAtTime(0.42, now + 0.62);
-  breathEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.24);
+  breathEnv.gain.linearRampToValueAtTime(0.62, now + 0.34);
+  breathEnv.gain.exponentialRampToValueAtTime(0.28, now + 0.88);
+  breathEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.46);
 
   breath.connect(f1);
   breath.connect(f2);
@@ -2113,26 +2114,26 @@ export function playOdysseusContentedSigh(muted: boolean): void {
   f1Gain.connect(breathEnv);
   f2Gain.connect(breathEnv);
   breathEnv.connect(master);
-  breath.start(now, 0.61, 1.28);
-  breath.stop(now + 1.29);
+  breath.start(now, 0.61, 1.50);
+  breath.stop(now + 1.51);
 
-  // Layer 2: Whisper-quiet warm chest release undertone
+  // Layer 2: Soft, contented warm baritone hum ("mmm-ahh") settling peacefully into the cushion
   const chest = ctx.createOscillator();
-  chest.type = 'triangle';
-  chest.frequency.setValueAtTime(118, now + 0.04);
-  chest.frequency.exponentialRampToValueAtTime(92, now + 0.96);
+  chest.type = 'sine';
+  chest.frequency.setValueAtTime(112, now + 0.08);
+  chest.frequency.exponentialRampToValueAtTime(86, now + 1.24);
   const chestLp = ctx.createBiquadFilter();
   chestLp.type = 'lowpass';
-  chestLp.frequency.setValueAtTime(205, now);
+  chestLp.frequency.setValueAtTime(180, now);
   const chestEnv = ctx.createGain();
-  chestEnv.gain.setValueAtTime(0.0001, now + 0.04);
-  chestEnv.gain.linearRampToValueAtTime(0.045, now + 0.20);
-  chestEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.98);
+  chestEnv.gain.setValueAtTime(0.0001, now + 0.08);
+  chestEnv.gain.linearRampToValueAtTime(0.075, now + 0.34);
+  chestEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.28);
   chest.connect(chestLp);
   chestLp.connect(chestEnv);
   chestEnv.connect(master);
-  chest.start(now + 0.04);
-  chest.stop(now + 1.0);
+  chest.start(now + 0.08);
+  chest.stop(now + 1.32);
 
   // Layer 3: Soft leather cushion release creak as shoulders drop into the wingback
   const creak = ctx.createBufferSource();

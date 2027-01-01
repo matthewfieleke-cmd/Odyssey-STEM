@@ -126,6 +126,8 @@ import {
   evaluateVillageInnDoorProximity,
   isInsideVillageInnDoorSweepArc,
   isNearVillageInnReadingArmchair,
+  villageInnLocalToWorld,
+  worldToVillageInnLocal,
 } from './abbeyfordVillageMath';
 import { createAbbeyValleyRuntime } from './abbeyValleyRuntime';
 import {
@@ -4705,6 +4707,8 @@ export function mountGreatHallWebglStage(
     facingYawRad: number;
     startX: number;
     startZ: number;
+    viaX?: number;
+    viaZ?: number;
     startYaw: number;
     walkYaw: number;
     walkDurationSec: number;
@@ -6353,13 +6357,32 @@ export function mountGreatHallWebglStage(
     v4Travel.reset();
     v4Mode = 'stop';
     v4GoalTarget = null;
-    const dx = pose.sitX - navState.wizardX;
-    const dz = pose.sitZ - navState.wizardZ;
-    const dist = Math.hypot(dx, dz);
+    let viaX: number | undefined;
+    let viaZ: number | undefined;
+    if (mode === 'inn-armchair') {
+      const il = worldToVillageInnLocal(navState.wizardX, navState.wizardZ);
+      // Standing slot `[3.853, 2.627]` sits between `ReadingArmchair` (z >= 2.82) & `ReadingFootstool` (z <= 2.34).
+      // Approach cleanly from the open west side (`[2.72, 2.627]`) whenever Odysseus starts in front of the ottoman!
+      if (il.lz < 2.40 || il.lx > 4.35) {
+        const s = ABBEYFORD_VILLAGE_INN.readingArmchairSit;
+        const sideW = villageInnLocalToWorld(s.sideApproachLocalX, s.sideApproachLocalZ);
+        if (Math.hypot(sideW.x - navState.wizardX, sideW.z - navState.wizardZ) > 0.22) {
+          viaX = sideW.x;
+          viaZ = sideW.z;
+        }
+      }
+    }
+    const leg1Dist =
+      viaX !== undefined && viaZ !== undefined
+        ? Math.hypot(viaX - navState.wizardX, viaZ - navState.wizardZ)
+        : 0;
+    const leg2Dx = viaX !== undefined && viaZ !== undefined ? pose.sitX - viaX : pose.sitX - navState.wizardX;
+    const leg2Dz = viaX !== undefined && viaZ !== undefined ? pose.sitZ - viaZ : pose.sitZ - navState.wizardZ;
+    const dist = leg1Dist + Math.hypot(leg2Dx, leg2Dz);
     // Walk calmly (~1.05 m/s) facing travel direction -> come to a full stop & turn smoothly -> unhurried sit!
     const needsWalk = dist > 0.10;
-    const walkYaw = needsWalk ? Math.atan2(-dx, -dz) : navState.wizardBodyYaw;
-    const walkDurationSec = needsWalk ? Math.max(0.32, Math.min(2.1, dist / 1.05)) : 0;
+    const walkYaw = needsWalk ? Math.atan2(-leg2Dx, -leg2Dz) : navState.wizardBodyYaw;
+    const walkDurationSec = needsWalk ? Math.max(0.32, Math.min(2.6, dist / 1.05)) : 0;
     const turnAngleRad = Math.abs(normalizeAngleDelta(walkYaw, pose.facingYawRad));
     const turnDurationSec =
       turnAngleRad > 0.08
@@ -6379,6 +6402,8 @@ export function mountGreatHallWebglStage(
       facingYawRad: pose.facingYawRad,
       startX: navState.wizardX,
       startZ: navState.wizardZ,
+      viaX,
+      viaZ,
       startYaw: navState.wizardBodyYaw,
       walkYaw,
       walkDurationSec,
@@ -6938,26 +6963,54 @@ export function mountGreatHallWebglStage(
     } else if (benchSitState) {
       const bs = benchSitState;
       if (bs.phase === 'walk-to') {
+        const sampleWalkPos = (easeU: number): { x: number; z: number; segYaw: number } => {
+          if (bs.viaX !== undefined && bs.viaZ !== undefined) {
+            const d1 = Math.hypot(bs.viaX - bs.startX, bs.viaZ - bs.startZ);
+            const d2 = Math.hypot(bs.sitX - bs.viaX, bs.sitZ - bs.viaZ);
+            const tot = Math.max(1e-4, d1 + d2);
+            const split = d1 / tot;
+            if (easeU <= split) {
+              const t1 = split > 1e-4 ? easeU / split : 1;
+              return {
+                x: bs.startX + (bs.viaX - bs.startX) * t1,
+                z: bs.startZ + (bs.viaZ - bs.startZ) * t1,
+                segYaw: Math.atan2(-(bs.viaX - bs.startX), -(bs.viaZ - bs.startZ)),
+              };
+            }
+            const t2 = 1 - split > 1e-4 ? (easeU - split) / (1 - split) : 1;
+            return {
+              x: bs.viaX + (bs.sitX - bs.viaX) * t2,
+              z: bs.viaZ + (bs.sitZ - bs.viaZ) * t2,
+              segYaw: bs.walkYaw,
+            };
+          }
+          return {
+            x: bs.startX + (bs.sitX - bs.startX) * easeU,
+            z: bs.startZ + (bs.sitZ - bs.startZ) * easeU,
+            segYaw: bs.walkYaw,
+          };
+        };
+
         const prevU =
           bs.walkDurationSec > 1e-4 ? Math.min(1, bs.elapsedSec / bs.walkDurationSec) : 1;
         const prevEaseU = prevU * prevU * (3 - 2 * prevU);
-        const prevScriptX = bs.startX + (bs.sitX - bs.startX) * prevEaseU;
-        const prevScriptZ = bs.startZ + (bs.sitZ - bs.startZ) * prevEaseU;
+        const prevPos = sampleWalkPos(prevEaseU);
 
         bs.elapsedSec += simDtSec;
         const u =
           bs.walkDurationSec > 1e-4 ? Math.min(1, bs.elapsedSec / bs.walkDurationSec) : 1;
         const easeU = u * u * (3 - 2 * u);
-        const nextX = bs.startX + (bs.sitX - bs.startX) * easeU;
-        const nextZ = bs.startZ + (bs.sitZ - bs.startZ) * easeU;
+        const nextPos = sampleWalkPos(easeU);
+        const nextX = nextPos.x;
+        const nextZ = nextPos.z;
         const nextY =
           bs.floorLevel === 'valley'
             ? sampleAbbeyValleySurface(nextX, nextZ, navState.valleyWalkOptions).y
             : 0;
-        // Face naturally along travel direction while walking calmly up to the bench
+        // Face naturally along travel direction while walking calmly up to the bench/armchair
         const turnToPath01 = Math.min(1, u * 3.0);
-        const nextYaw = lerpAngleShortest(bs.startYaw, bs.walkYaw, turnToPath01);
-        const movedDist = Math.hypot(nextX - prevScriptX, nextZ - prevScriptZ);
+        const nextYaw = lerpAngleShortest(bs.startYaw, nextPos.segYaw, turnToPath01);
+        const movedDist = Math.hypot(nextX - prevPos.x, nextZ - prevPos.z);
         courtyardScriptedPose = {
           x: nextX,
           y: nextY,
@@ -7425,7 +7478,12 @@ export function mountGreatHallWebglStage(
       } else if (navState.floorLevel === 'valley') {
         if (navState.exitingBenchId === ABBEYFORD_VILLAGE_INN.readingArmchairSit.benchId) {
           const chairPose = computeVillageInnArmchairSitPose();
-          if (Math.hypot(navState.wizardX - chairPose.sitX, navState.wizardZ - chairPose.sitZ) > 1.05) {
+          const ilExit = worldToVillageInnLocal(navState.wizardX, navState.wizardZ);
+          if (
+            ilExit.lx < 2.65 ||
+            ilExit.lz < 1.38 ||
+            Math.hypot(navState.wizardX - chairPose.sitX, navState.wizardZ - chairPose.sitZ) > 1.55
+          ) {
             navState.exitingBenchId = null;
           }
         } else {

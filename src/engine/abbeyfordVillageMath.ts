@@ -208,6 +208,8 @@ export const ABBEYFORD_VILLAGE_INN = {
   },
   /** Live animated hearth fire anchor in inn-local coords (`[0, 0.62, -3.27]`, ZERO static flame meshes!). */
   hearthFireAnchorLocal: [0, 0.62, -3.27] as const,
+  /** Single centered limestone chimney pot flue top directly above the parlor fireplace (`[0, 10.69, -3.27]`). */
+  primaryFlueTopLocal: [0, 10.69, -3.27] as const,
   /** Warm interior & porch lantern light anchors in inn-local coords. */
   lanternLightAnchorsLocal: [
     [-0.98, 2.648, -3.109],
@@ -219,14 +221,15 @@ export const ABBEYFORD_VILLAGE_INN = {
     [-2.22, 2.575, 4.951],
     [2.22, 2.575, 4.951],
   ] as readonly (readonly [number, number, number])[],
-  /** Exact 6 interior furniture AABBs from `AbbeyfordVillageInn.meta.json`. */
+  /** Exact 7 interior furniture AABBs from Revision 2 `AbbeyfordVillageInn.meta.json` (incl. `ReadingArmchair` + `ReadingFootstool`). */
   furnitureObstaclesLocal: [
-    { minX: -1.4755, maxX: 1.4755, minZ: -3.9795, maxZ: -2.6215 }, // CarvedHearth
-    { minX: -6.4925, maxX: -4.755, minZ: -1.912, maxZ: 1.912 },    // TeaCounterAndDresser
-    { minX: 5.202, maxX: 6.21, minZ: -1.268, maxZ: 1.268 },        // OakTrestleTable
-    { minX: 3.298, maxX: 4.408, minZ: 2.7985, maxZ: 3.734 },       // ReadingArmchair
-    { minX: -4.631, maxX: -2.389, minZ: -3.9825, maxZ: -3.4175 },  // WesternBookcase
-    { minX: 2.389, maxX: 4.631, minZ: -3.9825, maxZ: -3.4175 },    // EasternBookcase
+    { minX: -1.4755, maxX: 1.4755, minZ: -3.9795, maxZ: -2.6215 }, // 0: CarvedHearth
+    { minX: -6.4925, maxX: -4.755, minZ: -1.912, maxZ: 1.912 },    // 1: TeaCounterAndDresser
+    { minX: 5.202, maxX: 6.21, minZ: -1.268, maxZ: 1.268 },        // 2: OakTrestleTable
+    { minX: 3.227, maxX: 4.479, minZ: 2.8209, maxZ: 3.771 },       // 3: ReadingArmchair (tufted wingback)
+    { minX: 3.5125, maxX: 4.1935, minZ: 1.9981, maxZ: 2.3379 },    // 4: ReadingFootstool (matching ottoman)
+    { minX: -4.631, maxX: -2.389, minZ: -3.9825, maxZ: -3.4175 },  // 5: WesternBookcase
+    { minX: 2.389, maxX: 4.631, minZ: -3.9825, maxZ: -3.4175 },    // 6: EasternBookcase
   ] as readonly VillageBox2D[],
   /** Timber porch posts flanking the front landing (`[-1.95..-1.35]` and `[1.35..1.95]`, `z ∈ [5.34..5.95]`). */
   porchPostsLocal: [
@@ -239,21 +242,26 @@ export const ABBEYFORD_VILLAGE_INN = {
     { minX: 2.64, maxX: 5.81, minZ: 4.44, maxZ: 5.25 },     // NorthWindowBox
     { minX: -5.81, maxX: -2.64, minZ: 4.44, maxZ: 5.25 },   // SouthWindowBox
   ] as readonly VillageBox2D[],
-  /** Exact ReadingArmchair sit pose & event timing (`Odysseus-ChairRelax.events.json`). */
+  /** Exact Revision 2 ReadingArmchair + ReadingFootstool sit pose & event timing (`Odysseus-ChairRelax.events.json`). */
   readingArmchairSit: {
     benchId: 'village-inn-reading-armchair' as const,
     actorLocalX: 3.853,
     actorLocalZ: 2.627,
     chairCenterLocalX: 3.853,
-    chairCenterLocalZ: 3.261,
+    chairCenterLocalZ: 3.116,
+    footstoolCenterLocalX: 3.853,
+    footstoolCenterLocalZ: 2.168,
+    /** Unobstructed west-side entry waypoint into the slot between `ReadingArmchair` and `ReadingFootstool`. */
+    sideApproachLocalX: 2.72,
+    sideApproachLocalZ: 2.627,
     /** Native actor `-Z` heading inside the Inn frame (`actorYawRad = 0` -> world `rotationYRad = 1.69`). */
     facingYawRad: 1.69,
-    triggerRadiusM: 2.65,
-    sitDownDurationSec: 2.0,
-    cushionSettleEventSec: 1.9,
-    relaxLoopDurationSec: 7.8,
-    sighEventSec: 1.5333333333333334,
-    standUpDurationSec: 1.5,
+    triggerRadiusM: 2.85,
+    sitDownDurationSec: 3.2,
+    cushionSettleEventSec: 1.1333333333333333,
+    relaxLoopDurationSec: 8.0,
+    sighEventSec: 2.2333333333333334,
+    standUpDurationSec: 2.4,
   },
 } as const;
 
@@ -294,7 +302,7 @@ export function computeVillageInnArmchairSitPose(): {
   };
 }
 
-/** True when Odysseus stands peacefully inside The Sun & Owl near the front of `ReadingArmchair`. */
+/** True when Odysseus stands peacefully inside The Sun & Owl near the wingback `ReadingArmchair` & `ReadingFootstool` nook. */
 export function isNearVillageInnReadingArmchair(
   x: number,
   z: number,
@@ -304,7 +312,7 @@ export function isNearVillageInnReadingArmchair(
   const b = ABBEYFORD_VILLAGE_INN.interiorBounds;
   if (il.lx < b.minX || il.lx > b.maxX || il.lz < b.minZ || il.lz > b.maxZ) return false;
   const s = ABBEYFORD_VILLAGE_INN.readingArmchairSit;
-  if (il.lz > s.actorLocalZ + 0.18) return false;
+  if (il.lz > 3.15) return false;
   return Math.hypot(il.lx - s.actorLocalX, il.lz - s.actorLocalZ) <= maxDistM;
 }
 
@@ -1178,21 +1186,68 @@ export function clampInsideVillageInnIfApplicable(
     lz = lp.z;
   }
 
-  // Deflect smoothly around all 6 interior furniture obstacles (`+0.62 m` SunStaff/cloak margin!).
-  // Even while `ignoreReadingArmchair` is active (stepping clear after standing up), keep the physical
-  // armchair seat & backrest 100% solid (`minZ - 0.11 = 2.6885` leaves `actorLocalZ = 2.627` unobstructed
-  // while guaranteeing Odysseus can NEVER walk backward into the chair cushion or armrests!).
-  for (let i = 0; i < ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal.length; i++) {
-    const ob = ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[i];
-    if (i === 3 && state.ignoreReadingArmchair) {
-      const p = deflectBox2D(lx, lz, ob.minX - 0.24, ob.maxX + 0.24, ob.minZ - 0.11, ob.maxZ + 0.24);
+  // Deflect smoothly around all 7 interior furniture obstacles (`+0.62 m` SunStaff/cloak margin!).
+  // During normal free-walk (`!ignoreReadingArmchair`), treat `ReadingArmchair` (#3) and its matching
+  // `ReadingFootstool` (#4) as ONE unified reading-nook collider (`[3.227..4.479] × [1.9981..3.771]`)
+  // so their overlapping `+0.62 m` envelopes NEVER push Odysseus back-and-forth into each other.
+  // For any wall-backed furniture face extending past the walkable wall margin, treat that face as a
+  // solid backing (`±1e6`) so deflection ALWAYS pushes cleanly into the open parlor floor!
+  const roomMinX = b.minX + wallM;
+  const roomMaxX = b.maxX - wallM;
+  const roomMinZ = b.minZ + wallM;
+  const roomMaxZ = b.maxZ - wallM;
+  const deflectFurnitureBox = (
+    x0: number,
+    z0: number,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number
+  ) =>
+    deflectBox2D(
+      x0,
+      z0,
+      minX <= roomMinX + 0.02 ? -1e6 : minX,
+      maxX >= roomMaxX - 0.02 ? 1e6 : maxX,
+      minZ <= roomMinZ + 0.02 ? -1e6 : minZ,
+      maxZ >= roomMaxZ - 0.02 ? 1e6 : maxZ
+    );
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal.length; i++) {
+      const ob = ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[i];
+      if (i === 3) {
+        if (state.ignoreReadingArmchair) {
+          const p = deflectFurnitureBox(lx, lz, ob.minX - 0.20, ob.maxX + 0.20, ob.minZ - 0.11, ob.maxZ + 0.20);
+          lx = p.x;
+          lz = p.z;
+        } else {
+          const stool = ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[4];
+          const p = deflectFurnitureBox(
+            lx,
+            lz,
+            Math.min(ob.minX, stool.minX) - 0.62,
+            Math.max(ob.maxX, stool.maxX) + 0.62,
+            Math.min(ob.minZ, stool.minZ) - 0.62,
+            Math.max(ob.maxZ, stool.maxZ) + 0.62
+          );
+          lx = p.x;
+          lz = p.z;
+        }
+        continue;
+      }
+      if (i === 4) {
+        if (state.ignoreReadingArmchair) {
+          const p = deflectFurnitureBox(lx, lz, ob.minX - 0.16, ob.maxX + 0.16, ob.minZ - 0.16, ob.maxZ + 0.14);
+          lx = p.x;
+          lz = p.z;
+        }
+        continue;
+      }
+      const p = deflectFurnitureBox(lx, lz, ob.minX - 0.62, ob.maxX + 0.62, ob.minZ - 0.62, ob.maxZ + 0.62);
       lx = p.x;
       lz = p.z;
-      continue;
     }
-    const p = deflectBox2D(lx, lz, ob.minX - 0.62, ob.maxX + 0.62, ob.minZ - 0.62, ob.maxZ + 0.62);
-    lx = p.x;
-    lz = p.z;
   }
 
   if (!inDoorBand) {
@@ -1275,147 +1330,149 @@ export function deflectOutdoorFromAbbeyfordVillage(
     }
   }
 
-  // 2. Village Cluster (East Weavers' Cottage, South Garden Cottage, Stone Barn, Lychgate Piers, Dry-Stone Walls)
-  //    Always enforce solid footprints for the closed village buildings & lychgate piers even while streaming
-  //    so Odysseus can never walk inside a building shell before its GLB finishes decoding!
-  if (cz >= 122.0) {
-    const bm = 0.62;
-    // East Weavers' House
-    {
-      const c = ABBEYFORD_VILLAGE_CLUSTER.cottageEast;
-      const l = worldToLocalY(cx, cz, c.x, c.z, c.rotY);
-      const p = deflectBox2D(l.lx, l.lz, -(c.halfX + bm), c.halfX + bm, -(c.halfZ + bm), c.halfZ + bm);
-      if (p.x !== l.lx || p.z !== l.lz) {
-        const w = localToWorldY(p.x, p.z, c.x, c.z, c.rotY);
-        cx = w.x;
-        cz = w.z;
+    // 2. Village Cluster (East Weavers' Cottage, South Garden Cottage, Stone Barn, Lychgate Piers, Dry-Stone Walls)
+  //    & Village Green Props (Market Cross, Fingerpost, Lantern Post, Flower Trough, Timber Cart):
+  //    Run 2 deflection passes so adjacent props (e.g. Flower Trough beside Weavers' House) never wedge!
+  for (let pass = 0; pass < 2; pass++) {
+    if (cz >= 122.0) {
+      const bm = 0.62;
+      // East Weavers' House (exact localAABB X: [-5.845..5.845], Z: [-3.653..4.1935] incl. protruding window boxes!)
+      {
+        const c = ABBEYFORD_VILLAGE_CLUSTER.cottageEast;
+        const l = worldToLocalY(cx, cz, c.x, c.z, c.rotY);
+        const p = deflectBox2D(l.lx, l.lz, -(5.85 + bm), 5.85 + bm, -(3.66 + bm), 4.22 + bm);
+        if (p.x !== l.lx || p.z !== l.lz) {
+          const w = localToWorldY(p.x, p.z, c.x, c.z, c.rotY);
+          cx = w.x;
+          cz = w.z;
+        }
+      }
+      // South Garden Cottage (exact localAABB X: [-5.052..5.052], Z: [-3.350..4.631] + front floral porch!)
+      {
+        const c = ABBEYFORD_VILLAGE_CLUSTER.cottageSouth;
+        const l = worldToLocalY(cx, cz, c.x, c.z, c.rotY);
+        let lx = l.lx;
+        let lz = l.lz;
+        const p1 = deflectBox2D(lx, lz, -(5.06 + bm), 5.06 + bm, -(3.36 + bm), 3.36 + bm);
+        lx = p1.x;
+        lz = p1.z;
+        const p2 = deflectBox2D(
+          lx,
+          lz,
+          -(c.porchHalfX + 0.50),
+          c.porchHalfX + 0.50,
+          c.halfZ - 0.1,
+          c.porchMaxZ + 0.56
+        );
+        lx = p2.x;
+        lz = p2.z;
+        if (lx !== l.lx || lz !== l.lz) {
+          const w = localToWorldY(lx, lz, c.x, c.z, c.rotY);
+          cx = w.x;
+          cz = w.z;
+        }
+      }
+      // Stone Smithy Barn (covers full localAABB [-5.8705..5.8705] × [-3.6185..3.887] incl. stacked firewood!)
+      {
+        const c = ABBEYFORD_VILLAGE_CLUSTER.stoneBarn;
+        const l = worldToLocalY(cx, cz, c.x, c.z, c.rotY);
+        const p = deflectBox2D(l.lx, l.lz, -(c.halfX + bm), c.halfX + bm, -(c.halfZ + bm), c.halfZ + bm);
+        if (p.x !== l.lx || p.z !== l.lz) {
+          const w = localToWorldY(p.x, p.z, c.x, c.z, c.rotY);
+          cx = w.x;
+          cz = w.z;
+        }
+      }
+      // Lychgate: collide STRICTLY with the two outer stone piers, keeping the full 4.84 m lane arch unobstructed!
+      {
+        const lg = ABBEYFORD_VILLAGE_CLUSTER.lychgate;
+        const l = worldToLocalY(cx, cz, lg.x, lg.z, lg.rotY);
+        let lx = l.lx;
+        let lz = l.lz;
+        for (let i = 0; i < lg.pierBoxesLocal.length; i++) {
+          const pier = lg.pierBoxesLocal[i];
+          const pp = deflectBox2D(lx, lz, pier.minX - 0.45, pier.maxX + 0.45, pier.minZ - 0.45, pier.maxZ + 0.45);
+          lx = pp.x;
+          lz = pp.z;
+        }
+        if (lx !== l.lx || lz !== l.lz) {
+          const w = localToWorldY(lx, lz, lg.x, lg.z, lg.rotY);
+          cx = w.x;
+          cz = w.z;
+        }
+      }
+      // Modular Dry-Stone Garden Walls (`6.0 m × 0.68 m`)
+      for (let i = 0; i < ABBEYFORD_DRY_STONE_WALLS.length; i++) {
+        const wall = ABBEYFORD_DRY_STONE_WALLS[i];
+        const l = worldToLocalY(cx, cz, wall.x, wall.z, wall.rotY);
+        const p = deflectBox2D(l.lx, l.lz, -3.45, 3.45, -0.82, 0.82);
+        if (p.x !== l.lx || p.z !== l.lz) {
+          const w = localToWorldY(p.x, p.z, wall.x, wall.z, wall.rotY);
+          cx = w.x;
+          cz = w.z;
+        }
       }
     }
-    // South Garden Cottage (main block + front garden porch)
-    {
-      const c = ABBEYFORD_VILLAGE_CLUSTER.cottageSouth;
-      const l = worldToLocalY(cx, cz, c.x, c.z, c.rotY);
-      let lx = l.lx;
-      let lz = l.lz;
-      const p1 = deflectBox2D(lx, lz, -(c.halfX + bm), c.halfX + bm, -(c.halfZ + bm), c.halfZ + bm);
-      lx = p1.x;
-      lz = p1.z;
-      const p2 = deflectBox2D(
-        lx,
-        lz,
-        -(c.porchHalfX + 0.48),
-        c.porchHalfX + 0.48,
-        c.halfZ - 0.1,
-        c.porchMaxZ + 0.52
+
+    // 3. Village Green Props (Market Cross, Fingerpost trunk, Lantern Post, Flower Trough, Timber Cart)
+    //    (Note: Village Benches are deflected via `ABBEY_VALLEY_BENCHES` with `ignoreBenchId` stand-up support!)
+    if (state.propsLoaded) {
+      const mc = deflectCircle2D(
+        cx,
+        cz,
+        ABBEYFORD_VILLAGE_PROPS.marketCross.x,
+        ABBEYFORD_VILLAGE_PROPS.marketCross.z,
+        ABBEYFORD_VILLAGE_PROPS.marketCross.collisionRadiusM
       );
-      lx = p2.x;
-      lz = p2.z;
-      if (lx !== l.lx || lz !== l.lz) {
-        const w = localToWorldY(lx, lz, c.x, c.z, c.rotY);
-        cx = w.x;
-        cz = w.z;
-      }
-    }
-    // Stone Smithy Barn
-    {
-      const c = ABBEYFORD_VILLAGE_CLUSTER.stoneBarn;
-      const l = worldToLocalY(cx, cz, c.x, c.z, c.rotY);
-      const p = deflectBox2D(l.lx, l.lz, -(c.halfX + bm), c.halfX + bm, -(c.halfZ + bm), c.halfZ + bm);
-      if (p.x !== l.lx || p.z !== l.lz) {
-        const w = localToWorldY(p.x, p.z, c.x, c.z, c.rotY);
-        cx = w.x;
-        cz = w.z;
-      }
-    }
-    // Lychgate: collide STRICTLY with the two outer stone piers, keeping the full 4.84 m lane arch unobstructed!
-    {
-      const lg = ABBEYFORD_VILLAGE_CLUSTER.lychgate;
-      const l = worldToLocalY(cx, cz, lg.x, lg.z, lg.rotY);
-      let lx = l.lx;
-      let lz = l.lz;
-      for (let i = 0; i < lg.pierBoxesLocal.length; i++) {
-        const pier = lg.pierBoxesLocal[i];
-        const pp = deflectBox2D(lx, lz, pier.minX - 0.45, pier.maxX + 0.45, pier.minZ - 0.45, pier.maxZ + 0.45);
-        lx = pp.x;
-        lz = pp.z;
-      }
-      if (lx !== l.lx || lz !== l.lz) {
-        const w = localToWorldY(lx, lz, lg.x, lg.z, lg.rotY);
-        cx = w.x;
-        cz = w.z;
-      }
-    }
-    // Modular Dry-Stone Garden Walls (`6.0 m × 0.68 m`)
-    for (let i = 0; i < ABBEYFORD_DRY_STONE_WALLS.length; i++) {
-      const wall = ABBEYFORD_DRY_STONE_WALLS[i];
-      const l = worldToLocalY(cx, cz, wall.x, wall.z, wall.rotY);
-      const p = deflectBox2D(l.lx, l.lz, -3.45, 3.45, -0.82, 0.82);
-      if (p.x !== l.lx || p.z !== l.lz) {
-        const w = localToWorldY(p.x, p.z, wall.x, wall.z, wall.rotY);
-        cx = w.x;
-        cz = w.z;
-      }
-    }
-  }
+      cx = mc.x;
+      cz = mc.z;
 
-  // 3. Village Green Props (Market Cross, Fingerpost trunk, Lantern Post, Flower Trough, Timber Cart)
-  //    (Note: Village Benches are deflected via `ABBEY_VALLEY_BENCHES` with `ignoreBenchId` stand-up support!)
-  if (state.propsLoaded) {
-    const mc = deflectCircle2D(
-      cx,
-      cz,
-      ABBEYFORD_VILLAGE_PROPS.marketCross.x,
-      ABBEYFORD_VILLAGE_PROPS.marketCross.z,
-      ABBEYFORD_VILLAGE_PROPS.marketCross.collisionRadiusM
-    );
-    cx = mc.x;
-    cz = mc.z;
-
-    const fp = deflectCircle2D(
-      cx,
-      cz,
-      ABBEYFORD_VILLAGE_PROPS.fingerpost.x,
-      ABBEYFORD_VILLAGE_PROPS.fingerpost.z,
-      ABBEYFORD_VILLAGE_PROPS.fingerpost.collisionRadiusM
-    );
-    cx = fp.x;
-    cz = fp.z;
-
-    const lp = deflectCircle2D(
-      cx,
-      cz,
-      ABBEYFORD_VILLAGE_PROPS.lanternPost.x,
-      ABBEYFORD_VILLAGE_PROPS.lanternPost.z,
-      ABBEYFORD_VILLAGE_PROPS.lanternPost.collisionRadiusM
-    );
-    cx = lp.x;
-    cz = lp.z;
-
-    {
-      const ft = ABBEYFORD_VILLAGE_PROPS.flowerTrough;
-      const l = worldToLocalY(cx, cz, ft.x, ft.z, ft.rotY);
-      const p = deflectBox2D(l.lx, l.lz, -(ft.halfX + 0.48), ft.halfX + 0.48, -(ft.halfZ + 0.48), ft.halfZ + 0.48);
-      if (p.x !== l.lx || p.z !== l.lz) {
-        const w = localToWorldY(p.x, p.z, ft.x, ft.z, ft.rotY);
-        cx = w.x;
-        cz = w.z;
-      }
-    }
-    {
-      const tc = ABBEYFORD_VILLAGE_PROPS.timberCart;
-      const l = worldToLocalY(cx, cz, tc.x, tc.z, tc.rotY);
-      const p = deflectBox2D(
-        l.lx,
-        l.lz,
-        tc.localAABB.minX - 0.5,
-        tc.localAABB.maxX + 0.5,
-        tc.localAABB.minZ - 0.5,
-        tc.localAABB.maxZ + 0.5
+      const fp = deflectCircle2D(
+        cx,
+        cz,
+        ABBEYFORD_VILLAGE_PROPS.fingerpost.x,
+        ABBEYFORD_VILLAGE_PROPS.fingerpost.z,
+        ABBEYFORD_VILLAGE_PROPS.fingerpost.collisionRadiusM
       );
-      if (p.x !== l.lx || p.z !== l.lz) {
-        const w = localToWorldY(p.x, p.z, tc.x, tc.z, tc.rotY);
-        cx = w.x;
-        cz = w.z;
+      cx = fp.x;
+      cz = fp.z;
+
+      const lp = deflectCircle2D(
+        cx,
+        cz,
+        ABBEYFORD_VILLAGE_PROPS.lanternPost.x,
+        ABBEYFORD_VILLAGE_PROPS.lanternPost.z,
+        Math.max(0.62, ABBEYFORD_VILLAGE_PROPS.lanternPost.collisionRadiusM)
+      );
+      cx = lp.x;
+      cz = lp.z;
+
+      {
+        const ft = ABBEYFORD_VILLAGE_PROPS.flowerTrough;
+        const l = worldToLocalY(cx, cz, ft.x, ft.z, ft.rotY);
+        const p = deflectBox2D(l.lx, l.lz, -(ft.halfX + 0.54), ft.halfX + 0.54, -(ft.halfZ + 0.54), ft.halfZ + 0.54);
+        if (p.x !== l.lx || p.z !== l.lz) {
+          const w = localToWorldY(p.x, p.z, ft.x, ft.z, ft.rotY);
+          cx = w.x;
+          cz = w.z;
+        }
+      }
+      {
+        const tc = ABBEYFORD_VILLAGE_PROPS.timberCart;
+        const l = worldToLocalY(cx, cz, tc.x, tc.z, tc.rotY);
+        const p = deflectBox2D(
+          l.lx,
+          l.lz,
+          tc.localAABB.minX - 0.54,
+          tc.localAABB.maxX + 0.54,
+          tc.localAABB.minZ - 0.54,
+          tc.localAABB.maxZ + 0.54
+        );
+        if (p.x !== l.lx || p.z !== l.lz) {
+          const w = localToWorldY(p.x, p.z, tc.x, tc.z, tc.rotY);
+          cx = w.x;
+          cz = w.z;
+        }
       }
     }
   }
@@ -1760,8 +1817,8 @@ export const VALLEY_EAGLE_PERCHES: readonly [ValleyEaglePerchSpec, ValleyEaglePe
     supportZ: 1.535,
     gazeTargetX: 9.26,
     gazeTargetZ: 163.0,
-    perchCameraPitchRad: -0.15,
-    perchCameraDistM: 2.95,
+    perchCameraPitchRad: -0.36,
+    perchCameraDistM: 3.15,
     triggerU: 0.05,
     rejoinU: 0.16,
     perchDurationSec: 12.5,
@@ -1774,8 +1831,8 @@ export const VALLEY_EAGLE_PERCHES: readonly [ValleyEaglePerchSpec, ValleyEaglePe
     supportZ: 163.0,
     gazeTargetX: 9.89,
     gazeTargetZ: 1.535,
-    perchCameraPitchRad: -0.05,
-    perchCameraDistM: 2.75,
+    perchCameraPitchRad: -0.24,
+    perchCameraDistM: 2.9,
     triggerU: 0.45,
     rejoinU: 0.56,
     perchDurationSec: 12.5,

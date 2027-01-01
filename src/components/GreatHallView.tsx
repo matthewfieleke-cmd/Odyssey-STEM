@@ -1953,13 +1953,16 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         if (ps.active) {
           const vw = Math.max(320, window.innerWidth);
           const vh = Math.max(320, window.innerHeight);
-          if (ps.lastDist > 8 && dist > 8 && Math.abs(dist - ps.lastDist) > 0.55) {
+          const distDelta = Math.abs(dist - ps.lastDist);
+          if (ps.lastDist > 8 && dist > 8 && distDelta > 0.55) {
             const zoomDelta = clampHall(Math.log(dist / ps.lastDist) * 1.48, -0.36, 0.36);
             stageHandleRef.current?.applyZoomDelta(zoomDelta);
           }
           const midDx = midX - ps.lastMidX;
           const midDy = midY - ps.lastMidY;
-          if (Math.hypot(midDx, midDy) > 0.75) {
+          const midShift = Math.hypot(midDx, midDy);
+          // Only trigger free-pan when two fingers intentionally drag together, NOT from tiny midpoint jitter while pinch-zooming
+          if (midShift > Math.max(1.6, distDelta * 0.55)) {
             stageHandleRef.current?.applyPanDelta(midDx / vw, midDy / vh);
           }
         }

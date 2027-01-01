@@ -263,12 +263,14 @@ interface ChairLiteTrackSpec {
 export interface ChairRelaxGltfLike {
   readonly animations: readonly THREE.AnimationClip[];
   readonly userData?: {
+    readonly chairRelaxRevision?: number;
     readonly chairMorphTracks?: Readonly<Record<string, readonly ChairMorphTrackSpec[]>>;
     readonly chairLiteTracks?: Readonly<Record<string, readonly ChairLiteTrackSpec[]>>;
   };
   readonly parser?: {
     readonly json?: {
       readonly extras?: {
+        readonly chairRelaxRevision?: number;
         readonly chairMorphTracks?: Readonly<Record<string, readonly ChairMorphTrackSpec[]>>;
         readonly chairLiteTracks?: Readonly<Record<string, readonly ChairLiteTrackSpec[]>>;
       };
@@ -525,10 +527,13 @@ export function bindChairRelaxClips(
     tunicMesh?.geometry?.attributes?.position?.count === 8143;
   const fit =
     chairGltf.userData?.chairLiteTracks ?? chairGltf.parser?.json?.extras?.chairLiteTracks;
+  const revision =
+    chairGltf.userData?.chairRelaxRevision ?? chairGltf.parser?.json?.extras?.chairRelaxRevision;
 
   return chairGltf.animations.map((original) => {
     const clip = original.clone();
-    refineChairRelaxPostureTracks(clip);
+    // Revision 2 already contains the fitted recline, boots-up, staff-across-lap, and matching mantle motion.
+    if (revision !== 2) refineChairRelaxPostureTracks(clip);
     const morphEntries = source[clip.name] ?? [];
     for (const { node, rows, targetNames } of morphEntries) {
       const target = actorScene.getObjectByName(node) as THREE.Mesh | null;

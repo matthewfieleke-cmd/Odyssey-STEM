@@ -27,11 +27,13 @@ import {
   applyAbbeyfordVillageTerrainY,
   clampInsideVillageInnIfApplicable,
   deflectOutdoorFromAbbeyfordVillage,
+  isInsideAbbeyfordVillageOccupiedFootprint,
   isInsideVillageInnRug,
   isOnAbbeyfordVillageGravelPlaza,
   villageInnLocalToWorld,
   worldToVillageInnLocal,
 } from './abbeyfordVillageMath';
+import { deflectFromOuterFloraAndTrees } from './abbeyFloraColliders';
 
 function clampV(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -673,7 +675,7 @@ export const ABBEY_VALLEY_FORK = {
   fingerpostColliderRadiusM: 1.42,
   /** Shingled Cotswold stone well on the sunny SE cottage garden lawn (clear of wall, footpath & brook!). */
   cottageWellPos: [-15.55, 64.55] as const,
-  cottageWellRadiusM: 1.18,
+  cottageWellRadiusM: 1.42,
 } as const;
 
 /**
@@ -868,6 +870,8 @@ export interface AbbeyValleyWalkOptions {
   readonly bridgeInnerHalfWidthSamples?: readonly BridgeHalfWidthSample[] | null;
   /** True once `AbbeyValleyProps.glb` well/benches/gates are mounted so Odysseus deflects around them. */
   readonly valleyPropsMounted?: boolean;
+  /** Current swing angles (rad) of `[fork-gate, cottage-gate]` 5-bar oak `PastureGateLeaf` panels. */
+  readonly pastureGateAnglesRad?: readonly number[];
   /** Phase 3: true once `AbbeyfordVillageInn.glb` ("The Sun & Owl") is mounted. */
   readonly villageInnReady?: boolean;
   /** Phase 3: `[0..1]` inward opening progress of `VillageInnDoorLeaf` (`>= 0.90` allows walking inside/outside). */
@@ -933,6 +937,51 @@ export function closestPointOnPolyline2D(
 /** Returns true if `(x, z)` lies within `marginM` of the cottage branch footpath (for clearing walls/shrubs). */
 export function isNearCottageFootpath(x: number, z: number, marginM = 2.65): boolean {
   return closestPointOnPolyline2D(x, z, COTTAGE_FOOTPATH_WAYPOINTS).dist <= marginM;
+}
+
+/**
+ * Shared boundary safety validator guaranteeing ZERO outer shrubs, hydrangeas, or flowers
+ * spawn inside Brook Cottage, on `CottageFootpath`, on `SouthGravelLane`, in `CotswoldMeadowBrook`,
+ * on `AbbeyfordVillagePlaza`, or inside any Abbeyford Village building/prop/bench footprint —
+ * consumed 1-to-1 by BOTH 3D instancing AND outdoor flora collision deflection!
+ */
+export function isSafeOuterFloraSpot(wx: number, wz: number, marginM = 0.45): boolean {
+  if (isInsideBrookCottageFootprint(wx, wz, marginM + 0.35)) return false;
+  if (isNearCottageFootpath(wx, wz, 1.38 + marginM * 0.45)) return false;
+  if (Math.abs(wz - getOuterMeadowBrookZ(wx)) < 2.65 + marginM * 0.4) return false;
+  if (wz >= 40.0 && wz < 144.2 && Math.abs(wx - getSouthLaneCenterX(wz)) < 2.85 + marginM * 0.45) {
+    return false;
+  }
+  if (
+    Math.hypot(wx - ABBEY_VALLEY_FORK.cottageWellPos[0], wz - ABBEY_VALLEY_FORK.cottageWellPos[1]) <
+    1.35 + marginM
+  ) {
+    return false;
+  }
+  if (Math.hypot(wx - -14.3, wz - 68.35) < 1.35 + marginM) return false; // Brook Cottage Garden Bench
+  if (Math.hypot(wx - 4.35, wz - 72.4) < 1.35 + marginM) return false; // Meadow Brook Bench
+  if (wz >= 123.5) {
+    if (isOnAbbeyfordVillageGravelPlaza(wx, wz, marginM)) return false;
+    if (isInsideAbbeyfordVillageOccupiedFootprint(wx, wz, marginM + 0.15)) return false;
+    for (let i = 0; i < ABBEYFORD_VILLAGE_PROPS.benches.length; i++) {
+      const b = ABBEYFORD_VILLAGE_PROPS.benches[i];
+      if (Math.hypot(wx - b.x, wz - b.z) < 1.45 + marginM) return false;
+    }
+  }
+  return true;
+}
+
+/** Shared validator for riparian woodland ferns lining Cotswold Meadow Brook banks. */
+export function isSafeOuterRiparianFernSpot(wx: number, wz: number): boolean {
+  if (isInsideBrookCottageFootprint(wx, wz, 0.85) || isNearCottageFootpath(wx, wz, 1.55)) return false;
+  if (
+    wz >= 123.5 &&
+    (isOnAbbeyfordVillageGravelPlaza(wx, wz, 0.45) ||
+      isInsideAbbeyfordVillageOccupiedFootprint(wx, wz, 0.55))
+  ) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -1147,6 +1196,48 @@ function deflectOrientedBoxOutside2D(
   };
 }
 
+/**
+ * Deflects `(x, z)` smoothly outside a rotated 2D line-segment slab starting at `(x0, z0)`
+ * along unit direction `(ux, uz)` with physical length `lengthM`, transverse half-thickness
+ * `halfThickM`, and end-cap padding `endPadM` (used for wrought-iron gates, swinging 5-bar oak
+ * pasture gates, and angled dry-stone walls).
+ */
+function deflectRotatedSegmentOutside2D(
+  x: number,
+  z: number,
+  x0: number,
+  z0: number,
+  ux: number,
+  uz: number,
+  lengthM: number,
+  halfThickM: number,
+  endPadM = 0.28
+): { x: number; z: number } {
+  const rx = -uz;
+  const rz = ux;
+  const dx = x - x0;
+  const dz = z - z0;
+  const u = dx * ux + dz * uz;
+  const v = dx * rx + dz * rz;
+  const d = deflectBoxOutside2D(u, v, -endPadM, lengthM + endPadM, -halfThickM, halfThickM);
+  if (d.x === u && d.z === v) return { x, z };
+  return {
+    x: x0 + d.x * ux + d.z * rx,
+    z: z0 + d.x * uz + d.z * rz,
+  };
+}
+
+const SOUTH_GATE_OPEN_COS = Math.cos((75 * Math.PI) / 180);
+const SOUTH_GATE_OPEN_SIN = Math.sin((75 * Math.PI) / 180);
+const PASTURE_WALL_COLLIDER_SEGMENTS: ReadonlyArray<
+  readonly [number, number, number, number]
+> = [
+  // SW cross-pasture dry-stone wall east of cottage footpath crossing
+  [-3.7, 50.0, ABBEY_VALLEY_FORK.pastureWallSplitEastEnd[0], ABBEY_VALLEY_FORK.pastureWallSplitEastEnd[1]],
+  // SW cross-pasture dry-stone wall west of cottage footpath crossing (frames NW corner of Brook Cottage meadow!)
+  [ABBEY_VALLEY_FORK.pastureWallSplitWestStart[0], ABBEY_VALLEY_FORK.pastureWallSplitWestStart[1], -36.0, 57.0],
+] as const;
+
 export interface AbbeyValleyClampResult {
   readonly x: number;
   readonly y: number;
@@ -1160,12 +1251,13 @@ export interface AbbeyValleyClampResult {
 
 /**
  * Clamps Odysseus smoothly across the connected Phase 2 Abbey Valley & Phase 3 Abbeyford Village:
- *   • Two-way passage through the open South Wrought-Iron Vista Gate (`|x| <= 2.05, z ∈ [36.5 .. 43.2]`)
- *   • Winding South Gravel Lane (`z ∈ [39.2 .. 156.0]`) straight through Abbeyford Lychgate onto the Green
+ *   • Two-way passage strictly between the open South Wrought-Iron Vista Gate wings (`|x| <= 1.72, z ∈ [36.5 .. 43.2]`)
+ *   • Winding South Gravel Lane (`z ∈ [39.2 .. 156.0]`) strictly inside curbed verges through Abbeyford Lychgate onto the Green
  *   • Walkable Cotswold Stone Brook Bridge (`(8.089, 81.60)`, open ends, solid side parapets, zero brook wading!)
- *   • Opened west lane fork & 17-waypoint cottage footpath through both oak pasture gates
+ *   • Opened west lane fork & 17-waypoint cottage footpath through both solid swinging oak pasture gates
  *   • Sunlit Brook Cottage meadow yard & walkable Brook Cottage interior
- *   • Abbeyford Village Green (`x ∈ [-12.6..30.8], z ∈ [127.6..169.8]`) & walkable "The Sun & Owl" Inn interior!
+ *   • Abbeyford Village Green (`x ∈ [-12.6..30.8], z ∈ [127.6..169.8]`) & walkable "The Sun & Owl" Inn interior
+ *   • Full solid deflection around all buildings, gates, walls, benches, flowers, shrubs, and countryside tree trunks!
  */
 export function clampToAbbeyValleyWalkable(
   rawX: number,
@@ -1174,7 +1266,7 @@ export function clampToAbbeyValleyWalkable(
 ): AbbeyValleyClampResult {
   // 1. Stepping back north through the open South Gate returns smoothly to the flat Abbey Courtyard!
   if (rawZ <= COURTYARD_SOUTH_WALL_Z - 0.5 && Math.abs(rawX) <= 2.45) {
-    const cx = clampV(rawX, -2.05, 2.05);
+    const cx = clampV(rawX, -1.72, 1.72);
     return {
       x: cx,
       y: 0,
@@ -1290,9 +1382,9 @@ export function clampToAbbeyValleyWalkable(
   // 3. Union of outdoor walkable valley corridors (nearest-point projection prevents ANY T-junction snag!)
   const candidates: Array<{ x: number; z: number; inside: boolean }> = [];
 
-  // 3A. South Gate passage corridor (`|x| <= 2.05, z ∈ [38.2 .. 43.2]`)
+  // 3A. South Gate passage corridor (`|x| <= 1.72, z ∈ [38.2 .. 43.2]`, strictly inside open iron gate tips ±2.155 m!)
   {
-    const gx = clampV(rawX, -2.05, 2.05);
+    const gx = clampV(rawX, -1.72, 1.72);
     const gz = clampV(rawZ, 38.2, 43.2);
     candidates.push({ x: gx, z: gz, inside: gx === rawX && gz === rawZ });
   }
@@ -1322,14 +1414,22 @@ export function clampToAbbeyValleyWalkable(
       const lcx = getSouthLaneCenterX(lz);
       const lcxN = getSouthLaneCenterX(lz + 0.5);
       const invLane = 1 / Math.hypot(lcxN - lcx, 0.5);
-      // Right normal `(laneNx, laneNz)` perpendicular to lane tangent, matching dry-stone lane walls (`wallOff = 3.65 + sin(z*0.08)*0.24`)
+      // Right normal `(laneNx, laneNz)` perpendicular to lane tangent, matching dry-stone lane walls & kerbstones
       const laneNx = 0.5 * invLane;
       const laneNz = -(lcxN - lcx) * invLane;
       const wallOff = 3.65 + Math.sin(lz * 0.08) * 0.24;
-      // Inner coping face sits at `wallOff - 0.305 m`; keep >= 0.78 m cloak + SunStaff margin inside both walls along Z <= 126.0!
       const wallSafeHalfW = lz <= 126.0 ? Math.min(2.62, wallOff - 1.08) : 3.2;
+      // Match raised South Gravel Lane Cotswold kerbstones (`baseHalfW + 0.09 m`) so Odysseus's boots
+      // stay cleanly on gravel (`baseHalfW - 0.34 m`) and NEVER straddle kerbstones or roadside nasturtiums,
+      // while leaving open west-side apertures at Cottage Footpath fork (`43.6..51.8`) & Meadow Brook Bench (`69.8..74.8`)!
+      const kerbBaseHalfW = lz >= 122.0 ? 2.25 : 2.7 - Math.min(1, Math.max(0, (lz - 39.1) / 74.0)) * 0.48;
+      const curbedRun = lz >= 41.2 && lz <= 126.2;
+      const westOpenAperture = (lz >= 43.6 && lz <= 51.8) || (lz >= 69.8 && lz <= 74.8);
+      const eastSafeHalfW = curbedRun ? Math.min(wallSafeHalfW, kerbBaseHalfW - 0.34) : wallSafeHalfW;
+      const westSafeHalfW =
+        curbedRun && !westOpenAperture ? Math.min(wallSafeHalfW, kerbBaseHalfW - 0.34) : wallSafeHalfW;
       const perpOff = (rawX - lcx) * laneNx;
-      const clampedPerp = clampV(perpOff, -wallSafeHalfW, wallSafeHalfW);
+      const clampedPerp = clampV(perpOff, -westSafeHalfW, eastSafeHalfW);
       const push = clampedPerp - perpOff;
       let lx = rawX + laneNx * push;
       let safeZ = clampV(lz + laneNz * push, 41.2, ABBEY_VALLEY_MAX_Z);
@@ -1340,7 +1440,7 @@ export function clampToAbbeyValleyWalkable(
           rawZ <= brookZ
             ? brookZ - ABBEY_VALLEY_BROOK_SAFE_HALF_Z
             : brookZ + ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
-        lx = clampV(lx, getSouthLaneCenterX(safeZ) - wallSafeHalfW, getSouthLaneCenterX(safeZ) + wallSafeHalfW);
+        lx = clampV(lx, getSouthLaneCenterX(safeZ) - westSafeHalfW, getSouthLaneCenterX(safeZ) + eastSafeHalfW);
       }
       candidates.push({
         x: lx,
@@ -1397,119 +1497,202 @@ export function clampToAbbeyValleyWalkable(
     }
   }
 
-  // 4. Solid exterior deflection around CotswoldBrookCottage / proxy barn (preserving doorway entry when ready & open!)
-  {
-    const cl = worldToAbbeyCottageLocal(cx, cz);
-    const m = ABBEY_VALLEY_COTTAGE.exteriorCollisionMarginM;
-    const inOpenDoorway =
-      doorPassable &&
-      cl.lx >= doorSafeMinX &&
-      cl.lx <= doorSafeMaxX &&
-      cl.lz >= ABBEY_VALLEY_COTTAGE.defaultInteriorBounds.maxZ - 0.15;
-    let lx = cl.lx;
-    let lz = cl.lz;
-    if (!inOpenDoorway) {
-      const p = deflectBoxOutside2D(
-        lx,
-        lz,
-        -(ABBEY_VALLEY_COTTAGE.exteriorHalfX + m),
-        ABBEY_VALLEY_COTTAGE.exteriorHalfX + m,
-        -(ABBEY_VALLEY_COTTAGE.exteriorHalfZ + m),
-        ABBEY_VALLEY_COTTAGE.exteriorHalfZ + m
-      );
-      lx = p.x;
-      lz = p.z;
-    }
-    // 4B. Dynamic outward oak door protection: deflect cleanly outside the entire `-100°` swing disk while moving,
-    //     and deflect cleanly around the resting open oak panel once swung wide!
-    if (doorMoving && lz >= 3.10) {
-      const sweepP = deflectCircleOutside2D(
-        lx,
-        lz,
-        ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.hingeLocalX,
-        ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.hingeLocalZ,
-        ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.safeClearRadiusM
-      );
-      lx = sweepP.x;
-      lz = Math.max(ABBEY_VALLEY_COTTAGE.exteriorHalfZ + m, sweepP.z);
-    } else if (doorPassable) {
-      const leafBox = ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.openLeafColliderLocal;
-      const leafP = deflectBoxOutside2D(lx, lz, leafBox.minX, leafBox.maxX, leafBox.minZ, leafBox.maxZ);
-      lx = leafP.x;
-      lz = leafP.z;
-    }
-    if (lx !== cl.lx || lz !== cl.lz) {
-      const wp = abbeyCottageLocalToWorld(lx, lz);
-      cx = wp.x;
-      cz = wp.z;
-    }
-  }
-
-  // 5. Deflect cleanly around mounted Phase 2 trail props (stone well, fingerpost blades, brookside benches & pasture gate posts!)
-  if (opts?.valleyPropsMounted) {
-    const wellP = deflectCircleOutside2D(
-      cx,
-      cz,
-      ABBEY_VALLEY_FORK.cottageWellPos[0],
-      ABBEY_VALLEY_FORK.cottageWellPos[1],
-      ABBEY_VALLEY_FORK.cottageWellRadiusM
-    );
-    cx = wellP.x;
-    cz = wellP.z;
-
-    const signP = deflectCircleOutside2D(
-      cx,
-      cz,
-      ABBEY_VALLEY_FORK.fingerpostPos[0],
-      ABBEY_VALLEY_FORK.fingerpostPos[1],
-      ABBEY_VALLEY_FORK.fingerpostColliderRadiusM
-    );
-    cx = signP.x;
-    cz = signP.z;
-
-    // Keep clear of the oak gate posts at local X = ±1.70 m while leaving the full 3.20 m opening unobstructed!
-    for (let gi = 0; gi < ABBEY_VALLEY_PASTURE_GATES.length; gi++) {
-      const g = ABBEY_VALLEY_PASTURE_GATES[gi];
-      const gc = Math.cos(g.rotationY);
-      const gs = Math.sin(g.rotationY);
-      for (const side of [-1, 1] as const) {
-        const px = g.position[0] + side * 1.7 * gc;
-        const pz = g.position[2] - side * 1.7 * gs;
-        const pp = deflectCircleOutside2D(cx, cz, px, pz, 0.42);
-        cx = pp.x;
-        cz = pp.z;
+  const deflectHardStructures = () => {
+    // 4. Solid exterior deflection around CotswoldBrookCottage / proxy barn (preserving doorway entry when ready & open!)
+    if (cz >= 50.0 && cz <= 74.0 && cx <= -8.0) {
+      const cl = worldToAbbeyCottageLocal(cx, cz);
+      const m = ABBEY_VALLEY_COTTAGE.exteriorCollisionMarginM;
+      const inOpenDoorway =
+        doorPassable &&
+        cl.lx >= doorSafeMinX &&
+        cl.lx <= doorSafeMaxX &&
+        cl.lz >= ABBEY_VALLEY_COTTAGE.defaultInteriorBounds.maxZ - 0.15;
+      let lx = cl.lx;
+      let lz = cl.lz;
+      if (!inOpenDoorway) {
+        const p = deflectBoxOutside2D(
+          lx,
+          lz,
+          -(ABBEY_VALLEY_COTTAGE.exteriorHalfX + m),
+          ABBEY_VALLEY_COTTAGE.exteriorHalfX + m,
+          -(ABBEY_VALLEY_COTTAGE.exteriorHalfZ + m),
+          ABBEY_VALLEY_COTTAGE.exteriorHalfZ + m
+        );
+        lx = p.x;
+        lz = p.z;
+      }
+      // 4B. Dynamic outward oak door protection: deflect cleanly outside the entire `-100°` swing disk while moving,
+      //     and deflect cleanly around the resting open oak panel once swung wide!
+      if (doorMoving && lz >= 3.10) {
+        const sweepP = deflectCircleOutside2D(
+          lx,
+          lz,
+          ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.hingeLocalX,
+          ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.hingeLocalZ,
+          ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.safeClearRadiusM
+        );
+        lx = sweepP.x;
+        lz = Math.max(ABBEY_VALLEY_COTTAGE.exteriorHalfZ + m, sweepP.z);
+      } else if (doorPassable) {
+        const leafBox = ABBEY_VALLEY_COTTAGE_DOOR_SWEEP.openLeafColliderLocal;
+        const leafP = deflectBoxOutside2D(lx, lz, leafBox.minX, leafBox.maxX, leafBox.minZ, leafBox.maxZ);
+        lx = leafP.x;
+        lz = leafP.z;
+      }
+      if (lx !== cl.lx || lz !== cl.lz) {
+        const wp = abbeyCottageLocalToWorld(lx, lz);
+        cx = wp.x;
+        cz = wp.z;
       }
     }
-  }
 
-  // 5B. Deflect cleanly around mounted Phase 2 brookside benches & Phase 3 Abbeyford Village benches (full OBB!)
-  if (opts?.valleyPropsMounted || opts?.villagePropsMounted) {
-    for (let i = 0; i < ABBEY_VALLEY_BENCHES.length; i++) {
-      const b = ABBEY_VALLEY_BENCHES[i];
-      const isVillageBench = b.id === 'village-green-west' || b.id === 'village-green-north';
-      if (isVillageBench && !opts?.villagePropsMounted && !opts?.valleyPropsMounted) continue;
-      if (!isVillageBench && !opts?.valleyPropsMounted) continue;
-      if (opts.ignoreBenchId === b.id) continue;
-      const bp = deflectOrientedBoxOutside2D(
+    // 4C. Swung-open South Wrought-Iron Gate Leaves (`(±2.90, 39.28) -> (±2.155, 42.062)`, 100% solid!)
+    if (cz <= 44.2) {
+      for (const side of [-1, 1] as const) {
+        const gp = deflectRotatedSegmentOutside2D(
+          cx,
+          cz,
+          side * 2.9,
+          39.28,
+          -side * SOUTH_GATE_OPEN_COS,
+          SOUTH_GATE_OPEN_SIN,
+          2.88,
+          0.42,
+          0.3
+        );
+        cx = gp.x;
+        cz = gp.z;
+      }
+    }
+
+    // 4D. Cross-Pasture Dry-Stone Walls flanking Brook Cottage & Cottage Footpath (`0.76 m` solid standoff!)
+    if (cz >= 47.0 && cz <= 60.5 && cx <= -1.0) {
+      for (let wi = 0; wi < PASTURE_WALL_COLLIDER_SEGMENTS.length; wi++) {
+        const [x0, z0, x1, z1] = PASTURE_WALL_COLLIDER_SEGMENTS[wi];
+        const segLen = Math.hypot(x1 - x0, z1 - z0);
+        if (segLen < 1e-4) continue;
+        const wp = deflectRotatedSegmentOutside2D(
+          cx,
+          cz,
+          x0,
+          z0,
+          (x1 - x0) / segLen,
+          (z1 - z0) / segLen,
+          segLen,
+          0.76,
+          0.34
+        );
+        cx = wp.x;
+        cz = wp.z;
+      }
+    }
+
+    // 5. Deflect cleanly around mounted Phase 2 trail props (stone well, fingerpost blades, oak posts & live-angle 5-bar pasture gates!)
+    if (opts?.valleyPropsMounted) {
+      const wellP = deflectCircleOutside2D(
         cx,
         cz,
-        b.x,
-        b.z,
-        b.facingYawRad,
-        b.halfLengthM + 0.48,
-        b.halfDepthM + 0.46
+        ABBEY_VALLEY_FORK.cottageWellPos[0],
+        ABBEY_VALLEY_FORK.cottageWellPos[1],
+        ABBEY_VALLEY_FORK.cottageWellRadiusM
       );
-      cx = bp.x;
-      cz = bp.z;
+      cx = wellP.x;
+      cz = wellP.z;
+
+      const signP = deflectCircleOutside2D(
+        cx,
+        cz,
+        ABBEY_VALLEY_FORK.fingerpostPos[0],
+        ABBEY_VALLEY_FORK.fingerpostPos[1],
+        ABBEY_VALLEY_FORK.fingerpostColliderRadiusM
+      );
+      cx = signP.x;
+      cz = signP.z;
+
+      // Keep clear of BOTH oak gate posts at local X = ±1.70 m AND the solid 3.12 m swinging 5-bar wooden gate leaf!
+      for (let gi = 0; gi < ABBEY_VALLEY_PASTURE_GATES.length; gi++) {
+        const g = ABBEY_VALLEY_PASTURE_GATES[gi];
+        const gc = Math.cos(g.rotationY);
+        const gs = Math.sin(g.rotationY);
+        for (const side of [-1, 1] as const) {
+          const px = g.position[0] + side * 1.7 * gc;
+          const pz = g.position[2] - side * 1.7 * gs;
+          const pp = deflectCircleOutside2D(cx, cz, px, pz, 0.46);
+          cx = pp.x;
+          cz = pp.z;
+        }
+        // Transform actor into gate-local XZ, deflect outside rotated `PastureGateLeaf` (`hinge (-1.56, 0)`, length `3.12 m`)
+        const dxG = cx - g.position[0];
+        const dzG = cz - g.position[2];
+        const lxG = dxG * gc - dzG * gs;
+        const lzG = dxG * gs + dzG * gc;
+        const angle = opts.pastureGateAnglesRad?.[gi] ?? Math.PI * 0.5;
+        const leafP = deflectRotatedSegmentOutside2D(
+          lxG,
+          lzG,
+          -1.56,
+          0,
+          Math.cos(angle),
+          -Math.sin(angle),
+          3.12,
+          0.42,
+          0.3
+        );
+        if (leafP.x !== lxG || leafP.z !== lzG) {
+          cx = g.position[0] + leafP.x * gc + leafP.z * gs;
+          cz = g.position[2] - leafP.x * gs + leafP.z * gc;
+        }
+      }
     }
+
+    // 5B. Deflect cleanly around mounted Phase 2 brookside benches & Phase 3 Abbeyford Village benches (full OBB!)
+    if (opts?.valleyPropsMounted || opts?.villagePropsMounted) {
+      for (let i = 0; i < ABBEY_VALLEY_BENCHES.length; i++) {
+        const b = ABBEY_VALLEY_BENCHES[i];
+        const isVillageBench = b.id === 'village-green-west' || b.id === 'village-green-north';
+        if (isVillageBench && !opts?.villagePropsMounted && !opts?.valleyPropsMounted) continue;
+        if (!isVillageBench && !opts?.valleyPropsMounted) continue;
+        if (opts.ignoreBenchId === b.id) continue;
+        const bp = deflectOrientedBoxOutside2D(
+          cx,
+          cz,
+          b.x,
+          b.z,
+          b.facingYawRad,
+          b.halfLengthM + 0.48,
+          b.halfDepthM + 0.46
+        );
+        cx = bp.x;
+        cz = bp.z;
+      }
+    }
+
+    // 5C. Deflect cleanly around Phase 3 Abbeyford Village buildings, open Lychgate piers, Market Cross & village props!
+    if (cz >= 122.0) {
+      const vp = deflectOutdoorFromAbbeyfordVillage(cx, cz, villageWalkState);
+      cx = vp.x;
+      cz = vp.z;
+    }
+  };
+
+  // Pass 1: Hard structures (buildings, gates, walls, benches, village props) push Odysseus cleanly outward first
+  deflectHardStructures();
+
+  // 5D. Deflect cleanly around ALL outer flower beds (roses, lavender, foxgloves/delphiniums), hydrangea bushes,
+  //     woodland ferns, and walkable outer oak/cypress tree trunks across Valley, Brook Cottage & Abbeyford Village!
+  {
+    const fp = deflectFromOuterFloraAndTrees(
+      cx,
+      cz,
+      isSafeOuterFloraSpot,
+      isSafeOuterRiparianFernSpot
+    );
+    cx = fp.x;
+    cz = fp.z;
   }
 
-  // 5C. Deflect cleanly around Phase 3 Abbeyford Village buildings, open Lychgate piers, Market Cross & village props!
-  if (cz >= 122.0) {
-    const vp = deflectOutdoorFromAbbeyfordVillage(cx, cz, villageWalkState);
-    cx = vp.x;
-    cz = vp.z;
-  }
+  // Pass 2: Re-verify hard structures so a flower bed tucked beside a cottage wall or bench never nudges inside masonry!
+  deflectHardStructures();
 
   // 6. Final hard brook safety guard: never wade into brook water off the stone bridge!
   const finalBl = worldToAbbeyBridgeLocal(cx, cz);
@@ -1857,8 +2040,9 @@ export function applyAbbeyValleyCameraGuard(
 }
 
 /**
- * Pure check whether `(x, z)` is within the open South Gate pass-through aperture (`|x| <= 2.10 m`).
+ * Pure check whether `(x, z)` is within the open South Gate pass-through aperture (`|x| <= 1.75 m`,
+ * clearing both swung-open wrought-iron wing tips at `±2.155 m` with full cloak & SunStaff margin).
  */
 export function isWithinSouthGatePassageX(x: number): boolean {
-  return Math.abs(x) <= SOUTH_GATE_SPEC.openingPlinthSpanM * 0.5 - 0.92; // |x| <= 2.10m (clears open wing tips ±2.155m)
+  return Math.abs(x) <= SOUTH_GATE_SPEC.openingPlinthSpanM * 0.5 - 1.27; // |x| <= 1.75m (clears open wing tips ±2.155m)
 }

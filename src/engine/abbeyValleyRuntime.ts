@@ -37,7 +37,6 @@ import {
   ABBEYFORD_VILLAGE_CLUSTER,
   ABBEYFORD_VILLAGE_INN,
   ABBEYFORD_VILLAGE_PROPS,
-  localToWorldY,
   villageInnLocalToWorld,
 } from './abbeyfordVillageMath';
 import {
@@ -1008,9 +1007,11 @@ export function createChimneySmokePlume(
 export function stabilizeBrookCottageWindowSills(scene: THREE.Object3D): {
   exteriorSillVertsLifted: number;
   interiorSillVertsLifted: number;
+  interiorWallTrimStabilized: number;
 } {
   let exteriorSillVertsLifted = 0;
   let interiorSillVertsLifted = 0;
+  let interiorWallTrimStabilized = 0;
 
   const liftSillMesh = (
     meshName: string,
@@ -1057,7 +1058,53 @@ export function stabilizeBrookCottageWindowSills(scene: THREE.Object3D): {
     return false;
   });
 
-  return { exteriorSillVertsLifted, interiorSillVertsLifted };
+  // Eliminate upper wall-plate / truss corbel z-fighting against interior lime plaster (`|z| = 2.5300` vs
+  // timber backs at `2.5270..2.5290` and gable beams at `|x| = 5.0540` vs `5.0600`), PLUS rebate the
+  // 0.0 mm coplanar interior window lintel bottom edges (`y = 2.63, 2.79, 2.80, 5.73`) cleanly `-14 mm`!
+  const intObj = scene.getObjectByName('CottageInterior') as THREE.Mesh | null;
+  if (intObj && intObj.isMesh && intObj.geometry) {
+    const pos = intObj.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+    if (pos) {
+      let moved = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        const absZ = Math.abs(z);
+        const absX = Math.abs(x);
+        // 1. Embed front/back eaves wall-plate & truss corbel back faces 18 mm into the 44 cm stone wall
+        if (y >= 3.6 && absZ >= 2.526 && absZ <= 2.5296) {
+          pos.setZ(i, Math.sign(z) * 2.548);
+          moved++;
+          continue;
+        }
+        // 2. Embed east/west attic gable beam back faces 14 mm into the 44 cm gable stone wall
+        if (y >= 4.25 && absX >= 5.052 && absX <= 5.058) {
+          pos.setX(i, Math.sign(x) * 5.074);
+          moved++;
+          continue;
+        }
+        // 3. Rebate 0 mm coplanar interior oak window header lintels cleanly -14 mm below DressedStoneAndOak reveals
+        if (
+          (Math.abs(y - 2.79) < 0.002 && z >= 2.44 && z <= 2.62) ||
+          (Math.abs(y - 2.8) < 0.002 && z <= -2.44 && z >= -2.62) ||
+          (Math.abs(y - 2.63) < 0.002 && absX >= 4.95 && absX <= 5.16) ||
+          (Math.abs(y - 5.73) < 0.002 && x >= 4.95 && x <= 5.16)
+        ) {
+          pos.setY(i, y - 0.014);
+          moved++;
+        }
+      }
+      if (moved > 0) {
+        pos.needsUpdate = true;
+        intObj.geometry.computeBoundingBox();
+        intObj.geometry.computeBoundingSphere();
+        interiorWallTrimStabilized = moved;
+      }
+    }
+  }
+
+  return { exteriorSillVertsLifted, interiorSillVertsLifted, interiorWallTrimStabilized };
 }
 
 /**
@@ -1649,29 +1696,25 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
       villageInnRoot = scene;
       group.add(scene);
 
-      // Gentle billowing woodsmoke rising from both manifest chimney stacks of "The Sun & Owl" (`flueTops` Y = 10.69 m)
-      const innStackLocals: ReadonlyArray<readonly [string, number, number, number]> = [
-        ['VillageInnChimneySmokeSouth', -5.871, -0.185, 0.27],
-        ['VillageInnChimneySmokeNorth', 5.871, -0.185, 0.71],
-      ];
-      for (const [smokeName, lx, lz, phase] of innStackLocals) {
-        const wp = villageInnLocalToWorld(lx, lz);
-        const plume = createChimneySmokePlume(
-          smokeName,
-          [wp.x, ABBEYFORD_VILLAGE_INN.baseY + 10.72, wp.z],
-          opts.lowPoly,
-          {
-            riseHeightM: 8.2,
-            driftX: 4.5,
-            driftZ: -2.7,
-            opacity: 0.34,
-            phaseOffset: phase,
-          }
-        );
-        plume.update(hearthClockSec);
-        group.add(plume.mesh);
-        chimneySmokePlumes.push(plume);
-      }
+      // Single gentle billowing woodsmoke plume rising from "The Sun & Owl" centered rear hearth chimney
+      // (`primaryFlueTop = [0, 10.69, -3.27]` directly above the single parlor fireplace — no other stacks or cottages!)
+      const [flueLx, flueLy, flueLz] = ABBEYFORD_VILLAGE_INN.primaryFlueTopLocal;
+      const innFlueWorld = villageInnLocalToWorld(flueLx, flueLz);
+      const innSmoke = createChimneySmokePlume(
+        'VillageInnChimneySmokeMain',
+        [innFlueWorld.x, ABBEYFORD_VILLAGE_INN.baseY + flueLy + 0.03, innFlueWorld.z],
+        opts.lowPoly,
+        {
+          riseHeightM: 8.2,
+          driftX: 4.5,
+          driftZ: -2.7,
+          opacity: 0.34,
+          phaseOffset: 0.27,
+        }
+      );
+      innSmoke.update(hearthClockSec);
+      group.add(innSmoke.mesh);
+      chimneySmokePlumes.push(innSmoke);
 
       // Warm zero-shadow interior lantern fill lighting across the tea counter & reading nook (from pre-allocated pool!)
       bindStaticPointLight(3, scene, -4.2, 2.2, 0.0, 0xffcc7e, 1.35, 8.5, 1.5);
@@ -1740,29 +1783,6 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
           inst.rotation.set(0, w.rotY, 0);
           inst.scale.setScalar(1);
           container.add(inst);
-        }
-      }
-
-      // Soft afternoon woodsmoke wisps from Weavers' House (`VillageCottageEast`) & Flowering-Vine Cottage (`VillageCottageSouth`)
-      if (!opts.lowPoly) {
-        const ce = ABBEYFORD_VILLAGE_CLUSTER.cottageEast;
-        const cs = ABBEYFORD_VILLAGE_CLUSTER.cottageSouth;
-        const villageFlues: ReadonlyArray<readonly [string, { x: number; z: number }, number, number]> = [
-          ['VillageCottageEastSmokeNorth', localToWorldY(-4.754, -0.382, ce.x, ce.z, ce.rotY), ce.y + 10.18, 0.42],
-          ['VillageCottageEastSmokeSouth', localToWorldY(4.754, -0.382, ce.x, ce.z, ce.rotY), ce.y + 10.18, 0.88],
-          ['VillageCottageSouthSmokeMain', localToWorldY(-3.966, 0.161, cs.x, cs.z, cs.rotY), cs.y + 8.77, 0.59],
-        ];
-        for (const [smokeName, wp, wy, phase] of villageFlues) {
-          const plume = createChimneySmokePlume(smokeName, [wp.x, wy, wp.z], opts.lowPoly, {
-            riseHeightM: 6.8,
-            driftX: 4.1,
-            driftZ: -2.4,
-            opacity: 0.28,
-            phaseOffset: phase,
-          });
-          plume.update(hearthClockSec);
-          group.add(plume.mesh);
-          chimneySmokePlumes.push(plume);
         }
       }
 
@@ -1893,6 +1913,10 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
     bridgeDeckSamples: bridgeMeta?.deckSamples ?? null,
     bridgeInnerHalfWidthSamples: bridgeMeta?.innerHalfWidthSamples ?? null,
     valleyPropsMounted: Boolean(propsRoot),
+    pastureGateAnglesRad:
+      mountedPastureGates.length > 0
+        ? mountedPastureGates.map((g) => g.currentRad)
+        : undefined,
     villageInnReady: Boolean(villageInnRoot),
     villageInnDoorOpen01,
     villageInnDoorMoving:
@@ -1940,11 +1964,11 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
     if (mountedPastureGates.length > 0 && Number.isFinite(actorX) && Number.isFinite(actorZ)) {
       const openRad = Math.min((95 * Math.PI) / 180, Math.max(0, propsMeta?.pastureGateOpenRad ?? Math.PI * 0.5));
       const ajarRad = (14 * Math.PI) / 180;
-      const swingSpeed = 2.1; // rad/s -> opens 76° in 0.63 s well before Odysseus reaches the gate posts!
+      const swingSpeed = 2.8; // rad/s -> opens 76° in 0.47 s well before Odysseus reaches the gate posts!
       for (let i = 0; i < mountedPastureGates.length; i++) {
         const g = mountedPastureGates[i];
         const dist = Math.hypot((actorX as number) - g.worldX, (actorZ as number) - g.worldZ);
-        const targetRad = dist <= 9.5 ? openRad : ajarRad;
+        const targetRad = dist <= 11.5 ? openRad : ajarRad;
         if (Math.abs(g.currentRad - targetRad) > 1e-4) {
           if (g.currentRad < targetRad) {
             g.currentRad = Math.min(targetRad, g.currentRad + dt * swingSpeed);

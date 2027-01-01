@@ -1,6 +1,6 @@
 {
   "asset": "AbbeyfordVillageInn.glb",
-  "sha256": "987078e9ab38c924825435f33496823b986155dac8aae6d7c7103e47aec350f9",
+  "sha256": "8c3eb21d1805e06dcb85f90dd83e8584030d6592a1f1eaa0c3e4e1f7c08c64ea",
   "format": "glTF 2.0",
   "axis": "right-handed, Y-up, +Z front, m",
   "origin": "Flagstone floor centre. All coordinates local unless marked world.",
@@ -16,14 +16,14 @@
   },
   "exteriorAABB": {
     "min": [
-      -7.282,
+      -7.2820001,
       -0.75,
-      -5.095
+      -5.0950003
     ],
     "max": [
-      7.282,
-      10.69,
-      6.258
+      7.2819991,
+      10.6900053,
+      6.2580028
     ]
   },
   "footprintXZ": [
@@ -381,14 +381,27 @@
     {
       "name": "ReadingArmchair",
       "min": [
-        3.298,
+        3.227,
         0,
-        2.7985
+        2.8209233
       ],
       "max": [
-        4.408,
-        1.5635,
-        3.734
+        4.4789996,
+        1.5613724,
+        3.7709501
+      ]
+    },
+    {
+      "name": "ReadingFootstool",
+      "min": [
+        3.5124836,
+        0,
+        1.9981426
+      ],
+      "max": [
+        4.1935158,
+        0.4310006,
+        2.3378582
       ]
     },
     {
@@ -1069,11 +1082,11 @@
     ],
     "paintBottomY": 2.619
   },
-  "triangleCount": 29483,
-  "materialCount": 8,
-  "drawCalls": 11,
-  "bytes": 2379764,
-  "triangles": 29483,
+  "triangleCount": 35787,
+  "materialCount": 9,
+  "drawCalls": 12,
+  "bytes": 2487784,
+  "triangles": 35787,
   "compression": "KHR_draco_mesh_compression",
   "coordinates": "Right handed, Y up, metres. Rotations about +Y in radians.",
   "uvSets": [
@@ -1082,27 +1095,200 @@
   ],
   "flueTops": [
     [
-      -6.197,
+      0,
       10.69,
-      -0.185
-    ],
-    [
-      -5.545,
-      10.69,
-      -0.185
-    ],
-    [
-      5.545,
-      10.69,
-      -0.185
-    ],
-    [
-      6.197,
-      10.69,
-      -0.185
+      -3.27
     ]
   ],
   "floralInsert": "Plant VillageFlowerBoxFlora.glb on the local soilAnchor of each planter. Dimensions in metres are the unoccluded bed surface. The town flower and vine meshes load separately.",
-  "replacesSha256": "f1dd16b96e9fe49b74bd41ec8caed7331c3a06deb8b639a2dae1a677cca90f83",
-  "revision": "Joinery and planting revision"
+  "replacesSha256": "987078e9ab38c924825435f33496823b986155dac8aae6d7c7103e47aec350f9",
+  "revision": "Single hearth and flue, recut porch valley, fitted wingback and ottoman",
+  "primaryFlueTop": [
+    0,
+    10.69,
+    -3.27
+  ],
+  "primaryFlueTopWorld": [
+    -6.2467949,
+    14.74,
+    146.3888735
+  ],
+  "chimney": {
+    "hearth": "CarvedHearth",
+    "axisXZ": [
+      0,
+      -3.27
+    ],
+    "flueRadiusM": 0.156,
+    "flueCount": 1,
+    "stackCount": 1,
+    "limestone": "InnLimestone",
+    "dressings": "InnExternalJoinery"
+  },
+  "readingNook": {
+    "mesh": "ReadingArmchair",
+    "chairObstacle": "ReadingArmchair",
+    "footstoolObstacle": "ReadingFootstool",
+    "chairCentreXZ": [
+      3.853,
+      3.116
+    ],
+    "cushionTopY": 0.5155,
+    "cushionTopNominalY": 0.5155,
+    "cushionBoundsXZ": [
+      [
+        3.388,
+        2.885
+      ],
+      [
+        4.318,
+        3.347
+      ]
+    ],
+    "footstoolCentreXZ": [
+      3.853,
+      2.168
+    ],
+    "footstoolTopY": 0.431,
+    "footstoolBoundsXZ": [
+      [
+        3.518,
+        2.005
+      ],
+      [
+        4.188,
+        2.331
+      ]
+    ],
+    "wingbackFrontZ": 3.291,
+    "armrestTopY": 0.791,
+    "armrestFrontZ": 2.822,
+    "innerArmClearWidthM": 0.892,
+    "backrest": {
+      "reclineDegrees": 18.417758370538614,
+      "axis": "+Z from vertical",
+      "centreProfileYZ": [
+        [
+          0.39,
+          3.249
+        ],
+        [
+          0.486,
+          3.248
+        ],
+        [
+          0.54,
+          3.2410004
+        ],
+        [
+          0.596,
+          3.2450686
+        ],
+        [
+          0.633,
+          3.261858
+        ],
+        [
+          0.666,
+          3.2815634
+        ],
+        [
+          0.7,
+          3.3000817
+        ],
+        [
+          0.75,
+          3.3246
+        ],
+        [
+          0.8,
+          3.3221817
+        ],
+        [
+          0.85,
+          3.3211734
+        ],
+        [
+          0.9,
+          3.3300932
+        ],
+        [
+          0.931,
+          3.3410202
+        ],
+        [
+          0.954,
+          3.3551256
+        ],
+        [
+          0.97,
+          3.4213821
+        ],
+        [
+          0.989,
+          3.4432111
+        ],
+        [
+          1.02,
+          3.4603835
+        ],
+        [
+          1.06,
+          3.4770422
+        ],
+        [
+          1.1,
+          3.49
+        ],
+        [
+          1.16,
+          3.4779005
+        ],
+        [
+          1.2,
+          3.4711734
+        ],
+        [
+          1.26,
+          3.4710932
+        ],
+        [
+          1.31,
+          3.4811734
+        ],
+        [
+          1.36,
+          3.5093817
+        ],
+        [
+          1.41,
+          3.533
+        ],
+        [
+          1.45,
+          3.5380422
+        ],
+        [
+          1.5,
+          3.5415079
+        ],
+        [
+          1.54,
+          3.5543821
+        ]
+      ],
+      "frameRearLineYZ": [
+        [
+          0.39,
+          3.388
+        ],
+        [
+          1.54,
+          3.77095
+        ]
+      ]
+    },
+    "assembly": "Chair and footstool are batched as one opaque primitive on ReadingArmchair. ReadingFootstool is a reference marker at the stool cushion centre. Use separate obstacle boxes.",
+    "pairedAnimationSha256": "70b98547246f6d3005aea2be608dfeac42fe767a8b534f83d11053e4b64aeaf4"
+  }
 }
