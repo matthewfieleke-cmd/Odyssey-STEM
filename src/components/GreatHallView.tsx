@@ -2711,6 +2711,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
       )}
 
       {/* Celebratory Gilded Crest Banner when Odysseus Receives the South Gate Key */}
+      {/* Anchored compactly in the top header band so it NEVER blocks Odysseus's head or the Key presentation on mobile landscape! */}
       {showInteractiveHud && (
         <div
           data-testid="south-gate-key-fanfare-banner"
@@ -2721,22 +2722,19 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
             transform: keyFanfareBannerVisible ? 'translateY(0px) scale(1)' : 'translateY(-10px) scale(0.97)',
             transition: 'opacity 600ms cubic-bezier(0.22, 1, 0.36, 1), transform 600ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
-          className="pointer-events-none absolute inset-x-0 top-14 z-35 flex justify-center px-4 sm:top-16"
+          className="pointer-events-none absolute inset-x-0 top-2.5 z-45 flex justify-center px-24 sm:top-3.5 sm:px-28"
         >
-          <div className="relative flex items-center gap-3.5 rounded-2xl border border-[#F3C979]/70 bg-gradient-to-b from-[#271C10]/94 via-[#19120B]/92 to-[#120D08]/94 px-5 py-3 text-[#FBF6EA] shadow-[0_14px_44px_rgba(243,201,121,0.32),0_12px_28px_rgba(0,0,0,0.84)] backdrop-blur-md">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#F7D78A]/80 bg-[radial-gradient(circle_at_35%_30%,#FCE39E_0%,#B7822E_65%,#5E3C12_100%)] shadow-[0_0_24px_rgba(247,215,138,0.65)]">
-              <KeyRound className="h-5 w-5 text-[#1A1208]" aria-hidden="true" />
+          <div className="relative flex max-w-[min(460px,100%)] items-center gap-2.5 rounded-full border border-[#F3C979]/75 bg-gradient-to-b from-[#271C10]/94 via-[#19120B]/92 to-[#120D08]/94 px-3.5 py-1.5 text-[#FBF6EA] shadow-[0_10px_32px_rgba(243,201,121,0.34),0_8px_20px_rgba(0,0,0,0.82)] backdrop-blur-md sm:gap-3 sm:rounded-2xl sm:px-4 sm:py-2">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#F7D78A]/80 bg-[radial-gradient(circle_at_35%_30%,#FCE39E_0%,#B7822E_65%,#5E3C12_100%)] shadow-[0_0_18px_rgba(247,215,138,0.65)] sm:h-9 sm:w-9">
+              <KeyRound className="h-3.5 w-3.5 text-[#1A1208] sm:h-4 sm:w-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[10.5px] font-bold tracking-[0.18em] text-[#F3C979] uppercase">
-                <Sparkles className="h-3 w-3 shrink-0 text-[#FCE39E]" aria-hidden="true" />
-                <span>Abbey Milestone Unlocked</span>
-                <Sparkles className="h-3 w-3 shrink-0 text-[#FCE39E]" aria-hidden="true" />
+              <div className="flex items-center gap-1 text-[9px] font-bold tracking-[0.16em] text-[#F3C979] uppercase sm:text-[10px]">
+                <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#FCE39E]" aria-hidden="true" />
+                <span className="truncate">South Gate Key Acquired</span>
+                <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#FCE39E]" aria-hidden="true" />
               </div>
-              <div className="font-display text-base font-bold tracking-tight text-[#FFF9EC] sm:text-lg">
-                South Gate Key Acquired
-              </div>
-              <div className="text-xs text-[#E4D3B3]">
+              <div className="hidden truncate text-[11px] text-[#E4D3B3] [@media(min-height:460px)]:block">
                 Carry it to the South Abbey Vista Gate to unlock the Valley beyond.
               </div>
             </div>

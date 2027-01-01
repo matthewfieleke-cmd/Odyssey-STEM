@@ -50,6 +50,7 @@ import {
   CATHEDRAL_PIER_Z_LINES,
   CATHEDRAL_TOWER_TOP_Y,
 } from './greatHallCourtyardMath';
+import { createOdysseyBirdGeometry } from './odysseyBirdGeometry';
 
 export interface ExteriorPinnaclePlacement {
   readonly x: number;
@@ -775,7 +776,7 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         // Subtle recessed Gothic slit relief inside each twin blind lancet (+5.5cm proud, zero Z-fighting!)
         pushBox(ironParts, mx - 0.12, mx + 0.12, 9.18, 11.62, tMaxZ - 0.04, tMaxZ + 0.055);
       }
-      // Slender clustered central shaft + carved quatrefoil oculus uniting the twin mid-story tower lancets
+      // Slender clustered central shaft + carved Odyssey bird uniting the twin mid-story tower lancets
       {
         const midShaft = applyMetricCylinderUvs(
           new THREE.CylinderGeometry(0.085, 0.095, 2.68, lowPoly ? 6 : 10),
@@ -783,13 +784,13 @@ export function createGreatHallExteriorGeometries(lowPoly = false): GreatHallExt
         );
         midShaft.translate(tCx, 10.16, tMaxZ + 0.12);
         trimParts.push(midShaft);
-        const midOculus = applyMetricTubeUvs(
-          new THREE.TorusGeometry(0.28, 0.052, lowPoly ? 5 : 8, lowPoly ? 14 : 20),
-          2 * Math.PI * 0.28,
-          0.052
+        // Match the previous outer diameter. Seat the back 2 mm into the actual tower face.
+        const bird = applyCardinalBoxStoneUvs(
+          createOdysseyBirdGeometry(0.664, 0.078, lowPoly),
+          STONE_TILES_PER_METER
         );
-        midOculus.translate(tCx, 12.66, tMaxZ + 0.12);
-        trimParts.push(midOculus);
+        bird.translate(tCx, 12.66, tMaxZ - 0.002);
+        trimParts.push(bird);
       }
       // Upper-story South-Tower recessed blind lancet arcade (`y = 13.75..17.75m`, bridging cleanly to the belfry!)
       pushBox(trimParts, tCx - 1.38, tCx + 1.38, 13.68, 13.84, tMaxZ - 0.02, tMaxZ + 0.18);

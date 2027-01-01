@@ -3170,13 +3170,17 @@ export function stepGreatHallState(
           fy > 17.8 ||
           Math.abs(fx) > 12.1 ||
           (onCourtyard && fz > -46.0 && Math.abs(fx) > 7.5);
-    const focusIsStairwell =
-      !focusIsCourtyard && Math.abs(fx) >= 7.45 && Math.abs(fx) <= 12.05 && fz <= 3.7 && fy > 1.3;
     const focusIsInteriorBird =
       !focusIsCourtyard &&
-      !focusIsStairwell &&
       pov.focusTarget?.category === 'wildlife' &&
       (explicitInsideHall === true || Boolean(pov.focusTarget?.isFlying) || fy > 1.85);
+    const focusIsStairwell =
+      !focusIsCourtyard &&
+      !focusIsInteriorBird &&
+      Math.abs(fx) >= 7.45 &&
+      Math.abs(fx) <= 12.05 &&
+      fz <= 3.7 &&
+      fy > 1.3;
     const focusIsAirborneSky =
       focusIsCourtyard && (isMacroTarget || Boolean(pov.focusTarget?.isFlying) || fy > 4.2);
 
@@ -3216,16 +3220,26 @@ export function stepGreatHallState(
         fCamZ = safeAir.z;
       }
     } else if (focusIsInteriorBird) {
-      // Sweeping vaulted Great Hall nave chase camera for the Robin's sequential 5-stop cathedral tour!
+      // Sweeping vaulted Great Hall nave + 2nd-level Scholar Stained-Glass Gallery chase camera!
       const inOpenBirdDoorway =
         doorOpen01 >= ENTRANCE_DOOR_OPEN_PASS_MIN_01 &&
         Math.abs(rawFocusCamX) < 2.25 &&
         rawFocusCamZ > 1.2 &&
         rawFocusCamZ < 6.2 &&
         rawFocusCamY < 4.9;
-      fCamX = clampHall(rawFocusCamX, -7.25, 7.25);
-      fCamY = clampHall(rawFocusCamY, 0.45, 17.6);
-      fCamZ = clampHall(rawFocusCamZ, -34.35, inOpenBirdDoorway ? 6.0 : 3.25);
+      const inScholarGalleryBand =
+        fy >= 8.3 && fz <= -7.6 && fz >= -33.8 && (Math.abs(fx) >= 5.2 || Math.abs(rawFocusCamX) >= 7.0);
+      if (inScholarGalleryBand) {
+        const maxGalX = 11.55;
+        fCamX = clampHall(rawFocusCamX, -maxGalX, maxGalX);
+        const underGalleryVault = Math.abs(fCamX) > 7.35;
+        fCamY = clampHall(rawFocusCamY, underGalleryVault ? 8.75 : 0.45, underGalleryVault ? 12.15 : 17.6);
+        fCamZ = clampHall(rawFocusCamZ, -33.6, -7.2);
+      } else {
+        fCamX = clampHall(rawFocusCamX, -7.25, 7.25);
+        fCamY = clampHall(rawFocusCamY, 0.45, 17.6);
+        fCamZ = clampHall(rawFocusCamZ, -34.35, inOpenBirdDoorway ? 6.0 : 3.25);
+      }
     } else if (focusIsStairwell) {
       const fSide: -1 | 1 = fx < 0 ? -1 : 1;
       const uMin = 7.82;

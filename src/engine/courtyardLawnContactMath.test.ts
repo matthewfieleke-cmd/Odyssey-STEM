@@ -13,7 +13,9 @@ import {
   decodeContactDirByte,
   encodeContactDirByte,
   getAbbeyLawnQualityConfig,
+  isPointOnAbbeyValleyMeadowLawn,
   isPointOnInteriorCourtyardLawn,
+  scatterAbbeyValleyMeadowLawnPatches,
   scatterInteriorCourtyardLawnPatches,
   type LawnContactPad,
 } from './courtyardLawnContactMath';
@@ -281,3 +283,27 @@ test('Graphics quality configs scale cleanly across Ultra/High/Balanced/Lite and
   dummyTex.dispose();
   sharedMat.dispose();
 });
+
+test('Abbey Valley 3D meadow lawn mask excludes roads, cottage, brook, bridge & props while scattering sloped tufts across valley meadows', () => {
+  // Open grassy meadows (cottage brookside lawn, south meadow, roadside pasture) MUST accept grass
+  assert.equal(isPointOnAbbeyValleyMeadowLawn(-14.5, 68.5, 0.2), true, 'Brook Cottage brookside garden lawn must receive 3D grass');
+  assert.equal(isPointOnAbbeyValleyMeadowLawn(-6.0, 58.0, 0.2), true, 'West pasture meadow must receive 3D grass');
+  assert.equal(isPointOnAbbeyValleyMeadowLawn(15.0, 96.0, 0.2), true, 'South-East meadow overlooking valley must receive 3D grass');
+
+  // Gravel lane, brook channel, Brook Cottage interior, Stone Bridge, well, and fingerpost MUST stay grass-free
+  assert.equal(isPointOnAbbeyValleyMeadowLawn(0.0, 46.0, 0.1), false, 'South Gravel Lane must stay grass-free');
+  assert.equal(isPointOnAbbeyValleyMeadowLawn(-20.5, 62.0, 0.1), false, 'Brook Cottage interior must stay grass-free');
+  assert.equal(isPointOnAbbeyValleyMeadowLawn(-15.55, 64.55, 0.1), false, 'Cottage Stone Well must stay grass-free');
+  assert.equal(isPointOnAbbeyValleyMeadowLawn(-2.35, 44.65, 0.1), false, 'Fork Fingerpost plinth must stay grass-free');
+
+  const valleyPatches = scatterAbbeyValleyMeadowLawnPatches(0.75, 0.35, 1827);
+  assert.ok(valleyPatches.length > 500, `Expected lush valley meadow grass scatter (>500 patches, got ${valleyPatches.length})`);
+  for (const p of valleyPatches) {
+    assert.equal(isPointOnAbbeyValleyMeadowLawn(p.x, p.z, 0.35), true);
+    assert.ok(typeof p.y === 'number' && Number.isFinite(p.y));
+    assert.ok(typeof p.nx === 'number' && typeof p.ny === 'number' && typeof p.nz === 'number');
+    const nLen = Math.hypot(p.nx!, p.ny!, p.nz!);
+    assert.ok(Math.abs(nLen - 1) < 1e-4 && p.ny! > 0.7, 'Valley grass patch terrain normal must be unit upward vector');
+  }
+});
+

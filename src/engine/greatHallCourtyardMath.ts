@@ -70,8 +70,8 @@ export const COURTYARD_FOUNTAIN = {
   basinRimY: 0.72,
   waterSurfaceY: 0.56,
   totalHeightM: 3.45,
-  /** Walkable collision radius (`outerStepRadiusM + 0.40m` clean cloak/staff clearance without pinching plaza walks). */
-  collisionRadiusM: 4.05,
+  /** Walkable collision radius (`3.78m` clears octagonal outer step corners `3.65m` & flat faces `3.37m` with wide >2.1m plaza walks). */
+  collisionRadiusM: 3.78,
 } as const;
 
 // ── 4. Four-Quadrant Botanical Parterre Beds (Walkable Paths Run Between & Around All Four) ──
@@ -145,12 +145,12 @@ function makeBenchSpec(
 
 export const COURTYARD_BENCHES: readonly CourtyardBenchSpec[] = [
   // 1 & 2. Pair flanking the main processional walkway angled gently toward the Fountain & Great Hall
-  //        (`>= 1.72m` clear to Fountain AND `>= 1.31m` clear behind to NW/NE Parterre beds!)
-  makeBenchSpec('fountain-nw', 'North-West Fountain Bench', -4.60, 15.65, -Math.PI * 0.72),
-  makeBenchSpec('fountain-ne', 'North-East Fountain Bench', 4.60, 15.65, Math.PI * 0.72),
-  // 3 & 4. Pair along the Fountain east/west cross-axis (`>= 1.44m` clear to Fountain AND `>= 2.46m` clear to parterres!)
-  makeBenchSpec('fountain-west', 'West Fountain Bench', -6.05, 20.0, -Math.PI * 0.5),
-  makeBenchSpec('fountain-east', 'East Fountain Bench', 6.05, 20.0, Math.PI * 0.5),
+  //        (`>= 2.30m` clear to Fountain AND `>= 1.15m` clear behind to NW/NE Parterre beds!)
+  makeBenchSpec('fountain-nw', 'North-West Fountain Bench', -5.00, 15.35, -Math.PI * 0.72),
+  makeBenchSpec('fountain-ne', 'North-East Fountain Bench', 5.00, 15.35, Math.PI * 0.72),
+  // 3 & 4. Pair along the Fountain east/west cross-axis (`>= 2.11m` clear to Fountain AND `>= 2.20m` clear to parterres!)
+  makeBenchSpec('fountain-west', 'West Fountain Bench', -6.45, 20.0, -Math.PI * 0.5),
+  makeBenchSpec('fountain-east', 'East Fountain Bench', 6.45, 20.0, Math.PI * 0.5),
   // 5. Preserve the cathedral view from the east terrace while keeping the south gate approach clear.
   makeBenchSpec('south-vista', 'Cathedral Vista Bench', 9.60, 35.55, 0.0),
   // 6. Quiet North Orchard Bench tucked cleanly into a dedicated North stone alcove overlooking the Tri-Lancet Apse!
@@ -408,15 +408,15 @@ function deflectFromCircle(
   cz: number,
   radiusM: number
 ): { x: number; z: number } {
-  let dx = x - cx;
-  let dz = z - cz;
+  const dx = x - cx;
+  const dz = z - cz;
   const d = Math.hypot(dx, dz);
   if (d >= radiusM) return { x, z };
   if (d > 1e-5) {
-    if (Math.abs(dx) < 0.06 * d) dx = (dx < 0 ? -1 : 1) * 0.08 * d;
-    else if (Math.abs(dz) < 0.06 * d) dz = (dz < 0 ? -1 : 1) * 0.08 * d;
-    const dAdj = Math.hypot(dx, dz);
-    const s = radiusM / dAdj;
+    // Pure radial projection preserves full tangential gliding around all 360° of the fountain,
+    // trees, and buttresses (an axis-avoidance snap around |dz| < 0.06*d previously bounced
+    // walkers backward across the West/East fountain equator at z ≈ 20.23m!).
+    const s = radiusM / d;
     return { x: cx + dx * s, z: cz + dz * s };
   }
   return { x: cx, z: cz + radiusM };

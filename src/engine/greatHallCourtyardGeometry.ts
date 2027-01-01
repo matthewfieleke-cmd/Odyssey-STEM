@@ -19,6 +19,7 @@ import {
 import { disposeTextureAndImage } from './glbTextureBudget';
 import {
   STONE_TILES_PER_METER,
+  applyCardinalBoxStoneUvs,
   applyMetricBoxUvs,
   applyMetricCylinderUvs,
   mergeStaticGeometries,
@@ -39,6 +40,7 @@ import {
   type CourtyardBenchSpec,
   type CourtyardTreeSpec,
 } from './greatHallCourtyardMath';
+import { createOdysseyBirdGeometry } from './odysseyBirdGeometry';
 import { SOUTH_GATE_SPEC } from './southGateKeyMath';
 import {
   ABBEY_VALLEY_BRIDGE,
@@ -4369,11 +4371,15 @@ diffuseColor.rgb *= grvTint;`
     basinCopingRing.translate(fx, rimY - 0.05, fz);
     trimParts.push(basinCopingRing);
 
-    // Carved stone ornamental relief medallion centered cleanly on each of the 8 outer octagon faces
+    // Map the carving once in local coordinates, then face it outwards on each octagon face.
+    const bird = applyCardinalBoxStoneUvs(
+      createOdysseyBirdGeometry(0.404, 0.047, lowPoly),
+      STONE_TILES_PER_METER
+    );
+    const medR = outerR * Math.cos(Math.PI / 8) - 0.002; // Seat 2 mm into the basin wall.
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      const medR = outerR * Math.cos(Math.PI / 8) + 0.035;
-      const med = new THREE.TorusGeometry(0.17, 0.032, 6, lowPoly ? 8 : 14);
+      const med = i === 7 ? bird : bird.clone();
       med.rotateY(-a + Math.PI * 0.5);
       med.translate(fx + Math.cos(a) * medR, 0.41, fz + Math.sin(a) * medR);
       trimParts.push(med);
@@ -5593,6 +5599,18 @@ varying vec3 vBladeWorldPos;`
         meadowContactUniforms.uLawnContactEnabled.value = 0.0;
       }
       meadowMat.needsUpdate = true;
+      // Match Abbey Valley rolling meadows seamlessly to the same photographic English turf bake (zero extra VRAM!)
+      outerPastureMat.color.setHex(0xffffff);
+      outerPastureMat.map = textures.map;
+      outerPastureMat.normalMap = textures.normalMap;
+      outerPastureMat.normalScale.set(0.68, 0.68);
+      outerPastureMat.aoMap = textures.ormMap;
+      outerPastureMat.roughnessMap = textures.ormMap;
+      outerPastureMat.metalnessMap = textures.ormMap;
+      outerPastureMat.bumpMap = null;
+      outerPastureMat.roughness = textures.ormMap ? 1.0 : 0.90;
+      outerPastureMat.metalness = 0.0;
+      outerPastureMat.needsUpdate = true;
     } else {
       meadowMat.color.setHex(lawnTex ? 0xffffff : 0x455c35);
       meadowMat.map = lawnTex;
@@ -5606,6 +5624,17 @@ varying vec3 vBladeWorldPos;`
       meadowContactUniforms.uLawnContactField.value = dummyLawnContactTex;
       meadowContactUniforms.uLawnContactEnabled.value = 0.0;
       meadowMat.needsUpdate = true;
+
+      outerPastureMat.color.setHex(0xffffff);
+      outerPastureMat.map = lawnTex;
+      outerPastureMat.normalMap = null;
+      outerPastureMat.aoMap = null;
+      outerPastureMat.roughnessMap = null;
+      outerPastureMat.metalnessMap = null;
+      outerPastureMat.bumpMap = lawnTex;
+      outerPastureMat.roughness = 0.90;
+      outerPastureMat.metalness = 0.0;
+      outerPastureMat.needsUpdate = true;
     }
   };
 

@@ -7129,7 +7129,8 @@ export function mountGreatHallWebglStage(
               return { nextX: wx, nextZ: wz, requestedWorldDist: 0 };
             },
             onPostCollision: (requestedWorldDist, realizedWorldDist) => {
-              if (requestedWorldDist > 1e-4 && realizedWorldDist < requestedWorldDist * 0.25) {
+              const stallRatio = v4Mode === 'goal' ? 0.25 : 0.06;
+              if (requestedWorldDist > 1e-4 && realizedWorldDist < requestedWorldDist * stallRatio) {
                 v4Travel.reset();
                 if (v4Mode === 'goal') {
                   v4GoalTarget = null;

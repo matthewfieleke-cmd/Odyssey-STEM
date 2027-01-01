@@ -17,6 +17,7 @@
  */
 
 import * as THREE from 'three';
+import { getOuterCountrysideY } from './abbeyValleyMath';
 import {
   ABBEY_LAWN_GROUND_REPEAT_M,
   COURTYARD_LAWN_PATCH_Y,
@@ -24,6 +25,7 @@ import {
   LAWN_CONTACT_MAX_DIR,
   buildCourtyardLawnContactPads,
   getAbbeyLawnQualityConfig,
+  scatterAbbeyValleyMeadowLawnPatches,
   scatterInteriorCourtyardLawnPatches,
   type AbbeyLawnPatchTierSpec,
   type AbbeyLawnQualityConfig,
@@ -31,6 +33,7 @@ import {
   type LawnContactPad,
 } from './courtyardLawnContactMath';
 import type { GraphicsQualityTier } from './fireTvProfile';
+import { COURTYARD_SOUTH_WALL_Z } from './greatHallCourtyardMath';
 import {
   createSequentialGlbLoaderQueue,
   disposeTextureAndImage,
@@ -210,14 +213,31 @@ function buildTierBatch(
     spec.spacingM,
     spec.edgeMarginM,
     spec.seed
-  );
+  ).concat(scatterAbbeyValleyMeadowLawnPatches(spec.spacingM, spec.edgeMarginM, spec.seed));
   if (placements.length === 0) return null;
 
   const poses: THREE.Matrix4[] = new Array(placements.length);
   const binMap = new Map<string, SpatialCell>();
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const normVec = new THREE.Vector3();
+  const slopeQuat = new THREE.Quaternion();
+  const yawQuat = new THREE.Quaternion();
+  const posVec = new THREE.Vector3();
+  const unitScale = new THREE.Vector3(1, 1, 1);
   for (let i = 0; i < placements.length; i++) {
     const p = placements[i];
-    const m = new THREE.Matrix4().makeRotationY(p.yawRad).setPosition(p.x, COURTYARD_LAWN_PATCH_Y, p.z);
+    const py = p.y ?? COURTYARD_LAWN_PATCH_Y;
+    let m: THREE.Matrix4;
+    if (p.nx !== undefined && p.ny !== undefined && p.nz !== undefined) {
+      normVec.set(p.nx, p.ny, p.nz).normalize();
+      slopeQuat.setFromUnitVectors(upVec, normVec);
+      yawQuat.setFromAxisAngle(upVec, p.yawRad);
+      slopeQuat.multiply(yawQuat);
+      posVec.set(p.x, py, p.z);
+      m = new THREE.Matrix4().compose(posVec, slopeQuat, unitScale);
+    } else {
+      m = new THREE.Matrix4().makeRotationY(p.yawRad).setPosition(p.x, py, p.z);
+    }
     poses[i] = m;
     const bx = Math.floor(p.x * 0.5);
     const bz = Math.floor(p.z * 0.5);
@@ -671,9 +691,11 @@ export function createGreatHallCourtyardLawnRuntime(
     camera.updateWorldMatrix(true, false);
     _eye.setFromMatrixPosition(camera.matrixWorld);
 
-    // 1. Step live GrassContact field (skip when camera is high aerial > 6.5m where Hero blades retract)
+    // 1. Step live GrassContact field (skip when camera is high aerial > 6.5m above local ground where Hero blades retract)
     if (contactField && contactTex) {
-      if (_eye.y < 6.5) {
+      const eyeGroundY =
+        _eye.z > COURTYARD_SOUTH_WALL_Z ? getOuterCountrysideY(_eye.x, _eye.z) : 0;
+      if (_eye.y - eyeGroundY < 6.5) {
         // Center contact window on the focused target when close, otherwise blend toward camera look-ahead
         const distFocus = Math.hypot(focusWorldXZ.x - _eye.x, focusWorldXZ.z - _eye.z);
         const cx = distFocus <= config.contactSpanM * 0.45 ? focusWorldXZ.x : _eye.x;

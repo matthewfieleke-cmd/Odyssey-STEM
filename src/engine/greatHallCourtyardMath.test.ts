@@ -99,6 +99,7 @@ import {
   createGreatHallExteriorGeometries,
 } from './greatHallExteriorGeometry';
 import { createGreatHallCourtyardStageAssembly } from './greatHallCourtyardGeometry';
+import { createOdysseyBirdGeometry } from './odysseyBirdGeometry';
 
 test('Cathedral exterior pier lines match interior HALL_PIER_Z_POSITIONS 1-to-1 and build valid 4-elevation geometry', () => {
   assert.deepEqual([...CATHEDRAL_PIER_Z_LINES], [...HALL_PIER_Z_POSITIONS]);
@@ -2078,6 +2079,132 @@ test('Cathedral interior bird stops position camera behind the robin looking for
     }
   }
 });
+
+test('OdysseyBirdGeometry builds clean open-backed stone reliefs, widened fountain plaza clears > 2.0m, and cathedral birds swoop slowly past all 16 East & West stained glass scientists', () => {
+  // 1. Carved Odyssey bird relief builds full (1108 tris) & lowPoly (660 tris) geometries cleanly
+  const hiBird = createOdysseyBirdGeometry(0.664, 0.078, false);
+  const loBird = createOdysseyBirdGeometry(0.404, 0.047, true);
+  assert.equal((hiBird.getIndex()?.count ?? 0) / 3, 1108);
+  assert.equal((loBird.getIndex()?.count ?? 0) / 3, 660);
+  hiBird.dispose();
+  loBird.dispose();
+
+  // 2. Widened fountain plaza corridor gives > 2.0m unobstructed walk between fountain and benches
+  const westBench = COURTYARD_BENCHES.find((b) => b.id === 'fountain-west')!;
+  const nwBench = COURTYARD_BENCHES.find((b) => b.id === 'fountain-nw')!;
+  const westGapM =
+    Math.hypot(westBench.x - COURTYARD_FOUNTAIN.x, westBench.z - COURTYARD_FOUNTAIN.z) -
+    COURTYARD_FOUNTAIN.collisionRadiusM -
+    0.56;
+  const nwGapM =
+    Math.hypot(nwBench.x - COURTYARD_FOUNTAIN.x, nwBench.z - COURTYARD_FOUNTAIN.z) -
+    COURTYARD_FOUNTAIN.collisionRadiusM -
+    0.56;
+  assert.ok(westGapM >= 2.0, `West fountain-to-bench walk corridor must be >= 2.0m (got ${westGapM.toFixed(2)}m)`);
+  assert.ok(nwGapM >= 2.0, `NW fountain-to-bench walk corridor must be >= 2.0m (got ${nwGapM.toFixed(2)}m)`);
+
+  // Walking north-northeast while grazing the EXACT West equator of the octagonal fountain (Photo 4 spot!)
+  // must glide continuously across z = 20.0 without bouncing back South!
+  let gx = -3.82;
+  let gz = 20.65;
+  for (let i = 0; i < 65; i++) {
+    const r = clampToGreatHallCourtyard(gx + 0.04, gz - 0.16, 1, 'left', null, true);
+    assert.ok(
+      gz - r.z > 0.08,
+      `Fountain west-equator walk bounced/stalled at (${r.x.toFixed(2)}, ${r.z.toFixed(2)}) from (${gx.toFixed(2)}, ${gz.toFixed(2)})`
+    );
+    gx = r.x;
+    gz = r.z;
+  }
+  assert.ok(gz < 12.0, `Fountain west-equator walk must reach Great Hall approach (ended at z=${gz.toFixed(2)})`);
+
+  // Walking straight north along the west plaza corridor (`x = -4.25`) also slides smoothly past `fountain-nw` without stalling!
+  let cx = -4.25;
+  let cz = 22.0;
+  for (let i = 0; i < 65; i++) {
+    const r = clampToGreatHallCourtyard(cx, cz - 0.18, 1, 'left', null, true);
+    const stepDist = Math.hypot(r.x - cx, r.z - cz);
+    assert.ok(
+      cz - r.z > 0.09 && stepDist > 0.12,
+      `Fountain west plaza walk stalled at (${r.x.toFixed(2)}, ${r.z.toFixed(2)})`
+    );
+    cx = r.x;
+    cz = r.z;
+  }
+  assert.ok(cz < 12.0, 'Must walk unobstructed all the way past the fountain toward the Great Hall door');
+
+  // 3. Cathedral interior bird tour swoops slowly past BOTH East (x > 9.0) and West (x < -9.0) 2nd-level stained glass scientists
+  const birds = createCourtyardSongbirds(1);
+  const b = birds[0];
+  b.isInsideCathedral = true;
+  b.interiorTourStep = 1; // Start perched on East Chandelier
+  b.interiorStopsVisited = 2;
+  b.x = CATHEDRAL_INTERIOR_PERCHES[1].x;
+  b.y = CATHEDRAL_INTERIOR_PERCHES[1].y;
+  b.z = CATHEDRAL_INTERIOR_PERCHES[1].z;
+  b.state = 'perched-idle';
+  b.stateTimerSec = b.stateDurationSec;
+  const openOd = { x: 0, y: 0, z: 18, speedMps: 0, seatedBenchId: null, doorOpen01: 1, doorLeaf: 'left' as const };
+
+  const eastBaysVisited = new Set<number>();
+  const westBaysVisited = new Set<number>();
+  const bayCentersZ = [-11.4, -17.8, -24.2, -30.6];
+  for (let tick = 0; tick < 2200; tick++) {
+    stepSongbirdState(b, 0.05, openOd, 0, birds);
+    if ((b.state as string) === 'fly' && b.y >= 9.4 && b.y <= 11.4) {
+      for (let bi = 0; bi < bayCentersZ.length; bi++) {
+        if (Math.abs(b.z - bayCentersZ[bi]) < 1.8) {
+          if (b.x > 9.0 && b.x < 10.8) eastBaysVisited.add(bi);
+          if (b.x < -9.0 && b.x > -10.8) westBaysVisited.add(bi);
+        }
+      }
+    }
+    if (eastBaysVisited.size === 4 && westBaysVisited.size === 4) break;
+  }
+  assert.equal(eastBaysVisited.size, 4, `Cathedral bird must swoop past all 4 East stained-glass bays (visited ${eastBaysVisited.size})`);
+  assert.equal(westBaysVisited.size, 4, `Cathedral bird must swoop past all 4 West stained-glass bays (visited ${westBaysVisited.size})`);
+
+  // 4. Bird chase camera stays smoothly inside the 2nd-level Scholar Gallery (not clamped to nave ±7.25 or stairwell z >= -7.85!)
+  const nav = createGreatHallNavigationState();
+  nav.floorLevel = 'main';
+  nav.wizardX = 0;
+  nav.wizardZ = -18;
+  nav.gazeYaw = 0;
+  nav.targetGazeYaw = 0;
+  const pov = ensureGreatHallCameraPov(nav);
+  engageGreatHallCameraFocus(nav, {
+    id: 'wildlife:robin-0',
+    label: 'European Robin',
+    category: 'wildlife',
+    x: 9.85,
+    y: 10.5,
+    z: -24.2,
+    yawRad: 0,
+    pitchRad: 0,
+    isFlying: true,
+    isInsideHall: true,
+    idealDistM: 0.9,
+    minDistM: 0.45,
+    maxDistM: 3.5,
+  });
+  let camRes = stepGreatHallState(nav, 0.05, { isPortraitMobile: false });
+  for (let k = 0; k < 25; k++) {
+    updateCameraFocusTargetKinematics(pov, {
+      x: 9.85,
+      y: 10.5,
+      z: -24.2,
+      yawRad: 0,
+      pitchRad: 0,
+      isFlying: true,
+      isInsideHall: true,
+    });
+    camRes = stepGreatHallState(nav, 0.05, { isPortraitMobile: false });
+  }
+  assert.ok(camRes.camera.camX > 8.2 && camRes.camera.camX < 11.6, `Gallery bird chase camera X must follow inside East gallery (got ${camRes.camera.camX.toFixed(2)})`);
+  assert.ok(camRes.camera.camZ < -20.0, `Gallery bird chase camera Z must NOT be clamped to stairwell z>=-7.85 (got ${camRes.camera.camZ.toFixed(2)})`);
+  assert.ok(camRes.camera.camY >= 8.7 && camRes.camera.camY <= 12.2, `Gallery bird chase camera Y must stay under gallery vault (got ${camRes.camera.camY.toFixed(2)})`);
+});
+
 
 
 

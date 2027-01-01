@@ -2982,7 +2982,13 @@ export function stepSongbirdState(
     commitWaypointsAndTakeoff(pts, 2.85, false);
   };
 
-  /** Launches robin cleanly between sequential interior cathedral stops (`0 -> 1 -> 2 -> 3 -> 4`). */
+  /**
+   * Launches robin cleanly between sequential interior cathedral stops (`0 -> 1 -> 2 -> 3 -> 4`).
+   * Includes two unhurried, admiring 2nd-level Scholar Promenade swoops (`1.95 m/s`) gliding right past
+   * ALL 16 illuminated stained-glass scientist windows (`|x| = 12.04 m, y = 8.94..12.10 m`):
+   *   • `nextStep === 2` (Chandelier -> Mendel): glides slowly north down the full EAST scholar gallery (all 8 East scientists!)
+   *   • `nextStep === 3` (Mendel -> Apse Altar): glides slowly north down the full WEST scholar gallery (all 8 West scientists!)
+   */
   const launchToInteriorStop = (nextStepRaw: number, skipTakeoff = false) => {
     const nextStep = pickUnoccupiedInteriorStep(nextStepRaw);
     const dest = CATHEDRAL_INTERIOR_PERCHES[nextStep];
@@ -2993,24 +2999,71 @@ export function stepSongbirdState(
     b.wormVisible01 = 0;
     b.listenTiltRad = 0;
 
-    // Curated vaulted nave scenic midpoints keeping 100% inside `[x: -6.2..6.2, y: 2.8..16.2, z: -33.2..1.2]`!
-    const midAirByStep: readonly SongbirdWaypoint3D[] = [
-      { x: 0.0, y: 11.4, z: -5.2 },    // -> Stop 0 (South Rose Mezzanine)
-      { x: 0.4, y: 11.2, z: -6.8 },    // -> Stop 1 (East Chandelier Upper Ring — clear open nave approach!)
-      { x: 0.4, y: 6.4, z: -15.6 },    // -> Stop 2 (Mendel White-Marble Statue Crown)
-      { x: -1.6, y: 5.4, z: -26.8 },   // -> Stop 3 (North Apse Altar — curves clear of Al-Khwarizmi!)
-      { x: -1.2, y: 6.8, z: -29.2 },   // -> Stop 4 (North Apse Stained-Glass Cornice Sill)
-    ];
     const startPt: SongbirdWaypoint3D = { x: b.x, y: b.y + (skipTakeoff ? 0 : 0.28), z: b.z };
-    const clearOut: SongbirdWaypoint3D = {
-      x: clampNum(b.x - Math.sin(b.yawRad) * 1.4, -6.2, 6.2),
-      y: clampNum(b.y + 1.5, 3.0, 15.8),
-      z: clampNum(b.z - Math.cos(b.yawRad) * 1.4, -33.0, 0.8),
-    };
     const approachIn: SongbirdWaypoint3D = {
       x: clampNum(dest.x - Math.sin(dest.yawRad) * 1.45, -6.2, 6.2),
       y: clampNum(dest.y + 1.25, 3.2, 15.8),
       z: clampNum(dest.z - Math.cos(dest.yawRad) * 1.45, -33.2, 0.8),
+    };
+
+    // Dedicated slow Scholar Stained-Glass Gallery Swoops (100% clear of 3.32m × 3.95m bay passage arches at |x|=10.0, y=8.4..12.35!)
+    if (nextStep === 2) {
+      const pts: SongbirdWaypoint3D[] = [
+        startPt,
+        { x: 5.2, y: 10.35, z: -11.4 },
+        { x: 7.55, y: 10.52, z: -11.4 },   // Cleanly through Bay 0 East Gallery Archway
+        { x: 9.85, y: 10.55, z: -10.15 },  // Bay 0 East Scientist #1
+        { x: 9.92, y: 10.44, z: -12.80 },  // Bay 0 East Scientist #2
+        { x: 9.82, y: 10.52, z: -16.42 },  // Bay 1 East Scientist #3
+        { x: 9.92, y: 10.44, z: -19.18 },  // Bay 1 East Scientist #4
+        { x: 9.82, y: 10.52, z: -22.82 },  // Bay 2 East Scientist #5
+        { x: 9.92, y: 10.46, z: -25.58 },  // Bay 2 East Scientist #6
+        { x: 9.84, y: 10.48, z: -29.22 },  // Bay 3 East Scientist #7
+        { x: 9.88, y: 10.45, z: -31.65 },  // Bay 3 East Scientist #8
+        { x: 7.45, y: 10.38, z: -30.60 },  // Curve cleanly back into Nave through Bay 3 East Archway
+        { x: 4.55, y: 7.35, z: -25.10 },
+        approachIn,
+        { x: dest.x, y: dest.y, z: dest.z },
+      ];
+      commitWaypointsAndTakeoff(pts, 1.95, skipTakeoff);
+      return;
+    }
+
+    if (nextStep === 3) {
+      const pts: SongbirdWaypoint3D[] = [
+        startPt,
+        { x: -1.4, y: 7.6, z: -15.4 },
+        { x: -4.8, y: 10.25, z: -11.4 },
+        { x: -7.55, y: 10.52, z: -11.4 },  // Cleanly through Bay 0 West Gallery Archway
+        { x: -9.85, y: 10.55, z: -10.15 }, // Bay 0 West Scientist #1
+        { x: -9.92, y: 10.44, z: -12.80 }, // Bay 0 West Scientist #2
+        { x: -9.82, y: 10.52, z: -16.42 }, // Bay 1 West Scientist #3
+        { x: -9.92, y: 10.44, z: -19.18 }, // Bay 1 West Scientist #4
+        { x: -9.82, y: 10.52, z: -22.82 }, // Bay 2 West Scientist #5
+        { x: -9.92, y: 10.46, z: -25.58 }, // Bay 2 West Scientist #6
+        { x: -9.84, y: 10.48, z: -29.22 }, // Bay 3 West Scientist #7
+        { x: -9.88, y: 10.45, z: -31.65 }, // Bay 3 West Scientist #8
+        { x: -7.45, y: 10.35, z: -30.60 }, // Curve cleanly back into Nave through Bay 3 West Archway
+        { x: -3.25, y: 6.10, z: -31.00 },
+        approachIn,
+        { x: dest.x, y: dest.y, z: dest.z },
+      ];
+      commitWaypointsAndTakeoff(pts, 1.95, skipTakeoff);
+      return;
+    }
+
+    // Curated vaulted nave scenic midpoints keeping 100% inside `[x: -6.2..6.2, y: 2.8..16.2, z: -33.2..1.2]`!
+    const midAirByStep: readonly SongbirdWaypoint3D[] = [
+      { x: 0.0, y: 11.4, z: -5.2 },    // -> Stop 0 (South Rose Mezzanine)
+      { x: 0.4, y: 11.2, z: -6.8 },    // -> Stop 1 (East Chandelier Upper Ring — clear open nave approach!)
+      { x: 0.4, y: 6.4, z: -15.6 },    // -> Stop 2 (fallback)
+      { x: -1.6, y: 5.4, z: -26.8 },   // -> Stop 3 (fallback)
+      { x: -1.2, y: 6.8, z: -29.2 },   // -> Stop 4 (North Apse Stained-Glass Cornice Sill)
+    ];
+    const clearOut: SongbirdWaypoint3D = {
+      x: clampNum(b.x - Math.sin(b.yawRad) * 1.4, -6.2, 6.2),
+      y: clampNum(b.y + 1.5, 3.0, 15.8),
+      z: clampNum(b.z - Math.cos(b.yawRad) * 1.4, -33.0, 0.8),
     };
     const pts: SongbirdWaypoint3D[] = [
       startPt,
@@ -3019,7 +3072,7 @@ export function stepSongbirdState(
       approachIn,
       { x: dest.x, y: dest.y, z: dest.z },
     ];
-    commitWaypointsAndTakeoff(pts, 2.75, skipTakeoff);
+    commitWaypointsAndTakeoff(pts, 2.55, skipTakeoff);
   };
 
   /** Launches robin cleanly OUT of the Great Hall through the OPEN oak entrance door to an outdoor perch! */
@@ -3144,8 +3197,12 @@ export function stepSongbirdState(
       ny = guarded.y;
       nz = guarded.z;
     } else if (b.isInsideCathedral && b.doorFlightStage === null) {
-      // Keep interior nave flights strictly inside open stone walls & under the ribbed ceiling vault
-      nx = clampNum(nx, -7.45, 7.45);
+      // Keep interior flights strictly inside open stone walls & under the ribbed ceiling vault,
+      // widening cleanly into the 2nd-level East & West Scholar Galleries (`|x| <= 11.15m`)
+      // while robins swoop slowly past all 16 illuminated stained-glass scientist windows!
+      const inUpperGallery = ny >= 8.75 && ny <= 12.15 && nz <= -8.2 && nz >= -33.6;
+      const maxAbsX = inUpperGallery ? 11.15 : 7.45;
+      nx = clampNum(nx, -maxAbsX, maxAbsX);
       ny = clampNum(ny, 1.8, 16.8);
       nz = clampNum(nz, -34.65, 1.5);
     }
