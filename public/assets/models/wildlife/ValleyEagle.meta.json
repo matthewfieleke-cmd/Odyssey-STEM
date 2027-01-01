@@ -1,0 +1,333 @@
+{
+  "asset": "ValleyEagle.glb",
+  "species": "Aquila chrysaetos",
+  "commonName": "Golden eagle",
+  "sha256": "1e856ad34f0a3849f487c9590005296170d76bd4e8d02e3a0c7453b80b164491",
+  "units": "m",
+  "upAxis": "+Y",
+  "forwardAxis": "+Z",
+  "wingAxis": "±X",
+  "anatomicalLeftAxis": "+X",
+  "origin": "Body centre at flight rest. Rotate and translate the loaded scene as a unit, preserving both the skeleton and skinned mesh.",
+  "wingspanM": 2.05,
+  "lengthM": 0.86,
+  "perchFootOffsetY": 0.20257956,
+  "perchClawMinY": -0.20257956,
+  "perchPlacement": "For PerchIdle, add perchFootOffsetY to the support height. The claw tips are the contact plane.",
+  "cameraFollowAnchor": [
+    0,
+    0.055,
+    0.015
+  ],
+  "cameraFollowFrame": "Scene local, unbanked, +Z forward. Trailing offsets place the camera at negative local Z.",
+  "followExample": {
+    "offset": [
+      0.43,
+      0.5,
+      -2.62
+    ],
+    "lookAhead": [
+      0,
+      0.03,
+      0.6
+    ],
+    "distanceRangeM": [
+      2.2,
+      4.5
+    ]
+  },
+  "triangleCount": 21784,
+  "jointCount": 21,
+  "maxWeightsPerVertex": 2,
+  "joints": [
+    "Root",
+    "Pelvis",
+    "Chest",
+    "Neck",
+    "Head",
+    "Jaw",
+    "TailFan",
+    "LeftShoulder",
+    "LeftElbow",
+    "LeftWrist",
+    "LeftPrimaryTip",
+    "LeftLeg",
+    "LeftTarsus",
+    "LeftTalons",
+    "RightShoulder",
+    "RightElbow",
+    "RightWrist",
+    "RightPrimaryTip",
+    "RightLeg",
+    "RightTarsus",
+    "RightTalons"
+  ],
+  "restAABB": {
+    "min": [
+      -1.0249999589920042,
+      -0.1305275428891182,
+      -0.5086424904788664
+    ],
+    "max": [
+      1.0249999589920042,
+      0.1752265684902668,
+      0.35135776532520563
+    ]
+  },
+  "boundingBoxes": {
+    "rest": {
+      "min": [
+        -1.0249999589920042,
+        -0.1305275428891182,
+        -0.5086424904788664
+      ],
+      "max": [
+        1.0249999589920042,
+        0.1752265684902668,
+        0.35135776532520563
+      ]
+    },
+    "SoarGlide": {
+      "min": [
+        -1.0434909464444262,
+        -0.10364445569089087,
+        -0.5089094988496092
+      ],
+      "max": [
+        1.0434909464444262,
+        0.2604375336800785,
+        0.3518229944980372
+      ]
+    },
+    "WingBeat": {
+      "min": [
+        -1.0252023830622101,
+        -0.5072004138924433,
+        -0.508824075798334
+      ],
+      "max": [
+        1.0252022851959568,
+        0.6995198616483412,
+        0.35162248176134636
+      ]
+    },
+    "BankLeft": {
+      "min": [
+        -0.8911167396432292,
+        -0.4501166059561763,
+        -0.5088994016559185
+      ],
+      "max": [
+        0.9808061624077793,
+        0.7705148011083615,
+        0.3461417758396228
+      ]
+    },
+    "BankRight": {
+      "min": [
+        -0.9808061624077793,
+        -0.4501166059561763,
+        -0.5088652475045605
+      ],
+      "max": [
+        0.8911167396432292,
+        0.7705147215414417,
+        0.34624758864763244
+      ]
+    },
+    "DiveSwoop": {
+      "min": [
+        -0.7322584503590286,
+        -0.11265406536698253,
+        -0.5545954732702678
+      ],
+      "max": [
+        0.7322584198748556,
+        0.25761975445238805,
+        0.35265963725285204
+      ]
+    },
+    "PerchIdle": {
+      "min": [
+        -0.12602770272150499,
+        -0.20257956411779546,
+        -0.45236776683423485
+      ],
+      "max": [
+        0.12602770272150499,
+        0.2727546200526044,
+        0.24336501655535808
+      ]
+    }
+  },
+  "clips": [
+    {
+      "name": "SoarGlide",
+      "duration": 4,
+      "durationS": 4,
+      "loop": true
+    },
+    {
+      "name": "WingBeat",
+      "duration": 1.4,
+      "durationS": 1.4,
+      "loop": true
+    },
+    {
+      "name": "BankLeft",
+      "duration": 2,
+      "durationS": 2,
+      "loop": true
+    },
+    {
+      "name": "BankRight",
+      "duration": 2,
+      "durationS": 2,
+      "loop": true
+    },
+    {
+      "name": "DiveSwoop",
+      "duration": 2,
+      "durationS": 2,
+      "loop": true
+    },
+    {
+      "name": "PerchIdle",
+      "duration": 5,
+      "durationS": 5,
+      "loop": true
+    }
+  ],
+  "animation": "Skeletal loops with fixed path root. Apply translation and horizontal heading in the engine. Bank and dive clips include body roll and pitch. Do not double the bank in the host.",
+  "textureAtlas": {
+    "size": [
+      2048,
+      2048
+    ],
+    "maps": [
+      "EaglePlumage",
+      "EagleNormal",
+      "EagleSurface"
+    ],
+    "surfacePacking": "R ambient occlusion, G roughness, B metallic"
+  },
+  "bytes": 2290788,
+  "triangles": 21784,
+  "compression": "KHR_draco_mesh_compression",
+  "coordinates": "Right handed, Y up, metres. Rotations about +Y in radians.",
+  "uvSets": [
+    "TEXCOORD_0 for embedded materials, shared atlas swatches and repeating surfaces",
+    "TEXCOORD_1 for independent, disjoint triangle and quad islands"
+  ],
+  "contactPointsLocal": {
+    "LeftTalons": [
+      0.06739874007129121,
+      -0.20257956411779546,
+      -0.0204871551798953
+    ],
+    "RightTalons": [
+      -0.06739879967593575,
+      -0.20257956411779546,
+      -0.020487155179895272
+    ]
+  },
+  "boundsSampling": "40 Hz including both endpoints, measured in the decoded scene. Inflate bounds when blending. The combined rest and clip envelope fits a sphere of radius 1.6 m around the body pivot.",
+  "suggestedCircuit": {
+    "coordinateSpace": "world xyz in metres",
+    "type": "closed centripetal Catmull-Rom",
+    "speedMps": 9.4,
+    "knots": [
+      [
+        18,
+        39,
+        -41
+      ],
+      [
+        33,
+        37,
+        -7
+      ],
+      [
+        21,
+        34,
+        30
+      ],
+      [
+        9,
+        27,
+        59
+      ],
+      [
+        7.99,
+        25,
+        78.9
+      ],
+      [
+        12,
+        27,
+        105
+      ],
+      [
+        22,
+        27,
+        130
+      ],
+      [
+        13,
+        26,
+        151
+      ],
+      [
+        6,
+        27,
+        171
+      ],
+      [
+        -13,
+        27.5,
+        179
+      ],
+      [
+        -25,
+        29,
+        157
+      ],
+      [
+        -20,
+        28,
+        127
+      ],
+      [
+        -14,
+        24,
+        95
+      ],
+      [
+        -20.5,
+        22,
+        62
+      ],
+      [
+        -11,
+        29,
+        36
+      ],
+      [
+        -7,
+        40,
+        -1
+      ],
+      [
+        -10,
+        42,
+        -25
+      ],
+      [
+        -3,
+        42,
+        -45
+      ]
+    ],
+    "notes": "A suggested world-space tour for the runtime. In-place clips leave navigation to the host. Check any additional local scenery and streaming distances before enabling the circuit."
+  }
+}

@@ -103,6 +103,21 @@ const OUTER_COUNTRYSIDE_TREES: ReadonlyArray<{
   { kind: 'oak', x: 22.0, z: -86.0, scale: 1.34, seed: 523 },
   { kind: 'cypress', x: -7.5, z: -56.5, scale: 0.98, seed: 337 },
   { kind: 'cypress', x: 14.0, z: -55.5, scale: 1.04, seed: 541 },
+  // Phase 3 Abbeyford Village framing Cotswold oak groves (`z = 114..180m`, strictly clear of Inn, cottages, barn, lychgate & green!)
+  { kind: 'oak', x: -5.5, z: 116.0, scale: 1.22, seed: 547 },
+  { kind: 'oak', x: 22.5, z: 117.5, scale: 1.24, seed: 557 },
+  { kind: 'oak', x: -16.8, z: 132.5, scale: 1.20, seed: 563 },
+  { kind: 'oak', x: -18.5, z: 147.0, scale: 1.26, seed: 569 },
+  { kind: 'oak', x: -15.5, z: 162.5, scale: 1.22, seed: 571 },
+  { kind: 'oak', x: -2.0, z: 174.5, scale: 1.28, seed: 577 },
+  { kind: 'oak', x: 14.5, z: 176.0, scale: 1.30, seed: 587 },
+  { kind: 'oak', x: 34.5, z: 172.0, scale: 1.26, seed: 593 },
+  { kind: 'oak', x: 37.5, z: 152.0, scale: 1.24, seed: 599 },
+  { kind: 'oak', x: 35.5, z: 134.5, scale: 1.22, seed: 601 },
+  { kind: 'oak', x: 26.5, z: 125.0, scale: 1.15, seed: 607 },
+  { kind: 'oak', x: -4.2, z: 126.5, scale: 1.14, seed: 613 },
+  { kind: 'cypress', x: -12.5, z: 138.0, scale: 1.06, seed: 617 },
+  { kind: 'cypress', x: 31.8, z: 140.5, scale: 1.08, seed: 619 },
 ];
 
 export interface GreatHallCourtyardTreesOptions {

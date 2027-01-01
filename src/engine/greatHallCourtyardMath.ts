@@ -1090,8 +1090,8 @@ export function computeGreatHallGroundCameraSpringArmT(
   const courtyardMaxZ = COURTYARD_SOUTH_WALL_Z - 0.65;
 
   const valleyMinX = -34.0;
-  const valleyMaxX = 22.0;
-  const valleyMaxZ = 116.5;
+  const valleyMaxX = 38.0;
+  const valleyMaxZ = 178.3;
 
   const outerBounds = inDoorPortalCorridor
     ? {

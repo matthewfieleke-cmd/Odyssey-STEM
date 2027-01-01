@@ -20,6 +20,13 @@ import {
   type SequentialGlbLoaderQueue,
 } from './glbTextureBudget';
 import {
+  createValleyEagleState,
+  stepValleyEagleState,
+  VALLEY_EAGLE_SPEC,
+  type ValleyEagleClipName,
+  type ValleyEagleState,
+} from './abbeyfordVillageMath';
+import {
   createCourtyardAcorns,
   createCourtyardBees,
   createCourtyardRabbits,
@@ -613,6 +620,7 @@ export function createCourtyardWildlifeRuntime(
   const disableMipmaps = opts.disableMipmaps ?? opts.isFireTv;
 
   const peacockState: PeacockAgentState = createInitialPeacockState();
+  const eagleState: ValleyEagleState = createValleyEagleState(0.10);
   const squirrelStates: SquirrelAgentState[] = createCourtyardSquirrels(squirrelCount);
   const rabbitStates: RabbitAgentState[] = createCourtyardRabbits(rabbitCount);
   const acornStates: CourtyardAcornState[] = createCourtyardAcorns();
@@ -620,6 +628,7 @@ export function createCourtyardWildlifeRuntime(
   const beeStates: CourtyardBeeState[] = createCourtyardBees(beeCount);
 
   let peacockActor: AnimatedActorInstance<PeacockAgentState['clip']> | null = null;
+  let eagleActor: AnimatedActorInstance<ValleyEagleClipName> | null = null;
   const squirrelActors: Array<AnimatedActorInstance<SquirrelAgentState['clip']>> = [];
   const rabbitActors: Array<AnimatedActorInstance<RabbitAgentState['clip']>> = [];
   const songbirdActors: Array<AnimatedActorInstance<SongbirdAgentState['clip']>> = [];
@@ -964,6 +973,8 @@ uniform float uBeeWingTime;`
     resetWildlifeTransientForaging(squirrelStates, acornStates, songbirdStates, rabbitStates);
     peacockActor?.mixer.stopAllAction();
     peacockActor = null;
+    eagleActor?.mixer.stopAllAction();
+    eagleActor = null;
     for (const a of squirrelActors) a.mixer.stopAllAction();
     squirrelActors.length = 0;
     for (const a of rabbitActors) a.mixer.stopAllAction();
@@ -985,6 +996,7 @@ uniform float uBeeWingTime;`
 
   const getLoadedCount = () =>
     (peacockActor ? 1 : 0) +
+    (eagleActor ? 1 : 0) +
     squirrelActors.length +
     rabbitActors.length +
     songbirdActors.length +
@@ -996,6 +1008,58 @@ uniform float uBeeWingTime;`
     const gen = ++loadGen;
 
     ensureAcornMeshCreated();
+
+    // Hero Soaring Golden Eagle (`ValleyEagle.glb` — 2.05 m wingspan, 6 skeletal clips, 509 m world circuit!):
+    // Enqueued independently at Priority 2 so it never waits behind 14 MB of ground courtyard wildlife!
+    void (async () => {
+      const eagleGltf = await loadModelWithKtx2Fallback('ValleyEagle', 2, false);
+      if (disposed || gen !== loadGen) {
+        if (eagleGltf) disposeGltfResources(eagleGltf);
+        return;
+      }
+      if (eagleGltf) {
+        applyGlbTextureBudget(eagleGltf.scene, {
+          maxColorSize: peacockColorCap,
+          maxDetailSize: peacockDetailCap,
+          maxAnisotropy: maxAniso,
+          disableMipmaps,
+        });
+        loadedGltfs.push(eagleGltf);
+        const eagleRoot = eagleGltf.scene;
+        eagleRoot.name = 'ValleyGoldenEagleHero';
+        eagleRoot.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (mesh.isMesh) {
+            mesh.castShadow = false;
+            mesh.receiveShadow = false;
+            // Conservative 1.6 m clip-blend envelope: disable tight rest-pose frustum culling so wingtips never pop!
+            mesh.frustumCulled = false;
+          }
+        });
+        const mixer = new THREE.AnimationMixer(eagleRoot);
+        const actions = new Map<ValleyEagleClipName, THREE.AnimationAction>();
+        for (const clip of eagleGltf.animations) {
+          const action = mixer.clipAction(clip);
+          action.setLoop(THREE.LoopRepeat, Infinity);
+          actions.set(clip.name as ValleyEagleClipName, action);
+        }
+        const actor: AnimatedActorInstance<ValleyEagleClipName> = {
+          root: eagleRoot,
+          mixer,
+          actions,
+          activeClip: null,
+          accumDtSec: 0,
+        };
+        actor.root.position.set(eagleState.x, eagleState.y, eagleState.z);
+        actor.root.rotation.set(0, eagleState.modelYawRad, 0);
+        switchActorClip(actor, eagleState.clip, 0);
+        group.add(actor.root);
+        eagleActor = actor;
+        loaded = true;
+        setOutdoorVisible(lastOutdoorVisible);
+        opts.onLoaded?.();
+      }
+    })();
 
     void (async () => {
       // 1. Hero Indian Peacock (keeps KTX2 variant on constrained mobile tiers!)
@@ -1238,6 +1302,9 @@ uniform float uBeeWingTime;`
     if (peacockActor) {
       peacockActor.root.visible = peacockVisible;
     }
+    if (eagleActor) {
+      eagleActor.root.visible = outdoorVisible && hiddenTargetId !== 'wildlife:eagle';
+    }
     if (acornMesh) {
       acornMesh.visible = outdoorVisible;
     }
@@ -1363,6 +1430,18 @@ uniform float uBeeWingTime;`
     }
 
     if (lastOutdoorVisible) {
+      if (eagleActor) {
+        stepValleyEagleState(eagleState, simDt);
+        eagleActor.root.position.set(eagleState.x, eagleState.y, eagleState.z);
+        // Manifest contract: BankLeft/BankRight/DiveSwoop already include authored roll & pitch — ONLY apply heading yaw!
+        eagleActor.root.rotation.set(0, eagleState.modelYawRad, 0);
+        switchActorClip(eagleActor, eagleState.clip, 0.45);
+        eagleActor.root.visible = hiddenTargetId !== 'wildlife:eagle';
+        if (eagleActor.root.visible || focusedId === 'wildlife:eagle') {
+          eagleActor.mixer.update(simDt);
+        }
+      }
+
       stepCourtyardAcorns(acornStates, simDt);
 
       for (let i = 0; i < squirrelActors.length; i++) {
@@ -1426,6 +1505,7 @@ uniform float uBeeWingTime;`
         syncBeeInstances();
       }
     } else {
+      if (eagleActor) eagleActor.root.visible = false;
       if (beeBodyMesh) beeBodyMesh.visible = false;
       if (beeWingsMesh) beeWingsMesh.visible = false;
     }
@@ -1489,6 +1569,20 @@ uniform float uBeeWingTime;`
       });
     }
     if (lastOutdoorVisible) {
+      if (eagleActor && (eagleActor.root.visible || hiddenTargetId === 'wildlife:eagle')) {
+        out.push({
+          id: 'wildlife:eagle',
+          label: 'Golden Eagle',
+          x: eagleState.x,
+          y: eagleState.y + VALLEY_EAGLE_SPEC.cameraFollowAnchor[1],
+          z: eagleState.z,
+          // Generous pick sphere (`2.6 m`) so tapping the soaring eagle high overhead is effortless!
+          pickRadiusM: 2.6,
+          idealDistM: 2.85,
+          minDistM: 1.45,
+          maxDistM: 7.5,
+        });
+      }
       for (let i = 0; i < squirrelActors.length; i++) {
         const sq = squirrelStates[i];
         const targetId = `wildlife:squirrel:${sq.id}`;
@@ -1564,6 +1658,22 @@ uniform float uBeeWingTime;`
   };
 
   const getTargetKinematicsById = (id: string): WildlifeTargetKinematics | null => {
+    if (id === 'wildlife:eagle') {
+      if (!eagleActor || !lastOutdoorVisible) return null;
+      return {
+        x: eagleState.x,
+        y: eagleState.y + VALLEY_EAGLE_SPEC.cameraFollowAnchor[1],
+        z: eagleState.z,
+        yawRad: eagleState.cameraYawRad,
+        pitchRad: eagleState.pitchRad,
+        isFlying: true,
+        isInsideHall: false,
+        isWallBackedPerch: false,
+        macroScale: false,
+        eyeOffsetY: 0.14,
+        eyeForwardM: 0.44,
+      };
+    }
     if (id === 'wildlife:peacock') {
       if (!peacockActor) return null;
       const inside = isPeacockInsideHall();

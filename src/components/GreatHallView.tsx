@@ -138,7 +138,10 @@ type AbbeyValleyRegionId =
   | 'brook-cottage-yard'
   | 'brook-cottage-interior'
   | 'stone-bridge'
-  | 'south-meadow';
+  | 'south-meadow'
+  | 'village-lychgate'
+  | 'abbeyford-green'
+  | 'village-inn-interior';
 
 const VALLEY_REGION_HUD_COPY: Record<
   AbbeyValleyRegionId,
@@ -181,15 +184,36 @@ const VALLEY_REGION_HUD_COPY: Record<
     title: 'Stone Brook Bridge',
     subtitle: 'Cotswold Arch Over the Sunlit Meadow Brook',
     desktopHint:
-      'Pause at the stone parapets overlooking the brook or continue South into the rolling Cotswold meadows',
+      'Pause at the stone parapets overlooking the brook or continue South up the ridge toward Abbeyford Village',
     mobileHint: 'Stone Brook Bridge',
   },
   'south-meadow': {
-    title: 'South Meadow Vista',
-    subtitle: 'Rolling Cotswold Hills & Brookside View',
+    title: 'South Ridge Meadow',
+    subtitle: 'Rolling Cotswold Hills & Abbeyford Approach',
     desktopHint:
-      'Take in the panoramic view back across the stone bridge toward the Abbey and Great Hall spire',
-    mobileHint: 'South Meadow Vista',
+      'Follow the gravel lane South beneath the oak Lychgate into Abbeyford Village, or glance skyward for the Golden Eagle',
+    mobileHint: 'South Ridge Meadow',
+  },
+  'village-lychgate': {
+    title: 'Abbeyford Lychgate',
+    subtitle: 'Carved Oak Timber Gateway to Abbeyford Village',
+    desktopHint:
+      'Step beneath the weathered oak Lychgate onto the sunlit Abbeyford Village Green and Market Cross',
+    mobileHint: 'Abbeyford Lychgate',
+  },
+  'abbeyford-green': {
+    title: 'Abbeyford Village Green',
+    subtitle: 'Market Cross, Cotswold Cottages & The Sun & Owl Inn',
+    desktopHint:
+      'Explore the Market Cross, timber benches, and cottages — or visit The Sun & Owl Inn on the West green',
+    mobileHint: 'Abbeyford Village Green',
+  },
+  'village-inn-interior': {
+    title: 'The Sun & Owl',
+    subtitle: 'Cotswold Coaching Inn & Warm Hearth Tea Room',
+    desktopHint:
+      'Warm yourself by the stone hearth, browse the scholar bookshelves, or step back out onto the Village Green',
+    mobileHint: 'Inside The Sun & Owl',
   },
 };
 
@@ -339,15 +363,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   southGateUiRef.current = southGateUi;
   const [inCourtyard, setInCourtyard] = useState(false);
   const inCourtyardRef = useRef(false);
-  const [valleyRegion, setValleyRegion] = useState<
-    | 'south-gate-lane'
-    | 'cottage-path'
-    | 'brook-cottage-yard'
-    | 'brook-cottage-interior'
-    | 'stone-bridge'
-    | 'south-meadow'
-    | null
-  >(null);
+  const [valleyRegion, setValleyRegion] = useState<AbbeyValleyRegionId | null>(null);
   const valleyRegionRef = useRef(valleyRegion);
   valleyRegionRef.current = valleyRegion;
   const [cottageDoorUi, setCottageDoorUi] = useState<{
@@ -357,6 +373,13 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
   }>({ near: false, side: 'outside', open: false });
   const cottageDoorUiRef = useRef(cottageDoorUi);
   cottageDoorUiRef.current = cottageDoorUi;
+  const [villageInnDoorUi, setVillageInnDoorUi] = useState<{
+    near: boolean;
+    side: 'outside' | 'inside';
+    open: boolean;
+  }>({ near: false, side: 'outside', open: false });
+  const villageInnDoorUiRef = useRef(villageInnDoorUi);
+  villageInnDoorUiRef.current = villageInnDoorUi;
   const povActiveRef = useRef<boolean>(false);
   const returnWalkStartedRef = useRef(false);
   const returnDissolveStartedRef = useRef(false);
@@ -1124,13 +1147,18 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         rootRef.current.dataset.southGateNear = tel.southGate?.near ? 'true' : 'false';
         rootRef.current.dataset.valleyRegion = tel.valleyRegion ?? '';
         rootRef.current.dataset.cottageDoorNear = tel.cottageDoor?.near ? 'true' : 'false';
+        rootRef.current.dataset.villageInnDoorNear = tel.villageInnDoor?.near ? 'true' : 'false';
       }
       setCourtyardAmbienceLevel(
         tel.outdoorBlend01 ?? 0,
         tel.distToFountainM ?? 99,
         soundMutedRef.current,
         tel.distToBrookM ?? 99,
-        tel.floorLevel === 'valley' && tel.valleyRegion === 'brook-cottage-interior' ? 1 : 0
+        tel.floorLevel === 'valley' &&
+          (tel.valleyRegion === 'brook-cottage-interior' ||
+            tel.valleyRegion === 'village-inn-interior')
+          ? 1
+          : 0
       );
       const nextCourtyard = tel.floorLevel === 'courtyard' || tel.floorLevel === 'valley';
       if (nextCourtyard !== inCourtyardRef.current) {
@@ -1162,6 +1190,27 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         const cleared = { near: false, side: 'outside' as const, open: false };
         cottageDoorUiRef.current = cleared;
         setCottageDoorUi(cleared);
+      }
+      if (tel.villageInnDoor) {
+        const prevInn = villageInnDoorUiRef.current;
+        const vid = tel.villageInnDoor;
+        if (
+          prevInn.near !== vid.near ||
+          prevInn.side !== vid.side ||
+          prevInn.open !== vid.open
+        ) {
+          const nextInn = {
+            near: vid.near,
+            side: vid.side,
+            open: vid.open,
+          };
+          villageInnDoorUiRef.current = nextInn;
+          setVillageInnDoorUi(nextInn);
+        }
+      } else if (villageInnDoorUiRef.current.near) {
+        const cleared = { near: false, side: 'outside' as const, open: false };
+        villageInnDoorUiRef.current = cleared;
+        setVillageInnDoorUi(cleared);
       }
       if (tel.entranceDoor) {
         const prev = entranceDoorUiRef.current;
@@ -1265,15 +1314,18 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
 
       // 1. Stone / rug footsteps synced to Odysseus's left/right boot strikes:
       //    • Great Hall interior: cathedral stone echo
-      //    • Brook Cottage braided rug: soft muffled wool footfalls (zero click, zero echo!)
-      //    • Brook Cottage stone flagstones: warm intimate dry footsteps (`0.78`, zero cathedral reverb!)
+      //    • Brook Cottage & The Sun & Owl braided rugs: soft muffled wool footfalls (zero click, zero echo!)
+      //    • Brook Cottage & Inn stone flagstones: warm intimate dry footsteps (`0.78`, zero cathedral reverb!)
       //    • Courtyard & Abbey Valley outdoors: crisp dry open-air footsteps
       if (
         tel.footstepSide &&
         (introStateRef.current === 'done' || introStateRef.current === 'dissolving') &&
         returnVideoStageRef.current !== 'playing'
       ) {
-        if (tel.floorLevel === 'valley' && tel.valleySurface === 'cottage-rug') {
+        if (
+          tel.floorLevel === 'valley' &&
+          (tel.valleySurface === 'cottage-rug' || tel.valleySurface === 'inn-rug')
+        ) {
           soundscapeRef.current?.playSoftRugFootstep(
             tel.footstepSide,
             tel.strideAmplitude01,
@@ -1282,7 +1334,8 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
         } else {
           const outdoorFootstep01 =
             tel.floorLevel === 'valley'
-              ? tel.valleyRegion === 'brook-cottage-interior'
+              ? tel.valleyRegion === 'brook-cottage-interior' ||
+                tel.valleyRegion === 'village-inn-interior'
                 ? 0.78
                 : 1
               : tel.floorLevel === 'courtyard' &&
@@ -1543,6 +1596,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     stageHandleRef.current.toggleCottageDoor();
   }, [unlockHallSoundscape]);
 
+  const handleToggleVillageInnDoor = useCallback(() => {
+    if (avatarCoverVisibleRef.current || !stageHandleRef.current) return;
+    unlockHallSoundscape();
+    stageHandleRef.current.toggleVillageInnDoor();
+  }, [unlockHallSoundscape]);
+
   const handleUnlockSouthGate = useCallback(() => {
     if (avatarCoverVisibleRef.current || !stageHandleRef.current) return;
     unlockHallSoundscape();
@@ -1576,7 +1635,12 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     (target: ExplorerCheatWarpTarget) => {
       unlockHallSoundscape();
       if (
-        (target === 'valley-fork' || target === 'stone-bridge' || target === 'brook-cottage') &&
+        (target === 'valley-fork' ||
+          target === 'stone-bridge' ||
+          target === 'brook-cottage' ||
+          target === 'abbeyford-green' ||
+          target === 'village-inn' ||
+          target === 'eagle-flight') &&
         progress.southGateOpen !== true
       ) {
         onApplySouthGateCheat?.('open-gate');
@@ -2232,6 +2296,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           e.preventDefault();
           wakeHud();
           handleUnlockSouthGate();
+        } else if (villageInnDoorUiRef.current.near) {
+          e.preventDefault();
+          wakeHud();
+          handleToggleVillageInnDoor();
         } else if (cottageDoorUiRef.current.near) {
           e.preventDefault();
           wakeHud();
@@ -2250,6 +2318,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           } else if (southGateUiRef.current.canUnlock) {
             e.preventDefault();
             handleUnlockSouthGate();
+          } else if (villageInnDoorUiRef.current.near) {
+            e.preventDefault();
+            handleToggleVillageInnDoor();
           } else if (cottageDoorUiRef.current.near) {
             e.preventDefault();
             handleToggleCottageDoor();
@@ -2311,6 +2382,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     handleScrollThrust,
     handleToggleCottageDoor,
     handleToggleEntranceDoor,
+    handleToggleVillageInnDoor,
     handleUnlockSouthGate,
     revealReturnSkipTemporarily,
     revealSkipControlTemporarily,
@@ -2398,7 +2470,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
           );
         }
         if (sample.justPressed.a) {
-          if (cottageDoorUiRef.current.near) {
+          if (villageInnDoorUiRef.current.near) {
+            wakeHud();
+            handleToggleVillageInnDoor();
+          } else if (cottageDoorUiRef.current.near) {
             wakeHud();
             handleToggleCottageDoor();
           } else if (aimedSubjectIdRef.current) {
@@ -2435,6 +2510,7 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
     handleBeginOdyssey,
     handleEnterSubject,
     handleToggleCottageDoor,
+    handleToggleVillageInnDoor,
     revealReturnSkipTemporarily,
     revealSkipControlTemporarily,
     unlockHallSoundscape,
@@ -2821,6 +2897,9 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 ['valley-fork', 'Valley Signpost'],
                 ['stone-bridge', 'Stone Bridge'],
                 ['brook-cottage', 'Brook Cottage'],
+                ['abbeyford-green', 'Abbeyford Green'],
+                ['village-inn', 'The Sun & Owl'],
+                ['eagle-flight', 'Eagle Flight'],
               ] as const
             ).map(([spotId, label]) => (
               <button
@@ -2828,8 +2907,10 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                 type="button"
                 data-testid={`cheat-warp-${spotId}`}
                 onClick={() => handleCheatWarp(spotId)}
-                className={`min-h-[32px] rounded-lg border border-white/12 bg-white/6 px-2.5 text-xs font-medium text-[#F5EFE0] transition-colors hover:border-[#F3C979]/50 hover:bg-white/12 active:scale-[0.98] ${
-                  spotId === 'brook-cottage' ? 'col-span-2' : ''
+                className={`min-h-[32px] rounded-lg border px-2.5 text-xs font-medium transition-colors active:scale-[0.98] ${
+                  spotId === 'eagle-flight'
+                    ? 'border-[#F3C979]/45 bg-[#5C3D16]/75 text-[#FFF5DD] hover:border-[#F3C979]/80 hover:bg-[#7A511D]/90'
+                    : 'border-white/12 bg-white/6 text-[#F5EFE0] hover:border-[#F3C979]/50 hover:bg-white/12'
                 }`}
               >
                 {label}
@@ -2963,15 +3044,17 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                           ? 'Great Hall Progress Ledger'
                           : southGateUi.near
                             ? 'South Abbey Vista Gate'
-                            : cottageDoorUi.near
-                              ? 'Brook Cottage'
-                              : entranceDoorUi.near
-                                ? 'Cathedral Oak Entrance'
-                                : valleyRegion
-                                  ? VALLEY_REGION_HUD_COPY[valleyRegion].title
-                                  : inCourtyard
-                                    ? 'Abbey Courtyard & Gardens'
-                                    : focusedStats.name}
+                            : villageInnDoorUi.near
+                              ? 'The Sun & Owl Inn'
+                              : cottageDoorUi.near
+                                ? 'Brook Cottage'
+                                : entranceDoorUi.near
+                                  ? 'Cathedral Oak Entrance'
+                                  : valleyRegion
+                                    ? VALLEY_REGION_HUD_COPY[valleyRegion].title
+                                    : inCourtyard
+                                      ? 'Abbey Courtyard & Gardens'
+                                      : focusedStats.name}
                     </span>
                     {!isMobileLandscape && (
                       <>
@@ -2991,19 +3074,23 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                                     : southGateUi.canUnlock
                                       ? 'Brass Key Carried at Belt · Ready to Unlock'
                                       : 'Locked · Requires the South Gate Key'
-                                : cottageDoorUi.near
-                                  ? cottageDoorUi.open
-                                    ? 'Oak Door Open · Step Inside or Back to the Garden'
-                                    : 'Cotswold Stone Brook Cottage Threshold'
-                                  : entranceDoorUi.near
-                                    ? entranceDoorUi.open
-                                      ? 'Walk Through Into the Sunlit Courtyard or Great Hall'
-                                      : 'Walled Late-Afternoon Gardens & Fountain Beyond'
-                                    : valleyRegion
-                                      ? VALLEY_REGION_HUD_COPY[valleyRegion].subtitle
-                                      : inCourtyard
-                                        ? 'Late-Afternoon Fountain, Gardens & 360° Cathedral Walk'
-                                        : focusedStats.spec.chamberTitle}
+                                : villageInnDoorUi.near
+                                  ? villageInnDoorUi.open
+                                    ? 'Oak Door Open · Step Into the Warm Tea Room or Village Green'
+                                    : 'Cotswold Coaching Inn & Tea Room Threshold'
+                                  : cottageDoorUi.near
+                                    ? cottageDoorUi.open
+                                      ? 'Oak Door Open · Step Inside or Back to the Garden'
+                                      : 'Cotswold Stone Brook Cottage Threshold'
+                                    : entranceDoorUi.near
+                                      ? entranceDoorUi.open
+                                        ? 'Walk Through Into the Sunlit Courtyard or Great Hall'
+                                        : 'Walled Late-Afternoon Gardens & Fountain Beyond'
+                                      : valleyRegion
+                                        ? VALLEY_REGION_HUD_COPY[valleyRegion].subtitle
+                                        : inCourtyard
+                                          ? 'Late-Afternoon Fountain, Gardens & 360° Cathedral Walk'
+                                          : focusedStats.spec.chamberTitle}
                         </span>
                       </>
                     )}
@@ -3023,21 +3110,25 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                                   : southGateUi.canUnlock
                                     ? 'Click Unlock South Gate or press E to draw the key and open the two-leaf gate'
                                     : 'Visit the Progress Ledger on the East entrance wall inside the Great Hall to earn the key'
-                              : cottageDoorUi.near
-                                ? cottageDoorUi.open
-                                  ? 'Cottage door open — walk straight across the stone threshold or press E to close'
-                                  : 'Click Open Cottage Door or press E to swing open the Cotswold oak door'
-                                : entranceDoorUi.near
-                                  ? entranceDoorUi.open
-                                    ? 'Door open — walk straight through the threshold or press E to close'
-                                    : 'Click Open Doors or press E to swing open the cathedral oak door'
-                                  : valleyRegion
-                                    ? VALLEY_REGION_HUD_COPY[valleyRegion].desktopHint
-                                    : inCourtyard
-                                      ? 'Explore the stone fountain, botanical parterres, garden benches, and walk 360° around the Great Hall'
-                                      : readyForScrollEntry
-                                        ? `Near ${focusedStats.name} — walk straight through the archway or press Enter / A to step inside`
-                                        : 'Move cursor or Right Stick for 360° look · Scroll or Left Stick to walk right up to any archway'}
+                              : villageInnDoorUi.near
+                                ? villageInnDoorUi.open
+                                  ? 'Inn door open — walk straight across the porch threshold or press E to close'
+                                  : 'Click Open Inn Door or press E to swing open the oak door into The Sun & Owl'
+                                : cottageDoorUi.near
+                                  ? cottageDoorUi.open
+                                    ? 'Cottage door open — walk straight across the stone threshold or press E to close'
+                                    : 'Click Open Cottage Door or press E to swing open the Cotswold oak door'
+                                  : entranceDoorUi.near
+                                    ? entranceDoorUi.open
+                                      ? 'Door open — walk straight through the threshold or press E to close'
+                                      : 'Click Open Doors or press E to swing open the cathedral oak door'
+                                    : valleyRegion
+                                      ? VALLEY_REGION_HUD_COPY[valleyRegion].desktopHint
+                                      : inCourtyard
+                                        ? 'Explore the stone fountain, botanical parterres, garden benches, and walk 360° around the Great Hall'
+                                        : readyForScrollEntry
+                                          ? `Near ${focusedStats.name} — walk straight through the archway or press Enter / A to step inside`
+                                          : 'Move cursor or Right Stick for 360° look · Scroll or Left Stick to walk right up to any archway'}
                       </p>
                       <p className="truncate text-[10.5px] text-[#B8AFA0] sm:hidden">
                         {keyPresentationActive
@@ -3052,21 +3143,25 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                                   : southGateUi.canUnlock
                                     ? 'Tap Unlock South Gate'
                                     : 'Check Great Hall Board for key'
-                              : cottageDoorUi.near
-                                ? cottageDoorUi.open
-                                  ? 'Step across threshold'
-                                  : 'Tap Open Cottage Door'
-                                : entranceDoorUi.near
-                                  ? entranceDoorUi.open
-                                    ? 'Step through doorway'
-                                    : 'Tap Open Doors'
-                                  : valleyRegion
-                                    ? VALLEY_REGION_HUD_COPY[valleyRegion].mobileHint
-                                    : inCourtyard
-                                      ? 'Courtyard · 360° Walk'
-                                      : readyForScrollEntry
-                                        ? 'Step through or tap Enter'
-                                        : 'Scroll · Drag 360°'}
+                              : villageInnDoorUi.near
+                                ? villageInnDoorUi.open
+                                  ? 'Step into The Sun & Owl'
+                                  : 'Tap Open Inn Door'
+                                : cottageDoorUi.near
+                                  ? cottageDoorUi.open
+                                    ? 'Step across threshold'
+                                    : 'Tap Open Cottage Door'
+                                  : entranceDoorUi.near
+                                    ? entranceDoorUi.open
+                                      ? 'Step through doorway'
+                                      : 'Tap Open Doors'
+                                    : valleyRegion
+                                      ? VALLEY_REGION_HUD_COPY[valleyRegion].mobileHint
+                                      : inCourtyard
+                                        ? 'Courtyard · 360° Walk'
+                                        : readyForScrollEntry
+                                          ? 'Step through or tap Enter'
+                                          : 'Scroll · Drag 360°'}
                       </p>
                     </>
                   ) : (
@@ -3081,21 +3176,25 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                               : southGateUi.open
                                 ? 'Walk through into Abbey Valley'
                                 : 'Earn key at Great Hall Board'
-                            : cottageDoorUi.near
-                              ? cottageDoorUi.open
-                                ? 'Walk through cottage doorway'
-                                : 'Tap Open Cottage Door'
-                              : entranceDoorUi.near
-                                ? entranceDoorUi.open
-                                  ? 'Walk through doorway'
-                                  : 'Tap Open Doors'
-                                : valleyRegion
-                                  ? VALLEY_REGION_HUD_COPY[valleyRegion].mobileHint
-                                  : inCourtyard
-                                    ? 'Explore courtyard & 360° cathedral walk'
-                                    : readyForScrollEntry
-                                      ? 'Walk through or tap Enter'
-                                      : 'Left stick walk · Drag right 360°'}
+                            : villageInnDoorUi.near
+                              ? villageInnDoorUi.open
+                                ? 'Walk through inn doorway'
+                                : 'Tap Open Inn Door'
+                              : cottageDoorUi.near
+                                ? cottageDoorUi.open
+                                  ? 'Walk through cottage doorway'
+                                  : 'Tap Open Cottage Door'
+                                : entranceDoorUi.near
+                                  ? entranceDoorUi.open
+                                    ? 'Walk through doorway'
+                                    : 'Tap Open Doors'
+                                  : valleyRegion
+                                    ? VALLEY_REGION_HUD_COPY[valleyRegion].mobileHint
+                                    : inCourtyard
+                                      ? 'Explore courtyard & 360° cathedral walk'
+                                      : readyForScrollEntry
+                                        ? 'Walk through or tap Enter'
+                                        : 'Left stick walk · Drag right 360°'}
                     </p>
                   )}
                 </div>
@@ -3145,6 +3244,24 @@ export const GreatHallView: React.FC<GreatHallViewProps> = ({
                     >
                       <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#F9DF9F]" aria-hidden="true" />
                       <span>Unlock South Gate</span>
+                    </button>
+                  )}
+
+                  {villageInnDoorUi.near && (
+                    <button
+                      type="button"
+                      data-testid="hall-toggle-village-inn-door"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onClick={handleToggleVillageInnDoor}
+                      aria-label={villageInnDoorUi.open ? 'Close Inn Door' : 'Open Inn Door'}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#F3C979]/55 bg-[#7B521D] px-3 text-xs font-semibold whitespace-nowrap text-[#FFF8E8] shadow-[inset_0_1px_0_rgba(255,235,190,0.3)] transition-colors hover:bg-[#936324] active:scale-95 ${
+                        isMobileLandscape ? 'min-h-[36px]' : 'min-h-[38px] sm:min-h-[40px] sm:px-3.5'
+                      }`}
+                    >
+                      <DoorOpen className="h-3.5 w-3.5 shrink-0 text-[#F9DF9F]" aria-hidden="true" />
+                      <span>{villageInnDoorUi.open ? 'Close Inn Door' : 'Open Inn Door'}</span>
                     </button>
                   )}
 

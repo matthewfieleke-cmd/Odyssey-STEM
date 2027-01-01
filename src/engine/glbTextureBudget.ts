@@ -351,6 +351,8 @@ export interface SequentialGlbLoaderQueueOptions {
 export interface SequentialGlbLoaderQueue {
   /** Enqueues a GLB load; lower `priority` numbers decode first. Strictly 1 GLB decoded at a time. */
   readonly load: (url: string, priority?: number) => Promise<GLTF | null>;
+  /** Boosts priority of queued (not yet started) jobs matching `predicate` so active-region heroes decode next. */
+  readonly promotePriority: (predicate: (url: string) => boolean, newPriority: number) => void;
   /** Cancels queued (not yet started) jobs matching an optional URL predicate. */
   readonly cancelPending: (predicate?: (url: string) => boolean) => void;
   readonly dispose: () => void;
@@ -488,6 +490,13 @@ export function createSequentialGlbLoaderQueue(
         queue.push({ url, priority, seq: seqCounter++, resolve });
         void drainQueue();
       });
+    },
+    promotePriority: (predicate: (url: string) => boolean, newPriority: number) => {
+      for (let i = 0; i < queue.length; i++) {
+        if (predicate(queue[i].url) && newPriority < queue[i].priority) {
+          queue[i].priority = newPriority;
+        }
+      }
     },
     cancelPending: (predicate?: (url: string) => boolean) => {
       for (let i = queue.length - 1; i >= 0; i--) {

@@ -32,6 +32,12 @@ import {
   type ValleyBoxCollider2D,
 } from './abbeyValleyMath';
 import {
+  ABBEYFORD_DRY_STONE_WALLS,
+  ABBEYFORD_VILLAGE_CLUSTER,
+  ABBEYFORD_VILLAGE_INN,
+  ABBEYFORD_VILLAGE_PROPS,
+} from './abbeyfordVillageMath';
+import {
   applyGlbTextureBudget,
   disposeTextureAndImage,
   type SequentialGlbLoaderQueue,
@@ -44,6 +50,15 @@ export const PHASE2_VALLEY_ASSET_PATHS = {
   bridgeMeta: 'WalkableCotswoldBridge.meta.json',
   propsGlb: 'AbbeyValleyProps.glb',
   propsMeta: 'AbbeyValleyProps.meta.json',
+} as const;
+
+export const PHASE3_VILLAGE_ASSET_PATHS = {
+  innGlb: 'AbbeyfordVillageInn.glb',
+  innMeta: 'AbbeyfordVillageInn.meta.json',
+  clusterGlb: 'CotswoldVillageCluster.glb',
+  clusterMeta: 'CotswoldVillageCluster.meta.json',
+  propsGlb: 'AbbeyfordVillageProps.glb',
+  propsMeta: 'AbbeyfordVillageProps.meta.json',
 } as const;
 
 export interface ParsedCottageMeta {
@@ -357,6 +372,13 @@ export interface AbbeyValleyRuntime {
     readonly open01: number;
     readonly moving: boolean;
   };
+  readonly setVillageInnDoorOpen: (open: boolean) => void;
+  readonly getVillageInnDoorState: () => {
+    readonly ready: boolean;
+    readonly open: boolean;
+    readonly open01: number;
+    readonly moving: boolean;
+  };
   readonly getWalkOptions: () => AbbeyValleyWalkOptions;
   readonly update: (dtSec: number, actorX?: number, actorZ?: number) => void;
   readonly dispose: () => void;
@@ -404,18 +426,29 @@ function stripStaticHearthFireboxTriangles(cottageScene: THREE.Object3D): void {
 }
 
 /**
- * Builds a rich, living animated Cotswold stone fireplace inside Brook Cottage's hearth (`x = -4.53, z = -0.23`):
+ * Builds a rich, living animated Cotswold stone fireplace rig (reused for both Brook Cottage's
+ * stone firebox AND "The Sun & Owl" Village Inn hearth!):
  *   • Incandescent pulsing oak-charcoal ember bed (`ShaderMaterial`)
  *   • Charred split oak firewood logs nestled on the iron fire-dog grate
  *   • 14 layered volumetric curling tongues of flame (`ShaderMaterial`, organic upward FBM curl & hot white-gold core)
  *   • 24 rising floating golden chimney sparks (`THREE.Points`)
  *   • Dancing warm hearth `PointLight` (zero shadow cost!) casting living firelight across the flagstones & rug
  */
-function createAnimatedCottageHearthFire(lowPoly: boolean): AnimatedHearthFireRig {
+function createAnimatedCottageHearthFire(
+  lowPoly: boolean,
+  config?: {
+    readonly name?: string;
+    readonly position?: readonly [number, number, number];
+    readonly rotationY?: number;
+    readonly scale?: number;
+  }
+): AnimatedHearthFireRig {
   const rigGroup = new THREE.Group();
-  rigGroup.name = 'CottageAnimatedHearthFire';
-  // Centered inside Brook Cottage firebox (`x ∈ [-4.79..-4.25], z ∈ [-0.87..+0.41], grate y ≈ 0.16..0.34`)
-  rigGroup.position.set(-4.53, 0.16, -0.23);
+  rigGroup.name = config?.name ?? 'CottageAnimatedHearthFire';
+  const pos = config?.position ?? [-4.53, 0.16, -0.23];
+  rigGroup.position.set(pos[0], pos[1], pos[2]);
+  if (config?.rotationY) rigGroup.rotation.y = config.rotationY;
+  if (config?.scale) rigGroup.scale.setScalar(config.scale);
 
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -713,6 +746,19 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
   let disposeFingerpostLabels: (() => void) | null = null;
   const mountedPastureGates: MountedPastureGate[] = [];
 
+  // Phase 3 Abbeyford Village runtime state
+  let villageInnRoot: THREE.Object3D | null = null;
+  let villageInnDoorLeaf: THREE.Object3D | null = null;
+  let villageInnHearthFire: AnimatedHearthFireRig | null = null;
+  let villageInnDoorTarget01 = 0;
+  let villageInnDoorOpen01 = 0;
+
+  let villageClusterRoot: THREE.Group | null = null;
+  let villageClusterSourceScene: THREE.Object3D | null = null;
+
+  let villagePropsRoot: THREE.Group | null = null;
+  let villagePropsSourceScene: THREE.Object3D | null = null;
+
   const configureMeshes = (root: THREE.Object3D, options?: { skipTransparentShadows?: boolean }) => {
     const texOpts = {
       maxColorSize: opts.colorTexCap ?? (opts.isMobile ? 512 : 1024),
@@ -730,7 +776,7 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
             hasTransparent = true;
           }
         }
-        // Exclude cottage clear leaded window glazing from opaque shadow casting so sunlight enters cleanly!
+        // Exclude cottage/inn clear leaded window glazing from opaque shadow casting so sunlight enters cleanly!
         m.castShadow = !opts.lowPoly && !(options?.skipTransparentShadows && hasTransparent);
         m.receiveShadow = !opts.lowPoly && !hasTransparent;
       }
@@ -744,6 +790,15 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
       cottageDoorOpen01 * cottageDoorOpen01 * (3 - 2 * cottageDoorOpen01);
     cottageDoorLeaf.rotation.y =
       cottageMeta.doorClosedRad + (cottageMeta.doorOpenRad - cottageMeta.doorClosedRad) * smooth;
+  };
+
+  const applyVillageInnDoorAngle = () => {
+    if (!villageInnDoorLeaf) return;
+    const smooth =
+      villageInnDoorOpen01 * villageInnDoorOpen01 * (3 - 2 * villageInnDoorOpen01);
+    villageInnDoorLeaf.rotation.y =
+      ABBEYFORD_VILLAGE_INN.door.closedAngleRad +
+      (ABBEYFORD_VILLAGE_INN.door.openAngleRad - ABBEYFORD_VILLAGE_INN.door.closedAngleRad) * smooth;
   };
 
   const clearMountedAssets = () => {
@@ -785,18 +840,50 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
       propsSourceScene = null;
       propsMeta = null;
     }
+
+    // Phase 3 Abbeyford Village cleanup
+    if (villageInnHearthFire) {
+      villageInnHearthFire.group.removeFromParent();
+      villageInnHearthFire.dispose();
+      villageInnHearthFire = null;
+    }
+    if (villageInnRoot) {
+      group.remove(villageInnRoot);
+      disposeSceneResources(villageInnRoot);
+      villageInnRoot = null;
+      villageInnDoorLeaf = null;
+      villageInnDoorTarget01 = 0;
+      villageInnDoorOpen01 = 0;
+    }
+    if (villageClusterRoot) {
+      group.remove(villageClusterRoot);
+      villageClusterRoot = null;
+    }
+    if (villageClusterSourceScene) {
+      disposeSceneResources(villageClusterSourceScene);
+      villageClusterSourceScene = null;
+    }
+    if (villagePropsRoot) {
+      group.remove(villagePropsRoot);
+      villagePropsRoot = null;
+    }
+    if (villagePropsSourceScene) {
+      disposeSceneResources(villagePropsSourceScene);
+      villagePropsSourceScene = null;
+    }
   };
 
   const loadSingleAsset = async (
     gen: number,
     metaFile: string,
     glbFile: string,
-    onLoaded: (metaRaw: unknown, gltf: GLTF) => void
+    onLoaded: (metaRaw: unknown, gltf: GLTF) => void,
+    priority = 3
   ): Promise<void> => {
     const metaRaw = await fetchOptionalJson(`${basePath}${metaFile}`);
     if (disposed || gen !== loadGen || metaRaw === null) return;
     try {
-      const gltf = await opts.glbQueue.load(`${basePath}${glbFile}`);
+      const gltf = await opts.glbQueue.load(`${basePath}${glbFile}`, priority);
       if (!gltf) return;
       if (disposed || gen !== loadGen) {
         disposeSceneResources(gltf.scene);
@@ -805,6 +892,25 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
       onLoaded(metaRaw, gltf);
     } catch {
       // Optional asset failed or was aborted during unload; keep procedural/proxy fallback cleanly.
+    }
+  };
+
+  const loadGlbDirect = async (
+    gen: number,
+    glbFile: string,
+    priority: number,
+    onLoaded: (gltf: GLTF) => void
+  ): Promise<void> => {
+    try {
+      const gltf = await opts.glbQueue.load(`${basePath}${glbFile}`, priority);
+      if (!gltf) return;
+      if (disposed || gen !== loadGen) {
+        disposeSceneResources(gltf.scene);
+        return;
+      }
+      onLoaded(gltf);
+    } catch {
+      // Optional asset failed or was aborted during unload.
     }
   };
 
@@ -960,10 +1066,11 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
           container.add(wellInst);
         }
 
-        // 3D. Two Brookside Timber Benches (`front = +Z`, exact `0.480 m` seat height)
+        // 3D. Two Brookside Timber Benches ONLY (`valley-brook-east` & `valley-cottage-garden`, exact `0.480 m` seat height)
         const benchTemplate = src.getObjectByName('BrooksideTimberBench');
         if (benchTemplate) {
           for (const b of ABBEY_VALLEY_BENCHES) {
+            if (b.id !== 'valley-brook-east' && b.id !== 'valley-cottage-garden') continue;
             const bInst = benchTemplate.clone(true);
             bInst.name = `ValleyBench_${b.id}`;
             bInst.position.set(b.x, getOuterCountrysideY(b.x, b.z), b.z);
@@ -978,6 +1085,201 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         opts.onPropsLoaded?.(true);
       }
     );
+
+    // 4. Phase 3 Walkable "The Sun & Owl" Village Inn (`AbbeyfordVillageInn.glb`, Priority 2 — manifests baked in `abbeyfordVillageMath.ts`)
+    void loadGlbDirect(gen, PHASE3_VILLAGE_ASSET_PATHS.innGlb, 2, (gltf) => {
+      const scene = gltf.scene;
+      scene.name = 'AbbeyfordVillageInnHero';
+      scene.position.set(
+        ABBEYFORD_VILLAGE_INN.centerX,
+        ABBEYFORD_VILLAGE_INN.baseY,
+        ABBEYFORD_VILLAGE_INN.centerZ
+      );
+      scene.rotation.set(0, ABBEYFORD_VILLAGE_INN.rotationYRad, 0);
+      scene.scale.setScalar(1);
+      configureMeshes(scene, { skipTransparentShadows: true });
+
+      // Mount our living animated Cotswold hearth fire squarely in the Inn's empty firebox `[0, 0.62, -3.27]`!
+      // Firebox faces `+Z` (into the tea room) -> rotate hearth rig `-Math.PI * 0.5` so front light projects `+Z`!
+      const [hx, hy, hz] = ABBEYFORD_VILLAGE_INN.hearthFireAnchorLocal;
+      villageInnHearthFire = createAnimatedCottageHearthFire(opts.lowPoly, {
+        name: 'VillageInnAnimatedHearthFire',
+        position: [hx, hy - 0.12, hz],
+        rotationY: -Math.PI * 0.5,
+        scale: 1.08,
+      });
+      scene.add(villageInnHearthFire.group);
+
+      // Warm zero-shadow interior lantern fill lighting across the tea counter & reading nook
+      if (!opts.lowPoly) {
+        const teaCounterLight = new THREE.PointLight(0xffcc7e, 1.35, 8.5, 1.5);
+        teaCounterLight.position.set(-4.2, 2.2, 0.0);
+        teaCounterLight.castShadow = false;
+        scene.add(teaCounterLight);
+
+        const readingNookLight = new THREE.PointLight(0xffd28e, 1.15, 7.5, 1.5);
+        readingNookLight.position.set(3.8, 2.2, 0.4);
+        readingNookLight.castShadow = false;
+        scene.add(readingNookLight);
+      }
+
+      villageInnDoorLeaf = scene.getObjectByName(ABBEYFORD_VILLAGE_INN.door.nodeName) ?? null;
+      villageInnDoorOpen01 = 0;
+      villageInnDoorTarget01 = 0;
+      applyVillageInnDoorAngle();
+      villageInnRoot = scene;
+      group.add(scene);
+      opts.onPropsLoaded?.(true);
+    });
+
+    // 5. Phase 3 Abbeyford Village Cluster (`CotswoldVillageCluster.glb` — cottages, barn, open lychgate, dry-stone walls, Priority 2)
+    void loadGlbDirect(gen, PHASE3_VILLAGE_ASSET_PATHS.clusterGlb, 2, (gltf) => {
+      const src = gltf.scene;
+      configureMeshes(src, { skipTransparentShadows: true });
+      villageClusterSourceScene = src;
+
+      const container = new THREE.Group();
+      container.name = 'AbbeyfordVillageClusterHero';
+
+      const placeChild = (name: string, x: number, y: number, z: number, rotY: number) => {
+        const tpl = src.getObjectByName(name);
+        if (!tpl) return;
+        const inst = tpl.clone(true);
+        inst.name = `${name}_Mounted`;
+        inst.position.set(x, y, z);
+        inst.rotation.set(0, rotY, 0);
+        inst.scale.setScalar(1);
+        container.add(inst);
+      };
+
+      placeChild(
+        ABBEYFORD_VILLAGE_CLUSTER.cottageEast.nodeName,
+        ABBEYFORD_VILLAGE_CLUSTER.cottageEast.x,
+        ABBEYFORD_VILLAGE_CLUSTER.cottageEast.y,
+        ABBEYFORD_VILLAGE_CLUSTER.cottageEast.z,
+        ABBEYFORD_VILLAGE_CLUSTER.cottageEast.rotY
+      );
+      placeChild(
+        ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.nodeName,
+        ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.x,
+        ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.y,
+        ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.z,
+        ABBEYFORD_VILLAGE_CLUSTER.cottageSouth.rotY
+      );
+      placeChild(
+        ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.nodeName,
+        ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.x,
+        ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.y,
+        ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.z,
+        ABBEYFORD_VILLAGE_CLUSTER.stoneBarn.rotY
+      );
+      placeChild(
+        ABBEYFORD_VILLAGE_CLUSTER.lychgate.nodeName,
+        ABBEYFORD_VILLAGE_CLUSTER.lychgate.x,
+        ABBEYFORD_VILLAGE_CLUSTER.lychgate.y,
+        ABBEYFORD_VILLAGE_CLUSTER.lychgate.z,
+        ABBEYFORD_VILLAGE_CLUSTER.lychgate.rotY
+      );
+
+      const wallTpl = src.getObjectByName('VillageDryStoneWallSegment');
+      if (wallTpl) {
+        for (let wi = 0; wi < ABBEYFORD_DRY_STONE_WALLS.length; wi++) {
+          const w = ABBEYFORD_DRY_STONE_WALLS[wi];
+          const inst = wallTpl.clone(true);
+          inst.name = `VillageDryStoneWall_${wi}`;
+          const wy = w.y ?? getOuterCountrysideY(w.x, w.z);
+          inst.position.set(w.x, wy, w.z);
+          inst.rotation.set(0, w.rotY, 0);
+          inst.scale.setScalar(1);
+          container.add(inst);
+        }
+      }
+
+      villageClusterRoot = container;
+      group.add(container);
+      opts.onPropsLoaded?.(true);
+    });
+
+    // 6. Phase 3 Abbeyford Village Props (`AbbeyfordVillageProps.glb` — market cross, backed benches, fingerpost, lantern, trough, cart, Priority 2)
+    void loadGlbDirect(gen, PHASE3_VILLAGE_ASSET_PATHS.propsGlb, 2, (gltf) => {
+      const src = gltf.scene;
+      configureMeshes(src, { skipTransparentShadows: true });
+      villagePropsSourceScene = src;
+
+      const container = new THREE.Group();
+      container.name = 'AbbeyfordVillagePropsHero';
+
+      const placeProp = (name: string, x: number, y: number, z: number, rotY: number): THREE.Object3D | null => {
+        const tpl = src.getObjectByName(name);
+        if (!tpl) return null;
+        const inst = tpl.clone(true);
+        inst.name = `${name}_Mounted`;
+        inst.position.set(x, y, z);
+        inst.rotation.set(0, rotY, 0);
+        inst.scale.setScalar(1);
+        container.add(inst);
+        return inst;
+      };
+
+      placeProp(
+        ABBEYFORD_VILLAGE_PROPS.marketCross.nodeName,
+        ABBEYFORD_VILLAGE_PROPS.marketCross.x,
+        ABBEYFORD_VILLAGE_PROPS.marketCross.y,
+        ABBEYFORD_VILLAGE_PROPS.marketCross.z,
+        ABBEYFORD_VILLAGE_PROPS.marketCross.rotY
+      );
+      placeProp(
+        ABBEYFORD_VILLAGE_PROPS.fingerpost.nodeName,
+        ABBEYFORD_VILLAGE_PROPS.fingerpost.x,
+        getOuterCountrysideY(ABBEYFORD_VILLAGE_PROPS.fingerpost.x, ABBEYFORD_VILLAGE_PROPS.fingerpost.z),
+        ABBEYFORD_VILLAGE_PROPS.fingerpost.z,
+        ABBEYFORD_VILLAGE_PROPS.fingerpost.rotY
+      );
+      const lanternInst = placeProp(
+        ABBEYFORD_VILLAGE_PROPS.lanternPost.nodeName,
+        ABBEYFORD_VILLAGE_PROPS.lanternPost.x,
+        getOuterCountrysideY(ABBEYFORD_VILLAGE_PROPS.lanternPost.x, ABBEYFORD_VILLAGE_PROPS.lanternPost.z),
+        ABBEYFORD_VILLAGE_PROPS.lanternPost.z,
+        ABBEYFORD_VILLAGE_PROPS.lanternPost.rotY
+      );
+      if (lanternInst && !opts.lowPoly) {
+        const [lx, ly, lz] = ABBEYFORD_VILLAGE_PROPS.lanternPost.lightAnchorLocal;
+        const streetLight = new THREE.PointLight(0xffcb78, 1.55, 11.0, 1.6);
+        streetLight.position.set(lx, ly, lz);
+        streetLight.castShadow = false;
+        lanternInst.add(streetLight);
+      }
+      placeProp(
+        ABBEYFORD_VILLAGE_PROPS.flowerTrough.nodeName,
+        ABBEYFORD_VILLAGE_PROPS.flowerTrough.x,
+        ABBEYFORD_VILLAGE_PROPS.flowerTrough.y,
+        ABBEYFORD_VILLAGE_PROPS.flowerTrough.z,
+        ABBEYFORD_VILLAGE_PROPS.flowerTrough.rotY
+      );
+      placeProp(
+        ABBEYFORD_VILLAGE_PROPS.timberCart.nodeName,
+        ABBEYFORD_VILLAGE_PROPS.timberCart.x,
+        ABBEYFORD_VILLAGE_PROPS.timberCart.y,
+        ABBEYFORD_VILLAGE_PROPS.timberCart.z,
+        ABBEYFORD_VILLAGE_PROPS.timberCart.rotY
+      );
+
+      const villageBenchTpl = src.getObjectByName('VillageTimberBench');
+      if (villageBenchTpl) {
+        for (const vb of ABBEYFORD_VILLAGE_PROPS.benches) {
+          const bInst = villageBenchTpl.clone(true);
+          bInst.name = `VillageBench_${vb.id}`;
+          bInst.position.set(vb.x, getOuterCountrysideY(vb.x, vb.z), vb.z);
+          bInst.rotation.set(0, vb.modelRotY, 0);
+          bInst.scale.setScalar(1);
+          container.add(bInst);
+        }
+      }
+
+      villagePropsRoot = container;
+      group.add(container);
+      opts.onPropsLoaded?.(true);
+    });
   };
 
   const unload = () => {
@@ -998,6 +1300,18 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
     moving: Boolean(cottageRoot) && Math.abs(cottageDoorOpen01 - cottageDoorTarget01) > 1e-4,
   });
 
+  const setVillageInnDoorOpen = (open: boolean) => {
+    if (!villageInnRoot) return;
+    villageInnDoorTarget01 = open ? 1 : 0;
+  };
+
+  const getVillageInnDoorState = () => ({
+    ready: Boolean(villageInnRoot),
+    open: villageInnDoorTarget01 >= 0.5,
+    open01: villageInnDoorOpen01,
+    moving: Boolean(villageInnRoot) && Math.abs(villageInnDoorOpen01 - villageInnDoorTarget01) > 1e-4,
+  });
+
   const getWalkOptions = (): AbbeyValleyWalkOptions => ({
     cottageInteriorReady: Boolean(cottageRoot),
     cottageDoorOpen01,
@@ -1009,15 +1323,22 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
     bridgeDeckSamples: bridgeMeta?.deckSamples ?? null,
     bridgeInnerHalfWidthSamples: bridgeMeta?.innerHalfWidthSamples ?? null,
     valleyPropsMounted: Boolean(propsRoot),
+    villageInnReady: Boolean(villageInnRoot),
+    villageInnDoorOpen01,
+    villageInnDoorMoving:
+      Boolean(villageInnRoot) && Math.abs(villageInnDoorOpen01 - villageInnDoorTarget01) > 1e-4,
+    villageClusterMounted: Boolean(villageClusterRoot),
+    villagePropsMounted: Boolean(villagePropsRoot),
   });
 
   const update = (dtSec: number, actorX?: number, actorZ?: number) => {
     const dt = Math.min(0.08, Math.max(0, dtSec));
 
-    // 1. Animate Brook Cottage's living stone hearth fire, glowing ember bed & rising chimney sparks
-    if (animatedHearthFire) {
+    // 1. Animate Brook Cottage AND "The Sun & Owl" Village Inn living stone hearth fires!
+    if (animatedHearthFire || villageInnHearthFire) {
       hearthClockSec += dt;
-      animatedHearthFire.update(hearthClockSec);
+      animatedHearthFire?.update(hearthClockSec);
+      villageInnHearthFire?.update(hearthClockSec + 1.7);
     }
 
     // 2. Smoothly swing `CottageDoorLeaf` (`0° -> -100°` outward over ~1.18 s weighty oak arc)
@@ -1029,6 +1350,17 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         cottageDoorOpen01 = Math.max(cottageDoorTarget01, cottageDoorOpen01 - dt * rate);
       }
       applyCottageDoorAngle();
+    }
+
+    // 2B. Smoothly swing `VillageInnDoorLeaf` (`0° -> +95°` inward over ~1.18 s warm oak arc)
+    if (villageInnRoot && Math.abs(villageInnDoorOpen01 - villageInnDoorTarget01) > 1e-4) {
+      const rate = 0.85;
+      if (villageInnDoorOpen01 < villageInnDoorTarget01) {
+        villageInnDoorOpen01 = Math.min(villageInnDoorTarget01, villageInnDoorOpen01 + dt * rate);
+      } else {
+        villageInnDoorOpen01 = Math.max(villageInnDoorTarget01, villageInnDoorOpen01 - dt * rate);
+      }
+      applyVillageInnDoorAngle();
     }
 
     // 3. Smoothly swing both 5-bar oak pasture gates welcomingly open to +90° as Odysseus approaches!
@@ -1063,6 +1395,8 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
     unload,
     setCottageDoorOpen,
     getCottageDoorState,
+    setVillageInnDoorOpen,
+    getVillageInnDoorState,
     getWalkOptions,
     update,
     dispose,

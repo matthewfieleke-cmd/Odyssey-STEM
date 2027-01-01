@@ -19,6 +19,18 @@ import {
   COURTYARD_WALL_HALF_X,
 } from './greatHallCourtyardMath';
 import { SOUTH_GATE_SPEC } from './southGateKeyMath';
+import {
+  ABBEYFORD_VILLAGE_INN,
+  ABBEYFORD_VILLAGE_PROPS,
+  ABBEYFORD_VILLAGE_WALK_BOUNDS,
+  applyAbbeyfordVillageTerrainY,
+  clampInsideVillageInnIfApplicable,
+  deflectOutdoorFromAbbeyfordVillage,
+  isInsideVillageInnRug,
+  isOnAbbeyfordVillageGravelPlaza,
+  villageInnLocalToWorld,
+  worldToVillageInnLocal,
+} from './abbeyfordVillageMath';
 
 function clampV(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -542,6 +554,7 @@ export function getOuterCountrysideY(x: number, z: number): number {
     y = applyPastureGatePadY(ABBEY_VALLEY_PASTURE_GATES[0], x, z, y);
     y = applyPastureGatePadY(ABBEY_VALLEY_PASTURE_GATES[1], x, z, y);
     y = applyBridgeSiteTerrainY(x, z, y);
+    y = applyAbbeyfordVillageTerrainY(x, z, y);
   }
   return y;
 }
@@ -627,27 +640,35 @@ export const COTTAGE_FOOTPATH_WAYPOINTS: readonly (readonly [number, number])[] 
   [-19.3, 65.38],
 ] as const;
 
-/** Walkable Phase 2 South Lane extent (`Z = 108.0 m` vista overlooking the Phase 3 valley horizon). */
-export const ABBEY_VALLEY_MAX_Z = 108.0;
+/** Walkable South Lane extent (`Z = 156.0 m` straight through Abbeyford Lychgate onto the Village Green). */
+export const ABBEY_VALLEY_MAX_Z = 156.0;
 /** Minimum horizontal clearance from `CotswoldMeadowBrook` centerline when NOT on the stone bridge. */
 export const ABBEY_VALLEY_BROOK_SAFE_HALF_Z = 2.35;
 
 export interface AbbeyValleyBenchSpec {
-  readonly id: 'valley-brook-east' | 'valley-cottage-garden';
+  readonly id:
+    | 'valley-brook-east'
+    | 'valley-cottage-garden'
+    | 'village-green-west'
+    | 'village-green-north';
   readonly label: string;
   readonly x: number;
   readonly z: number;
   readonly facingYawRad: number;
-  /** Physical split-oak seat half-length (`2.16 m / 2 = 1.08 m`). */
+  /** Physical oak seat half-length (`2.16 m / 2 = 1.08 m`). */
   readonly halfLengthM: number;
-  /** Physical split-oak seat half-depth (`0.48 m / 2 = 0.24 m`). */
+  /** Physical oak seat half-depth (`0.24 m` backless / `0.31 m` backed village bench). */
   readonly halfDepthM: number;
+  /** True for backed Abbeyford Village benches & wall-backed Meadow Brook Bench (only approach from open front!). */
+  readonly frontOnly?: boolean;
 }
 
 /**
- * Two scenic backless brookside resting benches (`2.16 × 0.48 m`, exact `0.480 m` seat height in `AbbeyValleyProps.glb`):
- *   • `valley-brook-east`: nestled cleanly parallel to the west dry-stone lane wall (`67 cm` clear!) facing across the lane toward the stone bridge
- *   • `valley-cottage-garden`: nestled cleanly on the sunny brookside lawn off the gravel path, open from both sides
+ * Four scenic valley & Abbeyford Village resting benches (exact `0.480 m` seat height contract!):
+ *   • `valley-brook-east`: nestled cleanly parallel to the west dry-stone lane wall facing the stone bridge
+ *   • `valley-cottage-garden`: nestled cleanly on the sunny brookside lawn off the gravel path, open both sides
+ *   • `village-green-west`: canonical Abbeyford Green bench overlooking the Market Cross & The Sun & Owl Inn
+ *   • `village-green-north`: paired Abbeyford Green bench facing SW across the Market Cross & Inn porch
  */
 export const ABBEY_VALLEY_BENCHES: readonly AbbeyValleyBenchSpec[] = [
   {
@@ -658,6 +679,7 @@ export const ABBEY_VALLEY_BENCHES: readonly AbbeyValleyBenchSpec[] = [
     facingYawRad: -Math.PI * 0.44,
     halfLengthM: 1.08,
     halfDepthM: 0.24,
+    frontOnly: true,
   },
   {
     id: 'valley-cottage-garden',
@@ -667,13 +689,33 @@ export const ABBEY_VALLEY_BENCHES: readonly AbbeyValleyBenchSpec[] = [
     facingYawRad: Math.PI * 0.92,
     halfLengthM: 1.08,
     halfDepthM: 0.24,
+    frontOnly: false,
+  },
+  {
+    id: ABBEYFORD_VILLAGE_PROPS.benches[0].id,
+    label: ABBEYFORD_VILLAGE_PROPS.benches[0].label,
+    x: ABBEYFORD_VILLAGE_PROPS.benches[0].x,
+    z: ABBEYFORD_VILLAGE_PROPS.benches[0].z,
+    facingYawRad: ABBEYFORD_VILLAGE_PROPS.benches[0].facingYawRad,
+    halfLengthM: ABBEYFORD_VILLAGE_PROPS.benches[0].halfLengthM,
+    halfDepthM: ABBEYFORD_VILLAGE_PROPS.benches[0].halfDepthM,
+    frontOnly: true,
+  },
+  {
+    id: ABBEYFORD_VILLAGE_PROPS.benches[1].id,
+    label: ABBEYFORD_VILLAGE_PROPS.benches[1].label,
+    x: ABBEYFORD_VILLAGE_PROPS.benches[1].x,
+    z: ABBEYFORD_VILLAGE_PROPS.benches[1].z,
+    facingYawRad: ABBEYFORD_VILLAGE_PROPS.benches[1].facingYawRad,
+    halfLengthM: ABBEYFORD_VILLAGE_PROPS.benches[1].halfLengthM,
+    halfDepthM: ABBEYFORD_VILLAGE_PROPS.benches[1].halfDepthM,
+    frontOnly: true,
   },
 ] as const;
 
 /**
- * Finds the nearest walkable Abbey Valley bench within `maxDistM` of `(x, z)` for automatic `SitDown` / `SitIdle`.
- * Because `BrooksideTimberBench` is backless, Odysseus can approach smoothly from either open side (`valley-brook-east`
- * restricts sitting to the open road-facing front so he never clips into the stone wall behind it!).
+ * Finds the nearest walkable Abbey Valley / Abbeyford Village bench within `maxDistM` of `(x, z)`
+ * for automatic `SitDown` / `SitIdle`. Backed benches & wall-backed benches strictly require open front approach!
  */
 export function findNearestValleyBench(
   x: number,
@@ -692,8 +734,7 @@ export function findNearestValleyBench(
     const dz = z - b.z;
     const localU = dx * rx + dz * rz;
     const localV = dx * fx + dz * fz;
-    // Meadow Brook Bench sits in front of the roadside dry-stone wall -> only allow approaching from its open front side!
-    if (b.id === 'valley-brook-east' && localV < -0.05) continue;
+    if (b.frontOnly && localV < -0.05) continue;
     if (Math.abs(localU) > b.halfLengthM + 1.15) continue;
     const dist = Math.hypot(dx, dz);
     if (dist <= bestDist) {
@@ -705,8 +746,8 @@ export function findNearestValleyBench(
 }
 
 /**
- * Computes exact seated world pose for Odysseus on a backless valley timber bench (`0.480 m` seat height),
- * choosing the side Odysseus approached from (or front side for `valley-brook-east`) so he NEVER walks through the timber slab!
+ * Computes exact seated world pose for Odysseus on a valley or village bench (`0.480 m` seat height),
+ * using the open front side for backed / wall-backed benches so he NEVER clips a backrest or stone wall!
  */
 export function computeValleyBenchSitPose(
   bench: AbbeyValleyBenchSpec,
@@ -716,7 +757,7 @@ export function computeValleyBenchSitPose(
   const fx = -Math.sin(bench.facingYawRad);
   const fz = -Math.cos(bench.facingYawRad);
   const localV = (actorX - bench.x) * fx + (actorZ - bench.z) * fz;
-  const sideSign = bench.id === 'valley-brook-east' ? 1 : localV >= 0 ? 1 : -1;
+  const sideSign = bench.frontOnly ? 1 : localV >= 0 ? 1 : -1;
   const facingYawRad = sideSign > 0 ? bench.facingYawRad : bench.facingYawRad + Math.PI;
   // Root stands 0.400 m in front of bench center (matching CourtyardBenchSpec) so SitDown's -0.38 m hip drop lands squarely on the timber plank!
   const sitX = bench.x + sideSign * fx * 0.4;
@@ -746,7 +787,17 @@ export interface AbbeyValleyWalkOptions {
   readonly bridgeInnerHalfWidthSamples?: readonly BridgeHalfWidthSample[] | null;
   /** True once `AbbeyValleyProps.glb` well/benches/gates are mounted so Odysseus deflects around them. */
   readonly valleyPropsMounted?: boolean;
-  /** Optional bench ID temporarily ignored right as Odysseus stands up & steps clear of a valley bench. */
+  /** Phase 3: true once `AbbeyfordVillageInn.glb` ("The Sun & Owl") is mounted. */
+  readonly villageInnReady?: boolean;
+  /** Phase 3: `[0..1]` inward opening progress of `VillageInnDoorLeaf` (`>= 0.90` allows walking inside/outside). */
+  readonly villageInnDoorOpen01?: number;
+  /** Phase 3: true while `VillageInnDoorLeaf` is swinging inward so Odysseus stays clear of its sweep arc. */
+  readonly villageInnDoorMoving?: boolean;
+  /** Phase 3: true once `CotswoldVillageCluster.glb` cottages/barn/lychgate/walls are mounted. */
+  readonly villageClusterMounted?: boolean;
+  /** Phase 3: true once `AbbeyfordVillageProps.glb` market cross/fingerpost/benches/cart/trough are mounted. */
+  readonly villagePropsMounted?: boolean;
+  /** Optional bench ID temporarily ignored right as Odysseus stands up & steps clear of a valley/village bench. */
   readonly ignoreBenchId?: string | null;
 }
 
@@ -756,13 +807,16 @@ export type AbbeyValleySurfaceKind =
   | 'grass'
   | 'bridge'
   | 'cottage-floor'
-  | 'cottage-rug';
+  | 'cottage-rug'
+  | 'inn-floor'
+  | 'inn-rug';
 
 export interface AbbeyValleySurfaceSample {
   readonly y: number;
   readonly surface: AbbeyValleySurfaceKind;
   readonly onBridge: boolean;
   readonly insideCottage: boolean;
+  readonly insideInn: boolean;
 }
 
 /** Shortest 2D distance & closest point from `(x, z)` onto a polyline. */
@@ -801,11 +855,11 @@ export function isNearCottageFootpath(x: number, z: number, marginM = 2.65): boo
 }
 
 /**
- * Unified Phase 2 walkable ground elevation & surface classifier shared identically by:
+ * Unified Phase 2 + Phase 3 walkable ground elevation & surface classifier shared identically by:
  *   • Odysseus's feet (`wizardY`)
  *   • Third-person camera floor clearance guard
- *   • Footstep acoustics & Valley HUD region labels
- *   • Procedural road/footpath geometry generation
+ *   • Footstep acoustics & Valley/Village HUD region labels
+ *   • Procedural road/footpath/plaza geometry generation
  */
 export function sampleAbbeyValleySurface(
   x: number,
@@ -814,7 +868,7 @@ export function sampleAbbeyValleySurface(
 ): AbbeyValleySurfaceSample {
   // 1. Inside courtyard flagstones (`z <= 39.20`) -> strictly flat `0.000`
   if (z <= COURTYARD_SOUTH_WALL_Z + 0.2) {
-    return { y: 0, surface: 'flagstone', onBridge: false, insideCottage: false };
+    return { y: 0, surface: 'flagstone', onBridge: false, insideCottage: false, insideInn: false };
   }
 
   // 2. Walkable Brook Cottage Interior (when hero cottage GLB is loaded)
@@ -833,6 +887,7 @@ export function sampleAbbeyValleySurface(
         surface: isInsideBrookCottageRug(x, z) ? 'cottage-rug' : 'cottage-floor',
         onBridge: false,
         insideCottage: true,
+        insideInn: false,
       };
     }
     if (inDoorThreshold) {
@@ -845,6 +900,42 @@ export function sampleAbbeyValleySurface(
         surface: t < 0.45 ? 'cottage-floor' : 'gravel',
         onBridge: false,
         insideCottage: false,
+        insideInn: false,
+      };
+    }
+  }
+
+  // 2B. Walkable "The Sun & Owl" Village Inn Interior & Front Porch (`AbbeyfordVillageInn.glb`)
+  if (opts?.villageInnReady && z >= 134.0 && z <= 158.0 && x >= -12.0 && x <= 7.0) {
+    const il = worldToVillageInnLocal(x, z);
+    const ib = ABBEYFORD_VILLAGE_INN.interiorBounds;
+    const inInnRoom =
+      il.lx >= ib.minX - 0.35 &&
+      il.lx <= ib.maxX + 0.35 &&
+      il.lz >= ib.minZ - 0.35 &&
+      il.lz <= ib.maxZ + 0.48;
+    const onInnPorch =
+      Math.abs(il.lx) <= ABBEYFORD_VILLAGE_INN.porchHalfX + 0.25 &&
+      il.lz >= ib.maxZ + 0.48 &&
+      il.lz <= ABBEYFORD_VILLAGE_INN.porchOuterZ + 0.65;
+    if (inInnRoom) {
+      return {
+        y: ABBEYFORD_VILLAGE_INN.baseY,
+        surface: isInsideVillageInnRug(x, z) ? 'inn-rug' : 'inn-floor',
+        onBridge: false,
+        insideCottage: false,
+        insideInn: true,
+      };
+    }
+    if (onInnPorch) {
+      const groundY = getOuterCountrysideY(x, z) + 0.028;
+      const t = smoothstepV01((il.lz - ABBEYFORD_VILLAGE_INN.porchOuterZ) / 0.65);
+      return {
+        y: lerpV(ABBEYFORD_VILLAGE_INN.baseY, groundY, t),
+        surface: t < 0.55 ? 'inn-floor' : 'gravel',
+        onBridge: false,
+        insideCottage: false,
+        insideInn: false,
       };
     }
   }
@@ -864,6 +955,7 @@ export function sampleAbbeyValleySurface(
         surface: 'bridge',
         onBridge: true,
         insideCottage: false,
+        insideInn: false,
       };
     }
     // Smooth 6.0 m approach join from natural gravel road cleanly onto bridge threshold (`0 mm` lip!)
@@ -878,19 +970,23 @@ export function sampleAbbeyValleySurface(
       surface: 'gravel',
       onBridge: false,
       insideCottage: false,
+      insideInn: false,
     };
   }
 
-  // 4. South Gate Threshold Flagstone -> Gravel Blend (`z = 39.20 .. 41.20`)
+  // 4. South Gate Threshold Flagstone -> Gravel Lane / Village Green Plaza / Meadow Grass
   const rawGroundY = getOuterCountrysideY(x, z);
   const laneDist = Math.abs(x - getSouthLaneCenterX(z));
-  const onLane = laneDist <= 2.95;
-  const onFootpath = !onLane && isNearCottageFootpath(x, z, 1.95);
+  const onLane = z <= ABBEY_VALLEY_MAX_Z + 3.0 && laneDist <= 2.95;
+  const onVillagePlaza = !onLane && isOnAbbeyfordVillageGravelPlaza(x, z, 0.25);
+  const onFootpath = !onLane && !onVillagePlaza && isNearCottageFootpath(x, z, 1.95);
   const roadCrown = onLane
     ? lerpV(0.056, 0.018, clampV(laneDist / 2.65, 0, 1))
-    : onFootpath
-      ? 0.036
-      : 0.0;
+    : onVillagePlaza
+      ? 0.032
+      : onFootpath
+        ? 0.036
+        : 0.0;
 
   let y = rawGroundY + roadCrown;
   if (z < COURTYARD_SOUTH_WALL_Z + 2.2 && Math.abs(x) <= 3.4) {
@@ -900,9 +996,10 @@ export function sampleAbbeyValleySurface(
 
   return {
     y,
-    surface: onLane || onFootpath ? 'gravel' : 'grass',
+    surface: onLane || onVillagePlaza || onFootpath ? 'gravel' : 'grass',
     onBridge: false,
     insideCottage: false,
+    insideInn: false,
   };
 }
 
@@ -977,16 +1074,17 @@ export interface AbbeyValleyClampResult {
   readonly surface: AbbeyValleySurfaceKind;
   readonly onBridge: boolean;
   readonly insideCottage: boolean;
+  readonly insideInn: boolean;
 }
 
 /**
- * Clamps Odysseus smoothly across the connected Phase 2 Abbey Valley:
+ * Clamps Odysseus smoothly across the connected Phase 2 Abbey Valley & Phase 3 Abbeyford Village:
  *   • Two-way passage through the open South Wrought-Iron Vista Gate (`|x| <= 2.05, z ∈ [36.5 .. 43.2]`)
- *   • Winding South Gravel Lane (`z ∈ [39.2 .. 108.0]`)
+ *   • Winding South Gravel Lane (`z ∈ [39.2 .. 156.0]`) straight through Abbeyford Lychgate onto the Green
  *   • Walkable Cotswold Stone Brook Bridge (`(8.089, 81.60)`, open ends, solid side parapets, zero brook wading!)
  *   • Opened west lane fork & 17-waypoint cottage footpath through both oak pasture gates
- *   • Sunlit Brook Cottage meadow yard (`x ∈ [-28.8 .. -9.8], z ∈ [54.2 .. brookBank]`)
- *   • Walkable Brook Cottage interior once `CotswoldBrookCottage.glb` loads & `CottageDoorLeaf` is fully open!
+ *   • Sunlit Brook Cottage meadow yard & walkable Brook Cottage interior
+ *   • Abbeyford Village Green (`x ∈ [-12.6..30.8], z ∈ [127.6..169.8]`) & walkable "The Sun & Owl" Inn interior!
  */
 export function clampToAbbeyValleyWalkable(
   rawX: number,
@@ -1004,6 +1102,7 @@ export function clampToAbbeyValleyWalkable(
       surface: 'flagstone',
       onBridge: false,
       insideCottage: false,
+      insideInn: false,
     };
   }
 
@@ -1079,6 +1178,29 @@ export function clampToAbbeyValleyWalkable(
       surface: surf.surface,
       onBridge: false,
       insideCottage: surf.insideCottage,
+      insideInn: false,
+    };
+  }
+
+  // 2B. Walkable "The Sun & Owl" Village Inn Interior (`AbbeyfordVillageInn.glb`, inward `+95°` door!)
+  const villageWalkState = {
+    innReady: Boolean(opts?.villageInnReady),
+    innDoorOpen01: opts?.villageInnDoorOpen01 ?? 0,
+    innDoorMoving: Boolean(opts?.villageInnDoorMoving),
+    clusterLoaded: Boolean(opts?.villageClusterMounted),
+    propsLoaded: Boolean(opts?.villagePropsMounted),
+  };
+  const innClamped = clampInsideVillageInnIfApplicable(rawX, rawZ, villageWalkState);
+  if (innClamped) {
+    return {
+      x: innClamped.x,
+      y: innClamped.y,
+      z: innClamped.z,
+      returnedToCourtyard: false,
+      surface: innClamped.surface,
+      onBridge: false,
+      insideCottage: false,
+      insideInn: innClamped.insideInn,
     };
   }
 
@@ -1152,6 +1274,13 @@ export function clampToAbbeyValleyWalkable(
     const brookMaxZ = getOuterMeadowBrookZ(yx) - ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
     const yz = clampV(rawZ, 54.2, Math.min(71.5, brookMaxZ));
     candidates.push({ x: yx, z: yz, inside: yx === rawX && yz === rawZ });
+  }
+
+  // 3E. Phase 3 Abbeyford Village Green (`x ∈ [-12.6 .. +30.8], z ∈ [127.6 .. 169.8]`)
+  {
+    const vx = clampV(rawX, ABBEYFORD_VILLAGE_WALK_BOUNDS.minX, ABBEYFORD_VILLAGE_WALK_BOUNDS.maxX);
+    const vz = clampV(rawZ, ABBEYFORD_VILLAGE_WALK_BOUNDS.minZ, ABBEYFORD_VILLAGE_WALK_BOUNDS.maxZ);
+    candidates.push({ x: vx, z: vz, inside: vx === rawX && vz === rawZ });
   }
 
   let cx = rawX;
@@ -1240,23 +1369,6 @@ export function clampToAbbeyValleyWalkable(
     cx = signP.x;
     cz = signP.z;
 
-    for (let i = 0; i < ABBEY_VALLEY_BENCHES.length; i++) {
-      const b = ABBEY_VALLEY_BENCHES[i];
-      if (opts.ignoreBenchId === b.id) continue;
-      // Full oriented bounding box (`2.16 x 0.48 m` + cloak/staff standoff) so Odysseus NEVER clips into bench ends!
-      const bp = deflectOrientedBoxOutside2D(
-        cx,
-        cz,
-        b.x,
-        b.z,
-        b.facingYawRad,
-        b.halfLengthM + 0.48,
-        b.halfDepthM + 0.46
-      );
-      cx = bp.x;
-      cz = bp.z;
-    }
-
     // Keep clear of the oak gate posts at local X = ±1.70 m while leaving the full 3.20 m opening unobstructed!
     for (let gi = 0; gi < ABBEY_VALLEY_PASTURE_GATES.length; gi++) {
       const g = ABBEY_VALLEY_PASTURE_GATES[gi];
@@ -1270,6 +1382,35 @@ export function clampToAbbeyValleyWalkable(
         cz = pp.z;
       }
     }
+  }
+
+  // 5B. Deflect cleanly around mounted Phase 2 brookside benches & Phase 3 Abbeyford Village benches (full OBB!)
+  if (opts?.valleyPropsMounted || opts?.villagePropsMounted) {
+    for (let i = 0; i < ABBEY_VALLEY_BENCHES.length; i++) {
+      const b = ABBEY_VALLEY_BENCHES[i];
+      const isVillageBench = b.id === 'village-green-west' || b.id === 'village-green-north';
+      if (isVillageBench && !opts?.villagePropsMounted && !opts?.valleyPropsMounted) continue;
+      if (!isVillageBench && !opts?.valleyPropsMounted) continue;
+      if (opts.ignoreBenchId === b.id) continue;
+      const bp = deflectOrientedBoxOutside2D(
+        cx,
+        cz,
+        b.x,
+        b.z,
+        b.facingYawRad,
+        b.halfLengthM + 0.48,
+        b.halfDepthM + 0.46
+      );
+      cx = bp.x;
+      cz = bp.z;
+    }
+  }
+
+  // 5C. Deflect cleanly around Phase 3 Abbeyford Village buildings, open Lychgate piers, Market Cross & village props!
+  if (cz >= 122.0) {
+    const vp = deflectOutdoorFromAbbeyfordVillage(cx, cz, villageWalkState);
+    cx = vp.x;
+    cz = vp.z;
   }
 
   // 6. Final hard brook safety guard: never wade into brook water off the stone bridge!
@@ -1299,6 +1440,7 @@ export function clampToAbbeyValleyWalkable(
     surface: surf.surface,
     onBridge: surf.onBridge,
     insideCottage: surf.insideCottage,
+    insideInn: surf.insideInn,
   };
 }
 
@@ -1321,7 +1463,7 @@ export function evaluateCottageDoorProximity(
 }
 
 /**
- * Determines which scenic Phase 2 valley sub-region Odysseus is currently exploring for contextual HUD copy.
+ * Determines which scenic Phase 2 / Phase 3 valley & village sub-region Odysseus is exploring for HUD copy.
  */
 export function classifyAbbeyValleyRegion(
   x: number,
@@ -1333,10 +1475,16 @@ export function classifyAbbeyValleyRegion(
   | 'brook-cottage-yard'
   | 'brook-cottage-interior'
   | 'stone-bridge'
-  | 'south-meadow' {
+  | 'south-meadow'
+  | 'village-lychgate'
+  | 'abbeyford-green'
+  | 'village-inn-interior' {
   const surf = sampleAbbeyValleySurface(x, z, opts);
+  if (surf.insideInn) return 'village-inn-interior';
   if (surf.insideCottage) return 'brook-cottage-interior';
   if (surf.onBridge) return 'stone-bridge';
+  if (z >= 132.5) return 'abbeyford-green';
+  if (z >= 123.5) return 'village-lychgate';
   if (z > ABBEY_VALLEY_BRIDGE.centerZ + ABBEY_VALLEY_BRIDGE.halfSpanX) return 'south-meadow';
   if (x <= -10.0 && z >= 53.5) return 'brook-cottage-yard';
   if (x <= -2.0 && z >= 45.5 && z <= 60.0) return 'cottage-path';
@@ -1344,8 +1492,8 @@ export function classifyAbbeyValleyRegion(
 }
 
 /**
- * Ensures the third-person camera stays smoothly above undulating valley terrain, bridge ramps,
- * and inside cottage interior bounds with zero underground clipping or wall penetration.
+ * Ensures the third-person camera stays smoothly above undulating valley & village terrain, bridge ramps,
+ * and strictly inside Brook Cottage or "The Sun & Owl" Village Inn walls & ceiling beams!
  */
 export function applyAbbeyValleyCameraGuard(
   camX: number,
@@ -1355,8 +1503,8 @@ export function applyAbbeyValleyCameraGuard(
   pivotZ: number,
   opts?: AbbeyValleyWalkOptions
 ): { x: number; y: number; z: number } {
-  let x = clampV(camX, -34.0, 22.0);
-  let z = clampV(camZ, COURTYARD_NORTH_WALL_Z + 0.65, ABBEY_VALLEY_MAX_Z + 8.5);
+  let x = clampV(camX, -34.0, 38.0);
+  let z = clampV(camZ, COURTYARD_NORTH_WALL_Z + 0.65, ABBEYFORD_VILLAGE_WALK_BOUNDS.maxZ + 8.5);
   let y = camY;
 
   // Keep camera strictly inside interior ceiling & walls when Odysseus is inside Brook Cottage!
@@ -1381,7 +1529,28 @@ export function applyAbbeyValleyCameraGuard(
     }
   }
 
-  // Keep outdoor valley camera clear above local ground/bridge elevation (+0.42 m minimum lens clearance)
+  // Keep camera strictly inside "The Sun & Owl" timber-beamed room (`minBeamClearance = 3.19 m`) when Odysseus is inside!
+  if (opts?.villageInnReady) {
+    const pLocal = worldToVillageInnLocal(pivotX, pivotZ);
+    const ib = ABBEYFORD_VILLAGE_INN.interiorBounds;
+    const pivotInsideInn =
+      pLocal.lx >= ib.minX - 0.15 &&
+      pLocal.lx <= ib.maxX + 0.15 &&
+      pLocal.lz >= ib.minZ - 0.15 &&
+      pLocal.lz <= ib.maxZ + 0.15;
+    if (pivotInsideInn) {
+      const cLocal = worldToVillageInnLocal(x, z);
+      const clx = clampV(cLocal.lx, ib.minX + 0.26, ib.maxX - 0.26);
+      const clz = clampV(cLocal.lz, ib.minZ + 0.26, ib.maxZ - 0.26);
+      const w = villageInnLocalToWorld(clx, clz);
+      x = w.x;
+      z = w.z;
+      y = clampV(y, ABBEYFORD_VILLAGE_INN.baseY + 0.45, ABBEYFORD_VILLAGE_INN.baseY + 3.05);
+      return { x, y, z };
+    }
+  }
+
+  // Keep outdoor valley & village camera clear above local ground/bridge elevation (+0.42 m minimum lens clearance)
   if (z > COURTYARD_SOUTH_WALL_Z + 0.1) {
     const groundSurf = sampleAbbeyValleySurface(x, z, opts);
     y = Math.max(y, groundSurf.y + 0.42);

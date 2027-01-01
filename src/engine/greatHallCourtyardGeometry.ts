@@ -1276,7 +1276,7 @@ function createLateAfternoonSkyDome(): {
     uTime: { value: 0 },
     uSunDir: { value: LATE_AFTERNOON_SUN_DIR.clone() },
   };
-  const geo = new THREE.SphereGeometry(240, 32, 24);
+  const geo = new THREE.SphereGeometry(380, 32, 24);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -1329,7 +1329,7 @@ function createLateAfternoonSkyDome(): {
         vec3 zenithCol = vec3(0.18, 0.36, 0.64);
         vec3 midSkyCol = vec3(0.46, 0.64, 0.80);
         vec3 horizonCol = vec3(0.95, 0.77, 0.56);
-        vec3 groundCol = vec3(0.28, 0.31, 0.24);
+        vec3 groundCol = vec3(0.68, 0.74, 0.74);
 
         vec3 sky = mix(horizonCol, midSkyCol, smoothstep(0.0, 0.26, h));
         sky = mix(sky, zenithCol, smoothstep(0.22, 0.85, h));
@@ -1351,8 +1351,8 @@ function createLateAfternoonSkyDome(): {
           sky = mix(sky, cloudCol, cloudMask * 0.68);
         }
 
-        // Below horizon smoothly blends into soft hazy valley floor
-        vec3 col = mix(groundCol, sky, smoothstep(-0.04, 0.02, elev));
+        // Below horizon smoothly blends into soft hazy pale Cotswold valley mist (seamless even from 42 m Eagle altitude!)
+        vec3 col = mix(groundCol, sky, smoothstep(-0.14, 0.03, elev));
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -2567,40 +2567,40 @@ export function createGreatHallCourtyardStageAssembly(
   // and progressive cool blue-sage to warm horizon atmospheric perspective!
   const hillRidges = [
     {
-      radius: 108,
-      baseH: 6.4,
-      amp: 4.2,
+      radius: 158,
+      baseH: 9.2,
+      amp: 5.0,
       seed: 17,
       litCol: new THREE.Color(0x56743c), // lush sunlit English Cotswold meadow green
       shadeCol: new THREE.Color(0x28402e), // cool deep woodland valley shadow
       treeCol: new THREE.Color(0x243824), // dark English oak hedgerow & treeline crest
       hazeCol: new THREE.Color(0x9fb29e), // soft misty sage valley air
       hazeAmt: 0.16,
-      freq: 20.0,
+      freq: 24.0,
     },
     {
-      radius: 152,
-      baseH: 11.4,
-      amp: 6.6,
+      radius: 212,
+      baseH: 14.8,
+      amp: 7.4,
       seed: 43,
       litCol: new THREE.Color(0x5a7360), // atmospheric mid-distance Cotswold Downs
       shadeCol: new THREE.Color(0x3a5258),
       treeCol: new THREE.Color(0x344a46),
       hazeCol: new THREE.Color(0xa6b8bc), // cool misty blue-sage aerial perspective
       hazeAmt: 0.42,
-      freq: 26.0,
+      freq: 30.0,
     },
     {
-      radius: 204,
-      baseH: 17.2,
-      amp: 9.2,
+      radius: 272,
+      baseH: 21.2,
+      amp: 10.2,
       seed: 79,
       litCol: new THREE.Color(0x7c8e99), // dreamy pale blue-lavender far English horizon Downs
       shadeCol: new THREE.Color(0x5c7084),
       treeCol: new THREE.Color(0x5e7182),
       hazeCol: new THREE.Color(0xcbd0cc), // soft luminous horizon haze
       hazeAmt: 0.64,
-      freq: 16.0,
+      freq: 20.0,
     },
   ] as const;
 
@@ -2755,7 +2755,7 @@ export function createGreatHallCourtyardStageAssembly(
       })
     );
     const hillMesh = new THREE.Mesh(hillGeo, hillMat);
-    hillMesh.position.set(0, 0, -4);
+    hillMesh.position.set(4, 0, 62);
     rootGroup.add(hillMesh);
   }
 
@@ -2899,13 +2899,13 @@ vec3 goldenHay = vec3(1.16, 1.06, 0.68);
 vec3 pastureTint = mix(meadowEmerald, goldenHay, smoothstep(0.28, 0.78, fieldMacro * 0.65 + fieldPatch * 0.35));
 pastureTint = mix(pastureTint, vec3(1.24, 1.18, 0.74), wildFlecks * 0.24);
 diffuseColor.rgb *= pastureTint;
-// Soft late-afternoon valley haze toward outer edge so pasture meets the 108m Cotswold hills seamlessly!
-float radialDist = length(pXZ - vec2(0.0, -4.0));
-float edgeMist = smoothstep(72.0, 122.0, radialDist) * 0.42;
+// Soft late-afternoon valley haze toward outer edge so pasture meets the 158m Cotswold hills seamlessly!
+float radialDist = length(pXZ - vec2(4.0, 62.0));
+float edgeMist = smoothstep(128.0, 178.0, radialDist) * 0.42;
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.66, 0.50), edgeMist);`
         );
     };
-    outerPastureMat.customProgramCacheKey = () => 'cotswold-outer-pasture-v2';
+    outerPastureMat.customProgramCacheKey = () => 'cotswold-outer-pasture-v3';
   }
   const courtyardFlagstoneMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -3133,10 +3133,10 @@ diffuseColor.rgb *= grvTint;`
     // Slight 0.25m overlap skirts along shared outer corners guarantee ZERO hairline white seam cracks from aerial views!
     const outerPatches: Array<[number, number, number, number, number, number]> = [
       // [x0, x1, z0, z1, segsX, segsZ]
-      [-128, 128, IN_SZ - 0.12, 124, lowPoly ? 68 : 104, lowPoly ? 48 : 74], // South Cotswold valley, Brook Cottage, lane & meadow brook
-      [-128, 128, -128, IN_NZ + 0.12, lowPoly ? 16 : 36, lowPoly ? 10 : 24], // North Apse rolling meadows
-      [-128, -IN_HX + 0.12, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 12 : 28, lowPoly ? 12 : 28], // West rolling abbey pastures
-      [IN_HX - 0.12, 128, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 12 : 28, lowPoly ? 12 : 28], // East rolling abbey pastures
+      [-168, 178, IN_SZ - 0.12, 232, lowPoly ? 84 : 132, lowPoly ? 68 : 112], // South Cotswold valley, Brook Cottage, bridge & Abbeyford Village
+      [-168, 178, -128, IN_NZ + 0.12, lowPoly ? 16 : 36, lowPoly ? 10 : 24], // North Apse rolling meadows
+      [-168, -IN_HX + 0.12, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 12 : 28, lowPoly ? 12 : 28], // West rolling abbey pastures
+      [IN_HX - 0.12, 178, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 12 : 28, lowPoly ? 12 : 28], // East rolling abbey pastures
     ];
     const outerParts: THREE.BufferGeometry[] = [];
     for (const [x0, x1, z0, z1, sx, sz] of outerPatches) {
@@ -3151,8 +3151,8 @@ diffuseColor.rgb *= grvTint;`
       const uv = pg.attributes.uv;
       const colors = new Float32Array(pos.count * 3);
       for (let i = 0; i < pos.count; i++) {
-        // Concentrate south-valley columns across the ENTIRE Phase 2 active corridor:
-        // X ∈ [-28, 16] (Brook Cottage + Footpath + South Lane + Stone Bridge) & Z ∈ [44, 95] (~0.8m grid)!
+        // Concentrate south-valley columns across BOTH Phase 2 (Brook Cottage + Bridge) AND Phase 3 (Abbeyford Village Green):
+        // X ∈ [-30, 34] (~0.75 m grid) & Z ∈ [44, 174] (~1.35 m grid) for razor-sharp building pads & Inn floor cuts!
         let wx = cx + pos.getX(i);
         let wz = cz + pos.getZ(i);
         if (isSouthValley) {
@@ -3160,16 +3160,16 @@ diffuseColor.rgb *= grvTint;`
           const row = Math.floor(i / (sx + 1));
           const flankX = lowPoly ? 14 : 20;
           const innerX = sx - 2 * flankX;
-          if (col < flankX) wx = x0 + (-28 - x0) * (col / flankX);
-          else if (col <= flankX + innerX) wx = -28 + 44 * ((col - flankX) / innerX);
-          else wx = 16 + (x1 - 16) * ((col - flankX - innerX) / flankX);
+          if (col < flankX) wx = x0 + (-30 - x0) * (col / flankX);
+          else if (col <= flankX + innerX) wx = -30 + 64 * ((col - flankX) / innerX);
+          else wx = 34 + (x1 - 34) * ((col - flankX - innerX) / flankX);
 
           const flankZNear = lowPoly ? 4 : 6;
           const flankZFar = lowPoly ? 10 : 14;
           const innerZ = sz - flankZNear - flankZFar;
           if (row < flankZNear) wz = z0 + (44 - z0) * (row / flankZNear);
-          else if (row <= flankZNear + innerZ) wz = 44 + 51 * ((row - flankZNear) / innerZ);
-          else wz = 95 + (z1 - 95) * ((row - flankZNear - innerZ) / flankZFar);
+          else if (row <= flankZNear + innerZ) wz = 44 + 130 * ((row - flankZNear) / innerZ);
+          else wz = 174 + (z1 - 174) * ((row - flankZNear - innerZ) / flankZFar);
         }
         const wy = getOuterCountrysideY(wx, wz);
         pos.setXYZ(i, wx, wy, wz);
@@ -3588,12 +3588,13 @@ diffuseColor.rgb *= grvTint;`
       rootGroup.add(brookMesh);
     }
 
-    // Winding Cotswold Gravel Country Lane leading cleanly out from the South Wrought-Iron Vista Gate (`z = 39.0..112.0m`)!
+    // Winding Cotswold Gravel Country Lane leading cleanly out from the South Wrought-Iron Vista Gate
+    // (`z = 39.0..159.0m`) straight through the Abbeyford Lychgate onto the sunlit Village Green!
     // Road triangles directly under the hero stone bridge (`|bridgeLocalX| <= 5.50`) are placed in a separate
     // mesh `SouthGravelLaneBridgeSpan` so loading `WalkableCotswoldBridge.glb` hides the duplicate road cleanly!
-    const laneSteps = lowPoly ? 72 : 112;
+    const laneSteps = lowPoly ? 96 : 156;
     const laneZ0 = COURTYARD_SOUTH_WALL_Z + 0.10;
-    const laneZ1 = 112.0;
+    const laneZ1 = 159.0;
     const laneVerts: number[] = [];
     const laneUvs: number[] = [];
     const laneMainIndices: number[] = [];
@@ -3622,8 +3623,8 @@ diffuseColor.rgb *= grvTint;`
       const blCenter = worldToAbbeyBridgeLocal(lcx, wz);
       rowBridgeLocalX.push(blCenter.lx);
 
-      // Lane begins 5.4m wide cleanly aligned with the 6.4m wrought-iron gate, matching the 5.2m flared bridge portals smoothly
-      const baseHalfW = 2.70 - t * 0.65;
+      // Lane begins 5.4m wide at the South Gate, matches the 5.2m bridge portals smoothly, and holds a generous 4.5m village lane width through the 4.84m Lychgate!
+      const baseHalfW = wz >= 122.0 ? 2.25 : 2.70 - Math.min(1, (wz - laneZ0) / 74.0) * 0.48;
       const absBridgeLx = Math.abs(blCenter.lx);
       const portalBlend =
         absBridgeLx <= ABBEY_VALLEY_BRIDGE.halfSpanX + ABBEY_VALLEY_BRIDGE.approachBlendM
@@ -3644,7 +3645,7 @@ diffuseColor.rgb *= grvTint;`
         // Start square to the flagstones, 10 mm under their far edge at Z 39.20.
         const px = i === 0 ? off : lcx + nx * off;
         const pz = i === 0 ? COURTYARD_SOUTH_WALL_Z + 0.19 : wz + nz * off;
-        const crown = c === 0 || c === 4 ? 0.018 : c === 2 ? 0.056 : 0.044;
+        const crown = c === 0 || c === 4 ? 0.014 : c === 2 ? 0.050 : 0.038;
         let py: number;
         if (i === 0) {
           py = 0.004;
@@ -3701,6 +3702,101 @@ diffuseColor.rgb *= grvTint;`
       southLaneBridgeSpanMesh.name = 'SouthGravelLaneBridgeSpan';
       southLaneBridgeSpanMesh.receiveShadow = !lowPoly;
       rootGroup.add(southLaneBridgeSpanMesh);
+    }
+
+    // Phase 3 Abbeyford Village Green Gravel Plaza: sculpted circular Market Cross square + warm gravel spurs
+    // meeting The Sun & Owl porch landing (`(3.01, 4.05, 145.28)`), Weavers' House, and Smithy Barn yard seamlessly!
+    {
+      const plazaParts: THREE.BufferGeometry[] = [];
+      const addTerrainFittedGravelRect = (
+        x0: number,
+        x1: number,
+        z0: number,
+        z1: number,
+        sx: number,
+        sz: number,
+        liftCenter: number,
+        liftEdge: number
+      ) => {
+        const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0, sx, sz);
+        g.rotateX(-Math.PI * 0.5);
+        const pos = g.attributes.position;
+        const uv = g.attributes.uv;
+        const cx = (x0 + x1) * 0.5;
+        const cz = (z0 + z1) * 0.5;
+        const hw = Math.max(0.1, (x1 - x0) * 0.5);
+        const hd = Math.max(0.1, (z1 - z0) * 0.5);
+        for (let vi = 0; vi < pos.count; vi++) {
+          const lx = pos.getX(vi);
+          const lz = pos.getZ(vi);
+          const wx = cx + lx;
+          const wz = cz + lz;
+          const edge01 = Math.max(Math.abs(lx) / hw, Math.abs(lz) / hd);
+          const lift = liftCenter + (liftEdge - liftCenter) * Math.max(0, (edge01 - 0.72) / 0.28);
+          pos.setXYZ(vi, wx, getOuterCountrysideY(wx, wz) + lift, wz);
+          uv.setXY(vi, wx * 0.42, wz * 0.42);
+        }
+        pos.needsUpdate = true;
+        uv.needsUpdate = true;
+        g.computeVertexNormals();
+        plazaParts.push(g);
+      };
+
+      // 1. Central Market Cross rounded village square (`center (11.4, 149.2), r = 5.65 m`)
+      {
+        const ringSegs = lowPoly ? 24 : 40;
+        const rings = 4;
+        const rad = 5.65;
+        const cX = 11.4;
+        const cZ = 149.2;
+        const verts: number[] = [cX, getOuterCountrysideY(cX, cZ) + 0.036, cZ];
+        const uvs: number[] = [cX * 0.42, cZ * 0.42];
+        const idxs: number[] = [];
+        for (let r = 1; r <= rings; r++) {
+          const rf = r / rings;
+          const lift = r === rings ? 0.008 : 0.036 - rf * 0.008;
+          for (let s = 0; s < ringSegs; s++) {
+            const a = (s / ringSegs) * Math.PI * 2;
+            const wx = cX + Math.cos(a) * rad * rf;
+            const wz = cZ + Math.sin(a) * rad * rf;
+            verts.push(wx, getOuterCountrysideY(wx, wz) + lift, wz);
+            uvs.push(wx * 0.42, wz * 0.42);
+          }
+        }
+        for (let s = 0; s < ringSegs; s++) {
+          const next = (s + 1) % ringSegs;
+          idxs.push(0, 1 + next, 1 + s);
+        }
+        for (let r = 1; r < rings; r++) {
+          const r0 = 1 + (r - 1) * ringSegs;
+          const r1 = 1 + r * ringSegs;
+          for (let s = 0; s < ringSegs; s++) {
+            const next = (s + 1) % ringSegs;
+            idxs.push(r0 + s, r0 + next, r1 + s);
+            idxs.push(r0 + next, r1 + next, r1 + s);
+          }
+        }
+        const diskGeo = new THREE.BufferGeometry();
+        diskGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        diskGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        diskGeo.setIndex(idxs);
+        diskGeo.computeVertexNormals();
+        plazaParts.push(diskGeo);
+      }
+
+      // 2. West spur meeting The Sun & Owl porch landing flush (`4.05 m`)
+      addTerrainFittedGravelRect(2.75, 11.2, 143.1, 148.0, 10, 6, 0.028, 0.006);
+      // 3. East spur reaching Weavers' House front door
+      addTerrainFittedGravelRect(11.6, 20.6, 142.8, 146.4, 8, 5, 0.028, 0.006);
+      // 4. South-East smithy & timber cart gravel apron
+      addTerrainFittedGravelRect(13.8, 20.8, 149.2, 156.2, 8, 6, 0.026, 0.006);
+
+      const plazaGeo = trackGeo(mergeStaticGeometries(plazaParts));
+      for (const p of plazaParts) p.dispose();
+      const plazaMesh = new THREE.Mesh(plazaGeo, gravelMat);
+      plazaMesh.name = 'AbbeyfordVillagePlaza';
+      plazaMesh.receiveShadow = !lowPoly;
+      rootGroup.add(plazaMesh);
     }
 
     // Winding Gravel Footpath branching off the South lane near Z = 47 through both oak pasture gates to Brook Cottage sill!
@@ -4754,8 +4850,8 @@ diffuseColor.rgb *= grvTint;`
       }
       flushRun();
     };
-    pushLaneWallRuns(SOUTH_GATE_SPEC.westLaneWallSafeStartZ, 108.0, -1);
-    pushLaneWallRuns(40.4, 108.0, 1);
+    pushLaneWallRuns(SOUTH_GATE_SPEC.westLaneWallSafeStartZ, 125.2, -1);
+    pushLaneWallRuns(40.4, 125.2, 1);
 
     // Cross-pasture Cotswold dry-stone field boundaries framing the near valley East, West & North!
     // Split the South-West field wall cleanly around the Phase 2 cottage footpath crossing (`(-17.4, 52.0)`)!

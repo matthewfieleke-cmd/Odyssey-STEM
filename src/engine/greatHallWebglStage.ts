@@ -119,6 +119,12 @@ import {
   type AbbeyValleyBenchSpec,
   type AbbeyValleySurfaceKind,
 } from './abbeyValleyMath';
+import {
+  ABBEYFORD_VILLAGE_INN,
+  computeSafeVillageInnDoorStandPos,
+  evaluateVillageInnDoorProximity,
+  isInsideVillageInnDoorSweepArc,
+} from './abbeyfordVillageMath';
 import { createAbbeyValleyRuntime } from './abbeyValleyRuntime';
 import {
   GREAT_HALL_ARCHWAYS,
@@ -322,7 +328,7 @@ export interface GreatHallFrameTelemetry {
     canUnlock: boolean;
     needsKey: boolean;
   };
-  /** Phase 2 Abbey Valley current scenic sub-region when walking south of the open South Gate. */
+  /** Phase 2/3 Abbey Valley & Abbeyford Village current scenic sub-region south of the open South Gate. */
   valleyRegion?:
     | 'south-gate-lane'
     | 'cottage-path'
@@ -330,13 +336,23 @@ export interface GreatHallFrameTelemetry {
     | 'brook-cottage-interior'
     | 'stone-bridge'
     | 'south-meadow'
+    | 'village-lychgate'
+    | 'abbeyford-green'
+    | 'village-inn-interior'
     | null;
-  /** Phase 2 Abbey Valley current walkable surface kind (drives muffled wool rug footsteps inside Brook Cottage). */
+  /** Phase 2/3 Abbey Valley current walkable surface kind (drives muffled wool rug footsteps inside Cottage & Inn). */
   valleySurface?: AbbeyValleySurfaceKind | null;
   /** Shortest Z-distance from Odysseus to the flowing Cotswold meadow brook (meters, drives gentle brook ambience). */
   distToBrookM?: number;
   /** Interactive proximity & swing state of the walkable Brook Cottage front door (when hero cottage GLB loads). */
   cottageDoor?: {
+    near: boolean;
+    side: 'outside' | 'inside';
+    open: boolean;
+    open01: number;
+  };
+  /** Interactive proximity & inward swing state of "The Sun & Owl" Abbeyford Village Inn door. */
+  villageInnDoor?: {
     near: boolean;
     side: 'outside' | 'inside';
     open: boolean;
@@ -398,7 +414,10 @@ export type ExplorerCheatWarpTarget =
   | 'south-gate'
   | 'valley-fork'
   | 'stone-bridge'
-  | 'brook-cottage';
+  | 'brook-cottage'
+  | 'abbeyford-green'
+  | 'village-inn'
+  | 'eagle-flight';
 
 export interface GreatHallWebglStageHandle {
   applyScrollThrust: (
@@ -439,6 +458,8 @@ export interface GreatHallWebglStageHandle {
   setEntranceDoorOpen: (open: boolean) => void;
   /** Opens or closes the walkable Brook Cottage front door when `CotswoldBrookCottage.glb` is mounted. */
   toggleCottageDoor: () => boolean;
+  /** Opens or closes the walkable "The Sun & Owl" Abbeyford Village Inn door (`+95°` inward!). */
+  toggleVillageInnDoor: () => boolean;
   /** Synchronizes authoritative UserProgress & optional selected Scoreboard Subject into the 3D stage. */
   syncProgressState: (progress: UserProgress, selectedScoreboardSubjectId?: SubjectId | null) => void;
   /** Begins the South Gate Key unlocking & two-leaf opening sequence if the learner owns the key. */
@@ -1561,7 +1582,7 @@ export function mountGreatHallWebglStage(
   };
   rebuildEnvironment();
 
-  const camera = new THREE.PerspectiveCamera(46, initW / initH, 0.18, 360);
+  const camera = new THREE.PerspectiveCamera(46, initW / initH, 0.18, 540);
   const maxAniso = isSoftwareVisuals
     ? 1
     : Math.min(
@@ -5643,10 +5664,12 @@ export function mountGreatHallWebglStage(
     startYaw: number;
     walkYaw: number;
     targetYaw: number;
+    doorKind?: 'cottage' | 'village-inn';
     elapsedSec: number;
     durationSec: number;
   }
   let cottageDoorStepBack: CottageDoorStepBackState | null = null;
+  let pendingEagleFocus = false;
 
   type SouthGateUnlockStage =
     | {
@@ -6156,6 +6179,8 @@ export function mountGreatHallWebglStage(
     visualSouthGateSwing.leftActive ||
     visualSouthGateSwing.rightActive ||
     abbeyValleyRuntime.getCottageDoorState().moving ||
+    abbeyValleyRuntime.getVillageInnDoorState().moving ||
+    pendingEagleFocus ||
     Math.abs(entranceDoorTarget01 - entranceDoorOpen01) > 0.002 ||
     navState.floorLevel === 'courtyard' ||
     navState.floorLevel === 'valley' ||
@@ -6886,8 +6911,13 @@ export function mountGreatHallWebglStage(
       };
       if (u >= 1 - 1e-4) {
         const targetOpen = cs.targetOpen;
+        const doorKind = cs.doorKind ?? 'cottage';
         cottageDoorStepBack = null;
-        abbeyValleyRuntime.setCottageDoorOpen(targetOpen);
+        if (doorKind === 'village-inn') {
+          abbeyValleyRuntime.setVillageInnDoorOpen(targetOpen);
+        } else {
+          abbeyValleyRuntime.setCottageDoorOpen(targetOpen);
+        }
         options.onDoorSound?.(targetOpen);
       }
     } else if (Math.abs(entranceDoorTarget01 - entranceDoorOpen01) > 1e-4) {
@@ -7580,23 +7610,31 @@ export function mountGreatHallWebglStage(
 
     camera.position.set(activeCameraPose.camX, activeCameraPose.camY, activeCameraPose.camZ);
     camera.lookAt(activeCameraPose.lookX, activeCameraPose.lookY, activeCameraPose.lookZ);
-    const camGroundY =
+    const camValleySurf =
       navState.floorLevel === 'valley' || activeCameraPose.camZ > COURTYARD_SOUTH_WALL_Z
         ? sampleAbbeyValleySurface(
             activeCameraPose.camX,
             activeCameraPose.camZ,
             navState.valleyWalkOptions
-          ).y
-        : 0;
+          )
+        : null;
+    const camGroundY = camValleySurf ? camValleySurf.y : 0;
+    const camInsideCozyRoom = Boolean(camValleySurf?.insideCottage || camValleySurf?.insideInn);
     const camHeightAboveGround = activeCameraPose.camY - camGroundY;
+    const isEagleFocus =
+      activePov.focusTarget?.id === 'wildlife:eagle' && activePov.focusBlend01 > 0.05;
     const targetCamNear =
       activePov.focusTarget?.macroScale && activePov.focusBlend01 > 0.08
         ? 0.008
-        : activePov.focusTarget?.category === 'wildlife' && activePov.focusBlend01 > 0.05
-          ? 0.02
-          : preShowExterior && camHeightAboveGround < 0.72
-            ? 0.025
-            : 0.18;
+        : isEagleFocus
+          ? 0.28
+          : activePov.focusTarget?.category === 'wildlife' && activePov.focusBlend01 > 0.05
+            ? 0.02
+            : camInsideCozyRoom
+              ? 0.08
+              : preShowExterior && camHeightAboveGround < 0.72
+                ? 0.025
+                : 0.18;
     const fovChanged = Math.abs(camera.fov - activeCameraPose.fovDeg) > 0.05;
     const nearChanged = Math.abs(camera.near - targetCamNear) > 0.002;
     if (fovChanged || nearChanged) {
@@ -8073,10 +8111,15 @@ export function mountGreatHallWebglStage(
       );
     }
 
+    if (pendingEagleFocus && showExteriorWorld && wildlifeRuntime.getTargetKinematicsById('wildlife:eagle')) {
+      pendingEagleFocus = false;
+      focusInspectableTargetById('wildlife:eagle');
+    }
+
     if (Math.abs(outdoorBlend01 - lastOutdoorBlend01) > 1e-3) {
       lastOutdoorBlend01 = outdoorBlend01;
       hallFog.color.copy(_indoorFogColor).lerp(_outdoorFogColor, outdoorBlend01);
-      hallFog.density = 0.0084 + (0.0022 - 0.0084) * outdoorBlend01;
+      hallFog.density = 0.0084 + (0.00145 - 0.0084) * outdoorBlend01;
       fogColor.copy(hallFog.color);
 
       hemiLight.color.copy(_indoorHemiSky).lerp(_outdoorHemiSky, outdoorBlend01);
@@ -8274,6 +8317,11 @@ export function mountGreatHallWebglStage(
       navState.floorLevel === 'valley'
         ? evaluateCottageDoorProximity(navState.wizardX, navState.wizardZ, cottageDoorState.ready)
         : { near: false, side: 'outside' as const, distM: 99 };
+    const villageInnDoorState = abbeyValleyRuntime.getVillageInnDoorState();
+    const villageInnDoorProx =
+      navState.floorLevel === 'valley'
+        ? evaluateVillageInnDoorProximity(navState.wizardX, navState.wizardZ, villageInnDoorState.ready)
+        : { near: false, side: 'outside' as const, distM: 99 };
     const valleyRegion =
       navState.floorLevel === 'valley'
         ? classifyAbbeyValleyRegion(navState.wizardX, navState.wizardZ, valleyWalkOpts)
@@ -8353,6 +8401,12 @@ export function mountGreatHallWebglStage(
         side: cottageDoorProx.side,
         open: cottageDoorState.open,
         open01: cottageDoorState.open01,
+      },
+      villageInnDoor: {
+        near: villageInnDoorProx.near,
+        side: villageInnDoorProx.side,
+        open: villageInnDoorState.open,
+        open01: villageInnDoorState.open01,
       },
       devGlb: import.meta.env.DEV ? devGlbSnapshot : null,
     });
@@ -9269,6 +9323,64 @@ export function mountGreatHallWebglStage(
       requestRender();
       return nextOpen;
     },
+    toggleVillageInnDoor() {
+      const st = abbeyValleyRuntime.getVillageInnDoorState();
+      if (!st.ready) return false;
+      if (cottageDoorStepBack) return cottageDoorStepBack.targetOpen;
+      const nextOpen = !st.open;
+      // "The Sun & Owl" oak door swings INWARD (`+95°` into the clear foyer pocket): if Odysseus stands
+      // inside the inward swept rectangle, smoothly step him clear BEFORE swinging the leaf!
+      if (isInsideVillageInnDoorSweepArc(navState.wizardX, navState.wizardZ, 0.16)) {
+        const safe = computeSafeVillageInnDoorStandPos(navState.wizardX, navState.wizardZ);
+        if (safe.needsStepBack) {
+          clearV4ManualInput();
+          devGlbRuntime?.cancelReviewAction();
+          const doorWorldYaw = ABBEYFORD_VILLAGE_INN.rotationYRad;
+          if (options.reducedMotion) {
+            navState.wizardX = safe.x;
+            navState.wizardZ = safe.z;
+            navState.targetWizardX = safe.x;
+            navState.targetWizardZ = safe.z;
+            navState.wizardY = sampleAbbeyValleySurface(
+              safe.x,
+              safe.z,
+              navState.valleyWalkOptions
+            ).y;
+            navState.wizardBodyYaw = doorWorldYaw;
+            devGlbRuntime?.markPositionReset();
+            abbeyValleyRuntime.setVillageInnDoorOpen(nextOpen);
+            options.onDoorSound?.(nextOpen);
+          } else {
+            const dx = safe.x - navState.wizardX;
+            const dz = safe.z - navState.wizardZ;
+            const dist = Math.hypot(dx, dz);
+            const walkYaw = dist > 0.08 ? Math.atan2(-dx, -dz) : doorWorldYaw;
+            const durationSec = Math.max(0.32, Math.min(0.85, dist / 1.75));
+            cottageDoorStepBack = {
+              targetOpen: nextOpen,
+              doorKind: 'village-inn',
+              startX: navState.wizardX,
+              startZ: navState.wizardZ,
+              targetX: safe.x,
+              targetZ: safe.z,
+              startYaw: navState.wizardBodyYaw,
+              walkYaw,
+              targetYaw: doorWorldYaw,
+              elapsedSec: 0,
+              durationSec,
+            };
+          }
+          ensureMotionLoop();
+          requestRender();
+          return nextOpen;
+        }
+      }
+      abbeyValleyRuntime.setVillageInnDoorOpen(nextOpen);
+      options.onDoorSound?.(nextOpen);
+      ensureMotionLoop();
+      requestRender();
+      return nextOpen;
+    },
     syncProgressState(progress: UserProgress, selectedSubjectId?: SubjectId | null) {
       syncProgressStateInternal(progress, selectedSubjectId);
     },
@@ -9283,6 +9395,7 @@ export function mountGreatHallWebglStage(
       cancelReturnAutoWalk();
       doorChoreography = null;
       cottageDoorStepBack = null;
+      pendingEagleFocus = false;
       benchSitState = null;
       activeSeatedBenchId = null;
       if (keyPresentationChoreo) finishKeyPresentation(true, true);
@@ -9303,6 +9416,9 @@ export function mountGreatHallWebglStage(
         'valley-fork': { floor: 'valley', x: 0.6, z: 41.2, yaw: Math.PI - 0.36, pitch: -0.04 },
         'stone-bridge': { floor: 'valley', x: 6.7, z: 72.6, yaw: Math.PI + 0.12, pitch: -0.04 },
         'brook-cottage': { floor: 'valley', x: -18.3, z: 67.4, yaw: 0.34, pitch: -0.04 },
+        'abbeyford-green': { floor: 'valley', x: 9.26, z: 134.8, yaw: Math.PI, pitch: -0.04 },
+        'village-inn': { floor: 'valley', x: 3.55, z: 145.21, yaw: ABBEYFORD_VILLAGE_INN.rotationYRad, pitch: -0.03 },
+        'eagle-flight': { floor: 'valley', x: 9.26, z: 112.0, yaw: Math.PI, pitch: -0.06 },
       };
       const p = presets[target];
       navState.floorLevel = p.floor;
@@ -9323,6 +9439,24 @@ export function mountGreatHallWebglStage(
         courtyardSculpturesRuntime.startLoading();
         courtyardLawnRuntime.startLoading();
         abbeyValleyRuntime.startLoading();
+        wildlifeRuntime.ensureLoaded();
+        if (target === 'abbeyford-green' || target === 'village-inn' || target === 'eagle-flight') {
+          courtyardGlbQueue.promotePriority(
+            (url) =>
+              url.includes('AbbeyfordVillageInn') ||
+              url.includes('CotswoldVillageCluster') ||
+              url.includes('AbbeyfordVillageProps') ||
+              url.includes('ValleyEagle') ||
+              url.includes('AbbeyLawnGrass'),
+            0
+          );
+        }
+      }
+      if (target === 'eagle-flight') {
+        wildlifeRuntime.setOutdoorVisible(true);
+        if (!focusInspectableTargetById('wildlife:eagle')) {
+          pendingEagleFocus = true;
+        }
       }
       devGlbRuntime?.markPositionReset();
       ensureMotionLoop();

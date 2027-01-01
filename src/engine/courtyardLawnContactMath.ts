@@ -16,7 +16,6 @@
 import {
   ABBEY_VALLEY_BRIDGE,
   ABBEY_VALLEY_FORK,
-  ABBEY_VALLEY_MAX_Z,
   getOuterCountrysideY,
   getOuterMeadowBrookZ,
   getSouthLaneCenterX,
@@ -24,6 +23,11 @@ import {
   isNearCottageFootpath,
   worldToAbbeyBridgeLocal,
 } from './abbeyValleyMath';
+import {
+  ABBEYFORD_VILLAGE_WALK_BOUNDS,
+  isInsideAbbeyfordVillageOccupiedFootprint,
+  isOnAbbeyfordVillageGravelPlaza,
+} from './abbeyfordVillageMath';
 import type { GraphicsQualityTier } from './fireTvProfile';
 import {
   CATHEDRAL_PIER_Z_LINES,
@@ -276,10 +280,11 @@ export interface LawnPatchPlacement {
 }
 
 /**
- * Walkable Abbey Valley meadow mask south of the Abbey perimeter wall (`z = 39.3..110.0m`,
- * `x = -34..+24m`), cleanly excluding the South Gravel Lane, roadside dry-stone walls,
- * Brook Cottage footprint & porch apron, cottage gravel footpath, Stone Brook Bridge,
- * Cotswold Meadow Brook channel & pebble banks, well, and fingerpost plinth.
+ * Walkable Abbey Valley & Abbeyford Village Green meadow mask south of the Abbey perimeter wall
+ * (`z = 39.3..172.0m`, `x = -34..+33m`), cleanly excluding the South Gravel Lane, roadside dry-stone
+ * walls, Brook Cottage footprint & porch apron, cottage gravel footpath, Stone Brook Bridge,
+ * Cotswold Meadow Brook channel & pebble banks, well, fingerpost plinth, Abbeyford Village Green
+ * gravel plaza, The Sun & Owl Inn, all village cottages/barn/lychgate/walls/cart/trough.
  */
 export function isPointOnAbbeyValleyMeadowLawn(
   x: number,
@@ -287,19 +292,24 @@ export function isPointOnAbbeyValleyMeadowLawn(
   edgeMarginM = 0
 ): boolean {
   const m = Math.max(0, edgeMarginM);
-  if (z < COURTYARD_SOUTH_WALL_Z + 0.72 + m || z > ABBEY_VALLEY_MAX_Z + 1.8 - m) return false;
-  if (x < -34.0 + m || x > 24.0 - m) return false;
+  if (z < COURTYARD_SOUTH_WALL_Z + 0.72 + m || z > ABBEYFORD_VILLAGE_WALK_BOUNDS.maxZ + 2.2 - m) {
+    return false;
+  }
+  const maxXHere = z >= 120.0 ? 33.2 : 24.0;
+  if (x < -34.0 + m || x > maxXHere - m) return false;
 
-  // 1. Exclude South Gravel Lane & both flanking dry-stone roadside walls (leaving lush green roadside verges!)
+  // 1. Exclude South Gravel Lane (`z <= 159.0`) & both flanking dry-stone roadside walls (`z <= 125.0`)
   const laneCx = getSouthLaneCenterX(z);
   const absFromLane = Math.abs(x - laneCx);
-  if (absFromLane < 2.88 + m) return false;
-  const wallOff = 3.65 + Math.sin(z * 0.08) * 0.24;
-  const inWestWallGap =
-    x < laneCx &&
-    z > ABBEY_VALLEY_FORK.westLaneWallGapMinZ - 0.3 &&
-    z < ABBEY_VALLEY_FORK.westLaneWallGapMaxZ + 0.3;
-  if (!inWestWallGap && Math.abs(absFromLane - wallOff) < 0.38 + m) return false;
+  if (z <= 159.0 && absFromLane < 2.88 + m) return false;
+  if (z <= 125.0) {
+    const wallOff = 3.65 + Math.sin(z * 0.08) * 0.24;
+    const inWestWallGap =
+      x < laneCx &&
+      z > ABBEY_VALLEY_FORK.westLaneWallGapMinZ - 0.3 &&
+      z < ABBEY_VALLEY_FORK.westLaneWallGapMaxZ + 0.3;
+    if (!inWestWallGap && Math.abs(absFromLane - wallOff) < 0.38 + m) return false;
+  }
 
   // 2. Exclude Cotswold Meadow Brook water channel & wet pebble banks
   const brookZ = getOuterMeadowBrookZ(x);
@@ -314,8 +324,10 @@ export function isPointOnAbbeyValleyMeadowLawn(
   }
 
   // 4. Exclude Cottage gravel footpath & Brook Cottage masonry footprint + front porch apron
-  if (z > COURTYARD_SOUTH_WALL_Z + 2.5 && isNearCottageFootpath(x, z, 1.38 + m)) return false;
-  if (z > 52.0 && isInsideBrookCottageFootprint(x, z, 0.56 + m)) return false;
+  if (z > COURTYARD_SOUTH_WALL_Z + 2.5 && z < 76.0 && isNearCottageFootpath(x, z, 1.38 + m)) {
+    return false;
+  }
+  if (z > 52.0 && z < 74.0 && isInsideBrookCottageFootprint(x, z, 0.56 + m)) return false;
 
   // 5. Exclude Cottage Stone Well & Fork Fingerpost plinth
   if (
@@ -331,13 +343,19 @@ export function isPointOnAbbeyValleyMeadowLawn(
     return false;
   }
 
+  // 6. Exclude Abbeyford Village Green gravel plaza, The Sun & Owl Inn, cottages, barn, lychgate, cart, trough & dry-stone walls
+  if (z >= 123.0) {
+    if (isOnAbbeyfordVillageGravelPlaza(x, z, 0.32 + m)) return false;
+    if (isInsideAbbeyfordVillageOccupiedFootprint(x, z, 0.52 + m)) return false;
+  }
+
   return true;
 }
 
 /**
- * Deterministic jittered hexagonal lattice scatter over the walkable Abbey Valley meadows
- * (`[-34..+24] × [39.3..110.0]`), seated cleanly on `getOuterCountrysideY` with terrain-normal tilt
- * so 3D `AbbeyLawnGrass.glb` blades hug rolling Cotswold slopes and brook banks with zero floating!
+ * Deterministic jittered hexagonal lattice scatter over the walkable Abbey Valley & Abbeyford
+ * Village Green meadows (`[-34..+33] × [39.3..172.0]`), seated cleanly on `getOuterCountrysideY`
+ * with terrain-normal tilt so 3D `AbbeyLawnGrass.glb` blades hug rolling Cotswold slopes seamlessly!
  */
 export function scatterAbbeyValleyMeadowLawnPatches(
   spacingM: number,
@@ -346,16 +364,16 @@ export function scatterAbbeyValleyMeadowLawnPatches(
 ): LawnPatchPlacement[] {
   if (!(spacingM > 0 && Number.isFinite(spacingM))) return [];
   // Slightly wider lattice pitch in the expansive valley keeps CPU culling & instance pools snappy while staying lush up close
-  const stepM = spacingM * 1.22;
+  const stepM = spacingM * 1.24;
   let s = (seed ^ 0x5f3759df) >>> 0;
   const nextRand = () => {
     s = (Math.imul(1664525, s) + 1013904223) >>> 0;
     return s / 4294967296;
   };
   const x0 = -33.6;
-  const x1 = 23.6;
+  const x1 = 33.0;
   const z0 = COURTYARD_SOUTH_WALL_Z + 0.8;
-  const z1 = ABBEY_VALLEY_MAX_Z + 1.4;
+  const z1 = ABBEYFORD_VILLAGE_WALK_BOUNDS.maxZ + 1.8;
   const dz = stepM * 0.8660254;
   const out: LawnPatchPlacement[] = [];
   const eps = 0.25;

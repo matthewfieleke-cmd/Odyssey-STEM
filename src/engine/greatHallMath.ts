@@ -1925,6 +1925,11 @@ export function engageGreatHallCameraFocus(
     // Camera stands along `+wallNormal` looking toward `-wallNormal` (`fwd = (-sin(yaw), -cos(yaw)) = (-nx, -nz)`)
     desiredYaw = Math.atan2(wallNormal.x, wallNormal.z);
     desiredPitch = -0.04;
+  } else if (target.id === 'wildlife:eagle' && typeof target.yawRad === 'number') {
+    // Immediately frame behind & slightly above the soaring Golden Eagle's outstretched wings
+    // looking out & gently downward over the Abbey Cathedral, Brook Cottage, Bridge & Abbeyford Village!
+    desiredYaw = target.yawRad + 0.16;
+    desiredPitch = -0.24;
   } else if (
     target.category === 'wildlife' &&
     (target.isWallBackedPerch || target.isInsideHall) &&
@@ -3181,14 +3186,33 @@ export function stepGreatHallState(
       Math.abs(fx) <= 12.05 &&
       fz <= 3.7 &&
       fy > 1.3;
+    const focusIsValleyEagle = pov.focusTarget?.id === 'wildlife:eagle';
     const focusIsAirborneSky =
-      focusIsCourtyard && (isMacroTarget || Boolean(pov.focusTarget?.isFlying) || fy > 4.2);
+      focusIsValleyEagle ||
+      (focusIsCourtyard && (isMacroTarget || Boolean(pov.focusTarget?.isFlying) || fy > 4.2));
 
     let fCamX = rawFocusCamX;
     let fCamY = rawFocusCamY;
     let fCamZ = rawFocusCamZ;
 
-    if (focusIsAirborneSky) {
+    if (focusIsValleyEagle) {
+      // Unrestricted world-spanning panoramic Eagle chase camera across Great Hall, Valley, Brook Cottage & Abbeyford Village!
+      const clampedX = clampHall(rawFocusCamX, -92.0, 92.0);
+      const clampedZ = clampHall(rawFocusCamZ, -82.0, 218.0);
+      const clampedY = Math.max(8.5, rawFocusCamY);
+      const cathArmT = computeExteriorCathedralCameraSpringArmT(
+        fx,
+        fy,
+        fz,
+        clampedX,
+        clampedY,
+        clampedZ,
+        doorOpen01
+      );
+      fCamX = fx + (clampedX - fx) * cathArmT;
+      fCamY = Math.max(8.5, fy + (clampedY - fy) * cathArmT);
+      fCamZ = fz + (clampedZ - fz) * cathArmT;
+    } else if (focusIsAirborneSky) {
       // Accurate tiered 3D cathedral silhouette spring-arm: smooth pullback without discontinuous AABB snaps,
       // full 360° open air above aisle roofs (`y > 13.72m`), and free flight inside flower beds for macro bees!
       const clampedX = clampHall(rawFocusCamX, -23.5, 23.5);

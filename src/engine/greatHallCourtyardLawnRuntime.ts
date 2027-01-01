@@ -632,7 +632,7 @@ export function createGreatHallCourtyardLawnRuntime(
       }
 
       // 2. Load Draco-compressed `AbbeyLawnGrass.glb` sequentially through shared queue (priority 4)
-      const gltf = await glbQueue.load(`${modelsBase}AbbeyLawnGrass.glb`, 4);
+      const gltf = await glbQueue.load(`${modelsBase}AbbeyLawnGrass.glb`, 2);
       if (disposed || gen !== loadGen) {
         if (gltf) disposeGltfSceneResources(gltf.scene);
         return;
