@@ -316,7 +316,8 @@ test('Phase 2 self-hosted Basis transcoder, Mobile Odysseus v5, and all 14 KTX2 
   );
   assert.equal(totalMorphTargets, 0);
 
-  // Verify all 14 KTX2 environment/wildlife/statue/portrait GLBs
+  // Verify all 12 active KTX2 environment/wildlife/statue/portrait GLBs
+  // (Squirrel/Songbird bypass legacy v1 KTX2 at runtime since commit 3e4237b)
   const ktx2Glbs = [
     'public/assets/models/courtyard/AbbeyShrubs.glb',
     'public/assets/models/courtyard/BoxwoodHedge.glb',
@@ -326,8 +327,6 @@ test('Phase 2 self-hosted Basis transcoder, Mobile Odysseus v5, and all 14 KTX2 
     'public/assets/models/trees/CypressTree.glb',
     'public/assets/models/trees/OakTree.glb',
     'public/assets/models/wildlife/Peacock.ktx2.glb',
-    'public/assets/models/wildlife/Squirrel.ktx2.glb',
-    'public/assets/models/wildlife/Songbird.ktx2.glb',
     'public/assets/models/statues/Al-Khwarizmi-Marble.ktx2.glb',
     'public/assets/models/statues/Euclid-Marble-Compass.ktx2.glb',
     'public/assets/models/statues/Mendel-Marble.ktx2.glb',

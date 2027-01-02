@@ -1616,12 +1616,15 @@ export function clampToAbbeyValleyWalkable(
   // Connects seamlessly to West Stepping Stones (`x = -8.8`), South Gravel Lane Strawberry Gateway (`z ∈ [97..103]`), and Village Green!
   {
     const sz = clampV(rawZ, 78.0, 128.5);
-    const laneCenter = getSouthLaneCenterX(sz);
-    const inWestGateway = sz >= 97.4 && sz <= 102.6;
-    const maxWestMeadowX = inWestGateway ? laneCenter - 0.4 : laneCenter - 4.35;
-    const sx = clampV(rawX, -16.8, maxWestMeadowX);
+    const laneCenter0 = getSouthLaneCenterX(sz);
+    const inWestGateway0 = sz >= 97.4 && sz <= 102.6;
+    const maxWestMeadowX0 = inWestGateway0 ? laneCenter0 - 0.4 : laneCenter0 - 4.35;
+    let sx = clampV(rawX, -16.8, maxWestMeadowX0);
     const minSouthZ = getOuterMeadowBrookZ(sx) + ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
     const clampedSZ = clampV(rawZ, minSouthZ, 128.5);
+    const laneCenterFinal = getSouthLaneCenterX(clampedSZ);
+    const inWestGatewayFinal = clampedSZ >= 97.4 && clampedSZ <= 102.6;
+    sx = clampV(sx, -16.8, inWestGatewayFinal ? laneCenterFinal - 0.4 : laneCenterFinal - 4.35);
     candidates.push({ x: sx, z: clampedSZ, inside: sx === rawX && clampedSZ === rawZ });
   }
 
@@ -1629,12 +1632,15 @@ export function clampToAbbeyValleyWalkable(
   // Connects seamlessly to East Stepping Stones (`x = 17.6`), South Gravel Lane East Gateway (`z ∈ [97..103]`), and Village Green!
   {
     const ez = clampV(rawZ, 80.0, 128.5);
-    const laneCenter = getSouthLaneCenterX(ez);
-    const inEastGateway = ez >= 97.4 && ez <= 102.6;
-    const minEastMeadowX = inEastGateway ? laneCenter + 0.4 : laneCenter + 4.35;
-    const ex = clampV(rawX, minEastMeadowX, 39.5);
+    const laneCenter0 = getSouthLaneCenterX(ez);
+    const inEastGateway0 = ez >= 97.4 && ez <= 102.6;
+    const minEastMeadowX0 = inEastGateway0 ? laneCenter0 + 0.4 : laneCenter0 + 4.35;
+    let ex = clampV(rawX, minEastMeadowX0, 39.5);
     const minSouthZ = getOuterMeadowBrookZ(ex) + ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
     const clampedEZ = clampV(rawZ, minSouthZ, 128.5);
+    const laneCenterFinal = getSouthLaneCenterX(clampedEZ);
+    const inEastGatewayFinal = clampedEZ >= 97.4 && clampedEZ <= 102.6;
+    ex = clampV(ex, inEastGatewayFinal ? laneCenterFinal + 0.4 : laneCenterFinal + 4.35, 39.5);
     candidates.push({ x: ex, z: clampedEZ, inside: ex === rawX && clampedEZ === rawZ });
   }
 
@@ -1642,13 +1648,18 @@ export function clampToAbbeyValleyWalkable(
   // Links East Stepping Stones (`x = 17.6`) & South Gate East Lane Gateway (`z ∈ [44.8..49.8]`) to the East Apple Orchard!
   {
     const pz = clampV(rawZ, 32.0, 82.0);
-    const laneCenter = getSouthLaneCenterX(pz);
-    const inOrchardLaneGate = pz >= 45.2 && pz <= 49.4;
-    const minPastureX =
-      pz <= 41.2 ? 25.4 : inOrchardLaneGate ? laneCenter + 0.4 : laneCenter + 4.35;
-    const px = clampV(rawX, minPastureX, 62.5);
+    const laneCenter0 = getSouthLaneCenterX(pz);
+    const inOrchardLaneGate0 = pz >= 45.2 && pz <= 49.4;
+    const minPastureX0 =
+      pz <= 41.2 ? 25.4 : inOrchardLaneGate0 ? laneCenter0 + 0.4 : laneCenter0 + 4.35;
+    let px = clampV(rawX, minPastureX0, 62.5);
     const maxNorthZ = getOuterMeadowBrookZ(px) - ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
     const clampedPZ = clampV(rawZ, 32.0, maxNorthZ);
+    const laneCenterFinal = getSouthLaneCenterX(clampedPZ);
+    const inOrchardLaneGateFinal = clampedPZ >= 45.2 && clampedPZ <= 49.4;
+    const minPastureXFinal =
+      clampedPZ <= 41.2 ? 25.4 : inOrchardLaneGateFinal ? laneCenterFinal + 0.4 : laneCenterFinal + 4.35;
+    px = clampV(px, minPastureXFinal, 62.5);
     candidates.push({ x: px, z: clampedPZ, inside: px === rawX && clampedPZ === rawZ });
   }
 

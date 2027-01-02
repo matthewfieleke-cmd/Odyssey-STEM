@@ -34,6 +34,7 @@ import {
   isNearCottageFootpath,
   isWithinSouthGatePassageX,
   sampleAbbeyBridgeDeckLocalY,
+  sampleAbbeyBrookSteppingFord,
   sampleAbbeyValleySurface,
   sampleBridgeBrookWaterY,
   worldToAbbeyBridgeLocal,
@@ -189,30 +190,40 @@ test('South Gravel Lane and Stone Brook Bridge have continuous elevation, <= 14 
 });
 
 test('Bridge parapets deflect lateral steps cleanly and hard brook guard prevents wading off-bridge', () => {
-  // Trying to jump sideways off bridge crown (lx=0, lz=5.0) must clamp strictly inside inner parapet face
-  const offSide = abbeyBridgeLocalToWorld(0, 5.0);
-  const clampedBridge = clampToAbbeyValleyWalkable(offSide.x, offSide.z);
-  const localBack = worldToAbbeyBridgeLocal(clampedBridge.x, clampedBridge.z);
-  const maxAllowedLz =
-    getAbbeyBridgeInnerHalfWidthZ(localBack.lx) - ABBEY_VALLEY_BRIDGE.actorParapetMarginM;
-  assert.ok(
-    Math.abs(localBack.lz) <= maxAllowedLz + 0.02,
-    `Bridge parapet must keep Odysseus <= ${maxAllowedLz.toFixed(2)}m from centerline (got ${localBack.lz.toFixed(2)}m)`
-  );
-  assert.equal(clampedBridge.onBridge, true);
+  // Trying to push sideways into either bridge crown parapet (lx=0, lz=±2.8, >1.1 m past inner parapet face)
+  // must clamp strictly inside the inner parapet face without jumping out into the flanking valley meadows
+  for (const lateralLz of [2.8, -2.8]) {
+    const offSide = abbeyBridgeLocalToWorld(0, lateralLz);
+    const clampedBridge = clampToAbbeyValleyWalkable(offSide.x, offSide.z);
+    const localBack = worldToAbbeyBridgeLocal(clampedBridge.x, clampedBridge.z);
+    const maxAllowedLz =
+      getAbbeyBridgeInnerHalfWidthZ(localBack.lx) - ABBEY_VALLEY_BRIDGE.actorParapetMarginM;
+    assert.ok(
+      Math.abs(localBack.lz) <= maxAllowedLz + 0.02,
+      `Bridge parapet (lz=${lateralLz}) must keep Odysseus <= ${maxAllowedLz.toFixed(2)}m from centerline (got ${localBack.lz.toFixed(2)}m)`
+    );
+    assert.equal(clampedBridge.onBridge, true);
+  }
 
-  // Trying to wade directly into brook off the bridge at multiple X longitudes must keep >= ABBEY_VALLEY_BROOK_SAFE_HALF_Z
-  for (const testX of [-22.0, -16.0, -8.0, 0.0, 16.0]) {
+  // Trying to wade directly into brook off the bridge & off the stepping-stone fords must keep >= ABBEY_VALLEY_BROOK_SAFE_HALF_Z
+  for (const testX of [-22.0, -16.0, -12.0, -4.0, 0.0, 14.0, 16.0]) {
     const brookZ = getOuterMeadowBrookZ(testX);
     const res = clampToAbbeyValleyWalkable(testX, brookZ);
     const resBrookZ = getOuterMeadowBrookZ(res.x);
-    if (!res.onBridge) {
+    const onFord = sampleAbbeyBrookSteppingFord(res.x, res.z).onFord;
+    if (!res.onBridge && !onFord) {
       assert.ok(
         Math.abs(res.z - resBrookZ) >= ABBEY_VALLEY_BROOK_SAFE_HALF_Z - 0.02,
         `Off-bridge position at x=${testX} must stay >= ${ABBEY_VALLEY_BROOK_SAFE_HALF_Z}m clear of brook (got ${Math.abs(res.z - resBrookZ).toFixed(2)}m)`
       );
     }
   }
+
+  // Confirm the West stepping-stone ford at x=-8.0 intentionally lets Odysseus stand dry-footed on flagstone
+  const fordBrookZ = getOuterMeadowBrookZ(-8.0);
+  const fordRes = clampToAbbeyValleyWalkable(-8.0, fordBrookZ);
+  assert.equal(sampleAbbeyBrookSteppingFord(fordRes.x, fordRes.z).onFord, true);
+  assert.equal(fordRes.surface, 'flagstone');
 });
 
 test('Cottage footpath fork, 360-deg cottage exterior, closed/open oak door, interior floor, and trail prop colliders all behave cleanly', () => {

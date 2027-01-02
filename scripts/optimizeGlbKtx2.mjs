@@ -35,7 +35,7 @@ import { encodeToKTX2 } from 'ktx2-encoder';
 
 const __filename = fileURLToPath(import.meta.url);
 
-/** Default batch manifest covering all 14 environment/wildlife/statue/portrait GLBs. */
+/** Default batch manifest covering all 12 active environment/wildlife/statue/portrait GLBs. */
 const DEFAULT_JOBS = [
   // Already-1024px native models -> optimize in-place (zero resolution loss on Desktop Ultra!)
   { input: 'public/assets/models/courtyard/AbbeyShrubs.glb', output: 'public/assets/models/courtyard/AbbeyShrubs.glb', maxDim: 1024 },
@@ -47,8 +47,6 @@ const DEFAULT_JOBS = [
   { input: 'public/assets/models/trees/OakTree.glb', output: 'public/assets/models/trees/OakTree.glb', maxDim: 1024 },
   // 2048px models -> preserve originals untouched for Desktop Ultra, emit sibling `*.ktx2.glb` for Mobile/High/Balanced/Lite!
   { input: 'public/assets/models/wildlife/Peacock.glb', output: 'public/assets/models/wildlife/Peacock.ktx2.glb', maxDim: 1024 },
-  { input: 'public/assets/models/wildlife/Squirrel.glb', output: 'public/assets/models/wildlife/Squirrel.ktx2.glb', maxDim: 1024 },
-  { input: 'public/assets/models/wildlife/Songbird.glb', output: 'public/assets/models/wildlife/Songbird.ktx2.glb', maxDim: 1024 },
   { input: 'public/assets/models/statues/Al-Khwarizmi-Marble.glb', output: 'public/assets/models/statues/Al-Khwarizmi-Marble.ktx2.glb', maxDim: 1024 },
   { input: 'public/assets/models/statues/Euclid-Marble-Compass.glb', output: 'public/assets/models/statues/Euclid-Marble-Compass.ktx2.glb', maxDim: 1024 },
   { input: 'public/assets/models/statues/Mendel-Marble.glb', output: 'public/assets/models/statues/Mendel-Marble.ktx2.glb', maxDim: 1024 },
