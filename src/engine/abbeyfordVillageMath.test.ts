@@ -39,6 +39,7 @@ import {
   ABBEY_VALLEY_BENCHES,
   ABBEY_VALLEY_MAX_Z,
   ABBEY_VALLEY_PASTURE_GATES,
+  ABBEY_VALLEY_STEPPING_FORDS,
   COTTAGE_FOOTPATH_WAYPOINTS,
   applyAbbeyValleyCameraGuard,
   clampToAbbeyValleyWalkable,
@@ -51,14 +52,20 @@ import {
   isInsideStrawberryPatch,
   isSafeOuterFloraSpot,
   isSafeOuterRiparianFernSpot,
+  sampleAbbeyBrookSteppingFord,
   sampleAbbeyValleySurface,
   sampleCotswoldBrookWaterY,
 } from './abbeyValleyMath';
 import {
+  OUTER_COUNTRYSIDE_TREES,
   OUTER_FLOWER_SPOTS,
   OUTER_SHRUB_SPOTS,
   OUTER_WALKABLE_TREE_COLLIDERS,
 } from './abbeyFloraColliders';
+import {
+  ORCHARD_HARVEST_PROP_PLACEMENTS,
+  ORCHARD_TREE_COORDS,
+} from './orchardActivityMath';
 import {
   createChimneySmokePlume,
   stabilizeBrookCottageWindowSills,
@@ -420,8 +427,14 @@ test('The Sun & Owl Inn inward +95 deg door, swept-arc reservation, zero-dead-zo
     });
     assert.ok(res !== null);
     const out = worldToVillageInnLocal(res.x, res.z);
+    // East reading nook pieces (#2 OakTrestleTable, #3 ReadingArmchair, #4 ReadingFootstool) use tight
+    // 0.30–0.34 m aisle clearances so the east window pocket never pinches Odysseus shut after standing up.
+    const expectedPad = i === 2 || i === 3 || i === 4 ? 0.28 : 0.52;
     const stillInsideOb =
-      out.lx > ob.minX - 0.52 && out.lx < ob.maxX + 0.52 && out.lz > ob.minZ - 0.52 && out.lz < ob.maxZ + 0.52;
+      out.lx > ob.minX - expectedPad &&
+      out.lx < ob.maxX + expectedPad &&
+      out.lz > ob.minZ - expectedPad &&
+      out.lz < ob.maxZ + expectedPad;
     assert.equal(stillInsideOb, false, `Inn furniture obstacle #${i} must deflect Odysseus outside its padded AABB`);
   }
 
@@ -1223,8 +1236,8 @@ test('Village zoom/pan stay in Village, perched Eagle vistas match downward pano
     'Cross-pasture dry-stone wall behind Brook Cottage must solidly deflect Odysseus'
   );
 
-  // 6. Curbed South Gravel Lane keeps boots strictly inside kerbstones & off roadside nasturtiums
-  const laneZ = 100.0;
+  // 6. Curbed South Gravel Lane keeps boots strictly inside kerbstones & off roadside nasturtiums (away from z=97..103 meadow gateway)
+  const laneZ = 108.0;
   const laneCx = getSouthLaneCenterX(laneZ);
   const kerbBaseHalfW = 2.7 - Math.min(1, (laneZ - 39.1) / 74.0) * 0.48;
   const onEastKerb = clampToAbbeyValleyWalkable(laneCx + kerbBaseHalfW + 0.08, laneZ);
@@ -1387,6 +1400,166 @@ test('Sun & Owl Revision 2: single centered chimney flue, ReadingFootstool colli
     );
   }
 });
+
+test('Sun & Owl ReadingArmchair stand-up east-window walkout never snags and interior Door CTA stays near doorway', () => {
+  const standPose = computeVillageInnArmchairSitPose();
+  const innOpts = {
+    innReady: true,
+    innDoorOpen01: 0,
+    innDoorMoving: false,
+    clusterLoaded: true,
+    propsLoaded: true,
+    ignoreReadingArmchair: false,
+  };
+
+  // 1. Interior door CTA must NOT appear across the room beside the ReadingArmchair sit/stand spot
+  const doorAtChair = evaluateVillageInnDoorProximity(standPose.sitX, standPose.sitZ, true);
+  assert.equal(
+    doorAtChair.near,
+    false,
+    'Open/Close Inn Door CTA must not trigger from the ReadingArmchair side of The Sun & Owl'
+  );
+  const nearDoorInside = villageInnLocalToWorld(0.1, 2.25);
+  const doorAtThreshold = evaluateVillageInnDoorProximity(nearDoorInside.x, nearDoorInside.z, true);
+  assert.equal(doorAtThreshold.near, true, 'Interior Door CTA must still trigger when standing right by the front door');
+  assert.equal(doorAtThreshold.side, 'inside');
+
+  // 2. Multi-step walk from east window pocket (lx=5.30, lz=2.35) through east aisle past Footstool & TrestleTable back to parlor center (0, 0)
+  const waypoints: ReadonlyArray<readonly [number, number]> = [
+    [5.3, 2.35],
+    [4.68, 2.1],
+    [4.68, 1.4],
+    [3.4, 1.2],
+    [1.8, 0.8],
+    [0.0, 0.0],
+  ];
+  let cur = villageInnLocalToWorld(waypoints[0][0], waypoints[0][1]);
+  for (let w = 1; w < waypoints.length; w++) {
+    const tgt = villageInnLocalToWorld(waypoints[w][0], waypoints[w][1]);
+    for (let s = 1; s <= 12; s++) {
+      const nx = cur.x + (tgt.x - cur.x) * (1 / (13 - s));
+      const nz = cur.z + (tgt.z - cur.z) * (1 / (13 - s));
+      const clamped = clampInsideVillageInnIfApplicable(nx, nz, innOpts);
+      assert.ok(clamped !== null, 'Walkout must stay inside The Sun & Owl');
+      cur = clamped;
+    }
+  }
+  const endLocal = worldToVillageInnLocal(cur.x, cur.z);
+  assert.ok(
+    Math.hypot(endLocal.lx, endLocal.lz) < 0.35,
+    `Odysseus must walk unobstructed from east window back to parlor center (ended at lx=${endLocal.lx.toFixed(2)}, lz=${endLocal.lz.toFixed(2)})`
+  );
+});
+
+test('Walkable flat Cotswold stepping-stone fords carry Odysseus dry-footed across both West and East brook crossings', () => {
+  assert.equal(ABBEY_VALLEY_STEPPING_FORDS.length, 2, 'Expected both West Cottage and East Orchard stepping-stone fords');
+  for (const ford of ABBEY_VALLEY_STEPPING_FORDS) {
+    assert.equal(ford.stones.length, 7, `${ford.id} should span bank-to-bank with 7 broad flat stepping slabs`);
+    for (let dz = -2.2; dz <= 2.2; dz += 0.35) {
+      const x = ford.centerX;
+      const z = ford.centerZ + dz;
+      const fordSample = sampleAbbeyBrookSteppingFord(x, z);
+      assert.equal(fordSample.onFord, true, `${ford.id} must register onFord at dz=${dz.toFixed(2)}`);
+
+      const surf = sampleAbbeyValleySurface(x, z);
+      const waterY = sampleCotswoldBrookWaterY(x);
+      assert.equal(surf.surface, 'flagstone', `${ford.id} must report solid stone footsteps`);
+      assert.ok(
+        surf.y > waterY + 0.05,
+        `${ford.id} top surface (${surf.y.toFixed(3)}) must stay dry above brook waterline (${waterY.toFixed(3)})`
+      );
+
+      const walked = clampToAbbeyValleyWalkable(x, z, { villageClusterMounted: true, villagePropsMounted: true });
+      assert.ok(
+        Math.hypot(walked.x - x, walked.z - z) < 0.25,
+        `${ford.id} must remain walkable across mid-stream without brook repulsion at dz=${dz.toFixed(2)}`
+      );
+      assert.equal(classifyAbbeyValleyRegion(x, z), 'brook-stepping-stones');
+    }
+  }
+});
+
+test('West Strawberry Meadow gateway is walkable while scalloped tilled-soil bed remains a solid perimeter collider', () => {
+  const opts = { villageClusterMounted: true, villagePropsMounted: true };
+  // Step west out of South Gravel Lane through the z=100 dry-stone gateway into West Strawberry Meadow
+  for (let x = getSouthLaneCenterX(100.0); x >= -14.0; x -= 1.0) {
+    const z = 100.0;
+    if (isInsideStrawberryPatch(x, z, 0.5)) continue;
+    const clamped = clampToAbbeyValleyWalkable(x, z, opts);
+    assert.ok(
+      Math.hypot(clamped.x - x, clamped.z - z) < 0.6,
+      `Strawberry Patch gateway & meadow rim at (${x.toFixed(1)}, ${z}) must be walkable (got ${clamped.x.toFixed(2)}, ${clamped.z.toFixed(2)})`
+    );
+  }
+  // Attempting to step inside the tilled strawberry soil bed deflects cleanly outside the scalloped edge
+  const bedRes = clampToAbbeyValleyWalkable(-3.85, 99.75, opts);
+  assert.equal(
+    isInsideStrawberryPatch(bedRes.x, bedRes.z, 0.3),
+    false,
+    `Odysseus must be deflected cleanly outside the scalloped strawberry soil bed (got ${bedRes.x.toFixed(2)}, ${bedRes.z.toFixed(2)})`
+  );
+  assert.equal(classifyAbbeyValleyRegion(-12.0, 100.0), 'strawberry-patch');
+});
+
+test('East Apple Orchard & Sunflower Meadow routes are walkable, sample rolling grass, deflect orchard trunks/props/walls, and widen camera guard', () => {
+  const opts = { villageClusterMounted: true, villagePropsMounted: true };
+
+  // 1. SE cross-pasture dry-stone wall gateway at (x≈22.6, z≈56.3) opens cleanly between East Brook Pasture & East Apple Orchard
+  const gateWalk = clampToAbbeyValleyWalkable(22.6, 56.3, opts);
+  assert.ok(
+    Math.hypot(gateWalk.x - 22.6, gateWalk.z - 56.3) < 0.25,
+    `SE pasture wall gateway must allow clean passage into East Apple Orchard (got ${gateWalk.x.toFixed(2)}, ${gateWalk.z.toFixed(2)})`
+  );
+  // Solid wall section west of the gateway at (x=15.0, z=54.9) must deflect Odysseus off the stone wall
+  const wallHit = clampToAbbeyValleyWalkable(15.0, 54.9, opts);
+  assert.ok(
+    Math.hypot(wallHit.x - 15.0, wallHit.z - 54.9) >= 0.65,
+    'SE cross-pasture dry-stone wall must remain solid away from the gateway'
+  );
+
+  // 2. East Apple Orchard samples rolling countryside grass (NOT y=0 courtyard flagstone!) and classifies as apple-orchard
+  const orchardSurf = sampleAbbeyValleySurface(44.0, 10.0);
+  assert.equal(orchardSurf.surface, 'grass', 'East Apple Orchard must sample countryside grass, never courtyard flagstone');
+  assert.ok(
+    Math.abs(orchardSurf.y - getOuterCountrysideY(44.0, 10.0)) < 0.02,
+    'East Apple Orchard ground elevation must match rolling Cotswold countryside terrain'
+  );
+  assert.equal(classifyAbbeyValleyRegion(44.0, 10.0), 'apple-orchard');
+  assert.equal(classifyAbbeyValleyRegion(24.0, 104.0), 'sunflower-meadow');
+
+  // 3. Every orchard tree trunk and major harvest prop has an active solid collider in OUTER_WALKABLE_TREE_COLLIDERS
+  for (const tree of ORCHARD_TREE_COORDS) {
+    const hasCollider = OUTER_WALKABLE_TREE_COLLIDERS.some((c) => Math.hypot(c.x - tree.x, c.z - tree.z) < 0.25);
+    assert.equal(hasCollider, true, `Orchard tree at (${tree.x}, ${tree.z}) must have a solid trunk collider`);
+  }
+  const cart = ORCHARD_HARVEST_PROP_PLACEMENTS.find((p) => p.kind === 'OrchardHandcart');
+  assert.ok(cart, 'Expected OrchardHandcart placement');
+  const cartWalk = clampToAbbeyValleyWalkable(cart.x, cart.z, opts);
+  assert.ok(
+    Math.hypot(cartWalk.x - cart.x, cartWalk.z - cart.z) >= 0.9,
+    'OrchardHandcart must deflect Odysseus cleanly outside its wooden frame'
+  );
+
+  // 4. Camera guard allows orbiting freely across the East Apple Orchard up to x=72
+  const camOrchard = applyAbbeyValleyCameraGuard(66.0, orchardSurf.y + 4.5, 10.0, 56.0, 10.0, opts);
+  assert.ok(camOrchard.x >= 65.5 && camOrchard.x <= 72.0, `Camera guard must allow East Orchard orbit (got x=${camOrchard.x.toFixed(2)})`);
+
+  // 5. village-lychgate HUD label is scoped strictly to the Lychgate arch (not wide west/east meadows)
+  assert.equal(classifyAbbeyValleyRegion(9.5, 128.0), 'village-lychgate');
+  assert.notEqual(classifyAbbeyValleyRegion(-10.0, 128.0), 'village-lychgate');
+  assert.notEqual(classifyAbbeyValleyRegion(28.0, 128.0), 'village-lychgate');
+});
+
+test('All distant outer countryside trees stay safely in front of the innermost hill ridge cylinder (r=178 m)', () => {
+  for (const t of OUTER_COUNTRYSIDE_TREES) {
+    const distFromHillCenter = Math.hypot(t.x - 4, t.z - 62);
+    assert.ok(
+      distFromHillCenter <= 124.0,
+      `Outer countryside tree (${t.kind} at ${t.x}, ${t.z}) is ${distFromHillCenter.toFixed(1)}m from hill center (must be <= 124m for 54m+ hill-ridge clearance)`
+    );
+  }
+});
+
 
 
 

@@ -344,6 +344,10 @@ export interface GreatHallFrameTelemetry {
     | 'brook-cottage-yard'
     | 'brook-cottage-interior'
     | 'stone-bridge'
+    | 'brook-stepping-stones'
+    | 'strawberry-patch'
+    | 'sunflower-meadow'
+    | 'apple-orchard'
     | 'south-meadow'
     | 'village-lychgate'
     | 'abbeyford-green'
@@ -7632,13 +7636,8 @@ export function mountGreatHallWebglStage(
         }
       } else if (navState.floorLevel === 'valley') {
         if (navState.exitingBenchId === ABBEYFORD_VILLAGE_INN.readingArmchairSit.benchId) {
-          const chairPose = computeVillageInnArmchairSitPose();
           const ilExit = worldToVillageInnLocal(navState.wizardX, navState.wizardZ);
-          if (
-            ilExit.lx < 2.65 ||
-            ilExit.lz < 1.38 ||
-            Math.hypot(navState.wizardX - chairPose.sitX, navState.wizardZ - chairPose.sitZ) > 1.55
-          ) {
+          if (ilExit.lx < 2.65 || ilExit.lz < 1.38) {
             navState.exitingBenchId = null;
           }
         } else {

@@ -1108,6 +1108,470 @@ export function stabilizeBrookCottageWindowSills(scene: THREE.Object3D): {
 }
 
 /**
+ * Replaces the flat plank-like `LogStack` (`indices 13155..17259`) and `CharredFirewood`
+ * (`indices 11811..12459`) inside `CotswoldBrookCottage.glb`'s `CottageInterior` mesh with
+ * sculpted organic round, half-split, and wedge bark-covered oak firewood logs (with pale split
+ * heartwood faces and annular growth-ring cut ends facing `+X` into the parlor) plus 4 charred,
+ * ember-veined round hearth logs crisscrossed on the iron fire grate.
+ */
+export function upgradeBrookCottageFirewoodLogs(
+  scene: THREE.Object3D,
+  isMobile: boolean
+): { strippedIndices: number; logCount: number } {
+  const intObj = scene.getObjectByName('CottageInterior') as THREE.Mesh | null;
+  let strippedIndices = 0;
+
+  if (intObj && intObj.isMesh && intObj.geometry) {
+    const idxAttr = intObj.geometry.getIndex();
+    // Exact verified index spans from CotswoldBrookCottage.meta.json:
+    //   CharredFirewood: firstIndex 11811, indexCount 648  (11811..12459)
+    //   LogStack:        firstIndex 13155, indexCount 4104 (13155..17259)
+    const CHARRED_START = 11811;
+    const CHARRED_END = 11811 + 648;
+    const STACK_START = 13155;
+    const STACK_END = 13155 + 4104;
+    if (idxAttr && idxAttr.count >= STACK_END) {
+      const src = idxAttr.array;
+      const keepCount = src.length - (CHARRED_END - CHARRED_START) - (STACK_END - STACK_START);
+      const dst = src instanceof Uint32Array ? new Uint32Array(keepCount) : new Uint16Array(keepCount);
+      let w = 0;
+      for (let i = 0; i < src.length; i++) {
+        if ((i >= CHARRED_START && i < CHARRED_END) || (i >= STACK_START && i < STACK_END)) {
+          strippedIndices++;
+          continue;
+        }
+        dst[w++] = src[i];
+      }
+      intObj.geometry.setIndex(new THREE.BufferAttribute(dst, 1));
+      intObj.geometry.computeBoundingSphere();
+    }
+  }
+
+  // Deterministic PRNG for bark ridges, grain rings & natural log stagger
+  const makeRand = (seed: number) => {
+    let s = seed | 0;
+    return () => {
+      s = (s + 0x6d2b79f5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+
+  const texSize = isMobile ? 128 : 256;
+  const makeCanvasTex = (
+    draw: (ctx: CanvasRenderingContext2D, sz: number) => void,
+    isColor = true
+  ): THREE.CanvasTexture | null => {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = texSize;
+    c.height = texSize;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    draw(ctx, texSize);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  // 1. Furrowed English oak bark albedo + bump
+  const barkMap = makeCanvasTex((ctx, sz) => {
+    const r = makeRand(4109);
+    ctx.fillStyle = '#3b2b1e';
+    ctx.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 160; i++) {
+      const y = r() * sz;
+      const h = 1.5 + r() * 4.5;
+      const tone = Math.floor(34 + r() * 44);
+      ctx.fillStyle = `rgb(${tone + 18}, ${tone + 6}, ${Math.max(12, tone - 6)})`;
+      ctx.fillRect(0, y, sz, h);
+    }
+    // Deep irregular horizontal bark furrows along log length (U = length, V = circumference)
+    for (let i = 0; i < 95; i++) {
+      const y = r() * sz;
+      ctx.strokeStyle = r() > 0.35 ? 'rgba(20,13,8,0.65)' : 'rgba(98,86,68,0.38)';
+      ctx.lineWidth = 1 + r() * 2.4;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      for (let x = 0; x <= sz; x += sz / 8) {
+        ctx.lineTo(x, y + (r() - 0.5) * 5.5);
+      }
+      ctx.stroke();
+    }
+  }, true);
+
+  // 2. Freshly split pale oak heartwood grain
+  const splitMap = makeCanvasTex((ctx, sz) => {
+    const r = makeRand(4127);
+    ctx.fillStyle = '#c59d6c';
+    ctx.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 140; i++) {
+      const y = r() * sz;
+      const h = 1 + r() * 3.2;
+      const dark = r() > 0.45;
+      ctx.fillStyle = dark ? 'rgba(138, 96, 54, 0.24)' : 'rgba(226, 198, 152, 0.26)';
+      ctx.fillRect(0, y, sz, h);
+    }
+    // Subtle dark heartwood streaks & check lines
+    for (let i = 0; i < 28; i++) {
+      const y = r() * sz;
+      ctx.strokeStyle = 'rgba(95, 62, 34, 0.28)';
+      ctx.lineWidth = 0.9 + r() * 1.3;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(sz, y + (r() - 0.5) * 4);
+      ctx.stroke();
+    }
+  }, true);
+
+  // 3. Cross-cut oak annular growth rings end-grain
+  const endGrainMap = makeCanvasTex((ctx, sz) => {
+    const r = makeRand(4153);
+    const half = sz * 0.5;
+    ctx.fillStyle = '#3a291c';
+    ctx.fillRect(0, 0, sz, sz);
+    // Warm sapwood outer disc
+    ctx.fillStyle = '#cfa876';
+    ctx.beginPath();
+    ctx.arc(half, half, half * 0.92, 0, Math.PI * 2);
+    ctx.fill();
+    // Darker golden heartwood core
+    ctx.fillStyle = '#b1804c';
+    ctx.beginPath();
+    ctx.arc(half, half, half * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+    // Concentric organic annular rings
+    for (let ring = 4; ring < half * 0.90; ring += Math.max(2.5, sz / 42)) {
+      ctx.strokeStyle = ring < half * 0.66 ? 'rgba(94, 58, 28, 0.42)' : 'rgba(134, 92, 52, 0.34)';
+      ctx.lineWidth = 1.0 + r() * 0.9;
+      ctx.beginPath();
+      for (let a = 0; a <= Math.PI * 2 + 0.2; a += 0.25) {
+        const wob = 1 + Math.sin(a * 3 + ring * 0.3) * 0.035 + (r() - 0.5) * 0.025;
+        const px = half + Math.cos(a) * ring * wob;
+        const py = half + Math.sin(a) * ring * wob;
+        if (a === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    // Natural radial drying checks from pith
+    for (let c = 0; c < 4; c++) {
+      const ang = r() * Math.PI * 2;
+      const len = half * (0.28 + r() * 0.52);
+      ctx.strokeStyle = 'rgba(46, 26, 12, 0.68)';
+      ctx.lineWidth = 1.2 + r() * 1.1;
+      ctx.beginPath();
+      ctx.moveTo(half, half);
+      ctx.lineTo(half + Math.cos(ang) * len, half + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+  }, true);
+
+  // 4. Charred hearth log alligator-char albedo + glowing ember crack map
+  const charredMap = makeCanvasTex((ctx, sz) => {
+    const r = makeRand(4177);
+    ctx.fillStyle = '#181412';
+    ctx.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 200; i++) {
+      const x = r() * sz;
+      const y = r() * sz;
+      const w = 6 + r() * 18;
+      const h = 4 + r() * 10;
+      const v = Math.floor(14 + r() * 26);
+      ctx.fillStyle = `rgb(${v + 4}, ${v}, ${Math.max(8, v - 2)})`;
+      ctx.fillRect(x, y, w, h);
+    }
+    // Ash-grey highlights on upper char scales
+    for (let i = 0; i < 45; i++) {
+      ctx.fillStyle = 'rgba(130, 122, 114, 0.20)';
+      ctx.fillRect(r() * sz, r() * sz, 4 + r() * 12, 2 + r() * 5);
+    }
+  }, true);
+
+  const emberCrackMap = makeCanvasTex((ctx, sz) => {
+    const r = makeRand(4199);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 42; i++) {
+      const y = r() * sz;
+      const x0 = r() * sz * 0.7;
+      const len = sz * (0.15 + r() * 0.45);
+      ctx.strokeStyle = r() > 0.4 ? 'rgba(255, 115, 22, 0.85)' : 'rgba(255, 190, 62, 0.78)';
+      ctx.lineWidth = 1.0 + r() * 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x0 + len * 0.5, y + (r() - 0.5) * 6);
+      ctx.lineTo(x0 + len, y + (r() - 0.5) * 8);
+      ctx.stroke();
+    }
+  }, true);
+
+  const barkMat = new THREE.MeshStandardMaterial({
+    color: barkMap ? 0xffffff : 0x433022,
+    map: barkMap,
+    roughness: 0.93,
+    metalness: 0.02,
+  });
+  const endGrainMat = new THREE.MeshStandardMaterial({
+    color: endGrainMap ? 0xffffff : 0xc69f6f,
+    map: endGrainMap,
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+  const splitHeartMat = new THREE.MeshStandardMaterial({
+    color: splitMap ? 0xffffff : 0xcba474,
+    map: splitMap,
+    roughness: 0.84,
+    metalness: 0.02,
+  });
+  const charredMat = new THREE.MeshStandardMaterial({
+    color: charredMap ? 0xffffff : 0x1b1715,
+    map: charredMap,
+    emissive: new THREE.Color(0xff5210),
+    emissiveMap: emberCrackMap,
+    emissiveIntensity: 1.35,
+    roughness: 0.95,
+    metalness: 0.02,
+  });
+
+  /**
+   * Builds a natural gnarled firewood log oriented along the X axis (`[-len/2 .. +len/2]`)
+   * with multi-material groups: `0 = bark`, `1 = annular end-grain`, `2 = split pale heartwood`.
+   */
+  const buildOrganicLogGeo = (
+    kind: 'round' | 'half' | 'wedge',
+    radius: number,
+    length: number,
+    seed: number
+  ): THREE.BufferGeometry => {
+    const r = makeRand(seed);
+    const arcSpan = kind === 'round' ? Math.PI * 2 : kind === 'half' ? Math.PI : Math.PI * 0.62;
+    const arcSegs = kind === 'round' ? 11 : kind === 'half' ? 7 : 5;
+    const lenSegs = 4;
+    const bendY = (r() - 0.5) * radius * 0.24;
+    const bendZ = (r() - 0.5) * radius * 0.24;
+    const taperEnd = 0.88 + r() * 0.22;
+
+    const ringOffsets: number[] = [];
+    for (let j = 0; j <= arcSegs; j++) {
+      ringOffsets.push(1.0 + (r() - 0.5) * 0.16);
+    }
+    if (kind === 'round') ringOffsets[arcSegs] = ringOffsets[0];
+
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const barkIdx: number[] = [];
+    const endIdx: number[] = [];
+    const splitIdx: number[] = [];
+
+    const pushVert = (x: number, y: number, z: number, u: number, v: number): number => {
+      const idx = positions.length / 3;
+      positions.push(x, y, z);
+      uvs.push(u, v);
+      return idx;
+    };
+
+    const profilePt = (li: number, ai: number): [number, number, number] => {
+      const t = li / lenSegs;
+      const x = (t - 0.5) * length;
+      const sag = Math.sin(t * Math.PI);
+      const rad = radius * (1 + (taperEnd - 1) * t) * ringOffsets[ai];
+      const ang = (ai / arcSegs) * arcSpan - arcSpan * 0.5;
+      const knot = 1 + Math.sin(t * 9.4 + ang * 2.7 + seed) * 0.045;
+      return [x, Math.sin(ang) * rad * knot + bendY * sag, Math.cos(ang) * rad * knot + bendZ * sag];
+    };
+
+    // 1. Curved outer bark shell (material 0)
+    const barkGrid: number[][] = [];
+    for (let li = 0; li <= lenSegs; li++) {
+      const row: number[] = [];
+      for (let ai = 0; ai <= arcSegs; ai++) {
+        const [px, py, pz] = profilePt(li, ai);
+        row.push(pushVert(px, py, pz, li / lenSegs, ai / arcSegs));
+      }
+      barkGrid.push(row);
+    }
+    for (let li = 0; li < lenSegs; li++) {
+      for (let ai = 0; ai < arcSegs; ai++) {
+        const a = barkGrid[li][ai];
+        const b = barkGrid[li + 1][ai];
+        const c = barkGrid[li + 1][ai + 1];
+        const d = barkGrid[li][ai + 1];
+        barkIdx.push(a, c, b, a, d, c);
+      }
+    }
+
+    // 2. Flat split heartwood faces for 'half' & 'wedge' logs (material 2)
+    if (kind === 'half') {
+      const sGrid: number[][] = [];
+      for (let li = 0; li <= lenSegs; li++) {
+        const p0 = profilePt(li, 0);
+        const p1 = profilePt(li, arcSegs);
+        sGrid.push([
+          pushVert(p0[0], p0[1], p0[2], li / lenSegs, 0),
+          pushVert(p1[0], p1[1], p1[2], li / lenSegs, 1),
+        ]);
+      }
+      for (let li = 0; li < lenSegs; li++) {
+        const a = sGrid[li][0];
+        const b = sGrid[li + 1][0];
+        const c = sGrid[li + 1][1];
+        const d = sGrid[li][1];
+        splitIdx.push(a, b, c, a, c, d);
+      }
+    } else if (kind === 'wedge') {
+      // Two angled split faces meeting at the central pith
+      const addWedgeSide = (edgeAi: number, flip: boolean) => {
+        const g: number[][] = [];
+        for (let li = 0; li <= lenSegs; li++) {
+          const t = li / lenSegs;
+          const x = (t - 0.5) * length;
+          const sag = Math.sin(t * Math.PI);
+          const pe = profilePt(li, edgeAi);
+          g.push([
+            pushVert(x, bendY * sag, bendZ * sag, t, 0),
+            pushVert(pe[0], pe[1], pe[2], t, 1),
+          ]);
+        }
+        for (let li = 0; li < lenSegs; li++) {
+          const a = g[li][0];
+          const b = g[li + 1][0];
+          const c = g[li + 1][1];
+          const d = g[li][1];
+          if (flip) splitIdx.push(a, c, b, a, d, c);
+          else splitIdx.push(a, b, c, a, c, d);
+        }
+      };
+      addWedgeSide(0, false);
+      addWedgeSide(arcSegs, true);
+    }
+
+    // 3. Cross-cut annular ring end caps at -X and +X (material 1)
+    const addCap = (li: number, isPosX: boolean) => {
+      const t = li / lenSegs;
+      const x = (t - 0.5) * length;
+      const centerIdx = pushVert(x, 0, 0, 0.5, 0.5);
+      const rim: number[] = [];
+      for (let ai = 0; ai <= arcSegs; ai++) {
+        const [px, py, pz] = profilePt(li, ai);
+        const u = 0.5 + (pz / (radius * 2.15));
+        const v = 0.5 + (py / (radius * 2.15));
+        rim.push(pushVert(px, py, pz, u, v));
+      }
+      for (let ai = 0; ai < arcSegs; ai++) {
+        if (isPosX) endIdx.push(centerIdx, rim[ai], rim[ai + 1]);
+        else endIdx.push(centerIdx, rim[ai + 1], rim[ai]);
+      }
+    };
+    addCap(0, false);
+    addCap(lenSegs, true);
+
+    const allIndices = [...barkIdx, ...endIdx, ...splitIdx];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(allIndices);
+    geo.clearGroups();
+    geo.addGroup(0, barkIdx.length, 0);
+    geo.addGroup(barkIdx.length, endIdx.length, 1);
+    if (splitIdx.length > 0) {
+      geo.addGroup(barkIdx.length + endIdx.length, splitIdx.length, 2);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const logsGroup = new THREE.Group();
+  logsGroup.name = 'BrookCottageAuthenticFirewoodLogs';
+
+  // Build 4 reusable sculpted oak firewood prototypes so draw calls stay lean and silhouettes look hand-split!
+  const protoRound = buildOrganicLogGeo('round', 0.068, 0.64, 5101);
+  const protoThickRound = buildOrganicLogGeo('round', 0.080, 0.66, 5113);
+  const protoHalfSplit = buildOrganicLogGeo('half', 0.078, 0.64, 5129);
+  const protoWedgeSplit = buildOrganicLogGeo('wedge', 0.082, 0.62, 5147);
+  const protoCharred = buildOrganicLogGeo('round', 0.072, 0.78, 5167);
+
+  const stackMats = [barkMat, endGrainMat, splitHeartMat];
+  const charredMats = [charredMat, charredMat, charredMat];
+
+  // Authentic stacked oak firewood pile (`X ∈ [-4.95..-4.22], Y ∈ [0.0..0.64], Z ∈ [1.14..1.84]`)
+  // Cut ends face `+X` into the cottage room so the viewer sees real round & split oak billets!
+  interface LogPlacement {
+    readonly proto: THREE.BufferGeometry;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly rx: number;
+    readonly ry: number;
+    readonly rz: number;
+    readonly sx: number;
+    readonly sy: number;
+    readonly sz: number;
+  }
+  const stackPlacements: readonly LogPlacement[] = [
+    // Row 1 (grounded cleanly on hearth stone floor, y ≈ 0.065..0.080)
+    { proto: protoThickRound, x: -4.58, y: 0.076, z: 1.24, rx: 0.35, ry: 0.04, rz: 0.01, sx: 1.02, sy: 0.96, sz: 1.00 },
+    { proto: protoHalfSplit,  x: -4.55, y: 0.056, z: 1.39, rx: -1.52, ry: -0.05, rz: 0.0, sx: 1.00, sy: 1.02, sz: 1.04 },
+    { proto: protoRound,      x: -4.60, y: 0.069, z: 1.54, rx: 1.15, ry: 0.03, rz: -0.01, sx: 1.05, sy: 1.02, sz: 0.98 },
+    { proto: protoThickRound, x: -4.56, y: 0.077, z: 1.70, rx: 2.40, ry: -0.04, rz: 0.01, sx: 0.98, sy: 0.98, sz: 1.02 },
+    // Row 2 (nestled in the saddles of Row 1, y ≈ 0.175..0.195)
+    { proto: protoHalfSplit,  x: -4.56, y: 0.175, z: 1.29, rx: 1.62, ry: -0.06, rz: 0.01, sx: 1.03, sy: 0.96, sz: 1.02 },
+    { proto: protoWedgeSplit, x: -4.59, y: 0.172, z: 1.45, rx: 0.52, ry: 0.05, rz: -0.01, sx: 1.04, sy: 1.02, sz: 1.00 },
+    { proto: protoRound,      x: -4.55, y: 0.184, z: 1.61, rx: -0.78, ry: -0.03, rz: 0.01, sx: 0.99, sy: 1.04, sz: 1.01 },
+    { proto: protoHalfSplit,  x: -4.60, y: 0.178, z: 1.74, rx: -1.48, ry: 0.04, rz: -0.01, sx: 0.96, sy: 0.95, sz: 0.96 },
+    // Row 3 (y ≈ 0.285..0.310)
+    { proto: protoRound,      x: -4.59, y: 0.290, z: 1.24, rx: 0.85, ry: 0.05, rz: 0.01, sx: 1.00, sy: 0.98, sz: 1.00 },
+    { proto: protoThickRound, x: -4.55, y: 0.296, z: 1.39, rx: 2.10, ry: -0.04, rz: 0.0, sx: 1.03, sy: 0.96, sz: 0.98 },
+    { proto: protoHalfSplit,  x: -4.57, y: 0.288, z: 1.54, rx: 1.46, ry: 0.06, rz: -0.01, sx: 1.02, sy: 1.00, sz: 1.04 },
+    { proto: protoWedgeSplit, x: -4.58, y: 0.294, z: 1.69, rx: -0.64, ry: -0.05, rz: 0.01, sx: 0.98, sy: 1.00, sz: 0.98 },
+    // Row 4 (y ≈ 0.400..0.425)
+    { proto: protoHalfSplit,  x: -4.56, y: 0.398, z: 1.31, rx: -1.58, ry: -0.05, rz: 0.01, sx: 1.00, sy: 0.98, sz: 1.02 },
+    { proto: protoRound,      x: -4.59, y: 0.412, z: 1.47, rx: 1.72, ry: 0.04, rz: -0.01, sx: 1.04, sy: 1.00, sz: 1.00 },
+    { proto: protoHalfSplit,  x: -4.56, y: 0.405, z: 1.63, rx: 1.52, ry: -0.06, rz: 0.01, sx: 0.98, sy: 0.96, sz: 1.00 },
+    // Row 5 (natural pyramidal crown, y ≈ 0.510..0.530)
+    { proto: protoWedgeSplit, x: -4.58, y: 0.506, z: 1.38, rx: 0.42, ry: 0.07, rz: 0.01, sx: 0.98, sy: 0.96, sz: 0.98 },
+    { proto: protoRound,      x: -4.56, y: 0.516, z: 1.54, rx: -1.25, ry: -0.06, rz: -0.01, sx: 1.00, sy: 0.96, sz: 0.98 },
+  ];
+
+  for (let i = 0; i < stackPlacements.length; i++) {
+    const p = stackPlacements[i];
+    const m = new THREE.Mesh(p.proto, stackMats);
+    m.position.set(p.x, p.y, p.z);
+    m.rotation.set(p.rx, p.ry, p.rz);
+    m.scale.set(p.sx, p.sy, p.sz);
+    m.castShadow = !isMobile;
+    m.receiveShadow = true;
+    logsGroup.add(m);
+  }
+
+  // 4 Sculpted charred, ember-crusted burning oak logs crisscrossed on the iron hearth grate
+  // (centered at `[-4.563, 0.30..0.48, -0.24]` spanning along the firebox opening Z ∈ [-0.74..+0.26])
+  const hearthLogs: ReadonlyArray<LogPlacement> = [
+    { proto: protoCharred, x: -4.64, y: 0.33, z: -0.25, rx: 0.25, ry: Math.PI * 0.5 + 0.08, rz: 0.04, sx: 1.12, sy: 1.05, sz: 1.05 },
+    { proto: protoCharred, x: -4.48, y: 0.32, z: -0.22, rx: 1.85, ry: Math.PI * 0.5 - 0.10, rz: -0.03, sx: 1.06, sy: 0.98, sz: 1.00 },
+    { proto: protoCharred, x: -4.56, y: 0.42, z: -0.34, rx: 0.92, ry: Math.PI * 0.5 + 0.34, rz: 0.16, sx: 0.92, sy: 0.92, sz: 0.92 },
+    { proto: protoCharred, x: -4.55, y: 0.43, z: -0.10, rx: -1.10, ry: Math.PI * 0.5 - 0.38, rz: -0.18, sx: 0.88, sy: 0.88, sz: 0.90 },
+  ];
+  for (let i = 0; i < hearthLogs.length; i++) {
+    const p = hearthLogs[i];
+    const m = new THREE.Mesh(p.proto, charredMats);
+    m.position.set(p.x, p.y, p.z);
+    m.rotation.set(p.rx, p.ry, p.rz);
+    m.scale.set(p.sx, p.sy, p.sz);
+    m.castShadow = false;
+    m.receiveShadow = false;
+    logsGroup.add(m);
+  }
+
+  scene.add(logsGroup);
+  return { strippedIndices, logCount: stackPlacements.length + hearthLogs.length };
+}
+
+/**
  * Seats the back valley vertices of the front entrance porch roof in `AbbeyfordVillageInn.glb`
  * (`InnStoneSlate`) cleanly onto the true mathematical roof-valley intersection so the porch
  * gable's dark slate underside strips stop poking through the Inn's interior timber ceiling
@@ -1501,6 +1965,7 @@ export function createAbbeyValleyRuntime(opts: AbbeyValleyRuntimeOptions): Abbey
         // window reveal up through `CottageInterior`'s oak sill! Lift all 9 exterior & interior sill caps
         // cleanly away from the reveal slab so windowsills show ZERO z-fighting at any view distance.
         stabilizeBrookCottageWindowSills(scene);
+        upgradeBrookCottageFirewoodLogs(scene, opts.isMobile);
         const dressedObj = scene.getObjectByName('DressedStoneAndOak') as THREE.Mesh | null;
 
         // Revised `CotswoldBrookCottage.glb` ships with 3 sculpted charred firewood logs on its iron grate (`includeLogs: false`)!

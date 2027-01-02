@@ -2573,61 +2573,61 @@ export function createGreatHallCourtyardStageAssembly(
   // and layered cool blue-sage to warm horizon atmospheric perspective.
   const hillRidges = [
     {
-      radius: 154,
-      baseH: 9.8,
-      amp: 5.8,
+      radius: 178,
+      baseH: 10.6,
+      amp: 6.2,
       seed: 17,
       litCol: new THREE.Color(0x557539), // sunlit Cotswold meadow emerald
       goldCol: new THREE.Color(0x8a8948), // warm late-summer barley/hay fields
       shadeCol: new THREE.Color(0x233b28), // cool shadowed combe valley
       treeCol: new THREE.Color(0x1f3420), // dark English oak hedgerow & woodland copse
       hazeCol: new THREE.Color(0x98ae9d), // crisp valley air
-      hazeAmt: 0.14,
+      hazeAmt: 0.16,
       freq: 26.0,
       patchScale: 12.0,
       ridgeSharp: 0.25,
     },
     {
-      radius: 198,
-      baseH: 15.6,
-      amp: 8.6,
+      radius: 222,
+      baseH: 16.4,
+      amp: 8.8,
       seed: 43,
       litCol: new THREE.Color(0x516e54), // mid-distance Cotswold ridge greens
       goldCol: new THREE.Color(0x7c8058), // softened distant grain patchwork
       shadeCol: new THREE.Color(0x2d474b), // shadowed upland folds
       treeCol: new THREE.Color(0x29413b), // wooded hill crests
       hazeCol: new THREE.Color(0x9fb4ba), // cool misty blue-sage aerial depth
-      hazeAmt: 0.34,
+      hazeAmt: 0.36,
       freq: 30.0,
       patchScale: 10.5,
       ridgeSharp: 0.42,
     },
     {
-      radius: 248,
-      baseH: 22.8,
-      amp: 12.2,
+      radius: 270,
+      baseH: 23.6,
+      amp: 12.4,
       seed: 79,
       litCol: new THREE.Color(0x637a84), // sculpted blue-green Malvern/Cotswold escarpment
       goldCol: new THREE.Color(0x7a8880), // faint sun-warmed upland clearings
       shadeCol: new THREE.Color(0x41586c), // deep cool ridge shadow
       treeCol: new THREE.Color(0x445966), // distant forest belt
       hazeCol: new THREE.Color(0xb2c1c8), // luminous valley haze
-      hazeAmt: 0.52,
+      hazeAmt: 0.54,
       freq: 22.0,
       patchScale: 8.0,
       ridgeSharp: 0.62,
     },
     {
-      radius: 304,
-      baseH: 30.5,
-      amp: 15.4,
+      radius: 326,
+      baseH: 31.2,
+      amp: 15.6,
       seed: 131,
       litCol: new THREE.Color(0x7e90a0), // far blue-slate English horizon mountain silhouette
       goldCol: new THREE.Color(0x929da4), // sunlit upper crest sheen
       shadeCol: new THREE.Color(0x5d7088), // shadowed distant peaks
       treeCol: new THREE.Color(0x687a8d), // soft distant ridge crown
       hazeCol: new THREE.Color(0xcbd2d0), // dreamy horizon atmosphere
-      hazeAmt: 0.68,
+      hazeAmt: 0.70,
       freq: 16.0,
       patchScale: 6.0,
       ridgeSharp: 0.78,
@@ -2821,7 +2821,7 @@ export function createGreatHallCourtyardStageAssembly(
               }
             }
             float hedgeDist = sqrt(d2) - sqrt(d1);
-            float hedgeLine = 1.0 - smoothstep(0.035, 0.115, hedgeDist);
+            float hedgeLine = 1.0 - smoothstep(0.025, 0.165, hedgeDist);
 
             // Assign each hillside parcel to lush meadow, warm sunlit barley/wheat, or wooded copse
             float detailTex = fbm3(fieldUv * 3.4 + 2.1);
@@ -2836,8 +2836,11 @@ export function createGreatHallCourtyardStageAssembly(
             // Apply directional light vs. cool atmospheric shadow
             vec3 slopeCol = mix(uShadeCol, parcelBase, clamp(sunLit * 0.82 + detailTex * 0.18, 0.0, 1.0));
             slopeCol += vec3(0.055, 0.052, 0.016) * sunLit * smoothstep(0.46, 0.88, vElev01) * (0.4 + 0.6 * detailTex);
-            // Dark organic hedgerow bands separating field parcels (faded softly on farthest misty ridge)
-            slopeCol = mix(slopeCol, uTreeCol * 0.92, hedgeLine * (0.44 * (1.0 - uHazeAmt * 0.55)));
+            // Soft organic hedgerow bands separating field parcels (subtle & never harsh black lines)
+            float lowerSkirtBlend = smoothstep(0.04, 0.26, vElev01);
+            slopeCol = mix(slopeCol, uTreeCol * 0.94, hedgeLine * lowerSkirtBlend * (0.22 * (1.0 - uHazeAmt * 0.55)));
+            // Smoothly soften lower skirt into warm valley meadow tone so horizon meets pasture seamlessly
+            slopeCol = mix(uLitCol * 0.90, slopeCol, lowerSkirtBlend);
 
             // Sculpted oak treeline band hugging the top crest
             float isTreeline = smoothstep(treeCrown - 0.095, treeCrown - 0.015, vElev01);
@@ -3357,11 +3360,11 @@ diffuseColor.rgb *= grvTint;`
   {
     // Slight 0.25m overlap skirts along shared outer corners guarantee ZERO hairline white seam cracks from aerial views!
     const outerPatches: Array<[number, number, number, number, number, number]> = [
-      // [x0, x1, z0, z1, segsX, segsZ]
-      [-168, 178, IN_SZ - 0.12, 232, lowPoly ? 84 : 132, lowPoly ? 68 : 112], // South Cotswold valley, Brook Cottage, bridge & Abbeyford Village
-      [-168, 178, -128, IN_NZ + 0.12, lowPoly ? 16 : 36, lowPoly ? 10 : 24], // North Apse rolling meadows
-      [-168, -IN_HX + 0.12, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 12 : 28, lowPoly ? 12 : 28], // West rolling abbey pastures
-      [IN_HX - 0.12, 178, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 12 : 28, lowPoly ? 12 : 28], // East rolling abbey pastures
+      // [x0, x1, z0, z1, segsX, segsZ] — expanded cleanly to meet r=178 hill skirt with finer distant terrain facets!
+      [-186, 196, IN_SZ - 0.12, 250, lowPoly ? 88 : 138, lowPoly ? 72 : 116], // South Cotswold valley, Brook Cottage, bridge & Abbeyford Village
+      [-186, 196, -146, IN_NZ + 0.12, lowPoly ? 26 : 52, lowPoly ? 18 : 38], // North Apse rolling meadows
+      [-186, -IN_HX + 0.12, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 22 : 42, lowPoly ? 18 : 36], // West rolling abbey pastures
+      [IN_HX - 0.12, 196, IN_NZ - 0.12, IN_SZ + 0.12, lowPoly ? 22 : 42, lowPoly ? 18 : 36], // East rolling abbey pastures & Apple Orchard
     ];
     const outerParts: THREE.BufferGeometry[] = [];
     for (const [x0, x1, z0, z1, sx, sz] of outerPatches) {
@@ -3810,43 +3813,40 @@ diffuseColor.rgb *= grvTint;`
                 (1.0 - smoothstep(1.9, 3.6, abs(blZ)));
               float sunVis = 1.0 - underArch * 0.88;
 
-              // Natural parabolic downhill East -> West chalk-stream flow (faster in center thalweg, slower near mossy banks)
+              // Spatially uniform downhill East -> West chalk-stream advection (ZERO cross-stream phase shear,
+              // so shallow side banks NEVER wind up into parallel wavy stripes over time!)
               float thalweg = smoothstep(0.02, 0.44, distFromEdge);
-              float flowSpeed = 0.52 + thalweg * 0.68;
-              float advect = uTime * flowSpeed;
+              float advect = uTime * 0.88;
 
-              // World-scale organic dual-layer ripple advection (NO artificial parallel stripes down the center!)
+              // World-scale organic dual-layer cross-angled ripple advection (soft calm edges, livelier center swells)
               vec2 wXZ = vWorldPos.xz;
-              vec2 warpUv = vec2(wXZ.x * 0.55 + advect * 0.65, wXZ.y * 0.62);
-              vec2 domainWarp = vec2(vNoise(warpUv) - 0.5, vNoise(warpUv + vec2(4.7, 2.1)) - 0.5) * 0.42;
+              vec2 warpUv = vec2(wXZ.x * 0.52 + advect * 0.62, wXZ.y * 0.58);
+              vec2 domainWarp = vec2(vNoise(warpUv) - 0.5, vNoise(warpUv + vec2(4.7, 2.1)) - 0.5) * 0.46;
 
-              // Broad rolling current swells + finer intersecting capillary wavelets
-              vec2 flowUv1 = vec2(wXZ.x * 0.85 + advect * 1.15, wXZ.y * 1.18) + domainWarp * 0.55;
-              vec2 flowUv2 = vec2(wXZ.x * 1.95 + advect * 1.85 + 2.4, wXZ.y * 2.35 - 1.3) - domainWarp * 0.45;
-              vec2 capUv   = vec2(wXZ.x * 4.40 + advect * 2.55, wXZ.y * 4.80) + domainWarp * 0.28;
+              // Two subtly cross-angled (±14°) FBM liquid layers + fine shimmering capillary ripples
+              vec2 flowUv1 = vec2(wXZ.x * 0.82 + wXZ.y * 0.20 + advect * 1.08, wXZ.y * 1.08 - wXZ.x * 0.18) + domainWarp * 0.58;
+              vec2 flowUv2 = vec2(wXZ.x * 1.72 - wXZ.y * 0.36 + advect * 1.62 + 2.4, wXZ.y * 2.05 + wXZ.x * 0.30 - 1.3) - domainWarp * 0.48;
+              vec2 capUv   = vec2(wXZ.x * 4.10 + advect * 2.25, wXZ.y * 4.45) + domainWarp * 0.30;
 
               float h0 = fbm3(flowUv1);
               float h1 = fbm3(flowUv2);
               float hCap = vNoise(capUv);
 
-              // Finite-difference water surface normal for authentic animated liquid refraction & highlights
-              float epsN = 0.065;
-              float hx = (fbm3(flowUv1 + vec2(epsN, 0.0)) - h0) * 1.15
-                       + (fbm3(flowUv2 + vec2(epsN, 0.0)) - h1) * 0.72
+              // Finite-difference organic water surface normal (calmer near shallow banks, fuller in center channel)
+              float epsN = 0.075;
+              float hx = (fbm3(flowUv1 + vec2(epsN, 0.0)) - h0) * 1.12
+                       + (fbm3(flowUv2 + vec2(epsN, 0.0)) - h1) * 0.74
                        + (vNoise(capUv + vec2(epsN * 1.5, 0.0)) - hCap) * 0.28;
-              float hz = (fbm3(flowUv1 + vec2(0.0, epsN)) - h0) * 1.15
-                       + (fbm3(flowUv2 + vec2(0.0, epsN)) - h1) * 0.72
+              float hz = (fbm3(flowUv1 + vec2(0.0, epsN)) - h0) * 1.12
+                       + (fbm3(flowUv2 + vec2(0.0, epsN)) - h1) * 0.74
                        + (vNoise(capUv + vec2(0.0, epsN * 1.5)) - hCap) * 0.28;
-
-              // Gentle angled V-wavelets propagating with the current (subtle organic motion, never rigid bands)
-              float diagWave1 = sin(wXZ.x * 3.8 + advect * 3.6 + wXZ.y * 2.1 + h0 * 3.2) * 0.045;
-              float diagWave2 = cos(wXZ.x * 5.2 + advect * 4.4 - wXZ.y * 2.8 + h1 * 2.9) * 0.038;
+              float rippleAmp = mix(1.45, 2.25, thalweg);
 
               vec3 viewDir = normalize(cameraPosition - vWorldPos);
               vec3 nrm = normalize(vec3(
-                hx * 2.10 + diagWave1,
+                hx * rippleAmp,
                 1.0,
-                hz * 2.10 + diagWave2
+                hz * rippleAmp
               ));
 
               // Authentic Cotswold chalk-stream water body: clear warm mossy-pebble shallows -> deep emerald-slate center
@@ -5407,6 +5407,16 @@ diffuseColor.rgb *= grvTint;`
           flushRun();
           continue;
         }
+        // West Strawberry Patch meadow gateway (`Z ∈ [97.2 .. 102.8]`) so Odysseus can walk straight to the strawberry bed
+        if (sideSign === -1 && zClamped >= 97.2 && zClamped <= 102.8) {
+          flushRun();
+          continue;
+        }
+        // East Abbey Orchard & Sunflower Meadow lane gateways (`Z ∈ [45.0 .. 49.6]` and `Z ∈ [97.2 .. 102.8]`)
+        if (sideSign === 1 && ((zClamped >= 45.0 && zClamped <= 49.6) || (zClamped >= 97.2 && zClamped <= 102.8))) {
+          flushRun();
+          continue;
+        }
         const lcx = getSouthLaneCenterX(zClamped);
         const lcxN = getSouthLaneCenterX(zClamped + 0.5);
         const inv = 1 / Math.hypot(lcxN - lcx, 0.5);
@@ -5449,10 +5459,21 @@ diffuseColor.rgb *= grvTint;`
       'far-pasture',
       1
     );
+    // Split the South-East field wall cleanly around the East Orchard meadow gateway (`X ∈ [20.4 .. 24.8]`)
+    // leading straight north from the East Brook Stepping Stones (`x = 17.6`) into the East Apple Orchard!
     pushDryStoneWallPolyline(
       [
         [9.8, 54.0],
-        [24.0, 56.5],
+        [20.4, 55.9],
+      ],
+      1.05,
+      0.48,
+      'far-pasture',
+      1
+    );
+    pushDryStoneWallPolyline(
+      [
+        [24.8, 56.8],
         [44.0, 62.0],
         [66.0, 66.0],
       ],

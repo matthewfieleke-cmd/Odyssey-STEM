@@ -30,6 +30,7 @@ import {
 import {
   ABBEY_VALLEY_BRIDGE,
   ABBEY_VALLEY_FORK,
+  ABBEY_VALLEY_STEPPING_FORDS,
   COTTAGE_FOOTPATH_WAYPOINTS,
   getOuterCountrysideY,
   getOuterMeadowBrookZ,
@@ -1052,27 +1053,28 @@ function buildStrawberryPatchMatrices(isMobile: boolean): {
     return new THREE.Matrix4().compose(pos, finalQ, scl);
   };
 
-  // Golden-angle Vogel spiral distribution across the scalloped dark tilled-soil garden bed:
-  // lush, dense foliage/flower/berry mounds resting atop the raised soil dome + trailing runners along the scalloped grass rim!
+  // Golden-angle Vogel spiral distribution strictly inside the scalloped dark tilled-soil garden bed:
+  // lush, dense (~75–85% coverage) fruiting strawberry clusters resting atop the raised soil dome with ZERO grass spill!
   const placed: Array<[number, number]> = [];
-  const targetSamples = isMobile ? 96 : 190;
-  const minSep = isMobile ? 1.18 : 0.88;
+  const targetSamples = isMobile ? 190 : 380;
+  const minSep = isMobile ? 0.68 : 0.48;
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
   for (let i = 0; i < targetSamples * 3; i++) {
     const f = (i + 0.5) / (targetSamples * 3);
     const r = Math.sqrt(f);
     const theta = i * goldenAngle + (rand() - 0.5) * 0.42;
-    const px = -3.85 + Math.cos(theta) * r * 7.6 + (rand() - 0.5) * 0.52;
-    const pz = 99.75 + Math.sin(theta) * r * 10.0 + (rand() - 0.5) * 0.52;
+    const px = -3.85 + Math.cos(theta) * r * 7.2 + (rand() - 0.5) * 0.42;
+    const pz = 99.75 + Math.sin(theta) * r * 9.5 + (rand() - 0.5) * 0.42;
     // Stay strictly clear of Cotswold Meadow Brook & South Gravel Lane
     if (Math.abs(pz - getOuterMeadowBrookZ(px)) < 4.8) continue;
     if (Math.abs(px - getSouthLaneCenterX(pz)) < 4.5) continue;
-    const inCore = isInsideStrawberryPatch(px, pz, -0.58);
-    const inRim = !inCore && isInsideStrawberryPatch(px, pz, 0.28);
-    if (!inCore && !inRim) continue;
+    // Keep 100% of strawberry foliage & runners strictly inside the dark scalloped soil bed (negative inset!)
+    const inCore = isInsideStrawberryPatch(px, pz, -0.68);
+    const inSoilEdge = !inCore && isInsideStrawberryPatch(px, pz, -0.34);
+    if (!inCore && !inSoilEdge) continue;
 
     let tooClose = false;
-    const sepNeeded = inCore ? minSep : minSep * 0.96;
+    const sepNeeded = inCore ? minSep : minSep * 0.94;
     for (let j = 0; j < placed.length; j++) {
       if (Math.hypot(px - placed[j][0], pz - placed[j][1]) < sepNeeded) {
         tooClose = true;
@@ -1084,24 +1086,22 @@ function buildStrawberryPatchMatrices(isMobile: boolean): {
 
     const soilSurfOffset = sampleSoilDomeOffsetY(px, pz);
     if (inCore) {
-      // Leave occasional natural peeks of dark crumbly tilled soil between lush fruiting clusters
-      if (rand() < 0.14) continue;
-      const scXZ = 0.88 + rand() * 0.34;
-      const scY = 0.94 + rand() * 0.28;
+      const scXZ = 1.02 + rand() * 0.32;
+      const scY = 1.0 + rand() * 0.28;
       // Plant crown directly at tilled soil dome surface (preserving authored 25 mm stem embed!)
       const mat = makeTiltedMatrix(px, pz, scXZ, scY, soilSurfOffset);
       const roll = rand();
-      if (roll < 0.42) {
+      if (roll < 0.45) {
         fullA.push(mat);
-      } else if (roll < 0.78) {
+      } else if (roll < 0.82) {
         fullB.push(mat);
       } else {
         young.push(mat);
       }
-    } else if (rand() < 0.78) {
-      // Trailing strawberry runners & low rosettes feathering naturally along the scalloped soil-to-lawn edge
-      const scXZ = 0.80 + rand() * 0.34;
-      const scY = 0.86 + rand() * 0.26;
+    } else if (rand() < 0.88) {
+      // Compact trailing strawberry runners feathering strictly along the inner dark-soil perimeter (never onto lawn grass)
+      const scXZ = 0.84 + rand() * 0.26;
+      const scY = 0.88 + rand() * 0.22;
       runnerEdge.push(makeTiltedMatrix(px, pz, scXZ, scY, soilSurfOffset));
     }
   }
@@ -1183,6 +1183,16 @@ function buildBrookRiparianMatrices(isMobile: boolean): {
   const isNearBridge = (x: number, z: number, pad = 0.8): boolean =>
     Math.abs(worldToAbbeyBridgeLocal(x, z).lx) < ABBEY_VALLEY_BRIDGE.halfSpanX + pad;
 
+  const isNearSteppingFord = (x: number, z: number, padX = 1.85, padZ = 1.0): boolean => {
+    for (let i = 0; i < ABBEY_VALLEY_STEPPING_FORDS.length; i++) {
+      const f = ABBEY_VALLEY_STEPPING_FORDS[i];
+      if (Math.abs(x - f.centerX) < padX && Math.abs(z - f.centerZ) < f.halfSpanZ + padZ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   const pushM = (dest: THREE.Matrix4[], x: number, y: number, z: number, yaw: number, sc: number, scY = sc) => {
     dummy.position.set(x, y, z);
     dummy.rotation.set(0, yaw, 0);
@@ -1195,11 +1205,11 @@ function buildBrookRiparianMatrices(isMobile: boolean): {
   const rockStep = isMobile ? 4.4 : 2.75;
   for (let bx = -25.0; bx <= 27.0; bx += rockStep) {
     const bz = getOuterMeadowBrookZ(bx);
-    if (isNearBridge(bx, bz, 0.9)) continue;
+    if (isNearBridge(bx, bz, 0.9) || isNearSteppingFord(bx, bz, 1.9, 1.0)) continue;
     const side = rand() < 0.5 ? -1 : 1;
     const rx = bx + (rand() - 0.5) * 1.1;
     const rz = getOuterMeadowBrookZ(rx) + side * (1.05 + rand() * 0.72);
-    if (isNearBridge(rx, rz, 0.8)) continue;
+    if (isNearBridge(rx, rz, 0.8) || isNearSteppingFord(rx, rz, 1.85, 1.0)) continue;
     const wy = sampleCotswoldBrookWaterY(rx);
     if (rand() < 0.48) {
       pushM(boulders, rx, wy, rz, rand() * Math.PI * 2, 0.78 + rand() * 0.42);
@@ -1208,15 +1218,13 @@ function buildBrookRiparianMatrices(isMobile: boolean): {
     }
   }
 
-  // 2. Two picturesque shallow stepping-stone crossings (West near Brook Cottage & East in sunlit pasture)
-  for (const fordCenterX of [-8.8, 17.6]) {
-    const bzCenter = getOuterMeadowBrookZ(fordCenterX);
-    for (let k = -2; k <= 2; k++) {
-      const sx = fordCenterX + k * 0.42 + (rand() - 0.5) * 0.14;
-      const sz = bzCenter + k * 0.62 + (rand() - 0.5) * 0.16;
-      if (isNearBridge(sx, sz, 1.2)) continue;
-      const wy = sampleCotswoldBrookWaterY(sx);
-      pushM(steppingStones, sx, wy, sz, rand() * Math.PI * 2, 0.86 + rand() * 0.24);
+  // 2. Two walkable broad, flat-topped Cotswold limestone stepping-stone fords (1-to-1 with ABBEY_VALLEY_STEPPING_FORDS!)
+  for (const ford of ABBEY_VALLEY_STEPPING_FORDS) {
+    for (const stone of ford.stones) {
+      if (isNearBridge(stone.x, stone.z, 1.2)) continue;
+      const wy = sampleCotswoldBrookWaterY(stone.x);
+      // Flatten profile (`scY = 0.56`) & seat just proud of the waterline so flat limestone tops match dry-footed elevation!
+      pushM(steppingStones, stone.x, wy + 0.02, stone.z, stone.yawRad, stone.scaleXZ, 0.56);
     }
   }
 
@@ -1224,12 +1232,12 @@ function buildBrookRiparianMatrices(isMobile: boolean): {
   const plantStep = isMobile ? 3.5 : 2.1;
   for (let bx = -25.5; bx <= 27.5; bx += plantStep) {
     const bzC = getOuterMeadowBrookZ(bx);
-    if (isNearBridge(bx, bzC, 0.7)) continue;
+    if (isNearBridge(bx, bzC, 0.7) || isNearSteppingFord(bx, bzC, 1.75, 0.85)) continue;
     for (const side of [-1, 1] as const) {
       if (isMobile && rand() < 0.35) continue;
       const px = bx + (rand() - 0.5) * 0.85;
       const pz = getOuterMeadowBrookZ(px) + side * (1.42 + rand() * 0.52);
-      if (isNearBridge(px, pz, 0.65)) continue;
+      if (isNearBridge(px, pz, 0.65) || isNearSteppingFord(px, pz, 1.7, 0.85)) continue;
       const bedY = Math.min(getOuterCountrysideY(px, pz), sampleCotswoldBrookWaterY(px) - 0.032);
       const sc = 0.85 + rand() * 0.34;
       if (rand() < 0.56) {
@@ -1244,12 +1252,12 @@ function buildBrookRiparianMatrices(isMobile: boolean): {
   const fernStep = isMobile ? 5.0 : 3.1;
   for (let bx = -24.5; bx <= 26.5; bx += fernStep) {
     const bzC = getOuterMeadowBrookZ(bx);
-    if (isNearBridge(bx, bzC, 1.0)) continue;
+    if (isNearBridge(bx, bzC, 1.0) || isNearSteppingFord(bx, bzC, 1.85, 1.15)) continue;
     for (const side of [-1, 1] as const) {
       if (rand() < 0.32) continue;
       const px = bx + (rand() - 0.5) * 0.9;
       const pz = getOuterMeadowBrookZ(px) + side * (2.25 + rand() * 0.65);
-      if (isNearBridge(px, pz, 0.95)) continue;
+      if (isNearBridge(px, pz, 0.95) || isNearSteppingFord(px, pz, 1.85, 1.15)) continue;
       if (isInsideBrookCottageFootprint(px, pz, 1.1) || isNearCottageFootpath(px, pz, 1.5)) continue;
       pushM(hartFerns, px, getOuterCountrysideY(px, pz) - 0.015, pz, rand() * Math.PI * 2, 0.84 + rand() * 0.36);
     }
@@ -1259,12 +1267,12 @@ function buildBrookRiparianMatrices(isMobile: boolean): {
   const logSpots: ReadonlyArray<readonly [number, number]> = [
     [-16.4, -1],
     [-4.8, 1],
-    [15.4, -1],
+    [14.2, -1],
     [22.6, 1],
   ];
   for (const [lx, side] of logSpots) {
     const lz = getOuterMeadowBrookZ(lx) + side * 2.15;
-    if (isNearBridge(lx, lz, 1.2)) continue;
+    if (isNearBridge(lx, lz, 1.2) || isNearSteppingFord(lx, lz, 2.2, 1.1)) continue;
     const zNext = getOuterMeadowBrookZ(lx + 1.0);
     const streamYaw = Math.atan2(-(zNext - getOuterMeadowBrookZ(lx)), 1.0);
     pushM(driftwood, lx, getOuterCountrysideY(lx, lz) - 0.02, lz, streamYaw + (rand() - 0.5) * 0.35, 0.88 + rand() * 0.22);
@@ -1411,6 +1419,16 @@ function buildCotswoldPathEdgingMatrices(isMobile: boolean): {
         continue;
       }
       if (sideSign === -1 && zc >= 70.6 && zc <= 74.2) {
+        flush();
+        continue;
+      }
+      // West lane Strawberry Patch meadow gateway (`z ∈ [97..103]`)
+      if (sideSign === -1 && zc >= 97.0 && zc <= 103.0) {
+        flush();
+        continue;
+      }
+      // East lane Orchard Pasture (`z ∈ [44.8..49.8]`) & Sunflower Meadow (`z ∈ [97..103]`) gateways
+      if (sideSign === 1 && ((zc >= 44.8 && zc <= 49.8) || (zc >= 97.0 && zc <= 103.0))) {
         flush();
         continue;
       }

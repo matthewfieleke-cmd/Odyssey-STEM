@@ -16,6 +16,10 @@ import {
   ABBEYFORD_VILLAGE_CLUSTER,
   villageInnLocalToWorld,
 } from './abbeyfordVillageMath';
+import {
+  ORCHARD_HARVEST_PROP_PLACEMENTS,
+  ORCHARD_TREE_COORDS,
+} from './orchardActivityMath';
 
 // ── 1. Outer Countryside Oak & Cypress Trees ──────────────────────────────────────────────────
 
@@ -71,16 +75,16 @@ export const OUTER_COUNTRYSIDE_TREES: readonly OuterCountrysideTreeSpec[] = [
   { kind: 'oak', x: 66.0, z: -38.0, scale: 1.30, seed: 467 },
   { kind: 'oak', x: 78.0, z: 20.0, scale: 1.36, seed: 479 },
   { kind: 'oak', x: 82.0, z: -24.0, scale: 1.34, seed: 487 },
-  // North Apse distant orchard groves & rolling wooded downs (`z = -56..-96m`)
-  { kind: 'oak', x: -20.5, z: -58.5, scale: 1.14, seed: 313 },
-  { kind: 'oak', x: 6.5, z: -64.0, scale: 1.20, seed: 317 },
+  // North Apse distant orchard groves & rolling wooded downs (`distFrom(4,62) <= 122m` — 56+ m inside hillRidges[0]!)
+  { kind: 'oak', x: -20.5, z: -56.5, scale: 1.14, seed: 313 },
+  { kind: 'oak', x: 6.5, z: -58.0, scale: 1.20, seed: 317 },
   { kind: 'oak', x: 24.5, z: -57.0, scale: 1.12, seed: 331 },
-  { kind: 'oak', x: -46.0, z: -66.0, scale: 1.26, seed: 503 },
-  { kind: 'oak', x: 48.0, z: -68.0, scale: 1.28, seed: 509 },
-  { kind: 'oak', x: -16.0, z: -84.0, scale: 1.32, seed: 521 },
-  { kind: 'oak', x: 22.0, z: -86.0, scale: 1.34, seed: 523 },
-  { kind: 'cypress', x: -7.5, z: -56.5, scale: 0.98, seed: 337 },
-  { kind: 'cypress', x: 14.0, z: -55.5, scale: 1.04, seed: 541 },
+  { kind: 'oak', x: -42.0, z: -48.0, scale: 1.24, seed: 503 },
+  { kind: 'oak', x: 46.0, z: -50.0, scale: 1.26, seed: 509 },
+  { kind: 'oak', x: -16.0, z: -58.0, scale: 1.24, seed: 521 },
+  { kind: 'oak', x: 20.0, z: -58.0, scale: 1.26, seed: 523 },
+  { kind: 'cypress', x: -7.5, z: -55.0, scale: 0.98, seed: 337 },
+  { kind: 'cypress', x: 14.0, z: -55.0, scale: 1.04, seed: 541 },
   // Phase 3 Abbeyford Village framing Cotswold oak groves (`z = 114..180m`, strictly clear of Inn, cottages, barn, lychgate & green!)
   { kind: 'oak', x: -5.5, z: 116.0, scale: 1.22, seed: 547 },
   { kind: 'oak', x: 22.5, z: 117.5, scale: 1.24, seed: 557 },
@@ -96,32 +100,32 @@ export const OUTER_COUNTRYSIDE_TREES: readonly OuterCountrysideTreeSpec[] = [
   { kind: 'oak', x: -4.2, z: 126.5, scale: 1.14, seed: 613 },
   { kind: 'cypress', x: -12.5, z: 138.0, scale: 1.06, seed: 617 },
   { kind: 'cypress', x: 31.8, z: 140.5, scale: 1.08, seed: 619 },
-  // Distant rolling hillside oak & cypress woodland copses (`R = 65..128m`, strictly outside walkable range)
-  { kind: 'oak', x: -94.0, z: 48.0, scale: 1.48, seed: 631 },
-  { kind: 'oak', x: -102.0, z: 72.0, scale: 1.54, seed: 641 },
-  { kind: 'oak', x: -86.0, z: 108.0, scale: 1.46, seed: 643 },
-  { kind: 'oak', x: -64.0, z: 132.0, scale: 1.44, seed: 647 },
-  { kind: 'oak', x: -52.0, z: 162.0, scale: 1.48, seed: 653 },
-  { kind: 'oak', x: -82.0, z: 158.0, scale: 1.56, seed: 659 },
-  { kind: 'oak', x: 86.0, z: 48.0, scale: 1.48, seed: 661 },
-  { kind: 'oak', x: 96.0, z: 76.0, scale: 1.54, seed: 673 },
-  { kind: 'oak', x: 84.0, z: 112.0, scale: 1.50, seed: 677 },
-  { kind: 'oak', x: 68.0, z: 142.0, scale: 1.44, seed: 683 },
-  { kind: 'oak', x: 58.0, z: 174.0, scale: 1.46, seed: 691 },
-  { kind: 'oak', x: 88.0, z: 166.0, scale: 1.56, seed: 701 },
-  { kind: 'oak', x: -24.0, z: 196.0, scale: 1.52, seed: 709 },
-  { kind: 'oak', x: 18.0, z: 202.0, scale: 1.56, seed: 719 },
-  { kind: 'oak', x: 46.0, z: 194.0, scale: 1.48, seed: 727 },
-  { kind: 'oak', x: -96.0, z: -4.0, scale: 1.52, seed: 733 },
-  { kind: 'oak', x: -84.0, z: -56.0, scale: 1.48, seed: 739 },
-  { kind: 'oak', x: 92.0, z: -6.0, scale: 1.50, seed: 743 },
-  { kind: 'oak', x: 88.0, z: -54.0, scale: 1.52, seed: 751 },
-  { kind: 'oak', x: -42.0, z: -98.0, scale: 1.50, seed: 757 },
-  { kind: 'oak', x: 44.0, z: -96.0, scale: 1.52, seed: 761 },
-  { kind: 'cypress', x: -72.0, z: 120.0, scale: 1.24, seed: 769 },
-  { kind: 'cypress', x: 74.0, z: 126.0, scale: 1.26, seed: 773 },
-  { kind: 'cypress', x: -62.0, z: 182.0, scale: 1.28, seed: 787 },
-  { kind: 'cypress', x: 66.0, z: 186.0, scale: 1.24, seed: 797 },
+  // Distant rolling hillside oak & cypress woodland copses (ALL kept strictly <= 122 m from `(4, 62)` — 56+ m in front of `hillRidges[0]`!)
+  { kind: 'oak', x: -94.0, z: 48.0, scale: 1.44, seed: 631 },
+  { kind: 'oak', x: -102.0, z: 72.0, scale: 1.48, seed: 641 },
+  { kind: 'oak', x: -86.0, z: 108.0, scale: 1.44, seed: 643 },
+  { kind: 'oak', x: -64.0, z: 132.0, scale: 1.42, seed: 647 },
+  { kind: 'oak', x: -50.0, z: 156.0, scale: 1.44, seed: 653 },
+  { kind: 'oak', x: -74.0, z: 146.0, scale: 1.48, seed: 659 },
+  { kind: 'oak', x: 86.0, z: 48.0, scale: 1.44, seed: 661 },
+  { kind: 'oak', x: 96.0, z: 76.0, scale: 1.48, seed: 673 },
+  { kind: 'oak', x: 84.0, z: 112.0, scale: 1.46, seed: 677 },
+  { kind: 'oak', x: 68.0, z: 142.0, scale: 1.42, seed: 683 },
+  { kind: 'oak', x: 54.0, z: 164.0, scale: 1.44, seed: 691 },
+  { kind: 'oak', x: 76.0, z: 150.0, scale: 1.48, seed: 701 },
+  { kind: 'oak', x: -22.0, z: 180.0, scale: 1.46, seed: 709 },
+  { kind: 'oak', x: 16.0, z: 182.0, scale: 1.48, seed: 719 },
+  { kind: 'oak', x: 42.0, z: 176.0, scale: 1.44, seed: 727 },
+  { kind: 'oak', x: -96.0, z: -4.0, scale: 1.46, seed: 733 },
+  { kind: 'oak', x: -68.0, z: -32.0, scale: 1.44, seed: 739 },
+  { kind: 'oak', x: 92.0, z: -6.0, scale: 1.46, seed: 743 },
+  { kind: 'oak', x: 70.0, z: -30.0, scale: 1.46, seed: 751 },
+  { kind: 'oak', x: -32.0, z: -52.0, scale: 1.42, seed: 757 },
+  { kind: 'oak', x: 36.0, z: -54.0, scale: 1.44, seed: 761 },
+  { kind: 'cypress', x: -72.0, z: 120.0, scale: 1.22, seed: 769 },
+  { kind: 'cypress', x: 74.0, z: 126.0, scale: 1.24, seed: 773 },
+  { kind: 'cypress', x: -54.0, z: 166.0, scale: 1.24, seed: 787 },
+  { kind: 'cypress', x: 56.0, z: 166.0, scale: 1.22, seed: 797 },
 ] as const;
 
 export interface OuterCircleCollider2D {
@@ -131,16 +135,38 @@ export interface OuterCircleCollider2D {
 }
 
 /**
- * Every outer oak & cypress trunk within walkable range of Abbey Valley, Brook Cottage,
- * and Abbeyford Village Green (`x ∈ [-34..36], z ∈ [40..176]`), with full flared-root + cloak radius.
+ * Every outer oak, cypress, and East Apple Orchard trunk (plus harvest crates, baskets, ladders, and handcart)
+ * within walkable range of Abbey Valley, Brook Cottage, Strawberry & Sunflower Meadows, East Apple Orchard,
+ * and Abbeyford Village Green (`x ∈ [-34..68], z ∈ [-42..176]`), with full flared-root + cloak radius.
  */
-export const OUTER_WALKABLE_TREE_COLLIDERS: readonly OuterCircleCollider2D[] = OUTER_COUNTRYSIDE_TREES
-  .filter((t) => t.x >= -34.0 && t.x <= 36.0 && t.z >= 40.0 && t.z <= 176.0)
-  .map((t) => ({
+export const OUTER_WALKABLE_TREE_COLLIDERS: readonly OuterCircleCollider2D[] = [
+  ...OUTER_COUNTRYSIDE_TREES
+    .filter((t) => t.x >= -34.0 && t.x <= 68.0 && t.z >= -42.0 && t.z <= 176.0)
+    .map((t) => ({
+      x: t.x,
+      z: t.z,
+      radiusM: Number((t.kind === 'oak' ? 0.72 * t.scale + 0.34 : 0.48 * t.scale + 0.30).toFixed(3)),
+    })),
+  ...ORCHARD_TREE_COORDS.map((t) => ({
     x: t.x,
     z: t.z,
-    radiusM: Number((t.kind === 'oak' ? 0.72 * t.scale + 0.34 : 0.48 * t.scale + 0.30).toFixed(3)),
-  }));
+    radiusM: Number((0.62 * t.scale + 0.32).toFixed(3)),
+  })),
+  ...ORCHARD_HARVEST_PROP_PLACEMENTS
+    .filter((p) => p.kind !== 'FallenApplesCluster')
+    .map((p) => ({
+      x: p.x,
+      z: p.z,
+      radiusM:
+        p.kind === 'OrchardHandcart'
+          ? 1.18
+          : p.kind === 'OrchardLadder'
+            ? 0.74
+            : p.kind === 'WoodenAppleCrate'
+              ? 0.68
+              : 0.58,
+    })),
+];
 
 // ── 2. Curated Outer Flower Borders (Village Cottages, Inn, Village Green & Brook Cottage) ───
 

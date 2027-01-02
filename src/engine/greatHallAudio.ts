@@ -2076,64 +2076,123 @@ export function playOdysseusContentedSigh(muted: boolean): void {
   const now = ctx.currentTime;
   const pink = getPinkNoise(ctx);
 
-  // Quiet, intimate fireside volume (`0.12` vs old loud `0.28`)
+  // Warm, clearly audible fireside volume on both Ultra speakers and mobile phone speakers
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.12, now);
+  master.gain.setValueAtTime(0.26, now);
   master.connect(ctx.destination);
 
-  // Layer 1: Gentle, unhurried soft vocal-tract breath release (lower warmer formants, silky slow swell)
+  // Layer 1: Harmonically rich voiced baritone sigh ("mmm-ahhh") through warm vocal-tract formants
+  // (350–1200 Hz harmonic content translates cleanly on tiny mobile speakers instead of vanishing below 150 Hz!)
+  const glottalSaw = ctx.createOscillator();
+  glottalSaw.type = 'sawtooth';
+  glottalSaw.frequency.setValueAtTime(126, now + 0.05);
+  glottalSaw.frequency.linearRampToValueAtTime(131, now + 0.24);
+  glottalSaw.frequency.exponentialRampToValueAtTime(92, now + 1.34);
+
+  const glottalTri = ctx.createOscillator();
+  glottalTri.type = 'triangle';
+  glottalTri.frequency.setValueAtTime(126.8, now + 0.05);
+  glottalTri.frequency.linearRampToValueAtTime(131.7, now + 0.24);
+  glottalTri.frequency.exponentialRampToValueAtTime(92.6, now + 1.34);
+
+  const glottalMix = ctx.createGain();
+  glottalMix.gain.setValueAtTime(0.42, now);
+  const triGain = ctx.createGain();
+  triGain.gain.setValueAtTime(0.55, now);
+
+  // Soften harsh upper sawtooth buzz before the vocal-tract formants
+  const glottalTilt = ctx.createBiquadFilter();
+  glottalTilt.type = 'lowpass';
+  glottalTilt.frequency.setValueAtTime(1450, now);
+  glottalTilt.Q.value = 0.7;
+
+  // Formant 1 ("ah" -> relaxed "uh/mm") carries warm human voice presence on phone & desktop speakers
+  const vF1 = ctx.createBiquadFilter();
+  vF1.type = 'bandpass';
+  vF1.Q.value = 3.2;
+  vF1.frequency.setValueAtTime(540, now + 0.05);
+  vF1.frequency.exponentialRampToValueAtTime(385, now + 1.34);
+
+  // Formant 2 adds natural throat/mouth warmth
+  const vF2 = ctx.createBiquadFilter();
+  vF2.type = 'bandpass';
+  vF2.Q.value = 4.0;
+  vF2.frequency.setValueAtTime(1040, now + 0.05);
+  vF2.frequency.exponentialRampToValueAtTime(780, now + 1.34);
+
+  // Warm chest body lowpass for full-range desktop/Ultra richness
+  const vChest = ctx.createBiquadFilter();
+  vChest.type = 'lowpass';
+  vChest.frequency.setValueAtTime(250, now);
+
+  const vF1Gain = ctx.createGain();
+  vF1Gain.gain.setValueAtTime(0.95, now);
+  const vF2Gain = ctx.createGain();
+  vF2Gain.gain.setValueAtTime(0.32, now);
+  const vChestGain = ctx.createGain();
+  vChestGain.gain.setValueAtTime(0.48, now);
+
+  const voiceEnv = ctx.createGain();
+  voiceEnv.gain.setValueAtTime(0.0001, now + 0.04);
+  voiceEnv.gain.linearRampToValueAtTime(0.58, now + 0.34);
+  voiceEnv.gain.linearRampToValueAtTime(0.46, now + 0.72);
+  voiceEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.40);
+
+  glottalSaw.connect(glottalMix);
+  glottalTri.connect(triGain);
+  triGain.connect(glottalMix);
+  glottalMix.connect(glottalTilt);
+  glottalTilt.connect(vF1);
+  glottalTilt.connect(vF2);
+  glottalTilt.connect(vChest);
+  vF1.connect(vF1Gain);
+  vF2.connect(vF2Gain);
+  vChest.connect(vChestGain);
+  vF1Gain.connect(voiceEnv);
+  vF2Gain.connect(voiceEnv);
+  vChestGain.connect(voiceEnv);
+  voiceEnv.connect(master);
+
+  glottalSaw.start(now + 0.04);
+  glottalTri.start(now + 0.04);
+  glottalSaw.stop(now + 1.44);
+  glottalTri.stop(now + 1.44);
+
+  // Layer 2: Soft, silky vocal-tract breath underpinning the voiced sigh (kept gentle so mobile never hears a harsh hiss!)
   const breath = ctx.createBufferSource();
   breath.buffer = pink;
-  const f1 = ctx.createBiquadFilter();
-  f1.type = 'bandpass';
-  f1.Q.value = 3.4;
-  f1.frequency.setValueAtTime(470, now);
-  f1.frequency.exponentialRampToValueAtTime(325, now + 1.38);
+  const bF1 = ctx.createBiquadFilter();
+  bF1.type = 'bandpass';
+  bF1.Q.value = 3.6;
+  bF1.frequency.setValueAtTime(490, now);
+  bF1.frequency.exponentialRampToValueAtTime(340, now + 1.38);
 
-  const f2 = ctx.createBiquadFilter();
-  f2.type = 'bandpass';
-  f2.Q.value = 3.8;
-  f2.frequency.setValueAtTime(1020, now);
-  f2.frequency.exponentialRampToValueAtTime(690, now + 1.38);
+  const bF2 = ctx.createBiquadFilter();
+  bF2.type = 'bandpass';
+  bF2.Q.value = 4.2;
+  bF2.frequency.setValueAtTime(960, now);
+  bF2.frequency.exponentialRampToValueAtTime(680, now + 1.38);
 
-  const f1Gain = ctx.createGain();
-  f1Gain.gain.setValueAtTime(0.20, now);
-  const f2Gain = ctx.createGain();
-  f2Gain.gain.setValueAtTime(0.06, now);
+  const bF1Gain = ctx.createGain();
+  bF1Gain.gain.setValueAtTime(0.11, now);
+  const bF2Gain = ctx.createGain();
+  bF2Gain.gain.setValueAtTime(0.03, now);
 
   const breathEnv = ctx.createGain();
   breathEnv.gain.setValueAtTime(0.0001, now);
-  breathEnv.gain.linearRampToValueAtTime(0.62, now + 0.34);
-  breathEnv.gain.exponentialRampToValueAtTime(0.28, now + 0.88);
-  breathEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.46);
+  breathEnv.gain.linearRampToValueAtTime(0.42, now + 0.32);
+  breathEnv.gain.exponentialRampToValueAtTime(0.18, now + 0.90);
+  breathEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.48);
 
-  breath.connect(f1);
-  breath.connect(f2);
-  f1.connect(f1Gain);
-  f2.connect(f2Gain);
-  f1Gain.connect(breathEnv);
-  f2Gain.connect(breathEnv);
+  breath.connect(bF1);
+  breath.connect(bF2);
+  bF1.connect(bF1Gain);
+  bF2.connect(bF2Gain);
+  bF1Gain.connect(breathEnv);
+  bF2Gain.connect(breathEnv);
   breathEnv.connect(master);
   breath.start(now, 0.61, 1.50);
   breath.stop(now + 1.51);
-
-  // Layer 2: Soft, contented warm baritone hum ("mmm-ahh") settling peacefully into the cushion
-  const chest = ctx.createOscillator();
-  chest.type = 'sine';
-  chest.frequency.setValueAtTime(112, now + 0.08);
-  chest.frequency.exponentialRampToValueAtTime(86, now + 1.24);
-  const chestLp = ctx.createBiquadFilter();
-  chestLp.type = 'lowpass';
-  chestLp.frequency.setValueAtTime(180, now);
-  const chestEnv = ctx.createGain();
-  chestEnv.gain.setValueAtTime(0.0001, now + 0.08);
-  chestEnv.gain.linearRampToValueAtTime(0.075, now + 0.34);
-  chestEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.28);
-  chest.connect(chestLp);
-  chestLp.connect(chestEnv);
-  chestEnv.connect(master);
-  chest.start(now + 0.08);
-  chest.stop(now + 1.32);
 
   // Layer 3: Soft leather cushion release creak as shoulders drop into the wingback
   const creak = ctx.createBufferSource();
@@ -2141,11 +2200,11 @@ export function playOdysseusContentedSigh(muted: boolean): void {
   const creakBp = ctx.createBiquadFilter();
   creakBp.type = 'bandpass';
   creakBp.Q.value = 1.9;
-  creakBp.frequency.setValueAtTime(340, now + 0.08);
+  creakBp.frequency.setValueAtTime(330, now + 0.08);
   creakBp.frequency.exponentialRampToValueAtTime(185, now + 0.38);
   const creakEnv = ctx.createGain();
   creakEnv.gain.setValueAtTime(0.0001, now + 0.08);
-  creakEnv.gain.linearRampToValueAtTime(0.14, now + 0.14);
+  creakEnv.gain.linearRampToValueAtTime(0.09, now + 0.14);
   creakEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.40);
   creak.connect(creakBp);
   creakBp.connect(creakEnv);

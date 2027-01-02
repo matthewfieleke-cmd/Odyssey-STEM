@@ -363,8 +363,12 @@ export function evaluateVillageInnDoorProximity(
   if (!innReady) return { near: false, side: 'outside', distM: 99 };
   const { lx, lz } = worldToVillageInnLocal(x, z);
   const distM = Math.hypot(lx, lz - ABBEYFORD_VILLAGE_INN.doorway.zPlane);
-  const near = distM <= ABBEYFORD_VILLAGE_INN.doorway.interactRadiusM;
   const side: 'outside' | 'inside' = lz < ABBEYFORD_VILLAGE_INN.doorway.wallInnerZ ? 'inside' : 'outside';
+  // Inside the Inn, require Odysseus to be near the front entrance (not across the room by the east ReadingArmchair!)
+  const near =
+    side === 'inside'
+      ? distM <= 3.15 && Math.abs(lx) <= 2.35 && lz >= 1.25
+      : distM <= ABBEYFORD_VILLAGE_INN.doorway.interactRadiusM;
   return { near, side, distM };
 }
 
@@ -1265,21 +1269,22 @@ export function clampInsideVillageInnIfApplicable(
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal.length; i++) {
       const ob = ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[i];
+      if (i === 2) {
+        // East-wall OakTrestleTable: tight 0.34 m west / 0.32 m south margins leave a wide walkable corridor
+        // between the table, the ReadingFootstool, and the east window pocket so Odysseus can NEVER be trapped!
+        const p = deflectFurnitureBox(lx, lz, ob.minX - 0.34, ob.maxX + 0.34, ob.minZ - 0.42, ob.maxZ + 0.32);
+        lx = p.x;
+        lz = p.z;
+        continue;
+      }
       if (i === 3) {
         if (state.ignoreReadingArmchair) {
           const p = deflectFurnitureBox(lx, lz, ob.minX - 0.20, ob.maxX + 0.20, ob.minZ - 0.11, ob.maxZ + 0.20);
           lx = p.x;
           lz = p.z;
         } else {
-          const stool = ABBEYFORD_VILLAGE_INN.furnitureObstaclesLocal[4];
-          const p = deflectFurnitureBox(
-            lx,
-            lz,
-            Math.min(ob.minX, stool.minX) - 0.62,
-            Math.max(ob.maxX, stool.maxX) + 0.62,
-            Math.min(ob.minZ, stool.minZ) - 0.62,
-            Math.max(ob.maxZ, stool.maxZ) + 0.62
-          );
+          // ReadingArmchair: snug east margin keeps the east window aisle open while backing cleanly to the south wall.
+          const p = deflectFurnitureBox(lx, lz, ob.minX - 0.44, ob.maxX + 0.32, ob.minZ - 0.44, ob.maxZ + 0.48);
           lx = p.x;
           lz = p.z;
         }
@@ -1288,6 +1293,12 @@ export function clampInsideVillageInnIfApplicable(
       if (i === 4) {
         if (state.ignoreReadingArmchair) {
           const p = deflectFurnitureBox(lx, lz, ob.minX - 0.16, ob.maxX + 0.16, ob.minZ - 0.16, ob.maxZ + 0.14);
+          lx = p.x;
+          lz = p.z;
+        } else {
+          // ReadingFootstool: backed seamlessly into the ReadingArmchair during free walk (no Z ping-pong slot)
+          // while preserving a clean ~0.37 m corridor along `lx ∈ [4.49..4.86]` past OakTrestleTable!
+          const p = deflectFurnitureBox(lx, lz, ob.minX - 0.44, ob.maxX + 0.30, ob.minZ - 0.54, roomMaxZ + 0.2);
           lx = p.x;
           lz = p.z;
         }

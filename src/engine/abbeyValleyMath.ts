@@ -726,8 +726,81 @@ export const COTTAGE_FOOTPATH_WAYPOINTS: readonly (readonly [number, number])[] 
 
 /** Walkable South Lane extent (`Z = 156.0 m` straight through Abbeyford Lychgate onto the Village Green). */
 export const ABBEY_VALLEY_MAX_Z = 156.0;
-/** Minimum horizontal clearance from `CotswoldMeadowBrook` centerline when NOT on the stone bridge. */
+/** Minimum horizontal clearance from `CotswoldMeadowBrook` centerline when NOT on the stone bridge or stepping-stone fords. */
 export const ABBEY_VALLEY_BROOK_SAFE_HALF_Z = 2.35;
+
+export interface BrookSteppingStoneSpec {
+  readonly x: number;
+  readonly z: number;
+  readonly yawRad: number;
+  readonly scaleXZ: number;
+}
+
+export interface AbbeyValleySteppingFordSpec {
+  readonly id: 'west-cottage-ford' | 'east-orchard-ford';
+  readonly centerX: number;
+  readonly centerZ: number;
+  readonly halfWidthX: number;
+  readonly halfSpanZ: number;
+  readonly stones: readonly BrookSteppingStoneSpec[];
+}
+
+/**
+ * Single-source-of-truth walkable flat Cotswold limestone stepping-stone fords across `CotswoldMeadowBrook`:
+ *   • `west-cottage-ford` (`x = -8.8`): links Brook Cottage Meadow directly south to the West Strawberry Meadow
+ *   • `east-orchard-ford` (`x = 17.6`): links Sunflower Meadow directly north to the East Pasture & East Apple Orchard!
+ * Shared 1-to-1 between 3D `BrookHeroSteppingStones` instancing, `sampleAbbeyValleySurface`, and `clampToAbbeyValleyWalkable`.
+ */
+export const ABBEY_VALLEY_STEPPING_FORDS: readonly AbbeyValleySteppingFordSpec[] = (
+  [
+    { id: 'west-cottage-ford' as const, centerX: -8.8 },
+    { id: 'east-orchard-ford' as const, centerX: 17.6 },
+  ] as const
+).map((cfg, fIdx) => {
+  const centerZ = getOuterMeadowBrookZ(cfg.centerX);
+  const stones: BrookSteppingStoneSpec[] = [];
+  // 7 broad flat limestone stepping slabs spanning bank-to-bank (`dz ∈ [-2.28 .. +2.28]`, ~0.76 m stride!)
+  for (let k = -3; k <= 3; k++) {
+    const jitter = Math.sin(k * 2.13 + fIdx * 4.7) * 0.14;
+    const sx = Number((cfg.centerX + jitter).toFixed(3));
+    const sz = Number((centerZ + k * 0.76).toFixed(3));
+    const yawRad = Number((((k * 1.17 + fIdx * 2.4) % (Math.PI * 2)) + Math.PI * 2).toFixed(3));
+    const scaleXZ = Number((1.16 + Math.cos(k * 1.7 + fIdx) * 0.08).toFixed(3));
+    stones.push({ x: sx, z: sz, yawRad, scaleXZ });
+  }
+  return {
+    id: cfg.id,
+    centerX: cfg.centerX,
+    centerZ: Number(centerZ.toFixed(3)),
+    halfWidthX: 0.94,
+    halfSpanZ: 2.75,
+    stones,
+  };
+});
+
+/**
+ * Samples dry-footed flat stepping-stone elevation when `(x, z)` lies on either Cotswold Brook stepping ford.
+ */
+export function sampleAbbeyBrookSteppingFord(
+  x: number,
+  z: number
+): { readonly onFord: boolean; readonly y: number; readonly fordId: AbbeyValleySteppingFordSpec['id'] | null } {
+  for (let i = 0; i < ABBEY_VALLEY_STEPPING_FORDS.length; i++) {
+    const f = ABBEY_VALLEY_STEPPING_FORDS[i];
+    const absDx = Math.abs(x - f.centerX);
+    const absDz = Math.abs(z - f.centerZ);
+    if (absDx <= f.halfWidthX && absDz <= f.halfSpanZ) {
+      const waterY = sampleCotswoldBrookWaterY(x);
+      const stoneTopY = waterY + 0.11;
+      const bankY = getOuterCountrysideY(x, z);
+      // Smoothly blend stone surface into grassy bank edge across `|dz| ∈ [2.05 .. 2.75]` (zero vertical pop!)
+      const edgeT = smoothstepV01((absDz - 2.05) / Math.max(0.1, f.halfSpanZ - 2.05));
+      const y = lerpV(stoneTopY, Math.max(bankY, stoneTopY - 0.02), edgeT);
+      return { onFord: true, y, fordId: f.id };
+    }
+  }
+  return { onFord: false, y: 0, fordId: null };
+}
 
 export interface AbbeyValleyBenchSpec {
   readonly id:
@@ -997,8 +1070,8 @@ export function sampleAbbeyValleySurface(
   z: number,
   opts?: AbbeyValleyWalkOptions
 ): AbbeyValleySurfaceSample {
-  // 1. Inside courtyard flagstones (`z <= 39.20`) -> strictly flat `0.000`
-  if (z <= COURTYARD_SOUTH_WALL_Z + 0.2) {
+  // 1. Inside courtyard flagstones (`z <= 39.20` AND inside walled abbey perimeter `|x| <= 23.2`) -> strictly flat `0.000`
+  if (z <= COURTYARD_SOUTH_WALL_Z + 0.2 && Math.abs(x) <= COURTYARD_WALL_HALF_X + 0.8) {
     return { y: 0, surface: 'flagstone', onBridge: false, insideCottage: false, insideInn: false };
   }
 
@@ -1105,10 +1178,22 @@ export function sampleAbbeyValleySurface(
     };
   }
 
+  // 3B. Walkable Flat Cotswold Limestone Stepping-Stone Fords (`west-cottage-ford` & `east-orchard-ford`)
+  const fordSample = sampleAbbeyBrookSteppingFord(x, z);
+  if (fordSample.onFord) {
+    return {
+      y: fordSample.y,
+      surface: 'flagstone',
+      onBridge: false,
+      insideCottage: false,
+      insideInn: false,
+    };
+  }
+
   // 4. South Gate Threshold Flagstone -> Gravel Lane / Village Green Plaza / Meadow Grass
   const rawGroundY = getOuterCountrysideY(x, z);
   const laneDist = Math.abs(x - getSouthLaneCenterX(z));
-  const onLane = z <= ABBEY_VALLEY_MAX_Z + 3.0 && laneDist <= 2.95;
+  const onLane = z > COURTYARD_SOUTH_WALL_Z + 0.2 && z <= ABBEY_VALLEY_MAX_Z + 3.0 && laneDist <= 2.95;
   const onVillagePlaza = !onLane && isOnAbbeyfordVillageGravelPlaza(x, z, 0.25);
   const onFootpath = !onLane && !onVillagePlaza && isNearCottageFootpath(x, z, 1.95);
   const roadCrown = onLane
@@ -1131,8 +1216,11 @@ export function sampleAbbeyValleySurface(
       const kerbOffset = baseHalfW + 0.09;
       const sideSign = x >= getSouthLaneCenterX(z) ? 1 : -1;
       const inWestBreak =
-        sideSign === -1 && ((z >= 44.1 && z <= 51.4) || (z >= 70.6 && z <= 74.2));
-      if (!inWestBreak) {
+        sideSign === -1 &&
+        ((z >= 44.1 && z <= 51.4) || (z >= 70.6 && z <= 74.2) || (z >= 97.0 && z <= 103.0));
+      const inEastBreak =
+        sideSign === 1 && ((z >= 44.8 && z <= 49.8) || (z >= 97.0 && z <= 103.0));
+      if (!inWestBreak && !inEastBreak) {
         const distToLaneKerb = Math.abs(laneDist - kerbOffset);
         if (distToLaneKerb < 0.24) {
           const kt = Math.max(0, Math.min(1, (0.24 - distToLaneKerb) / 0.12));
@@ -1146,7 +1234,7 @@ export function sampleAbbeyValleySurface(
     y = Math.max(y, rawGroundY + kerbLift);
   }
 
-  if (z < COURTYARD_SOUTH_WALL_Z + 2.2 && Math.abs(x) <= 3.4) {
+  if (z > COURTYARD_SOUTH_WALL_Z && z < COURTYARD_SOUTH_WALL_Z + 2.2 && Math.abs(x) <= 3.4) {
     const thresholdBlend = smoothstepV01((z - (COURTYARD_SOUTH_WALL_Z + 0.2)) / 2.0);
     y = lerpV(0.005, y, thresholdBlend);
   }
@@ -1263,6 +1351,11 @@ const PASTURE_WALL_COLLIDER_SEGMENTS: ReadonlyArray<
   [-3.7, 50.0, ABBEY_VALLEY_FORK.pastureWallSplitEastEnd[0], ABBEY_VALLEY_FORK.pastureWallSplitEastEnd[1]],
   // SW cross-pasture dry-stone wall west of cottage footpath crossing (frames NW corner of Brook Cottage meadow!)
   [ABBEY_VALLEY_FORK.pastureWallSplitWestStart[0], ABBEY_VALLEY_FORK.pastureWallSplitWestStart[1], -36.0, 57.0],
+  // SE cross-pasture dry-stone wall west of East Orchard gateway (`X ∈ [9.8 .. 20.4]`)
+  [9.8, 54.0, 20.4, 55.9],
+  // SE cross-pasture dry-stone wall east of East Orchard gateway (`X ∈ [24.8 .. 66.0]`, leaves 4.4 m meadow gateway!)
+  [24.8, 56.8, 44.0, 62.0],
+  [44.0, 62.0, 66.0, 66.0],
 ] as const;
 
 export interface AbbeyValleyClampResult {
@@ -1451,8 +1544,11 @@ export function clampToAbbeyValleyWalkable(
       // while leaving open west-side apertures at Cottage Footpath fork (`43.6..51.8`) & Meadow Brook Bench (`69.8..74.8`)!
       const kerbBaseHalfW = lz >= 122.0 ? 2.25 : 2.7 - Math.min(1, Math.max(0, (lz - 39.1) / 74.0)) * 0.48;
       const curbedRun = lz >= 41.2 && lz <= 126.2;
-      const westOpenAperture = (lz >= 43.6 && lz <= 51.8) || (lz >= 69.8 && lz <= 74.8);
-      const eastSafeHalfW = curbedRun ? Math.min(wallSafeHalfW, kerbBaseHalfW - 0.34) : wallSafeHalfW;
+      const westOpenAperture =
+        (lz >= 43.6 && lz <= 51.8) || (lz >= 69.8 && lz <= 74.8) || (lz >= 97.0 && lz <= 103.0);
+      const eastOpenAperture = (lz >= 44.8 && lz <= 49.8) || (lz >= 97.0 && lz <= 103.0);
+      const eastSafeHalfW =
+        curbedRun && !eastOpenAperture ? Math.min(wallSafeHalfW, kerbBaseHalfW - 0.34) : wallSafeHalfW;
       const westSafeHalfW =
         curbedRun && !westOpenAperture ? Math.min(wallSafeHalfW, kerbBaseHalfW - 0.34) : wallSafeHalfW;
       const perpOff = (rawX - lcx) * laneNx;
@@ -1493,11 +1589,11 @@ export function clampToAbbeyValleyWalkable(
     }
   }
 
-  // 3D. Sunlit Brook Cottage Meadow Yard (`x ∈ [-28.8 .. -9.8], z ∈ [54.2 .. brookBank]`)
+  // 3D. Sunlit Brook Cottage Meadow Yard (`x ∈ [-28.8 .. -6.8], z ∈ [54.2 .. brookBank]` — connects to West Stepping Stones!)
   {
-    const yx = clampV(rawX, -28.8, -9.8);
+    const yx = clampV(rawX, -28.8, -6.8);
     const brookMaxZ = getOuterMeadowBrookZ(yx) - ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
-    const yz = clampV(rawZ, 54.2, Math.min(71.5, brookMaxZ));
+    const yz = clampV(rawZ, 54.2, Math.min(73.5, brookMaxZ));
     candidates.push({ x: yx, z: yz, inside: yx === rawX && yz === rawZ });
   }
 
@@ -1506,6 +1602,61 @@ export function clampToAbbeyValleyWalkable(
     const vx = clampV(rawX, ABBEYFORD_VILLAGE_WALK_BOUNDS.minX, ABBEYFORD_VILLAGE_WALK_BOUNDS.maxX);
     const vz = clampV(rawZ, ABBEYFORD_VILLAGE_WALK_BOUNDS.minZ, ABBEYFORD_VILLAGE_WALK_BOUNDS.maxZ);
     candidates.push({ x: vx, z: vz, inside: vx === rawX && vz === rawZ });
+  }
+
+  // 3F. Walkable Flat Cotswold Limestone Stepping-Stone Fords across `CotswoldMeadowBrook` (`x = -8.8` & `x = 17.6`)
+  for (let fi = 0; fi < ABBEY_VALLEY_STEPPING_FORDS.length; fi++) {
+    const f = ABBEY_VALLEY_STEPPING_FORDS[fi];
+    const fx = clampV(rawX, f.centerX - f.halfWidthX, f.centerX + f.halfWidthX);
+    const fz = clampV(rawZ, f.centerZ - (f.halfSpanZ + 0.35), f.centerZ + (f.halfSpanZ + 0.35));
+    candidates.push({ x: fx, z: fz, inside: fx === rawX && fz === rawZ });
+  }
+
+  // 3G. West Strawberry Patch Meadow (`x ∈ [-16.8 .. laneWest], z ∈ [brookSouthBank .. 128.5]`)
+  // Connects seamlessly to West Stepping Stones (`x = -8.8`), South Gravel Lane Strawberry Gateway (`z ∈ [97..103]`), and Village Green!
+  {
+    const sz = clampV(rawZ, 78.0, 128.5);
+    const laneCenter = getSouthLaneCenterX(sz);
+    const inWestGateway = sz >= 97.4 && sz <= 102.6;
+    const maxWestMeadowX = inWestGateway ? laneCenter - 0.4 : laneCenter - 4.35;
+    const sx = clampV(rawX, -16.8, maxWestMeadowX);
+    const minSouthZ = getOuterMeadowBrookZ(sx) + ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
+    const clampedSZ = clampV(rawZ, minSouthZ, 128.5);
+    candidates.push({ x: sx, z: clampedSZ, inside: sx === rawX && clampedSZ === rawZ });
+  }
+
+  // 3H. East Sunflower Meadow (`x ∈ [laneEast .. 39.5], z ∈ [brookSouthBank .. 128.5]`)
+  // Connects seamlessly to East Stepping Stones (`x = 17.6`), South Gravel Lane East Gateway (`z ∈ [97..103]`), and Village Green!
+  {
+    const ez = clampV(rawZ, 80.0, 128.5);
+    const laneCenter = getSouthLaneCenterX(ez);
+    const inEastGateway = ez >= 97.4 && ez <= 102.6;
+    const minEastMeadowX = inEastGateway ? laneCenter + 0.4 : laneCenter + 4.35;
+    const ex = clampV(rawX, minEastMeadowX, 39.5);
+    const minSouthZ = getOuterMeadowBrookZ(ex) + ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
+    const clampedEZ = clampV(rawZ, minSouthZ, 128.5);
+    candidates.push({ x: ex, z: clampedEZ, inside: ex === rawX && clampedEZ === rawZ });
+  }
+
+  // 3I. East Brook Pasture (`x ∈ [laneEast .. 62.5], z ∈ [32.0 .. brookNorthBank]`)
+  // Links East Stepping Stones (`x = 17.6`) & South Gate East Lane Gateway (`z ∈ [44.8..49.8]`) to the East Apple Orchard!
+  {
+    const pz = clampV(rawZ, 32.0, 82.0);
+    const laneCenter = getSouthLaneCenterX(pz);
+    const inOrchardLaneGate = pz >= 45.2 && pz <= 49.4;
+    const minPastureX =
+      pz <= 41.2 ? 25.4 : inOrchardLaneGate ? laneCenter + 0.4 : laneCenter + 4.35;
+    const px = clampV(rawX, minPastureX, 62.5);
+    const maxNorthZ = getOuterMeadowBrookZ(px) - ABBEY_VALLEY_BROOK_SAFE_HALF_Z;
+    const clampedPZ = clampV(rawZ, 32.0, maxNorthZ);
+    candidates.push({ x: px, z: clampedPZ, inside: px === rawX && clampedPZ === rawZ });
+  }
+
+  // 3J. East Cotswold Apple Orchard (`x ∈ [25.6 .. 64.5], z ∈ [-38.0 .. 36.0]`, strictly outside East Abbey Cloister wall!)
+  {
+    const ox = clampV(rawX, 25.6, 64.5);
+    const oz = clampV(rawZ, -38.0, 36.0);
+    candidates.push({ x: ox, z: oz, inside: ox === rawX && oz === rawZ });
   }
 
   let cx = rawX;
@@ -1592,8 +1743,8 @@ export function clampToAbbeyValleyWalkable(
       }
     }
 
-    // 4D. Cross-Pasture Dry-Stone Walls flanking Brook Cottage & Cottage Footpath (`0.76 m` solid standoff!)
-    if (cz >= 47.0 && cz <= 60.5 && cx <= -1.0) {
+    // 4D. Cross-Pasture Dry-Stone Walls flanking Brook Cottage & East Apple Orchard (`0.76 m` solid standoff!)
+    if (cz >= 47.0 && cz <= 68.5) {
       for (let wi = 0; wi < PASTURE_WALL_COLLIDER_SEGMENTS.length; wi++) {
         const [x0, z0, x1, z1] = PASTURE_WALL_COLLIDER_SEGMENTS[wi];
         const segLen = Math.hypot(x1 - x0, z1 - z0);
@@ -1612,6 +1763,20 @@ export function clampToAbbeyValleyWalkable(
         cx = wp.x;
         cz = wp.z;
       }
+    }
+
+    // 4E. Scalloped Tilled-Soil Strawberry Garden Bed Perimeter Collider (Odysseus walks right up to the
+    //     dark soil edge to admire the berries without stepping into the tilled bed or trampling plants!)
+    if (cz >= 88.0 && cz <= 112.0 && cx >= -13.0 && cx <= 5.0 && isInsideStrawberryPatch(cx, cz, 0.36)) {
+      const scx = -3.85;
+      const scz = 99.75;
+      const dx = cx - scx;
+      const dz = cz - scz;
+      const ang = Math.atan2(dz, dx);
+      const rx = 5.45 + Math.sin(ang * 2.0 + 0.6) * 0.68 + Math.cos(ang * 3.0 - 0.9) * 0.42 + 0.38;
+      const rz = 7.75 + Math.cos(ang * 2.0 - 0.4) * 0.85 + Math.sin(ang * 3.0 + 1.1) * 0.52 + 0.38;
+      cx = scx + Math.cos(ang) * rx;
+      cz = scz + Math.sin(ang) * rz;
     }
 
     // 5. Deflect cleanly around mounted Phase 2 trail props (stone well, fingerpost blades, oak posts & live-angle 5-bar pasture gates!)
@@ -1721,7 +1886,7 @@ export function clampToAbbeyValleyWalkable(
   // Pass 2: Re-verify hard structures so a flower bed tucked beside a cottage wall or bench never nudges inside masonry!
   deflectHardStructures();
 
-  // 6. Final hard brook safety guard: never wade into brook water off the stone bridge!
+  // 6. Final hard brook safety guard: never wade into brook water off the stone bridge or stepping-stone fords!
   const finalBl = worldToAbbeyBridgeLocal(cx, cz);
   const safelyOnBridge =
     Math.abs(finalBl.lx) <= ABBEY_VALLEY_BRIDGE.halfSpanX + 0.5 &&
@@ -1729,7 +1894,8 @@ export function clampToAbbeyValleyWalkable(
       getAbbeyBridgeInnerHalfWidthZ(finalBl.lx, opts?.bridgeInnerHalfWidthSamples) -
         ABBEY_VALLEY_BRIDGE.actorParapetMarginM +
         0.12;
-  if (!safelyOnBridge) {
+  const safelyOnSteppingFord = sampleAbbeyBrookSteppingFord(cx, cz).onFord;
+  if (!safelyOnBridge && !safelyOnSteppingFord) {
     const brookZ = getOuterMeadowBrookZ(cx);
     if (Math.abs(cz - brookZ) < ABBEY_VALLEY_BROOK_SAFE_HALF_Z) {
       cz =
@@ -1783,6 +1949,10 @@ export function classifyAbbeyValleyRegion(
   | 'brook-cottage-yard'
   | 'brook-cottage-interior'
   | 'stone-bridge'
+  | 'brook-stepping-stones'
+  | 'strawberry-patch'
+  | 'sunflower-meadow'
+  | 'apple-orchard'
   | 'south-meadow'
   | 'village-lychgate'
   | 'abbeyford-green'
@@ -1791,8 +1961,12 @@ export function classifyAbbeyValleyRegion(
   if (surf.insideInn) return 'village-inn-interior';
   if (surf.insideCottage) return 'brook-cottage-interior';
   if (surf.onBridge) return 'stone-bridge';
+  if (sampleAbbeyBrookSteppingFord(x, z).onFord) return 'brook-stepping-stones';
+  if (x >= 24.5 && z <= 42.0) return 'apple-orchard';
   if (z >= 132.5) return 'abbeyford-green';
-  if (z >= 123.5) return 'village-lychgate';
+  if (z >= 123.5 && x >= 3.0 && x <= 15.8) return 'village-lychgate';
+  if (x <= 4.5 && z >= 86.0 && z <= 125.0) return 'strawberry-patch';
+  if (x >= 13.5 && z >= 84.0 && z <= 127.0) return 'sunflower-meadow';
   if (z > ABBEY_VALLEY_BRIDGE.centerZ + ABBEY_VALLEY_BRIDGE.halfSpanX) return 'south-meadow';
   if (x <= -10.0 && z >= 53.5) return 'brook-cottage-yard';
   if (x <= -2.0 && z >= 45.5 && z <= 60.0) return 'cottage-path';
@@ -1960,7 +2134,7 @@ export function applyAbbeyValleyCameraGuard(
   pivotZ: number,
   opts?: AbbeyValleyWalkOptions
 ): { x: number; y: number; z: number } {
-  let x = clampV(camX, -34.0, 38.0);
+  let x = clampV(camX, -34.0, 72.0);
   let z = clampV(camZ, COURTYARD_NORTH_WALL_Z + 0.65, ABBEYFORD_VILLAGE_WALK_BOUNDS.maxZ + 8.5);
   let y = camY;
 
@@ -2145,8 +2319,8 @@ export function applyAbbeyValleyCameraGuard(
     }
   }
 
-  // Keep outdoor valley & village camera clear above local ground/bridge elevation (+0.42 m minimum lens clearance)
-  if (z > COURTYARD_SOUTH_WALL_Z + 0.1) {
+  // Keep outdoor valley, orchard & village camera clear above local ground/bridge elevation (+0.42 m minimum lens clearance)
+  if (z > COURTYARD_SOUTH_WALL_Z + 0.1 || Math.abs(x) > COURTYARD_WALL_HALF_X + 0.8) {
     const groundSurf = sampleAbbeyValleySurface(x, z, opts);
     y = Math.max(y, groundSurf.y + 0.42);
   } else {

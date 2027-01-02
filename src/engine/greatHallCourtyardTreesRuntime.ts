@@ -439,7 +439,7 @@ export function createGreatHallCourtyardTreesRuntime(
       .filter((t) => t.kind === 'oak')
       .map((t) => ({
         x: t.x,
-        y: getOuterCountrysideY(t.x, t.z) - 0.06,
+        y: getOuterCountrysideY(t.x, t.z) - (Math.hypot(t.x, t.z) > 65 ? 0.28 : 0.06),
         z: t.z,
         scale: t.scale,
         seed: t.seed,
@@ -457,7 +457,7 @@ export function createGreatHallCourtyardTreesRuntime(
       .filter((t) => t.kind === 'cypress')
       .map((t) => ({
         x: t.x,
-        y: getOuterCountrysideY(t.x, t.z) - 0.06,
+        y: getOuterCountrysideY(t.x, t.z) - (Math.hypot(t.x, t.z) > 65 ? 0.28 : 0.06),
         z: t.z,
         scale: t.scale,
         seed: t.seed,

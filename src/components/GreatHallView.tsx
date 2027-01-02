@@ -140,6 +140,10 @@ type AbbeyValleyRegionId =
   | 'brook-cottage-yard'
   | 'brook-cottage-interior'
   | 'stone-bridge'
+  | 'brook-stepping-stones'
+  | 'strawberry-patch'
+  | 'sunflower-meadow'
+  | 'apple-orchard'
   | 'south-meadow'
   | 'village-lychgate'
   | 'abbeyford-green'
@@ -188,6 +192,34 @@ const VALLEY_REGION_HUD_COPY: Record<
     desktopHint:
       'Pause at the stone parapets overlooking the brook or continue South up the ridge toward Abbeyford Village',
     mobileHint: 'Stone Brook Bridge',
+  },
+  'brook-stepping-stones': {
+    title: 'Brook Stepping Stones',
+    subtitle: 'Flat Limestone Ford Across the Cotswold Brook',
+    desktopHint:
+      'Step across the broad Cotswold limestone ford linking the cottage garden, pastures, and hillside meadows',
+    mobileHint: 'Brook Stepping Stones',
+  },
+  'strawberry-patch': {
+    title: 'Strawberry Patch',
+    subtitle: 'Sun-Ripened Garden Bed Along the West Meadow',
+    desktopHint:
+      'Stroll around the scalloped tilled-soil strawberry bed or step North across the brook stepping stones toward Brook Cottage',
+    mobileHint: 'Strawberry Patch',
+  },
+  'sunflower-meadow': {
+    title: 'Sunflower Meadow',
+    subtitle: 'Golden Summer Blooms Above the East Brook',
+    desktopHint:
+      'Wander beside the sunlit sunflowers or step North over the East stepping stones toward the Apple Orchard',
+    mobileHint: 'Sunflower Meadow',
+  },
+  'apple-orchard': {
+    title: 'Abbey Apple Orchard',
+    subtitle: 'Sunlit Cotswold Harvest Trees & Cider Pastures',
+    desktopHint:
+      'Stroll beneath the fruiting apple trees and harvest crates along the East meadow slope',
+    mobileHint: 'Abbey Apple Orchard',
   },
   'south-meadow': {
     title: 'South Ridge Meadow',
